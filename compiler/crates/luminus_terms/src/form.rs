@@ -14,9 +14,9 @@ use crate::store::{Node, StatementKind};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
 
-/// A branch of a `match`, or its motive: the names it binds and a body
-/// under them. It is no term, and stands only in a `match`. It holds
-/// where its sites start, as a term does.
+/// A branch of a case, or its motive: the names it binds and a body
+/// under them. It is no term, and stands only in a case. It holds where
+/// its sites start, as a term does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Branch(pub(crate) Id<Node>, pub(crate) u32);
 
@@ -1590,27 +1590,13 @@ pub enum Form<'t, U> {
         function: Inferable,
         arguments: Terms<'t>,
     },
-    Match {
-        scrutinee: Inferable,
-        /// The type of the `match`, under one name: the scrutinee.
-        motive: Branch,
-        /// The branch of each constructor that has one, by the number of
-        /// the constructor.
-        branches: Branches<'t>,
-        /// The branch of every constructor that has none of its own. It
-        /// binds no name.
-        default: Option<Branch>,
-        /// For a `match` on a class of a quotient whose type is no
-        /// proposition: the proof that related values give one value,
-        /// under three names, two values and the proof that they are
-        /// related.
-        respects: Option<Branch>,
-    },
     /// Statements that each bind names for those after them, then a
-    /// result under all of them.
+    /// result under all of them. A sequence whose last statement is a
+    /// case with no rest has no result: its value is that case's. A
+    /// `match` is the sequence of that one statement.
     Sequence {
         statements: Statements<'t>,
-        result: Term,
+        result: Option<Term>,
     },
     /// A tuple type: its binders are its fields.
     TupleType {
@@ -1746,59 +1732,15 @@ impl<'t, U> Form<'t, U> {
                     part(argument, 0);
                 }
             }
-            Self::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                part(scrutinee.term(), 0);
-                let branches = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default)
-                    .chain(respects);
-                for branch in branches {
-                    for (term, under) in branch_form(branch).parts() {
-                        part(term, under);
-                    }
-                }
-            }
             Self::Sequence { statements, result } => {
                 let mut before = 0;
                 for statement in statements.iter() {
-                    match statement {
-                        SequenceStatement::Bind { type_, value, .. } => {
-                            part(type_, before);
-                            part(value, before);
-                        }
-                        SequenceStatement::Open { value, .. } => part(value.term(), before),
-                        SequenceStatement::Join { type_, value, .. } => {
-                            part(type_, before);
-                            part(value, before + 1);
-                        }
-                        SequenceStatement::Take {
-                            value,
-                            type_,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            part(value.term(), before);
-                            part(type_, before);
-                            for (type_, under) in statement.stated() {
-                                part(type_, before + under);
-                            }
-                            for other in others.iter().map(|(_, other)| other).chain(default) {
-                                for (term, under) in branch_form(other).parts() {
-                                    part(term, before + under);
-                                }
-                            }
-                        }
-                    }
+                    statement.parts(&branch_form, &mut |term, under| part(term, before + under));
                     before += statement.slots();
                 }
-                part(result, before);
+                if let Some(result) = result {
+                    part(result, before);
+                }
             }
             Self::Tuple { fields } => {
                 for field in fields.iter() {
@@ -1877,19 +1819,6 @@ impl<'t, U> Form<'t, U> {
             } => Form::Application {
                 function,
                 arguments,
-            },
-            Self::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
             },
             Self::Sequence { statements, result } => Form::Sequence { statements, result },
             Self::TupleType { binders } => Form::TupleType { binders },
@@ -2044,23 +1973,8 @@ pub enum SequenceStatement<'t> {
         value: Inferable,
         names: BranchNames<'t>,
     },
-    /// Binds one name for each field of a constructor of a `type`, for
-    /// the statements after it, where the value is of that constructor.
-    /// Where it is of another, the sequence is the branch of that one,
-    /// which stands under the names before the statement.
-    Take {
-        value: Inferable,
-        /// The type of the sequence, under the names before the
-        /// statement.
-        type_: Term,
-        constructor: ConstructorNumber,
-        names: BranchNames<'t>,
-        /// The type of each hypothesis, the last of the names, under the
-        /// names before it.
-        hypotheses: Terms<'t>,
-        others: Branches<'t>,
-        default: Option<Branch>,
-    },
+    /// Takes a value of a `type` apart by its constructor (`Case`).
+    Case(Case<'t>),
     /// Binds one name to a join point: a function of the code around
     /// it, typed in its scope, whose name is never a value
     /// (`language/values.md`, `loop`). The function stands under one
@@ -2085,16 +1999,128 @@ pub enum Ends<'t> {
     Rest(BranchNames<'t>),
 }
 
+/// The one eliminator of a value of a `type` by its constructor: a
+/// `match`, and a binding by a pattern with the branches after its
+/// `else`. The motive is the type of the case under one name, the value
+/// taken apart; each branch binds the fields of its constructor, then its
+/// hypotheses. Where the case has a rest, the branch of the rest's
+/// constructor is the rest of the sequence: its names are names of the
+/// sequence, bound by the statement, and what the case learns holds to
+/// the end of the sequence. A case with no rest is the last statement of
+/// its sequence, and its value the sequence's.
+#[derive(Clone, Copy, Debug)]
+pub struct Case<'t> {
+    pub scrutinee: Inferable,
+    pub motive: Branch,
+    /// The branch of each other constructor that has one, by its number.
+    pub branches: Branches<'t>,
+    /// The branch of every constructor with no branch of its own and
+    /// that is not the rest's. It binds no field.
+    pub default: Option<Branch>,
+    /// For a case on a class of a quotient whose type is no proposition:
+    /// the proof that related values give one value, under three names,
+    /// two values and the proof that they are related.
+    pub respects: Option<Branch>,
+    pub rest: Option<Rest<'t>>,
+}
+
+/// The constructor whose branch is the rest of a case's sequence, and
+/// the names that branch binds there.
+#[derive(Clone, Copy, Debug)]
+pub struct Rest<'t> {
+    pub constructor: ConstructorNumber,
+    /// The fields of the constructor, then the hypotheses.
+    pub names: BranchNames<'t>,
+    /// The type of each hypothesis, the last of the names, under the
+    /// names before it.
+    pub hypotheses: Terms<'t>,
+}
+
+impl Case<'_> {
+    /// The motive, the branch of each constructor, the default branch,
+    /// then the proof of a quotient: every branch the case holds, each
+    /// under the names before the statement.
+    pub fn branches_held(self) -> impl Iterator<Item = Branch> {
+        std::iter::once(self.motive)
+            .chain(self.branches.iter().map(|(_, branch)| branch))
+            .chain(self.default)
+            .chain(self.respects)
+    }
+
+    /// The branch of an arm, none where the case holds none: the default
+    /// for a constructor with no branch of its own, and none for the
+    /// rest's constructor, whose branch is the rest of the sequence.
+    /// O(log branches).
+    #[must_use]
+    pub fn branch(self, arm: Arm) -> Option<Branch> {
+        match arm {
+            Arm::Motive => Some(self.motive),
+            Arm::Constructor(number) if self.is_rest(number) => None,
+            Arm::Constructor(number) => self.branches.get(number).or(self.default),
+            Arm::Default => self.default,
+            Arm::Respects => self.respects,
+        }
+    }
+
+    /// Whether a constructor's branch is the rest of the sequence.
+    #[must_use]
+    pub fn is_rest(self, number: ConstructorNumber) -> bool {
+        self.rest.is_some_and(|rest| rest.constructor == number)
+    }
+}
+
+/// An arm of a case: its motive, the branch a constructor takes, the
+/// default branch, or the proof a case on a quotient holds that its
+/// branch gives one value for related values.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arm {
+    Motive,
+    Constructor(ConstructorNumber),
+    Default,
+    Respects,
+}
+
 impl<'t> SequenceStatement<'t> {
-    /// The type of each hypothesis of a statement that takes a value
-    /// apart, with how many of the names of the statement it stands
-    /// under.
+    /// Each part of the statement, with how many names of the sequence
+    /// it stands under past those before the statement: the parts of
+    /// `Form::parts`. The value a case takes apart is its first.
+    pub fn parts<'b>(
+        self,
+        branch_form: &impl Fn(Branch) -> BranchForm<'b>,
+        part: &mut dyn FnMut(Term, u32),
+    ) {
+        match self {
+            Self::Bind { type_, value, .. } => {
+                part(type_, 0);
+                part(value, 0);
+            }
+            Self::Open { value, .. } => part(value.term(), 0),
+            Self::Join { type_, value, .. } => {
+                part(type_, 0);
+                part(value, 1);
+            }
+            Self::Case(case) => {
+                part(case.scrutinee.term(), 0);
+                for (type_, under) in self.stated() {
+                    part(type_, under);
+                }
+                for branch in case.branches_held() {
+                    for (term, under) in branch_form(branch).parts() {
+                        part(term, under);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The type of each hypothesis of the rest of a case, with how many
+    /// of the names of the statement it stands under.
     pub fn stated(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
         let (names, hypotheses) = match self {
-            Self::Take {
-                names, hypotheses, ..
-            } => (names.len(), hypotheses),
-            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
+            Self::Case(Case {
+                rest: Some(rest), ..
+            }) => (rest.names.len(), rest.hypotheses),
+            Self::Case(_) | Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
                 0,
                 Terms {
                     words: &[],
@@ -2118,7 +2144,8 @@ impl<'t> SequenceStatement<'t> {
                 Ends::Rest(parameters) => 1 + parameters.len() as u32,
                 Ends::Order(_) | Ends::Unbounded => 1,
             },
-            Self::Open { names, .. } | Self::Take { names, .. } => names.len() as u32,
+            Self::Open { names, .. } => names.len() as u32,
+            Self::Case(case) => case.rest.map_or(0, |rest| rest.names.len() as u32),
         }
     }
 }
@@ -2221,30 +2248,37 @@ impl<'t> Statements<'t> {
                     StatementCursor(cursor.0 + 5 + count as u32),
                 ))
             }
-            StatementKind::Take => {
+            StatementKind::Case => {
                 let count = crate::store::head_count(head) as usize;
-                let hypotheses = self.words[at + 4] as usize;
-                let others = 2 * self.words[at + 6] as usize;
-                let names = at + 7 + others;
+                let hypotheses = self.words[at + 6] as usize;
+                let others = 2 * self.words[at + 7] as usize;
+                let names = at + 8 + others;
+                let rest = self.words[at + 5].checked_sub(1).map(|number| Rest {
+                    constructor: ConstructorNumber(number),
+                    names: BranchNames {
+                        words: &self.words[names..names + count],
+                    },
+                    hypotheses: Terms {
+                        words: &self.words[names + count..names + count + hypotheses],
+                        offsets: self.offsets.from(names + count),
+                    },
+                });
                 Some((
-                    SequenceStatement::Take {
-                        value: Inferable::known(term(at + 1)),
-                        type_: term(at + 5),
-                        constructor: ConstructorNumber(self.words[at + 2]),
-                        names: BranchNames {
-                            words: &self.words[names..names + count],
-                        },
-                        hypotheses: Terms {
-                            words: &self.words[names + count..names + count + hypotheses],
-                            offsets: self.offsets.from(names + count),
-                        },
-                        others: Branches {
-                            words: &self.words[at + 7..names],
-                            offsets: self.offsets.from(at + 7),
+                    SequenceStatement::Case(Case {
+                        scrutinee: Inferable::known(term(at + 1)),
+                        motive: self
+                            .offsets
+                            .branch(self.words[at + 2], at + 2)
+                            .expect("a case has a motive"),
+                        branches: Branches {
+                            words: &self.words[at + 8..names],
+                            offsets: self.offsets.from(at + 8),
                             stride: 2,
                         },
                         default: self.offsets.branch(self.words[at + 3], at + 3),
-                    },
+                        respects: self.offsets.branch(self.words[at + 4], at + 4),
+                        rest,
+                    }),
                     StatementCursor((names + count + hypotheses) as u32),
                 ))
             }
@@ -2267,8 +2301,8 @@ impl<'t> Statements<'t> {
     }
 }
 
-/// The branches of a `match`, each with the number of its constructor,
-/// in the order of the numbers.
+/// The branches of a case, each with the number of its constructor, in
+/// the order of the numbers.
 #[derive(Clone, Copy, Debug)]
 pub struct Branches<'t> {
     pub(crate) words: &'t [u32],

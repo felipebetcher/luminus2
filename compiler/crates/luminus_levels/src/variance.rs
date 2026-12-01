@@ -396,38 +396,6 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                 work.push((type_, inside, false));
                 work.extend(items.iter().map(|item| (item, inside, false)));
             }
-            Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                work.push((scrutinee.term(), inside, false));
-                let arms = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default);
-                for branch in arms {
-                    let form = block.branch_form(branch);
-                    work.push((form.body, inside, false));
-                    // The type of a hypothesis is the type of a proof.
-                    work.extend(
-                        form.hypotheses
-                            .iter()
-                            .map(|type_| (type_, Standing::Irrelevant, false)),
-                    );
-                }
-                // The branch that respects the relation is a proof whole,
-                // the types of its hypotheses with its body.
-                if let Some(respects) = respects {
-                    work.extend(
-                        block
-                            .branch_form(respects)
-                            .parts()
-                            .map(|(part, _)| (part, Standing::Irrelevant, false)),
-                    );
-                }
-            }
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
                     match statement {
@@ -439,22 +407,19 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         SequenceStatement::Open { value, .. } => {
                             work.push((value.term(), inside, false));
                         }
-                        SequenceStatement::Take {
-                            value,
-                            type_,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            // The type of the sequence stands as a motive.
-                            work.push((value.term(), inside, false));
-                            work.push((type_, inside, false));
+                        SequenceStatement::Case(case) => {
+                            work.push((case.scrutinee.term(), inside, false));
+                            // The type of a hypothesis is the type of a
+                            // proof.
                             work.extend(
                                 statement
                                     .stated()
                                     .map(|(type_, _)| (type_, Standing::Irrelevant, false)),
                             );
-                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
+                            let arms = std::iter::once(case.motive)
+                                .chain(case.branches.iter().map(|(_, branch)| branch))
+                                .chain(case.default);
+                            for branch in arms {
                                 let form = block.branch_form(branch);
                                 work.push((form.body, inside, false));
                                 work.extend(
@@ -463,10 +428,23 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                                         .map(|type_| (type_, Standing::Irrelevant, false)),
                                 );
                             }
+                            // The branch that respects the relation is a
+                            // proof whole, the types of its hypotheses with
+                            // its body.
+                            if let Some(respects) = case.respects {
+                                work.extend(
+                                    block
+                                        .branch_form(respects)
+                                        .parts()
+                                        .map(|(part, _)| (part, Standing::Irrelevant, false)),
+                                );
+                            }
                         }
                     }
                 }
-                work.push((result, inside, false));
+                if let Some(result) = result {
+                    work.push((result, inside, false));
+                }
             }
         }
     }

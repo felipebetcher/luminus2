@@ -230,11 +230,7 @@ pub(crate) fn head_member<'s>(
                 let mut eliminated = Some(neutral);
                 while let Some(at) = eliminated {
                     let read = check.neutral(at);
-                    if let Some(
-                        luminus_rules::EliminationShape::Match(_)
-                        | luminus_rules::EliminationShape::Take(..),
-                    ) = read.elimination
-                    {
+                    if let Some(luminus_rules::EliminationShape::Case(..)) = read.elimination {
                         return Ok(None);
                     }
                     eliminated = read.of;

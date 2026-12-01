@@ -625,11 +625,11 @@ fn solved_with(
                 },
             );
         }
-        // What eliminates the unknown computes once it is solved. A
-        // `match` on it may be inverted (`inverted`).
+        // What eliminates the unknown computes once it is solved. A case
+        // on it may be inverted (`inverted`).
         if let (Shape::Neutral(neutral), _) = check.shape(flexible)? {
             let shape = check.neutral(neutral);
-            if let (HeadShape::Unknown { unknown: met, .. }, Some(EliminationShape::Match(_)), None) =
+            if let (HeadShape::Unknown { unknown: met, .. }, Some(EliminationShape::Case(..)), None) =
                 (shape.head, shape.elimination, shape.of)
                 && met == unknown
             {

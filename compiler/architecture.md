@@ -304,11 +304,12 @@ A term is of one of two classes (`luminus_terms`, `inferable.rs`), as an
 `ITerm` and a `CTerm` are two types in Löh, McBride and Swierstra's
 tutorial implementation of a dependently typed calculus: every term is
 checked against a type, and an `Inferable` is one whose type the rules
-find from it. A function, a tuple and a sequence that takes a value apart
-only check. Where the rules infer a value, the principal part of an
-elimination (the function of a call, the value a field is read of or a
-statement opens or takes apart, the scrutinee of a `match`), the family of
-an `ap`, the proof of a `cast` and the parts of a primitive, the builder
+find from it. A function, a tuple and a sequence with a case whose rest
+is the rest of the sequence only check. Where the rules infer a value,
+the principal part of an elimination (the function of a call, the value
+a field is read of or a statement opens or takes apart, the scrutinee of
+a `match`), the family of an `ap`, the proof of a `cast` and the parts
+of a primitive, the builder
 takes an `Inferable`, the form read back gives one, and the rule a driver
 gives the part to takes a `Typed<Inferable>`. An unknown stands wherever a
 term does, so its solution is one too. The one way from a term that only
@@ -728,9 +729,15 @@ the shell at the cell, which it looks at and does not take
 `tags.rs`), so each branch refines the value and the access with it, and
 the count reads the `match` as one that looks at a tag in the cell.
 
-A binding by a pattern is a statement of its sequence that takes the
-value apart, the other constructors going to branches of their own, so a
-block of such statements is one frame.
+A `match` and a binding by a pattern are one form of the core, a case
+(`luminus_terms`, `Case`): a statement of a sequence with a motive and
+a branch for each constructor it names. A `match` is the sequence of
+one case; a binding is a case whose rest, the branch of its pattern's
+constructor, is the rest of its sequence, the other constructors going
+to branches of their own, so a block of such statements is one frame. A
+case that waits is one value (`Elimination::Case`), its sequence
+stopped at it, and two are compared by one rule, whichever they were
+written as.
 
 The checker writes the rows of the source as that one level of
 constructors: a tree that splits the first place in reading order where

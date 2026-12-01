@@ -9,7 +9,9 @@
 //! term in its environment that is not evaluated yet. One that is a
 //! sequence is read statement by statement, each name a binding, so that
 //! whoever writes it back writes a sequence and not its result with every
-//! name replaced: O(1) for each statement.
+//! name replaced: O(1) for each statement. A case that waits, a `match`
+//! or a binding with a rest, is read where its sequence stopped, the
+//! case first, each of its arms through `Check::case_branch`.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
@@ -173,12 +175,9 @@ pub struct NeutralShape<'s> {
 #[derive(Clone, Copy, Debug)]
 pub enum EliminationShape {
     Apply(Arguments),
-    /// The `match` whose scrutinee is the neutral, read through
-    /// `branches` and `branch_body`.
-    Match(Closure),
-    /// The sequence that stopped at a statement which takes the neutral
-    /// apart, read from that statement on through `stopped_sequence`.
-    Take(Closure, u32),
+    /// The case that takes the neutral apart, its sequence stopped at
+    /// the cursor, read from there on through `stopped_sequence`.
+    Case(Closure, u32),
     /// The field of that number.
     Project(u32),
     /// The address of the field of that number, of the type the closure
@@ -209,6 +208,9 @@ pub struct SequenceReader {
     closure: ClosureNode,
     sequence: Names,
     cursor: StatementCursor,
+    /// The value the case the reader stands at waits on, where the reader
+    /// is of a case that waits: the first statement read takes it.
+    waits: Option<Value>,
 }
 
 /// A statement of a sequence read, with the bindings made for its names.
@@ -227,22 +229,20 @@ pub enum StatementShape {
         names: Vec<Option<String>>,
         bindings: Vec<Value>,
     },
-    /// A statement that takes apart a value which waits: its names are
-    /// variables, and its other branches are read through
-    /// `Check::other_branch`.
-    Take {
+    /// A case that takes apart a value which waits: the names of its
+    /// rest are variables, and its motive and its branches are read
+    /// through `Check::case_branch`. A case with no rest is the last
+    /// statement.
+    Case {
         value: Value,
-        /// The type of the sequence, as the statement states it.
-        type_: Value,
-        constructor: ConstructorNumber,
-        names: Vec<Option<String>>,
-        bindings: Vec<Value>,
-        /// How many of the last names are hypotheses.
-        hypotheses: usize,
-        /// The other constructors that have a branch, each with how many
-        /// fields its branch binds, in order.
-        others: Vec<(ConstructorNumber, usize)>,
+        rest: Option<RestShape>,
+        /// The constructors that have a branch, each with how many fields
+        /// its branch binds, in order.
+        branches: Vec<(ConstructorNumber, usize)>,
         default: bool,
+        /// Whether it holds the proof a case on a class of a quotient
+        /// owes: an arm under three names.
+        respects: bool,
         arms: Arms,
     },
     /// A statement that binds a join point: its name is a variable,
@@ -265,12 +265,32 @@ pub enum StatementShape {
     Other(Body),
 }
 
-/// The other branches of a statement that takes a value apart.
+/// The rest of a case read: its constructor, and its names, each a
+/// variable, the last of which are hypotheses.
+#[derive(Clone, Debug)]
+pub struct RestShape {
+    pub constructor: ConstructorNumber,
+    pub names: Vec<Option<String>>,
+    pub bindings: Vec<Value>,
+    /// How many of the last names are hypotheses.
+    pub hypotheses: usize,
+}
+
+/// The arms of a case read: its sequence, its cursor, and the
+/// environment it stands in.
 #[derive(Clone, Copy, Debug)]
 pub struct Arms {
     sequence: ClosureNode,
     cursor: StatementCursor,
     inside: Environment,
+}
+
+impl Arms {
+    /// The environment the case stands in, where its arms are read.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.inside
+    }
 }
 
 /// What a binder says beside its type.
@@ -490,8 +510,7 @@ impl<'s> Typing<'s> {
             of: node.of(),
             elimination: node.elimination().map(|elimination| match elimination {
                 Elimination::Apply(arguments) => EliminationShape::Apply(arguments),
-                Elimination::Match(closure) => EliminationShape::Match(closure),
-                Elimination::Take(closure, cursor) => EliminationShape::Take(closure, cursor),
+                Elimination::Case(closure, cursor) => EliminationShape::Case(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
                 Elimination::Address(type_, field) => EliminationShape::Address(type_, field),
                 Elimination::View(type_, values) => EliminationShape::View(type_, values),
@@ -667,38 +686,19 @@ impl<'s> Typing<'s> {
             .collect()
     }
 
-    fn match_of(&self, closure: Closure) -> ClosureNode {
-        self.state().region()[closure]
-    }
-
-    /// The branches of the `match` of an elimination: the number of the
-    /// constructor of each with how many fields it binds, in the order
-    /// of the numbers, and whether there is a default branch.
+    /// The case a reader of a sequence stands at, and its arms.
     ///
     /// # Errors
     ///
-    /// `Malformed` where the closure is of no `match`.
-    pub(crate) fn branches(
-        &self,
-        closure: Closure,
-    ) -> Result<(Vec<(ConstructorNumber, usize)>, bool), Wrong> {
-        Ok(self
-            .state()
-            .match_branches(self.work(), self.match_of(closure))?)
-    }
-
-    /// Whether the `match` of an elimination holds the proof a `match`
-    /// on a class of a quotient owes: an arm under three names.
-    #[must_use]
-    pub(crate) fn holds_respects(&self, closure: Closure) -> bool {
-        let node = self.match_of(closure);
-        matches!(
-            self.state().form(self.work(), node.instance(), node.term()),
-            luminus_terms::Form::Match {
-                respects: Some(_),
-                ..
-            }
-        )
+    /// `Malformed` where the reader stands at no case.
+    pub(crate) fn arms_at(&self, reader: &SequenceReader) -> Result<Arms, Wrong> {
+        self.state()
+            .case_at(self.work(), reader.closure, reader.cursor.word())?;
+        Ok(Arms {
+            sequence: reader.closure,
+            cursor: reader.cursor,
+            inside: reader.sequence.inside(),
+        })
     }
 
     /// The body of a function, once every binder has a value, not
@@ -821,76 +821,55 @@ impl<'s> Typing<'s> {
         Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
     }
 
-    /// Where the `match` of an elimination takes apart a variable of its
-    /// environment that now stands for a value that is no variable: the
-    /// index of that variable. The rule refined the variable where it
-    /// typed the `match`, and its branches may lean on that by
-    /// conversion, so whoever writes the `match` back writes it over a
-    /// variable again (`writer/quote.rs`, `match_over_variable`).
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the closure is of no `match`.
-    pub(crate) fn taken_variable(&mut self, closure: Closure) -> Result<Option<Index>, Wrong> {
-        let node = self.match_of(closure);
-        let Form::Match { scrutinee, .. } =
-            self.state().form(self.work(), node.instance(), node.term())
-        else {
-            return Err(Wrong::malformed());
-        };
-        let Some(index) =
-            self.variable_replaced(node.instance(), scrutinee.term(), node.environment())?
-        else {
-            return Ok(None);
-        };
-        Ok((!self.states_equation_of(node, index)?).then_some(index))
-    }
-
-    /// Whether a branch of a constructor of a `match` states a hypothesis
-    /// that reads the variable at `index` of the `match`'s environment:
-    /// the equation of a scrutinee the rule did not refine, as a name a
-    /// statement bound to a value. The default branch is not read: it
-    /// states that the scrutinee is none of the other constructors
-    /// whatever it is. Such a `match` was not typed with the variable refined,
-    /// so it is written over the value, where the rule asks that equation
-    /// again; over a new variable it would ask none. A walk of the types
-    /// of the hypotheses as written, O(their nodes).
-    fn states_equation_of(&mut self, node: ClosureNode, index: Index) -> Result<bool, Wrong> {
-        let Form::Match { branches, .. } =
-            self.state().form(self.work(), node.instance(), node.term())
-        else {
-            return Err(Wrong::malformed());
-        };
-        // A term, and where it stands in the `match`.
+    /// Whether an arm of a constructor of a case, its branch or its rest,
+    /// states a hypothesis that reads the variable at `index` of the
+    /// environment the case stands in: the equation of a scrutinee the
+    /// rule did not refine, as a name a statement bound to a value. The
+    /// default branch is not read: it states that the scrutinee is none
+    /// of the other constructors whatever it is. Such a case was not typed
+    /// with the variable refined, so it is written over the value, where
+    /// the rule asks that equation again; over a new variable it would ask
+    /// none. A walk of the types of the hypotheses as written, O(their
+    /// nodes).
+    fn states_equation_of(&mut self, arms: &Arms, index: Index) -> Result<bool, Wrong> {
+        let instance = arms.sequence.instance();
+        let case = self
+            .state()
+            .case_at(self.work(), arms.sequence, arms.cursor.word())?;
+        // A term, and where it stands in the case.
         let mut work: Vec<(luminus_terms::Term, Inside)> = Vec::new();
-        for branch in branches.iter().map(|(_, branch)| branch) {
-            let form = self
-                .state()
-                .branch_form(self.work(), node.instance(), branch);
+        for branch in case.branches.iter().map(|(_, branch)| branch) {
+            let form = self.state().branch_form(self.work(), instance, branch);
             let fields = form.fields() as u32;
             for (position, type_) in form.hypotheses.iter().enumerate() {
                 work.push((type_, Inside::ROOT.under(fields + position as u32)));
             }
         }
+        for (type_, under) in SequenceStatement::Case(case).stated() {
+            work.push((type_, Inside::ROOT.under(under)));
+        }
         while let Some((term, inside)) = work.pop() {
             self.state_mut().step()?;
-            if let Form::Variable(read) = self.state().form(self.work(), node.instance(), term) {
+            if let Form::Variable(read) = self.state().form(self.work(), instance, term) {
                 if inside.outside(read) == Some(index) {
                     return Ok(true);
                 }
                 continue;
             }
             self.state()
-                .parts(self.work(), node.instance(), term, &mut |part, binders| {
+                .parts(self.work(), instance, term, &mut |part, binders| {
                     work.push((part, inside.under(binders)));
                 });
         }
         Ok(false)
     }
 
-    /// Where the statement a sequence being read stands at takes apart a
-    /// variable that now stands for a value that is no variable, as
-    /// `taken_variable` for a `match`: the index of the variable.
+    /// Where the case a sequence being read stands at takes apart a
+    /// variable of its environment that now stands for a value that is no
+    /// variable: the index of that variable. The rule refined the
+    /// variable where it typed the case, and its arms may lean on that by
+    /// conversion, so whoever writes the case back writes it over a
+    /// variable again (`quote.rs`, `case_over_variable`).
     ///
     /// # Errors
     ///
@@ -906,15 +885,24 @@ impl<'s> Typing<'s> {
         else {
             return Err(Wrong::malformed());
         };
-        match statements.read(reader.cursor) {
-            Some((SequenceStatement::Take { value, .. }, _)) => {
-                self.variable_replaced(closure.instance(), value.term(), reader.sequence.inside())
-            }
-            _ => Ok(None),
-        }
+        let Some((SequenceStatement::Case(case), _)) = statements.read(reader.cursor) else {
+            return Ok(None);
+        };
+        let Some(index) = self.variable_replaced(
+            closure.instance(),
+            case.scrutinee.term(),
+            reader.sequence.inside(),
+        )?
+        else {
+            return Ok(None);
+        };
+        let arms = self.arms_at(reader)?;
+        Ok((!self.states_equation_of(&arms, index)?).then_some(index))
     }
 
-    /// What the variable at `index` stands for where a reader stands.
+    /// What the variable at `index` stands for where a reader stands, the
+    /// case there takes apart: the value the case waits on, where the
+    /// reader is of a case that waits, else the variable's value.
     ///
     /// # Errors
     ///
@@ -924,7 +912,10 @@ impl<'s> Typing<'s> {
         reader: &SequenceReader,
         index: Index,
     ) -> Result<Value, Wrong> {
-        Ok(self.state().lookup(reader.sequence.inside(), index)?)
+        match reader.waits {
+            Some(waits) => Ok(waits),
+            None => Ok(self.state().lookup(reader.sequence.inside(), index)?),
+        }
     }
 
     /// A reader with the variable at `index` standing for `value`, at the
@@ -966,30 +957,8 @@ impl<'s> Typing<'s> {
             closure: reader.closure.in_environment(outside),
             sequence,
             cursor: reader.cursor,
+            waits: None,
         })
-    }
-
-    /// The type of the sequence the statement a reader stands at states,
-    /// where it takes a value apart.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the statement takes nothing apart.
-    pub(crate) fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value, Wrong> {
-        let closure = reader.closure;
-        let Form::Sequence { statements, .. } =
-            self.state()
-                .form(self.work(), closure.instance(), closure.term())
-        else {
-            return Err(Wrong::malformed());
-        };
-        let Some((SequenceStatement::Take { type_, .. }, _)) = statements.read(reader.cursor)
-        else {
-            return Err(Wrong::malformed());
-        };
-        Ok(self.evaluating(|machine, work| {
-            machine.evaluate(work, closure.instance(), type_, reader.sequence.inside())
-        })?)
     }
 
     /// The index of a term that is a variable, where the environment
@@ -1031,51 +1000,46 @@ impl<'s> Typing<'s> {
         Ok(Some(index))
     }
 
-    /// The `match` of an elimination read with the variable at `index`
-    /// standing for `value`. O(the values of the frames down to it).
+    /// An arm of the case of a reader of a sequence at values for the
+    /// fields it binds, not evaluated, and a new variable for each
+    /// hypothesis it binds after them: its motive, the branch of a
+    /// constructor, its own or the default one, the default branch, or
+    /// the proof of a quotient.
     ///
     /// # Errors
     ///
-    /// `Malformed` where the environment has no such variable.
-    pub(crate) fn match_replacing(
+    /// `Malformed` where the case holds no such branch.
+    pub(crate) fn case_branch(
         &mut self,
-        closure: Closure,
-        index: Index,
-        value: Value,
-    ) -> Result<Closure, Wrong> {
-        let node = self.match_of(closure);
-        let environment = self
-            .state_mut()
-            .replaced(node.environment(), index, value)?;
-        Ok(self
-            .state_mut()
-            .values()
-            .closure(node.in_environment(environment)))
-    }
-
-    /// An arm of the `match` of an elimination at values for the fields
-    /// it binds, not evaluated, and a new variable for each hypothesis it
-    /// binds after them.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the closure is of no `match`, or has no such
-    /// arm.
-    pub(crate) fn branch_body(
-        &mut self,
-        closure: Closure,
+        arms: &Arms,
         arm: Arm,
         values: &[Value],
     ) -> Result<BranchBody, Wrong> {
-        let node = self.match_of(closure);
-        let stated = self
+        let sequence = arms.sequence;
+        let case = self
             .state()
-            .branch(self.work(), node, arm)?
-            .hypotheses
-            .len();
-        let body = self.evaluating(|machine, work| machine.branch_body(work, node, arm, values))?;
-        let hypotheses = self.after(body.environment(), values.len(), stated)?;
-        Ok((Body(body), hypotheses))
+            .case_at(self.work(), sequence, arms.cursor.word())?;
+        let branch = case.branch(arm).ok_or(Wrong::malformed())?;
+        let (environment, hypotheses, body) = self.evaluating(|machine, work| {
+            let form = machine.branch_form(work, sequence.instance(), branch);
+            if form.fields() != values.len() {
+                return Err(Wrong::malformed());
+            }
+            let given = machine.values().reserve(values.len());
+            for (position, value) in values.iter().enumerate() {
+                machine
+                    .values()
+                    .give(given.start() + position as u32, *value);
+            }
+            let hypotheses = form.hypotheses.len();
+            let body = form.body;
+            let environment =
+                machine.under_names(work, sequence.instance(), arms.inside, given.start(), form)?;
+            Ok::<_, Wrong>((environment, hypotheses, body))
+        })?;
+        let hypotheses = self.after(environment, values.len(), hypotheses)?;
+        let body = Body(ClosureNode::new(sequence.instance(), body, environment));
+        Ok((body, hypotheses))
     }
 
     /// The hypotheses of a branch: the values of the frame of its body
@@ -1103,65 +1067,10 @@ impl<'s> Typing<'s> {
             .collect()
     }
 
-    /// Another branch of a statement that takes a value apart, at values
-    /// for the fields it binds, not evaluated, and a new variable for
-    /// each hypothesis it binds after them.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the statement has no such branch.
-    pub(crate) fn other_branch(
-        &mut self,
-        arms: &Arms,
-        arm: Arm,
-        values: &[Value],
-    ) -> Result<BranchBody, Wrong> {
-        let sequence = arms.sequence;
-        let Form::Sequence { statements, .. } =
-            self.state()
-                .form(self.work(), sequence.instance(), sequence.term())
-        else {
-            return Err(Wrong::malformed());
-        };
-        let Some((
-            SequenceStatement::Take {
-                others, default, ..
-            },
-            _,
-        )) = statements.read(arms.cursor)
-        else {
-            return Err(Wrong::malformed());
-        };
-        let branch = match arm {
-            Arm::Constructor(number) => others.get(number),
-            Arm::Default => default,
-            Arm::Motive | Arm::Respects => None,
-        };
-        let branch = branch.ok_or(Wrong::malformed())?;
-        let (environment, hypotheses, body) = self.evaluating(|machine, work| {
-            let form = machine.branch_form(work, sequence.instance(), branch);
-            if form.fields() != values.len() {
-                return Err(Wrong::malformed());
-            }
-            let given = machine.values().reserve(values.len());
-            for (position, value) in values.iter().enumerate() {
-                machine
-                    .values()
-                    .give(given.start() + position as u32, *value);
-            }
-            let hypotheses = form.hypotheses.len();
-            let body = form.body;
-            let environment =
-                machine.under_names(work, sequence.instance(), arms.inside, given.start(), form)?;
-            Ok::<_, Wrong>((environment, hypotheses, body))
-        })?;
-        let hypotheses = self.after(environment, values.len(), hypotheses)?;
-        let body = Body(ClosureNode::new(sequence.instance(), body, environment));
-        Ok((body, hypotheses))
-    }
-
     /// A sequence that stopped at a statement, to read from that
-    /// statement on: the names bound before it stand for their values.
+    /// statement on: the names bound before it stand for their values,
+    /// and the case it stopped at for `waits`, the value it waits on,
+    /// where it is one.
     ///
     /// # Errors
     ///
@@ -1170,6 +1079,7 @@ impl<'s> Typing<'s> {
         &mut self,
         closure: Closure,
         cursor: u32,
+        waits: Option<Value>,
     ) -> Result<SequenceReader, Wrong> {
         let stopped = self.state().region()[closure];
         let Form::Sequence { statements, .. } =
@@ -1192,6 +1102,7 @@ impl<'s> Typing<'s> {
             closure: stopped.in_environment(outside),
             sequence,
             cursor: at,
+            waits,
         })
     }
 
@@ -1206,12 +1117,17 @@ impl<'s> Typing<'s> {
             .state()
             .form(self.work(), closure.instance(), closure.term())
         {
-            Form::Sequence { statements, .. } => {
+            // A `match` is read as its value.
+            Form::Sequence {
+                statements,
+                result: Some(_),
+            } => {
                 let (slots, cursor) = (statements.slots() as usize, statements.start());
                 Ok(BodyShape::Sequence(SequenceReader {
                     closure,
                     sequence: self.names(closure.environment(), slots),
                     cursor,
+                    waits: None,
                 }))
             }
             _ => Ok(BodyShape::Value(self.evaluating(|machine, work| {
@@ -1251,6 +1167,7 @@ impl<'s> Typing<'s> {
         };
         let at = reader.cursor;
         reader.cursor = next;
+        let waits = reader.waits.take();
         let inside = reader.sequence.inside();
         let text = |check: &Self, name: Option<luminus_terms::Name>| {
             name.map(|name| check.state().text(check.work(), closure, name).to_owned())
@@ -1379,45 +1296,40 @@ impl<'s> Typing<'s> {
                     bindings,
                 }))
             }
-            SequenceStatement::Take {
-                value,
-                type_,
-                constructor,
-                names,
-                hypotheses,
-                others,
-                default,
-            } => {
-                let names: Vec<Option<String>> = (0..names.len())
-                    .map(|at| text(self, names.get(at)))
-                    .collect();
-                let hypotheses: Vec<luminus_terms::Term> = hypotheses.iter().collect();
-                let others: Vec<(ConstructorNumber, luminus_terms::Branch)> =
-                    others.iter().collect();
+            SequenceStatement::Case(case) => {
                 let arms = Arms {
                     sequence: closure,
                     cursor: at,
                     inside,
                 };
-                let value = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), value.term(), inside)
-                })?;
+                // What the case holds, with nothing borrowed.
+                let rest = case.rest.map(|rest| {
+                    let names: Vec<Option<luminus_terms::Name>> =
+                        (0..rest.names.len()).map(|at| rest.names.get(at)).collect();
+                    let hypotheses: Vec<luminus_terms::Term> = rest.hypotheses.iter().collect();
+                    (rest.constructor, names, hypotheses)
+                });
+                let own: Vec<(ConstructorNumber, luminus_terms::Branch)> =
+                    case.branches.iter().collect();
+                let (default, respects) = (case.default, case.respects.is_some());
+                let scrutinee = case.scrutinee.term();
+                let value = match waits {
+                    Some(value) => value,
+                    None => self.evaluating(|machine, work| {
+                        machine.evaluate(work, closure.instance(), scrutinee, inside)
+                    })?,
+                };
                 let value = self.force(value)?;
                 if let Some((number, given)) =
                     self.evaluating(|machine, work| machine.taken(work, value))?
                 {
-                    if number != constructor {
-                        let (arm, branch) = crate::evaluate::other_arm(
-                            |number| {
-                                others
-                                    .binary_search_by_key(&number, |other| other.0)
-                                    .ok()
-                                    .map(|found| others[found].1)
-                            },
-                            default,
-                            number,
-                        )
-                        .ok_or(Wrong::malformed())?;
+                    let Some((_, names, hypotheses)) =
+                        rest.filter(|(constructor, ..)| *constructor == number)
+                    else {
+                        let (arm, branch) = match own.binary_search_by_key(&number, |own| own.0) {
+                            Ok(found) => (Arm::Constructor(number), own[found].1),
+                            Err(_) => (Arm::Default, default.ok_or(Wrong::malformed())?),
+                        };
                         let branch_fields = self
                             .state()
                             .branch_form(self.work(), closure.instance(), branch)
@@ -1430,9 +1342,9 @@ impl<'s> Typing<'s> {
                             .collect::<Option<_>>()
                             .ok_or(Wrong::malformed())?;
                         return Ok(Some(StatementShape::Other(
-                            self.other_branch(&arms, arm, &values)?.0,
+                            self.case_branch(&arms, arm, &values)?.0,
                         )));
-                    }
+                    };
                     let parameters = (given.count() as usize)
                         .checked_sub(names.len() - hypotheses.len())
                         .ok_or(Wrong::malformed())?;
@@ -1443,44 +1355,57 @@ impl<'s> Typing<'s> {
                     self.stated_hypotheses(closure.instance(), &hypotheses, &mut reader.sequence)?;
                     return Ok(Some(StatementShape::Fields));
                 }
-                // The fields of the constructor at the type of the value,
-                // where that type is found.
-                let mut telescope = match self.matched_type(value)? {
-                    Some(type_) => match self.weak_head(type_)? {
-                        Value::Rigid(former) => {
-                            let former = self.state().region()[former];
-                            match self.state().constructor_mention(
-                                self.work(),
-                                former.mention(),
-                                constructor,
-                            ) {
-                                Some(mention) => self.fields_of(former, mention)?.0,
-                                None => None,
+                let rest = match rest {
+                    Some((constructor, names, hypotheses)) => {
+                        let names: Vec<Option<String>> =
+                            names.into_iter().map(|name| text(self, name)).collect();
+                        // The fields of the constructor at the type of the
+                        // value, where that type is found.
+                        let mut telescope = match self.matched_type(value)? {
+                            Some(type_) => match self.weak_head(type_)? {
+                                Value::Rigid(former) => {
+                                    let former = self.state().region()[former];
+                                    match self.state().constructor_mention(
+                                        self.work(),
+                                        former.mention(),
+                                        constructor,
+                                    ) {
+                                        Some(mention) => self.fields_of(former, mention)?.0,
+                                        None => None,
+                                    }
+                                }
+                                _ => None,
+                            },
+                            None => None,
+                        };
+                        let mut bindings = Vec::with_capacity(names.len());
+                        for _ in 0..names.len() - hypotheses.len() {
+                            let type_ = match &telescope {
+                                Some(telescope) => self.parameter(telescope)?,
+                                None => Value::sort(None),
+                            };
+                            let variable = self.state_mut().values().local(type_);
+                            self.give_value(&mut reader.sequence, variable)?;
+                            if let Some(telescope) = &mut telescope {
+                                self.give(telescope, variable)?;
                             }
+                            bindings.push(variable);
                         }
-                        _ => None,
-                    },
+                        bindings.extend(self.stated_hypotheses(
+                            closure.instance(),
+                            &hypotheses,
+                            &mut reader.sequence,
+                        )?);
+                        Some(RestShape {
+                            constructor,
+                            names,
+                            bindings,
+                            hypotheses: hypotheses.len(),
+                        })
+                    }
                     None => None,
                 };
-                let mut bindings = Vec::with_capacity(names.len());
-                for _ in 0..names.len() - hypotheses.len() {
-                    let type_ = match &telescope {
-                        Some(telescope) => self.parameter(telescope)?,
-                        None => Value::sort(None),
-                    };
-                    let variable = self.state_mut().values().local(type_);
-                    self.give_value(&mut reader.sequence, variable)?;
-                    if let Some(telescope) = &mut telescope {
-                        self.give(telescope, variable)?;
-                    }
-                    bindings.push(variable);
-                }
-                bindings.extend(self.stated_hypotheses(
-                    closure.instance(),
-                    &hypotheses,
-                    &mut reader.sequence,
-                )?);
-                let others: Vec<(ConstructorNumber, usize)> = others
+                let branches: Vec<(ConstructorNumber, usize)> = own
                     .iter()
                     .map(|&(number, branch)| {
                         let form =
@@ -1489,18 +1414,12 @@ impl<'s> Typing<'s> {
                         (number, form.fields())
                     })
                     .collect();
-                let type_ = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), type_, inside)
-                })?;
-                Ok(Some(StatementShape::Take {
+                Ok(Some(StatementShape::Case {
                     value,
-                    type_,
-                    constructor,
-                    names,
-                    bindings,
-                    hypotheses: hypotheses.len(),
-                    others,
+                    rest,
+                    branches,
                     default: default.is_some(),
+                    respects,
                     arms,
                 }))
             }
@@ -1546,7 +1465,7 @@ impl<'s> Typing<'s> {
         }
         Ok(Body(ClosureNode::new(
             closure.instance(),
-            result,
+            result.ok_or(Wrong::malformed())?,
             reader.sequence.inside(),
         )))
     }

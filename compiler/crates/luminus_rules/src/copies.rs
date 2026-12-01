@@ -26,10 +26,9 @@
 //!   is erased there, and its prototype with its `Type` arguments and
 //!   keys known is read (`crossing.rs`), for the run to judge whether it
 //!   is a C function and what of it does not cross;
-//! - a `match` of several arms on a binder the copy erases cannot run;
-//! - a `match` and a statement that takes apart a value the copy knows
-//!   take only its constructor's branch: a `match` on a key is decided in
-//!   each copy;
+//! - a case of several arms on a binder the copy erases cannot run;
+//! - a case on a value the copy knows takes only its constructor's arm:
+//!   a `match` on a key is decided in each copy;
 //! - a call of a definition with instance binders, whose instance
 //!   arguments are value forms there, is a copy demanded in turn.
 //!
@@ -155,11 +154,11 @@ enum Statement {
         value: Term,
         names: u32,
     },
-    Take {
-        value: Term,
-        constructor: luminus_terms::ConstructorNumber,
-        names: u32,
-        hypotheses: u32,
+    /// A case, with its rest's constructor, how many names that binds,
+    /// and how many of them are hypotheses.
+    Case {
+        scrutinee: Term,
+        rest: Option<(luminus_terms::ConstructorNumber, u32, u32)>,
     },
 
     Join {
@@ -169,18 +168,18 @@ enum Statement {
     },
 }
 
-/// The other arms of each statement that takes a value apart, in order.
+/// The branches of each case, in order.
 type OtherArms = Vec<(
     Vec<(luminus_terms::ConstructorNumber, luminus_terms::Branch)>,
     Option<luminus_terms::Branch>,
 )>;
 
-/// A sequence, read off its term.
+/// A sequence, read off its term: a `match` has no result.
 struct Sequence<'a> {
     statements: &'a [Statement],
     others: &'a OtherArms,
     slots: u32,
-    result: Term,
+    result: Option<Term>,
 }
 
 impl<'s> Check<'s> {
@@ -493,24 +492,6 @@ impl<'s> Check<'s> {
                     crossed,
                 );
             }
-            Form::Match {
-                scrutinee,
-                branches,
-                default,
-                ..
-            } => {
-                let arms: Vec<(luminus_terms::ConstructorNumber, luminus_terms::Branch)> =
-                    branches.iter().collect();
-                return self.copy_match(
-                    instance,
-                    environment,
-                    scrutinee.term(),
-                    &arms,
-                    default,
-                    erased,
-                    parts,
-                );
-            }
             Form::Sequence { statements, result } => {
                 let mut others_of = Vec::new();
                 let read: Vec<Statement> = statements
@@ -532,21 +513,17 @@ impl<'s> Check<'s> {
                             value: value.term(),
                             names: names.len() as u32,
                         },
-                        SequenceStatement::Take {
-                            value,
-                            constructor,
-                            names,
-                            hypotheses,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            others_of.push((others.iter().collect(), default));
-                            Statement::Take {
-                                value: value.term(),
-                                constructor,
-                                names: names.len() as u32,
-                                hypotheses: hypotheses.len() as u32,
+                        SequenceStatement::Case(case) => {
+                            others_of.push((case.branches.iter().collect(), case.default));
+                            Statement::Case {
+                                scrutinee: case.scrutinee.term(),
+                                rest: case.rest.map(|rest| {
+                                    (
+                                        rest.constructor,
+                                        rest.names.len() as u32,
+                                        rest.hypotheses.len() as u32,
+                                    )
+                                }),
                             }
                         }
                         SequenceStatement::Join {
@@ -568,7 +545,13 @@ impl<'s> Check<'s> {
                     slots,
                     result,
                 };
-                return self.copy_sequence(layout, instance, environment, &sequence, parts);
+                return self.copy_sequence(
+                    layout,
+                    (instance, environment),
+                    &sequence,
+                    erased,
+                    parts,
+                );
             }
         }
         Ok(None)
@@ -776,86 +759,6 @@ impl<'s> Check<'s> {
         Ok(None)
     }
 
-    /// A `match` that runs: a binder the copy erases is looked at by no
-    /// `match` of several arms; a scrutinee the copy knows takes its
-    /// arm alone, and any other walks every arm.
-    #[allow(clippy::too_many_arguments)]
-    fn copy_match(
-        &mut self,
-        instance: Instance,
-        environment: Environment,
-        scrutinee: Term,
-        arms: &[(luminus_terms::ConstructorNumber, luminus_terms::Branch)],
-        default: Option<luminus_terms::Branch>,
-        erased: &[crate::value::Local],
-        parts: &mut Vec<Part2>,
-    ) -> Result<Option<CopyFails>, Refusal> {
-        parts.push(Part2 {
-            term: scrutinee,
-            environment,
-        });
-        let value = self
-            .evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, environment))?;
-        let value = self.weak_head(value)?;
-        if let Value::Local(local) = value
-            && erased.contains(&local)
-            && arms.len() + usize::from(default.is_some()) > 1
-        {
-            return Ok(Some(CopyFails::Erases));
-        }
-        if let Some((number, arguments)) =
-            self.evaluating(|machine, work| machine.taken(work, value))?
-        {
-            let arm = arms
-                .iter()
-                .find(|(arm, _)| *arm == number)
-                .map(|(_, branch)| *branch)
-                .or(default);
-            if let Some(branch) = arm {
-                let (inside, body) = self.evaluating(|machine, work| {
-                    let form = machine.branch_form(work, instance, branch);
-                    let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                    let parameters = arguments
-                        .count()
-                        .checked_sub(fields)
-                        .ok_or(Wrong::malformed())?;
-                    let body = form.body;
-                    Ok::<_, Wrong>((
-                        machine.under_names(
-                            work,
-                            instance,
-                            environment,
-                            arguments.start() + parameters,
-                            form,
-                        )?,
-                        body,
-                    ))
-                })?;
-                parts.push(Part2 {
-                    term: body,
-                    environment: inside,
-                });
-            }
-            return Ok(None);
-        }
-        let scrutinee_type = self.matched_type(value)?;
-        for (number, branch) in arms
-            .iter()
-            .copied()
-            .map(|(n, b)| (Some(n), b))
-            .chain(default.map(|b| (None, b)))
-        {
-            let inside =
-                self.under_new_fields(instance, environment, branch, scrutinee_type, number)?;
-            let body = self.state().branch_form(self.work(), instance, branch).body;
-            parts.push(Part2 {
-                term: body,
-                environment: inside,
-            });
-        }
-        Ok(None)
-    }
-
     /// The environment of a branch whose fields are not known: a new
     /// variable for each name, of its field's type where the type of
     /// the scrutinee gives it.
@@ -901,15 +804,18 @@ impl<'s> Check<'s> {
     }
 
     /// A sequence that runs, statement by statement: each name it binds
-    /// in the program has a layout, a constant computes, a value the copy
-    /// knows taken apart goes on with its constructor alone, and every
-    /// value bound is walked where it runs.
+    /// in the program has a layout, a constant computes, and every value
+    /// bound is walked where it runs. A case is looked at by no binder the
+    /// copy erases where it has several arms, its rest among them; a
+    /// value the copy knows taken apart goes on with its constructor's
+    /// arm alone, the rest of the sequence or a branch; and any other
+    /// walks every arm.
     fn copy_sequence(
         &mut self,
         layout: Option<RigidNode>,
-        instance: Instance,
-        environment: Environment,
+        (instance, environment): (Instance, Environment),
         sequence: &Sequence<'_>,
+        erased: &[crate::value::Local],
         parts: &mut Vec<Part2>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let frame = self
@@ -968,21 +874,28 @@ impl<'s> Check<'s> {
                     }
                     given += names;
                 }
-                Statement::Take {
-                    value,
-                    constructor,
-                    names,
-                    hypotheses,
-                } => {
+                Statement::Case { scrutinee, rest } => {
                     let (arms, default) = others.next().ok_or(Wrong::malformed())?;
-                    parts.push(here(value));
+                    parts.push(here(scrutinee));
                     let taken = self.evaluating(|machine, work| {
-                        machine.evaluate(work, instance, value, inside)
+                        machine.evaluate(work, instance, scrutinee, inside)
                     })?;
                     let taken = self.weak_head(taken)?;
+                    let count =
+                        arms.len() + usize::from(default.is_some()) + usize::from(rest.is_some());
+                    if let Value::Local(local) = taken
+                        && erased.contains(&local)
+                        && count > 1
+                    {
+                        return Ok(Some(CopyFails::Erases));
+                    }
+                    let (constructor, names, hypotheses) = match rest {
+                        Some(rest) => (Some(rest.0), rest.1, rest.2),
+                        None => (None, 0, 0),
+                    };
                     let fields = names - hypotheses;
                     match self.evaluating(|machine, work| machine.taken(work, taken))? {
-                        Some((number, arguments)) if number == constructor => {
+                        Some((number, arguments)) if Some(number) == constructor => {
                             let parameters = arguments
                                 .count()
                                 .checked_sub(fields)
@@ -1003,14 +916,20 @@ impl<'s> Check<'s> {
                             }
                             given += names;
                         }
-                        // Of another constructor, the sequence is its arm.
+                        // Of another constructor, the sequence is its arm;
+                        // a `match` with none for it goes nowhere.
                         Some((number, arguments)) => {
-                            let arm = arms
+                            let Some(arm) = arms
                                 .iter()
                                 .find(|(arm, _)| *arm == number)
                                 .map(|(_, branch)| *branch)
                                 .or(*default)
-                                .ok_or(Wrong::malformed())?;
+                            else {
+                                return match constructor {
+                                    Some(_) => Err(Wrong::malformed().into()),
+                                    None => Ok(None),
+                                };
+                            };
                             let (environment, body) = self.evaluating(|machine, work| {
                                 let form = machine.branch_form(work, instance, arm);
                                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
@@ -1065,6 +984,9 @@ impl<'s> Check<'s> {
                                     environment,
                                 });
                             }
+                            if constructor.is_none() {
+                                return Ok(None);
+                            }
                             for slot in 0..names {
                                 let local = self.state_mut().values().local(Value::sort(None));
                                 self.state_mut().values().give(start + given + slot, local);
@@ -1113,7 +1035,7 @@ impl<'s> Check<'s> {
             }
         }
         parts.push(Part2 {
-            term: sequence.result,
+            term: sequence.result.ok_or(Wrong::malformed())?,
             environment: Environment::of(environment, frame, sequence.slots),
         });
         Ok(None)

@@ -372,16 +372,6 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             child(2, 0, false);
             1 + hypotheses
         }
-        Tag::Match => {
-            let count = extra[4] as usize;
-            for part in 0..4 {
-                child(part, part, false);
-            }
-            for branch in 0..count {
-                child(6 + 2 * branch, 4 + branch, false);
-            }
-            4 + count
-        }
         Tag::Sequence => {
             // A word of the statements at `at` has the offset
             // `at - 3`: the result has the first.
@@ -403,16 +393,16 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
                         child(at + 4, at + 1, false);
                         at += 5 + names;
                     }
-                    StatementKind::Take => {
-                        child(at + 1, at - 2, false);
-                        child(at + 3, at, false);
-                        child(at + 5, at + 2, false);
-                        let hypotheses = extra[at + 4] as usize;
-                        let others = 2 * extra[at + 6] as usize;
-                        for pair in (0..others).step_by(2) {
-                            child(at + 8 + pair, at + 5 + pair, false);
+                    StatementKind::Case => {
+                        for part in 1..5 {
+                            child(at + part, at + part - 3, false);
                         }
-                        let types = at + 7 + others + names;
+                        let hypotheses = extra[at + 6] as usize;
+                        let others = 2 * extra[at + 7] as usize;
+                        for pair in (0..others).step_by(2) {
+                            child(at + 9 + pair, at + 6 + pair, false);
+                        }
+                        let types = at + 8 + others + names;
                         for hypothesis in 0..hypotheses {
                             child(types + hypothesis, types + hypothesis - 3, false);
                         }
@@ -480,7 +470,6 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
             2 + 3 * crate::store::head_count(extra[0]) as usize
         }
         Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
-        Tag::Match => 5 + 2 * extra[4] as usize,
         Tag::Sequence => 4 + extra[3] as usize,
         Tag::Tuple => 1 + extra[0] as usize,
         Tag::Projection => 2,

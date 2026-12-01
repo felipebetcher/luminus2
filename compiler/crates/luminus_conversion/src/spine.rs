@@ -209,7 +209,7 @@ impl<'s> Converting<'s> {
         let steps: [Step<'s>; 7] = [
             |check, spine| check.cast_step(spine),
             |check, spine| check.held_call(spine, false),
-            |check, spine| check.match_step(spine),
+            |check, spine| check.case_step(spine),
             |check, spine| check.equation_step(spine),
             |check, spine| check.checked_call(spine),
             |check, spine| check.operands_step(spine),

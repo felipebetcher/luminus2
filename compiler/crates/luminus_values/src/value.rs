@@ -22,7 +22,7 @@
 //! | tuple | tuple | its fields |
 //! | local | | a variable of the check; its type, and its value where it is bound, are in the table of locals |
 //! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
-//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened: one step, or its weak head once that is a value |
+//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a case of a sequence stopped there, a `match` among them, or a projection), and a cell for the value once the head is opened: one step, or its weak head once that is a value |
 //! | suspended | suspension | a closure and a cell for its value |
 //! | literal | literal | a closed `Natural`, a closed number more than a value, an integer of a fixed type, or the values of a list |
 //!
@@ -1045,12 +1045,11 @@ impl FieldAt {
 #[derive(Clone, Copy, Debug)]
 pub enum Elimination {
     Apply(Arguments),
-    /// The `match` whose scrutinee is the neutral.
-    Match(Closure),
-    /// The sequence that stopped at a statement which takes the neutral
-    /// apart: the sequence in the environment of the names bound before
-    /// that statement, and the cursor of the statement.
-    Take(Closure, u32),
+    /// The case that takes the neutral apart: its sequence, stopped at
+    /// the case, in the environment of the names bound before it, and the
+    /// cursor of the case. A `match` is a sequence of one case, at the
+    /// first cursor.
+    Case(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),
     /// The address of a field of the record of a constructor in the cell
@@ -1266,9 +1265,9 @@ pub enum Cell {
     Solved(Flexible),
 }
 
-/// A term whose reads are kept: its block, the term, and whether the
-/// scrutinee of a `match` is passed over.
-pub type ReadsOf = (u32, Term, bool);
+/// A term whose reads are kept: its block, the term, and the cursor of
+/// the case of a sequence the reads are from, or none for the whole term.
+pub type ReadsOf = (u32, Term, Option<u32>);
 
 /// Where an opening began, among the reads that may rest on a
 /// refinement (`Region::since`). Only the region makes one, and a cell

@@ -431,20 +431,16 @@ impl<'s> Counting<'s> {
         }
     }
 
-    /// The subject of the lowest `match`, or statement that takes a
-    /// value apart, on the spine of a neutral, and whether there is one;
-    /// the neutral itself where there is none. The lowest node of a spine
-    /// holds its head and the first elimination, so a `match` there is on
-    /// the head alone. O(the spine).
+    /// The subject of the lowest case on the spine of a neutral, and
+    /// whether there is one; the neutral itself where there is none. The
+    /// lowest node of a spine holds its head and the first elimination,
+    /// so a case there is on the head alone. O(the spine).
     fn lowest_branch(&self, neutral: crate::value::Neutral) -> (Subject, bool) {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if matches!(
-                node.elimination(),
-                Some(Elimination::Match(_) | Elimination::Take(..))
-            ) {
+            if matches!(node.elimination(), Some(Elimination::Case(..))) {
                 lowest = match node.of() {
                     Some(of) => (Subject::Node(of), true),
                     None => (Subject::Head(node.head()), true),

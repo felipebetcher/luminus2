@@ -143,11 +143,10 @@ enum KeyPart {
     Applied(u32, Vec<u32>),
     /// A field of what a key is.
     Field(u32, u32),
-    /// A `match` that waits on what a key is, with branches for those
-    /// constructors, of those many fields, and a default or not.
-    Matched(u32, Vec<(luminus_terms::ConstructorNumber, usize)>, bool),
-    /// A sequence stopped at a statement that takes apart what a key is.
-    Taken(u32),
+    /// A case that waits on what a key is, naming those constructors,
+    /// of those many fields, its rest's among them, and with a default or
+    /// not.
+    Cased(u32, Vec<(luminus_terms::ConstructorNumber, usize)>, bool),
     /// An address of a field, or a view, of what a key is.
     Pointed(u32),
     /// A linear form: each atom by its key and the part of it read (the
@@ -309,7 +308,7 @@ impl<'s> Converting<'s> {
 
     /// The key of a value that waits, from its head outward, as
     /// conversion compares two (`convert.rs`, `spines_begin`): each level
-    /// of the spine as it stands, but what a `match` waits on, which is
+    /// of the spine as it stands, but what a case waits on, which is
     /// compared as a value.
     fn spine_key(&mut self, keys: &mut AtomKeys, neutral: Neutral) -> Result<Option<u32>, Wrong> {
         if let Some(&known) = keys.spines.get(&neutral) {
@@ -317,22 +316,14 @@ impl<'s> Converting<'s> {
         }
         let node = self.state().region()[neutral];
         let key = match node.elimination() {
-            Some(Elimination::Match(closure)) => {
+            Some(Elimination::Case(closure, cursor)) => {
                 let Some(waited) = node.eliminated() else {
                     return Err(Wrong::malformed());
                 };
                 let closure = self.state().region()[closure];
-                let (branches, default) =
-                    self.evaluating(|machine, work| machine.match_branches(work, closure))?;
+                let (arms, default) = self.state().case_arms(self.work(), closure, cursor)?;
                 self.waited_key(keys, waited)?
-                    .map(|waited| keys.number(KeyPart::Matched(waited, branches, default)))
-            }
-            Some(Elimination::Take(..)) => {
-                let Some(waited) = node.eliminated() else {
-                    return Err(Wrong::malformed());
-                };
-                self.waited_key(keys, waited)?
-                    .map(|waited| keys.number(KeyPart::Taken(waited)))
+                    .map(|waited| keys.number(KeyPart::Cased(waited, arms, default)))
             }
             elimination => {
                 let below = match (node.of(), node.head()) {

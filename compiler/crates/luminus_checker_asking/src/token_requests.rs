@@ -94,16 +94,16 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         }
         _ => (forced, None, Some(neutral)),
     };
-    // A projection is a step of the key; a call, a `match` or a statement
-    // that waits on what is below it is no part of it, and is compared by
-    // conversion of `function`. A `match` or a statement waits on its
-    // scrutinee: where that is open, the request waits for it.
+    // A projection is a step of the key; a call or a case that waits on
+    // what is below it is no part of it, and is compared by conversion of
+    // `function`. A case waits on its scrutinee: where that is open, the
+    // request waits for it.
     let mut fields = Vec::new();
     while let Some(at) = below {
         let step = check.neutral(at);
         match step.elimination {
             Some(EliminationShape::Project(field)) => fields.push(field),
-            Some(EliminationShape::Match(_) | EliminationShape::Take(..)) => {
+            Some(EliminationShape::Case(..)) => {
                 if let Some(called) = definition_called(check, type_)? {
                     return Ok(Some(called));
                 }

@@ -445,11 +445,7 @@ impl<'s> Converting<'s> {
                     Some(Elimination::Apply(arguments)) => {
                         check.mentions_arguments(walk, arguments, 0, arguments.count(), false)?
                     }
-                    Some(
-                        Elimination::Match(closure)
-                        | Elimination::Take(closure, _)
-                        | Elimination::Address(closure, _),
-                    ) => {
+                    Some(Elimination::Case(closure, _) | Elimination::Address(closure, _)) => {
                         let node = check.state().region()[closure];
                         check.mentions_term(walk, node)?
                     }

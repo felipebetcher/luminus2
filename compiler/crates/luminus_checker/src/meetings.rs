@@ -2101,8 +2101,8 @@ fn read_back(
         over: None,
     };
     // The value, not the unknown: written in a branch where the variable
-    // is that constructor, it is written for it (`luminus_rules`,
-    // `match_over_variable`).
+    // is that constructor, it is written for it (`luminus_typing`,
+    // `quote.rs`, `case_over_variable`).
     match check
         .solve_proof(unknown, &[], &[], &cases)?
         .refused_as_none()?

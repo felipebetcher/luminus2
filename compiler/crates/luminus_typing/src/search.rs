@@ -9,7 +9,6 @@
 
 use crate::brackets::Driver;
 use crate::layer::Typing;
-use crate::value::Closure;
 use crate::value::{Environment, Refinement, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::unify::Equation;
@@ -220,13 +219,12 @@ impl<'s> Typing<'s> {
         &mut self,
         value: Value,
         number: ConstructorNumber,
-        closure: Closure,
+        environment: Environment,
     ) -> Result<Option<usize>, Wrong> {
         let Some(of) = self.matched_type(value)? else {
             return Ok(None);
         };
         let variable = self.new_variable(of);
-        let environment = self.state().region()[closure].environment();
         match self.probe(of, variable, number, environment) {
             Ok(Some(probe)) => {
                 let bound = probe.hypotheses.len();

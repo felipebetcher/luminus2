@@ -16,8 +16,7 @@
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
-//! | `match` | free range | start | scrutinee, motive, default branch or zero, the branch of the proof a quotient asks or zero, count, then the number of a constructor and its branch for each |
-//! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
+//! | sequence | free range | start | names bound, result or zero, count, words of the statements, then each statement |
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
 //! | projection | free range | start | value, field |
@@ -32,20 +31,22 @@
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
 //! name, its mark with whether it is `constant`, its value. One that opens a value is the count of its
-//! names above the two bits, the value, then the names. One that takes a
-//! value apart by a constructor is the count of its names above the two
-//! bits, the value, the number of the constructor, the default branch or
-//! zero, the count of its hypotheses, the type of the sequence, the count
-//! of the other branches,
-//! those branches as in a `match`, the names, then the type of each
-//! hypothesis. One that binds a join point is the count of the positions
-//! its order lists above the two bits, its type, its name, one if it is
-//! `unbounded` and zero otherwise, its function, then those
-//! positions. The last names of a branch, and of such a statement, are
-//! its hypotheses, and the type of each stands under the names before
-//! it. So a sequence of n statements is one node and O(n)
-//! words beside the other branches, and its statements are read in order,
-//! each in O(1).
+//! names above the two bits, the value, then the names. A case is the
+//! count of the names of its rest above the two bits, the value it takes
+//! apart, its motive, its default branch or zero, the branch of the proof
+//! a quotient asks or zero, one more than the number of the constructor
+//! of its rest or zero for none, the count of the hypotheses of its rest,
+//! the count of its branches, the number of a constructor and its branch
+//! for each, in the order of the numbers, then the names of its rest and
+//! the type of each of its hypotheses. One that binds a join point is the
+//! count of the positions its order lists above the two bits, its type,
+//! its name, one if it is `unbounded` and zero otherwise, its function,
+//! then those positions. The last names of a branch, and of the rest of
+//! a case, are its hypotheses, and the type of each stands under the
+//! names before it. So a sequence of n statements is one node and O(n)
+//! words beside the branches, and its statements are read in order, each
+//! in O(1). A `match` is a sequence of one case with no rest, and no
+//! result: zero stands for it.
 //!
 //! The free range of a term is one more than its highest free variable,
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
@@ -72,9 +73,8 @@ use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Binders, Branch, BranchForm, BranchNames, Branches, Class, ConstructorNumber, Declaration,
-    Default, Form, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms,
-    Unknown,
+    Binders, Branch, BranchForm, BranchNames, Class, ConstructorNumber, Declaration, Default, Form,
+    Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::inferable::Inferable;
 use crate::{Import, Read};
@@ -100,23 +100,22 @@ pub enum Tag {
     FunctionType = 5,
     Function = 6,
     Branch = 7,
-    Match = 8,
-    Sequence = 9,
-    TupleType = 10,
-    Tuple = 11,
-    Projection = 12,
-    Cast = 13,
-    Ap = 14,
-    Number = 15,
-    List = 16,
-    Offset = 17,
-    Decided = 18,
-    Primitive = 19,
+    Sequence = 8,
+    TupleType = 9,
+    Tuple = 10,
+    Projection = 11,
+    Cast = 12,
+    Ap = 13,
+    Number = 14,
+    List = 15,
+    Offset = 16,
+    Decided = 17,
+    Primitive = 18,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -125,7 +124,6 @@ impl Tag {
         Self::FunctionType,
         Self::Function,
         Self::Branch,
-        Self::Match,
         Self::Sequence,
         Self::TupleType,
         Self::Tuple,
@@ -142,7 +140,7 @@ impl Tag {
 
 /// The first word of a statement of a sequence and of a node that
 /// binds names: a count above three bits that say what it is, the kind
-/// of a statement (`BIND`, `OPEN`, `TAKE`, `JOIN`) or of a function type. These are
+/// of a statement (`BIND`, `OPEN`, `CASE`, `JOIN`) or of a function type. These are
 /// the one encoder and the one decoder of that word.
 pub(crate) fn head_word(count: u32, kind: u32) -> u32 {
     debug_assert!(kind < 8, "three bits say what the node is");
@@ -160,7 +158,7 @@ pub(crate) fn head_kind(word: u32) -> u32 {
 /// The low two bits of the first word of a statement of a sequence.
 pub(crate) const BIND: u32 = 0;
 pub(crate) const OPEN: u32 = 1;
-pub(crate) const TAKE: u32 = 2;
+pub(crate) const CASE: u32 = 2;
 pub(crate) const JOIN: u32 = 3;
 
 /// The fourth word of a join point: how it ends. A label's head counts
@@ -184,7 +182,7 @@ pub(crate) fn join_names(words: &[u32], at: usize) -> u32 {
 pub(crate) enum StatementKind {
     Bind,
     Open,
-    Take,
+    Case,
     Join,
 }
 
@@ -192,7 +190,7 @@ pub(crate) fn statement_kind(word: u32) -> StatementKind {
     match head_kind(word) {
         BIND => StatementKind::Bind,
         OPEN => StatementKind::Open,
-        TAKE => StatementKind::Take,
+        CASE => StatementKind::Case,
         _ => StatementKind::Join,
     }
 }
@@ -537,22 +535,6 @@ impl Store {
                     }
                 }
             }
-            Tag::Match => {
-                let count = self.extra[start + 4] as usize;
-                Form::Match {
-                    scrutinee: Inferable::known(term_at(0, 0)),
-                    motive: offsets
-                        .branch(self.extra[start + 1], 1)
-                        .expect("a match has a motive"),
-                    branches: Branches {
-                        words: &self.extra[start + 5..start + 5 + 2 * count],
-                        offsets: offsets.from(4),
-                        stride: 1,
-                    },
-                    default: offsets.branch(self.extra[start + 2], 2),
-                    respects: offsets.branch(self.extra[start + 3], 3),
-                }
-            }
             Tag::Sequence => Form::Sequence {
                 statements: Statements {
                     words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
@@ -560,7 +542,7 @@ impl Store {
                     slots: self.extra[start],
                     offsets: offsets.from(1),
                 },
-                result: term_at(1, 0),
+                result: Id::<Node>::from_word(self.extra[start + 1]).map(|_| term_at(1, 0)),
             },
             Tag::TupleType => {
                 let count = head_count(self.extra[start]) as usize;

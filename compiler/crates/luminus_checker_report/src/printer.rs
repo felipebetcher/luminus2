@@ -43,8 +43,9 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
 use luminus_rules::terms::{
-    Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
-    Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
+    Binder, BinderLevel, Block, Case, Class, ConstructorNumber, Declaration, Default, Depth, Ends,
+    Form, Index, Inside, Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement,
+    Target, Term, Unknown,
 };
 use luminus_rules::{Arguments, Check, Judged, Reads, Shape, Sign, Value, Wrong};
 
@@ -319,61 +320,16 @@ impl<R: Read> Printer<'_, R> {
                 let arguments: Vec<Term> = arguments.iter().collect();
                 self.application(function.term(), &arguments, around, then);
             }
-            Form::Match {
-                scrutinee,
-                branches,
-                default,
-                ..
-            } => {
-                then.push(Work::Text("match "));
-                then.push(Work::Term(scrutinee.term(), Around::Alone));
-                then.push(Work::Text(" {"));
-                let constructors = self.constructor_names(scrutinee.term());
-                for (number, branch) in branches.iter() {
-                    let constructor = number
-                        .item(&constructors)
-                        .cloned()
-                        .flatten()
-                        .unwrap_or_else(|| number.to_string());
-                    let form = self.terms.branch_form(branch);
-                    let names: Vec<Option<String>> = (0..form.names.len())
-                        .map(|index| form.names.get(index).map(|name| self.text(name)))
-                        .collect();
-                    let written: Vec<String> = names
-                        .iter()
-                        .map(|name| name.clone().unwrap_or_else(|| "_".to_owned()))
-                        .collect();
-                    then.push(Work::Owned(format!(
-                        " .{constructor}({}) {{ ",
-                        written.join(", ")
-                    )));
-                    let count = names.len() as u32;
-                    then.extend(names.into_iter().map(Work::Bind));
-                    then.push(Work::Term(form.body, Around::Alone));
-                    then.push(Work::Unbind(count));
-                    then.push(Work::Text(" }"));
-                }
-                if let Some(default) = default {
-                    let form = self.terms.branch_form(default);
-                    then.push(Work::Text(" else { "));
-                    let count = form.names.len() as u32;
-                    for index in 0..form.names.len() {
-                        then.push(Work::Bind(
-                            form.names.get(index).map(|name| self.text(name)),
-                        ));
-                    }
-                    then.push(Work::Term(form.body, Around::Alone));
-                    then.push(Work::Unbind(count));
-                    then.push(Work::Text(" }"));
-                }
-                then.push(Work::Text(" }"));
-            }
-            Form::Sequence { statements, result }
-                if let Some(value) = self.annotated(statements.iter(), result) =>
-            {
+            Form::Sequence {
+                statements,
+                result: Some(result),
+            } if let Some(value) = self.annotated(statements.iter(), result) => {
                 then.push(Work::Term(value, around));
             }
-            Form::Sequence { statements, result } => {
+            Form::Sequence {
+                statements,
+                result: Some(result),
+            } => {
                 then.push(Work::Text("{ "));
                 let mut bound = 0;
                 for statement in statements.iter() {
@@ -382,6 +338,15 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Term(result, Around::Alone));
                 then.push(Work::Unbind(bound));
                 then.push(Work::Text(" }"));
+            }
+            // A `match`: the one case with no rest.
+            Form::Sequence {
+                statements,
+                result: None,
+            } => {
+                for statement in statements.iter() {
+                    self.statement(statement, then);
+                }
             }
             Form::TupleType { binders } => {
                 self.binders(binders.len(), |index| binders.get(index), then);
@@ -793,47 +758,7 @@ impl<R: Read> Printer<'_, R> {
                 then.extend(bound.into_iter().map(Work::Bind));
                 count
             }
-            SequenceStatement::Take {
-                value,
-                constructor,
-                names: bound,
-                others,
-                default,
-                ..
-            } => {
-                let bound = names(bound);
-                then.push(Work::Owned(format!(
-                    ".{constructor}({}) = ",
-                    written(&bound)
-                )));
-                then.push(Work::Term(value.term(), Around::Given));
-                // The branches after `else`, each under the names before
-                // the statement.
-                then.push(Work::Text(" else {"));
-                let branches = others
-                    .iter()
-                    .map(|(number, branch)| (Some(number), branch))
-                    .chain(default.map(|branch| (None, branch)));
-                for (number, branch) in branches {
-                    let form = self.terms.branch_form(branch);
-                    let branch_names: Vec<Option<String>> = (0..form.names.len())
-                        .map(|index| form.names.get(index).map(|name| self.text(name)))
-                        .collect();
-                    then.push(Work::Owned(match number {
-                        Some(number) => format!(" .{number}({}) {{ ", written(&branch_names)),
-                        None => format!(" {} {{ ", written(&branch_names)),
-                    }));
-                    let count = branch_names.len() as u32;
-                    then.extend(branch_names.into_iter().map(Work::Bind));
-                    then.push(Work::Term(form.body, Around::Alone));
-                    then.push(Work::Unbind(count));
-                    then.push(Work::Text(" }"));
-                }
-                then.push(Work::Text(" }; "));
-                let count = bound.len() as u32;
-                then.extend(bound.into_iter().map(Work::Bind));
-                count
-            }
+            SequenceStatement::Case(case) => self.case(case, then),
             SequenceStatement::Join {
                 type_,
                 name,
@@ -856,6 +781,82 @@ impl<R: Read> Printer<'_, R> {
                 1
             }
         }
+    }
+}
+
+impl<R: Read> Printer<'_, R> {
+    /// The work that writes a case, and how many names it brings into
+    /// scope for the statements after it: a `match`, or, where it has a
+    /// rest, the binding by a pattern of the rest's constructor with the
+    /// other branches after its `else`. A constructor is written by its
+    /// name where the type of the value taken apart is at hand, and the
+    /// default branch as `_`.
+    fn case(&self, case: Case<'_>, then: &mut Vec<Work>) -> u32 {
+        let constructors = self.constructor_names(case.scrutinee.term());
+        let constructor = |number: ConstructorNumber| {
+            number
+                .item(&constructors)
+                .cloned()
+                .flatten()
+                .unwrap_or_else(|| number.to_string())
+        };
+        let names = |names: luminus_rules::terms::BranchNames<'_>| -> Vec<Option<String>> {
+            (0..names.len())
+                .map(|index| names.get(index).map(|name| self.text(name)))
+                .collect()
+        };
+        let written = |names: &[Option<String>]| -> String {
+            names
+                .iter()
+                .map(|name| name.clone().unwrap_or_else(|| "_".to_owned()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let rest = case.rest.map(|rest| (rest.constructor, names(rest.names)));
+        match &rest {
+            None => {
+                then.push(Work::Text("match "));
+                then.push(Work::Term(case.scrutinee.term(), Around::Alone));
+                then.push(Work::Text(" {"));
+            }
+            Some((number, bound)) => {
+                then.push(Work::Owned(format!(
+                    ".{}({}) = ",
+                    constructor(*number),
+                    written(bound)
+                )));
+                then.push(Work::Term(case.scrutinee.term(), Around::Given));
+                then.push(Work::Text(" else {"));
+            }
+        }
+        let branches = case
+            .branches
+            .iter()
+            .map(|(number, branch)| (Some(number), branch))
+            .chain(case.default.map(|branch| (None, branch)));
+        for (number, branch) in branches {
+            let form = self.terms.branch_form(branch);
+            let branch_names = names(form.names);
+            then.push(Work::Owned(match number {
+                Some(number) => {
+                    format!(" .{}({}) {{ ", constructor(number), written(&branch_names))
+                }
+                None => " _ { ".to_owned(),
+            }));
+            let count = branch_names.len() as u32;
+            then.extend(branch_names.into_iter().map(Work::Bind));
+            then.push(Work::Term(form.body, Around::Alone));
+            then.push(Work::Unbind(count));
+            then.push(Work::Text(" }"));
+        }
+        let Some((_, bound)) = rest else {
+            then.push(Work::Text(" }"));
+            return 0;
+        };
+        then.push(Work::Text(" }; "));
+        let count = bound.len() as u32;
+        then.extend(bound.into_iter().map(Work::Bind));
+        count
     }
 }
 
@@ -1263,23 +1264,35 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
     while let Some((term, around)) = work.pop() {
         let writer = &check.writer();
         let form = writer.form(term);
-        let read = match form {
-            Form::Projection { value, .. } => Some(value.term()),
-            Form::Match { scrutinee, .. } => Some(scrutinee.term()),
+        let read: Vec<(Term, u32)> = match form {
+            Form::Projection { value, .. } => vec![(value.term(), 0)],
+            // The value each case takes apart, under the names before it.
+            Form::Sequence { statements, .. } => {
+                let mut before = 0;
+                let mut read = Vec::new();
+                for statement in statements.iter() {
+                    if let SequenceStatement::Case(case) = statement {
+                        read.push((case.scrutinee.term(), before));
+                    }
+                    before += statement.slots();
+                }
+                read
+            }
             Form::Primitive {
                 primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 parts,
                 ..
-            } => Some(parts.get(0)),
-            _ => None,
+            } => vec![(parts.get(0), 0)],
+            _ => Vec::new(),
         };
-        if let Some(read) = read
-            && let Form::Variable(index) = writer.form(read)
-            && let Some(outside) = around.outside(index)
-            && let Some(level) = depth.binder_of(outside)
-            && !levels.contains(&level)
-        {
-            levels.push(level);
+        for (read, under) in read {
+            if let Form::Variable(index) = writer.form(read)
+                && let Some(outside) = around.under(under).outside(index)
+                && let Some(level) = depth.binder_of(outside)
+                && !levels.contains(&level)
+            {
+                levels.push(level);
+            }
         }
         form.parts(|branch| writer.branch_form(branch), &mut |part, under| {
             work.push((part, around.under(under)));

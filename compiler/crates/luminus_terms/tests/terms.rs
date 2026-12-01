@@ -446,8 +446,12 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let Form::Function { body, .. } = block.form(body) else {
         panic!("the body is a function");
     };
-    let Form::Sequence { statements, result } = block.form(body) else {
-        panic!("the body of the function is a sequence");
+    let Form::Sequence {
+        statements,
+        result: Some(result),
+    } = block.form(body)
+    else {
+        panic!("the body of the function is a sequence with a result");
     };
     assert_eq!((statements.len(), statements.slots()), (2, 3));
     assert!(is_variable(block.form(result), 0));

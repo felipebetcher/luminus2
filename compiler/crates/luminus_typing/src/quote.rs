@@ -29,17 +29,15 @@
 //! replaced by its value at each mention: the quote of a sequence costs
 //! its statements.
 //!
-//! A value is written as the term that was checked. A `match` was typed
-//! with its scrutinee where the term has it, and where that is a variable
-//! the rule refined it in each branch, which a branch may lean on by
-//! conversion. Where a computation has since given that variable a value
-//! that waits, the `match` is written over a variable again, as the
-//! function of it called on the value (`match_over_variable`); its
-//! environment is copied down to that variable, which costs the values
-//! of the frames copied. A statement that takes such a variable apart is
-//! written the same way, the rest of its sequence as the function of the
-//! variable at the type of the sequence the statement states
-//! (`take_over_variable`).
+//! A value is written as the term that was checked. A case was typed with
+//! its scrutinee where the term has it, and where that is a variable the
+//! rule refined it in each arm, which an arm may lean on by conversion.
+//! Where a computation has since given that variable a value that waits,
+//! the case is written over a variable again: its sequence from the case
+//! on, a `match` alone or the rest of a block, as the function of the
+//! variable at the motive called on the value (`case_over_variable`); its
+//! environment is copied down to that variable, which costs the values of
+//! the frames copied.
 //!
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
@@ -54,7 +52,7 @@
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
 //! each unknown O(1); the class of a term written where the rules infer,
-//! O(the statements down the results of its sequences); a `match` written
+//! O(the statements down the results of its sequences); a case written
 //! over its variable again adds the values of the frames copied, and a
 //! neutral opened to leave a scope what it opens to, once. Space: the
 //! term, and the neutrals that escaped.
@@ -62,18 +60,18 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
-    Binder, BinderLevel, Bound, Default, Inferable, JoinEnds, Kind, Primitive, Read as _, Site,
-    Target as Mention, Term, TermBuilder, Unknown,
+    Binder, BinderLevel, Bound, CaseBound, ConstructorNumber, Default, Inferable, JoinEnds, Kind,
+    Primitive, Read as _, RestBound, Site, Target as Mention, Term, TermBuilder, Unknown,
 };
 use luminus_work::for_rules::WorkForRules;
 
 use crate::evaluate::Arm;
 use crate::layer::Typing;
 use crate::shape::{
-    Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
+    Arms, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
-use crate::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
+use crate::value::{Arguments, Environment, Instance, Local, Neutral, Seen, Value};
 use luminus_structures::Set;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
@@ -480,7 +478,7 @@ pub struct Abstracted {
 /// `level` (`language/syntax.md`, Refinement). A `match` in the type on
 /// the scrutinee, or on a local whose value it is, is so a `match` on the
 /// variable, and its branches state no equation of the scrutinee
-/// (`match_written`). One comparison for each value of the type that
+/// (`case_written`). One comparison for each value of the type that
 /// waits. The comparison is untyped, so the caller gives a scrutinee whose
 /// type has more than one value: one that is a proof would convert with
 /// whatever it met.
@@ -939,22 +937,39 @@ impl Quote {
     fn sequence<'s>(
         &mut self,
         check: &mut Typing<'s>,
+        reader: SequenceReader,
+    ) -> Result<Term, Escape> {
+        self.sequence_from(check, reader, None)
+    }
+
+    /// The statements of a sequence from where its reader stands, in a
+    /// loop, then its result, or a `match` where it is one. `first` is
+    /// the value the case the reader stands at takes apart, written
+    /// already, with that value where it is the scrutinee of the motive
+    /// abstracted: a case that waits, written from its neutral
+    /// (`of_neutral`), which looked whether it is over a variable.
+    fn sequence_from<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
         mut reader: SequenceReader,
+        mut first: Option<(Inferable, Option<Value>)>,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
         let (mut statements, mut names) = (Vec::new(), Vec::new());
         let mut other = None;
         let mut rest = None;
+        let mut alone = None;
         loop {
-            // A statement that takes apart a variable that now stands for
-            // a value: the rule refined the variable where it typed the
-            // statement, and the rest may lean on that. Written over the
-            // value, the statement would owe hypotheses it does not
-            // state, so the rest is written as the function of the
-            // variable, at the type the statement states, called on the
-            // value.
-            if let Some(index) = check.taken_variable_at(&reader)? {
-                rest = Some(check.nested(|check| self.take_over_variable(check, &reader, index))?);
+            // A case that takes apart a variable that now stands for a
+            // value: the rule refined the variable where it typed the
+            // case, and the rest may lean on that. Written over the
+            // value, the case would owe hypotheses it does not state, so
+            // the sequence from there is written as the function of the
+            // variable, at the motive, called on the value.
+            if first.is_none()
+                && let Some(index) = check.taken_variable_at(&reader)?
+            {
+                rest = Some(check.nested(|check| self.case_over_variable(check, &reader, index))?);
                 break;
             }
             let Some(statement) = check.next_statement(&mut reader)? else {
@@ -989,66 +1004,42 @@ impl Quote {
                     let written = Bound::Open { value, count };
                     (written, names.into_iter().zip(bindings).collect())
                 }
-                StatementShape::Take {
+                StatementShape::Case {
                     value,
-                    type_,
-                    constructor,
-                    names: taken_names,
-                    bindings,
-                    hypotheses,
-                    others,
+                    rest: taken,
+                    branches,
                     default,
+                    respects,
                     arms,
                 } => {
-                    let value = self.inferring(check, value)?;
-                    let type_ = self.value(check, type_)?;
-                    let inside = self.bound.len();
-                    let mut written = Vec::with_capacity(others.len());
-                    for (number, fields) in others {
-                        let (locals, variables): (Vec<_>, Vec<_>) =
-                            (0..fields).map(|_| self.variable(check)).unzip();
-                        let (body, stated) =
-                            check.other_branch(&arms, Arm::Constructor(number), &locals)?;
-                        let mut bound: Vec<_> =
-                            variables.into_iter().map(|bound| (bound, None)).collect();
-                        let types = self.hypotheses(check, &stated, &mut bound)?;
-                        let body = check.nested(|check| self.body(check, body))?;
-                        self.bound.truncate(inside);
-                        let branch = Self::builder(check).branch_with(&bound, &types, body);
-                        written.push((number, branch));
-                    }
-                    let default = match default {
-                        true => {
-                            let (body, stated) = check.other_branch(&arms, Arm::Default, &[])?;
-                            let mut bound = Vec::new();
-                            let types = self.hypotheses(check, &stated, &mut bound)?;
-                            let body = check.nested(|check| self.body(check, body))?;
-                            self.bound.truncate(inside);
-                            Some(Self::builder(check).branch_with(&bound, &types, body))
-                        }
-                        false => None,
+                    let (scrutinee, over) = match first.take() {
+                        Some(first) => first,
+                        None => (self.inferring(check, value)?, None),
+                    };
+                    let shape = (&branches[..], default, respects);
+                    let mut case = self.case_written(check, &arms, (scrutinee, over), shape)?;
+                    let Some(taken) = taken else {
+                        alone = Some(case);
+                        break;
                     };
                     // The type of a hypothesis stands under the fields:
-                    // the names of this statement are bound here.
-                    let fields = bindings.len() - hypotheses;
+                    // the names of the rest are bound here.
+                    let fields = taken.bindings.len() - taken.hypotheses;
                     let builder = Self::builder(check);
-                    for (name, binding) in taken_names.iter().zip(&bindings).take(fields) {
+                    for (name, binding) in taken.names.iter().zip(&taken.bindings).take(fields) {
                         let variable = builder.bind();
                         if let Value::Local(local) = *binding {
                             self.bound.push((local, variable.level()));
                         }
                         names.push((variable, name.as_ref().map(|name| builder.name(name))));
                     }
-                    let types = self.hypotheses(check, &bindings[fields..], &mut names)?;
-                    statements.push(Bound::Take {
-                        value,
-                        type_,
-                        constructor,
-                        count: bindings.len() as u32,
+                    let types = self.hypotheses(check, &taken.bindings[fields..], &mut names)?;
+                    case.rest = Some(RestBound {
+                        constructor: taken.constructor,
+                        count: taken.bindings.len() as u32,
                         hypotheses: types,
-                        others: written,
-                        default,
                     });
+                    statements.push(Bound::Case(case));
                     continue;
                 }
                 StatementShape::Join {
@@ -1089,6 +1080,16 @@ impl Quote {
                 }
                 names.push((variable, name.map(|name| builder.name(&name))));
             }
+        }
+        // A case with no rest is a `match`, the sequence of its own: what
+        // a sequence read before it is the sequence it ends.
+        if let Some(case) = alone {
+            self.bound.truncate(bound);
+            let case = Self::builder(check).case(case).term();
+            if statements.is_empty() {
+                return Ok(case);
+            }
+            return Ok(check.work_mut().builder.sequence(&statements, &names, case));
         }
         let result = match (rest, other) {
             (Some(rest), _) => rest,
@@ -1422,31 +1423,31 @@ impl Quote {
     /// A neutral written as its head and what eliminates it.
     fn of_neutral<'s>(&mut self, check: &mut Typing<'s>, neutral: Neutral) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
-        // A `match` that waited where it was made may compute where it is
+        // A case that waited where it was made may compute where it is
         // written, under the refinements in force: its scrutinee reads a
-        // variable a branch has since learned the constructor of. It is
-        // written as what it computes to, since the rule of a `match`
-        // would read its scrutinee as that constructor and ask of each
-        // branch hypotheses other than those it was typed with. Only where
-        // it takes a branch: a weak head that is the same `match` over its
+        // variable an arm has since learned the constructor of. It is
+        // written as what it computes to, since the rule of a case would
+        // read its scrutinee as that constructor and ask of each branch
+        // hypotheses other than those it was typed with. Only where it
+        // takes an arm: a weak head that is the same case over its
         // scrutinee opened a step took none, and writing that would open
         // a definition that calls itself once for each branch it writes.
         // In a message, a number is written by its layers
         // (`settled_number`); a call still stuck is written as the call.
-        if let Some(EliminationShape::Match(closure)) = shape.elimination {
+        if let Some(EliminationShape::Case(closure, cursor)) = shape.elimination {
             let now = check.weak_head(Value::Neutral(neutral))?;
-            let same_match = |check: &mut Typing<'s>, now: Value| {
+            let same_case = |check: &mut Typing<'s>, now: Value| {
                 let Value::Neutral(now) = now else {
                     return false;
                 };
-                let Some(EliminationShape::Match(again)) = check.neutral(now).elimination else {
+                let Some(EliminationShape::Case(again, at)) = check.neutral(now).elimination else {
                     return false;
                 };
                 let region = check.state().region();
                 let (was, is) = (region[closure], region[again]);
-                (was.term(), was.environment()) == (is.term(), is.environment())
+                (was.term(), was.environment(), cursor) == (is.term(), is.environment(), at)
             };
-            if !same_match(check, now) {
+            if !same_case(check, now) {
                 return self.value(check, now);
             }
         }
@@ -1472,16 +1473,20 @@ impl Quote {
                 return self.settled_field(check, (of, opened), field);
             }
         }
-        // A `match` on a variable that now stands for a value is written
-        // over the variable, before anything of the value is written.
-        if let Some(EliminationShape::Match(closure)) = shape.elimination
-            && let Some(index) = check.taken_variable(closure)?
-        {
-            let taken = check.state().region()[neutral]
-                .eliminated()
-                .ok_or(Wrong::malformed())?;
-            return self.match_over_variable(check, (index, taken), closure);
-        }
+        // A case is written from where its sequence stopped; one on a
+        // variable that now stands for a value is written over the
+        // variable, before anything of the value is written.
+        let stopped = match shape.elimination {
+            Some(EliminationShape::Case(closure, cursor)) => {
+                let waits = check.state().region()[neutral].eliminated();
+                let reader = check.stopped_sequence(closure, cursor, waits)?;
+                if let Some(index) = check.taken_variable_at(&reader)? {
+                    return self.case_over_variable(check, &reader, index);
+                }
+                Some(reader)
+            }
+            _ => None,
+        };
         // What the neutral eliminates is abstracted as any value is, so
         // that a `match` on the scrutinee of a motive is a `match` on its
         // variable (`quote_abstracting`).
@@ -1515,7 +1520,7 @@ impl Quote {
                 HeadShape::Definition(mentioned) => self.mention(check, mentioned).term(),
                 HeadShape::Member(member) => self.value(check, member)?,
                 HeadShape::Join { sequence, cursor } => {
-                    let mut reader = check.stopped_sequence(sequence, cursor)?;
+                    let mut reader = check.stopped_sequence(sequence, cursor, None)?;
                     // A label is never a value: it stands only as what a
                     // call of it opens.
                     let Some(StatementShape::Join {
@@ -1653,11 +1658,11 @@ impl Quote {
                 let inner = Self::of_class(check, inner)?;
                 Ok(Self::builder(check).projection(inner, field).term())
             }
-            Some(EliminationShape::Match(closure)) => {
-                // Where the value the `match` takes apart is the scrutinee
-                // of the motive abstracted, whatever its head and however
-                // it is written, a name bound to it too, the `match` is on
-                // that variable now.
+            Some(EliminationShape::Case(..)) => {
+                // Where the value the case takes apart is the scrutinee of
+                // the motive abstracted, whatever its head and however it
+                // is written, a name bound to it too, the case is on that
+                // variable now.
                 let over = match (
                     self.abstracted,
                     check.state().region()[neutral].eliminated(),
@@ -1668,7 +1673,8 @@ impl Quote {
                     _ => None,
                 };
                 let inner = Self::of_class(check, inner)?;
-                self.match_written(check, (inner, over), closure)
+                let reader = stopped.ok_or(Wrong::malformed())?;
+                self.sequence_from(check, reader, Some((inner, over)))
             }
             Some(EliminationShape::Address(type_, field)) => {
                 let node = check.state().region()[type_];
@@ -1698,12 +1704,6 @@ impl Quote {
                 Ok(Self::builder(check)
                     .primitive(Primitive::View, type_, &parts)
                     .term())
-            }
-            // The statement stands for the neutral: its value is written
-            // by the reader, which reads it where the sequence stopped.
-            Some(EliminationShape::Take(closure, cursor)) => {
-                let reader = check.stopped_sequence(closure, cursor)?;
-                self.sequence(check, reader)
             }
         }
     }
@@ -1735,99 +1735,105 @@ impl Quote {
         Ok(Self::builder(check).bound_with_type(term, type_term).term())
     }
 
-    /// A `match` written back on a scrutinee already written, its motive
-    /// and its branches read from its closure. Where the scrutinee, the
-    /// value `over`, is the variable of a motive, each branch
-    /// states what the rule binds on a variable of its type (`probe`):
-    /// the equations of the indices it stated, and not the equation of
-    /// the scrutinee against its constructor, which a branch stated last
-    /// and unification solves there. A branch that reads that equation
-    /// is not written (`Escape`).
-    fn match_written<'s>(
+    /// The arms of a case written back on a scrutinee written already, read
+    /// where the case stands (`Check::case_branch`): its motive, its
+    /// branches, its default branch and its proof of a quotient, which
+    /// `shape` says it holds. Where the scrutinee, the value `over`, is
+    /// the variable of a motive, each branch states what the rule binds on
+    /// a variable of its type (`probe`): the equations of the indices it
+    /// stated, and not the equation of the scrutinee against its
+    /// constructor, which a branch stated last and unification solves
+    /// there. A branch that reads that equation is not written (`Escape`).
+    fn case_written<'s>(
         &mut self,
         check: &mut Typing<'s>,
+        arms: &Arms,
         (scrutinee, over): (Inferable, Option<Value>),
-        closure: Closure,
-    ) -> Result<Term, Escape> {
+        (branches, default, respects): (&[(ConstructorNumber, usize)], bool, bool),
+    ) -> Result<CaseBound, Escape> {
         let bound = self.bound.len();
         let (local, bound_variable) = self.variable(check);
-        let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
-        let motive = self.body(check, motive)?;
+        let (motive, _) = check.case_branch(arms, Arm::Motive, &[local])?;
+        let motive = check.nested(|check| self.body(check, motive))?;
         self.bound.truncate(bound);
-        let motive = check
-            .work_mut()
-            .builder
-            .branch(&[(bound_variable, None)], motive);
-        let (written, default) = check.branches(closure)?;
-        let mut branches = Vec::with_capacity(written.len());
-        for (number, fields) in written {
+        let motive = Self::builder(check).branch(&[(bound_variable, None)], motive);
+        let mut written = Vec::with_capacity(branches.len());
+        for &(number, fields) in branches {
             let (locals, variables): (Vec<_>, Vec<_>) =
                 (0..fields).map(|_| self.variable(check)).unzip();
-            let (body, mut stated) =
-                check.branch_body(closure, Arm::Constructor(number), &locals)?;
+            let (body, mut stated) = check.case_branch(arms, Arm::Constructor(number), &locals)?;
             if let Some(over) = over {
                 self.occurred = true;
-                let bound = check.bound_on_a_variable(over, number, closure)?;
+                let bound = check.bound_on_a_variable(over, number, arms.inside())?;
                 stated.truncate(bound.unwrap_or(stated.len()));
             }
             let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
             let types = self.hypotheses(check, &stated, &mut names)?;
-            let body = self.body(check, body)?;
+            let body = check.nested(|check| self.body(check, body))?;
             self.bound.truncate(bound);
             let branch = Self::builder(check).branch_with(&names, &types, body);
-            branches.push((number, branch));
+            written.push((number, branch));
         }
         let default = match default {
             true => {
-                let (body, stated) = check.branch_body(closure, Arm::Default, &[])?;
+                let (body, stated) = check.case_branch(arms, Arm::Default, &[])?;
                 let mut names = Vec::new();
                 let types = self.hypotheses(check, &stated, &mut names)?;
-                let body = self.body(check, body)?;
+                let body = check.nested(|check| self.body(check, body))?;
                 self.bound.truncate(bound);
                 Some(Self::builder(check).branch_with(&names, &types, body))
             }
             false => None,
         };
-        let respects = match check.holds_respects(closure) {
+        let respects = match respects {
             true => {
                 let (locals, variables): (Vec<_>, Vec<_>) =
                     (0..3).map(|_| self.variable(check)).unzip();
-                let (proof, _) = check.branch_body(closure, Arm::Respects, &locals)?;
-                let proof = self.body(check, proof)?;
+                let (proof, _) = check.case_branch(arms, Arm::Respects, &locals)?;
+                let proof = check.nested(|check| self.body(check, proof))?;
                 self.bound.truncate(bound);
                 let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
                 Some(Self::builder(check).branch(&names, proof))
             }
             false => None,
         };
-        Ok(check
-            .work_mut()
-            .builder
-            .match_respecting(scrutinee, motive, &branches, default, respects)
-            .term())
+        Ok(CaseBound {
+            scrutinee,
+            motive,
+            branches: written,
+            default,
+            respects,
+            rest: None,
+        })
     }
 
-    /// A `match` that takes apart a variable that now stands for a value
-    /// that is no variable, written as the function of that variable the
-    /// `match` was typed in, called on the value: `{ f: function (x: T)
-    /// -> motive(x) = function (x: T) { match x { .. } }; f(value) }`.
-    /// The rule refined the variable to each constructor where it typed
-    /// the `match`, and a branch may lean on that by conversion, so the
-    /// `match` is never written over the value itself, whose equations
-    /// the rule would ask as hypotheses no branch states. This is how a
-    /// pattern lambda that waits is kept in Agda, as a call of the
-    /// function it is lifted to. The statement states the function's
-    /// type, since a function is checked and never has its type found.
-    fn match_over_variable<'s>(
+    /// A case that takes apart a variable that now stands for a value that
+    /// is no variable, written as the function of that variable the case
+    /// was typed in, called on the value: its sequence from the case on,
+    /// `{ f: function (x: T) -> motive(x) = function (x: T) { match x {
+    /// .. } }; f(value) }` for a `match`. The rule refined the variable to
+    /// each constructor where it typed the case, and an arm may lean on
+    /// that by conversion, so the case is never written over the value
+    /// itself, whose equations the rule would ask as hypotheses no branch
+    /// states. This is how a pattern lambda that waits is kept in Agda, as
+    /// a call of the function it is lifted to. The statement states the
+    /// function's type, since a function is checked and never has its
+    /// type found.
+    fn case_over_variable<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        (index, taken): (luminus_terms::Index, Value),
-        closure: Closure,
+        reader: &SequenceReader,
+        index: luminus_terms::Index,
     ) -> Result<Term, Escape> {
+        // The slot may hold the value suspended: its type is that of the
+        // value it computes to.
+        let taken = check.read_variable(reader, index)?;
+        let taken = check.force(taken)?;
         let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
-        let closure = check.match_replacing(closure, index, local)?;
+        let replaced = check.reader_replacing(reader, index, local)?;
+        let arms = check.arms_at(&replaced)?;
         let binder = Binder {
             type_,
             name: None,
@@ -1838,7 +1844,7 @@ impl Quote {
         // The type: the motive at the variable.
         let bound = self.bound.len();
         let variable = self.bind_local(check, local);
-        let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
+        let (motive, _) = check.case_branch(&arms, Arm::Motive, &[local])?;
         let kind = match check.read_body(motive)? {
             BodyShape::Value(motive) => Self::kind_giving(check, motive)?,
             BodyShape::Sequence(_) => Kind::Runs,
@@ -1846,10 +1852,12 @@ impl Quote {
         let result = check.nested(|check| self.body(check, motive))?;
         self.bound.truncate(bound);
         let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
-        // The function: the `match` on the variable.
+        // The function: the sequence from the case on, read with the
+        // variable, which the case takes apart.
         let variable = self.bind_local(check, local);
         let scrutinee = Self::builder(check).variable(variable);
-        let body = check.nested(|check| self.match_written(check, (scrutinee, None), closure))?;
+        let body =
+            check.nested(|check| self.sequence_from(check, replaced, Some((scrutinee, None))))?;
         self.bound.truncate(bound);
         let function = Self::builder(check).function(kind, &[(variable, binder)], body);
         // The value is written under the name of the function, where the
@@ -1868,59 +1876,8 @@ impl Quote {
         Ok(builder.sequence(&[statement], &[(name, None)], call))
     }
 
-    /// The rest of a sequence from a statement that takes apart a
-    /// variable that now stands for a value, as `match_over_variable`
-    /// writes a `match`: the function of a new variable for it, at the
-    /// type the statement states, whose body is the rest read with the
-    /// variable, called on the value.
-    fn take_over_variable<'s>(
-        &mut self,
-        check: &mut Typing<'s>,
-        reader: &SequenceReader,
-        index: luminus_terms::Index,
-    ) -> Result<Term, Escape> {
-        // The slot may hold the value suspended: its type is that of the
-        // value it computes to.
-        let taken = check.read_variable(reader, index)?;
-        let taken = check.force(taken)?;
-        let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
-        let type_ = self.value(check, of)?;
-        let local = check.new_variable(of);
-        let replaced = check.reader_replacing(reader, index, local)?;
-        let stated = check.stated_type_at(&replaced)?;
-        let binder = Binder {
-            type_,
-            name: None,
-            mark: None,
-            constant: false,
-            default: Default::Written,
-        };
-        let bound = self.bound.len();
-        let variable = self.bind_local(check, local);
-        let result = check.nested(|check| self.value(check, stated))?;
-        self.bound.truncate(bound);
-        let kind = Self::kind_giving(check, stated)?;
-        let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
-        let variable = self.bind_local(check, local);
-        let body = check.nested(|check| self.sequence(check, replaced))?;
-        self.bound.truncate(bound);
-        let function = Self::builder(check).function(kind, &[(variable, binder)], body);
-        let name = Self::builder(check).bind();
-        let argument = check.nested(|check| self.value(check, taken))?;
-        let builder = Self::builder(check);
-        let call = builder.variable(name);
-        let call = builder.application(call, &[argument]);
-        let statement = Bound::Bind {
-            type_: function_type.term(),
-            mark: None,
-            constant: false,
-            value: function,
-        };
-        Ok(builder.sequence(&[statement], &[(name, None)], call))
-    }
-
-    /// The kind of a function the writer makes of a `match` or the rest
-    /// of a sequence it writes over a variable: erased where it gives a
+    /// The kind of a function the writer makes of a case it writes over a
+    /// variable: erased where it gives a
     /// proof, which nothing runs, so it captures as an erased lambda does
     /// (`language/syntax.md`, Capture by the result); one that runs
     /// otherwise.

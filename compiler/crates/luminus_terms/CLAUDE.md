@@ -46,12 +46,11 @@ only way to make one, and the block a finished one is frozen into.
   no word of a node, no table, and no byte of a block.
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
-  type, or one name for each field of a value, or one name for each
-  field of one constructor of a value, with a branch for each other
-  constructor, or one name to a join point: a function that stands
-  under that name too, with the positions of the binders its calls go
-  down by or none for `unbounded`. The kind of a statement is
-  `StatementKind`, and each walk matches all four.
+  type, or one name for each field of a value, or takes a value apart by
+  its constructor (a case), or binds one name to a join point: a
+  function that stands under that name too, with the positions of the
+  binders its calls go down by or none for `unbounded`. The kind of a
+  statement is `StatementKind`, and each walk matches all four.
 - A constructor is numbered from zero in the order its `type` declares
   it, and its number is a `ConstructorNumber`, a type with no public
   field: no literal matches it and none makes it. Whoever reads a term
@@ -61,14 +60,20 @@ only way to make one, and the block a finished one is frozen into.
   shell names one by a closed `Natural` (`of_natural`, `natural`). Its
   number is read and made only here and in the tables of the library's
   types (`luminus_cli/tests/structure.rs`, `RAW_CONSTRUCTOR_NUMBERS`).
-- A `match` holds the branch of each constructor that has one, by the
-  number of the constructor, and may hold one branch for all the others.
-  The last names of a branch are its hypotheses, and the branch states
-  the type of each, under the names before it; a statement that takes a
-  value apart states those of its constructor the same way, and the type
-  of its sequence under the names before it. A `match`
-  on a class of a quotient may hold the proof that its branch gives one
-  value for related values, a branch under three names.
+- A case (`Case`) is the one eliminator of a value of a `type`: a
+  motive, the type of the case under one name; the branch of each
+  constructor that has one, by the number of the constructor; one
+  branch for all the others; and, on a class of a quotient, the proof
+  that its branch gives one value for related values, a branch under
+  three names. The last names of a branch are its hypotheses, and the
+  branch states the type of each, under the names before it. A case may
+  have a rest: the branch of one more constructor is the rest of its
+  sequence, whose names are names of the sequence, its hypotheses
+  stated the same way. A `match` is the sequence of one case with no
+  rest, and no result; a binding by a pattern with `else` is a case
+  with a rest, whose motive is the type of its sequence under a name
+  nothing reads. So the two are one form, and a sequence of many
+  bindings is one node.
   A former states how many of its binders are parameters, and the
   width of the tag `tag(W)` fixes, one of four (`TagWidth`). A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value

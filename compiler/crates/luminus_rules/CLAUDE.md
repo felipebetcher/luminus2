@@ -265,13 +265,12 @@ The block in work is the check's writer (`Check::work`).
   the rules (`Check::take_owed`), the part taken at its type: the rules
   that made the values compared their parts already, and whoever runs
   the rules asks it again. A value is written
-  as the term that was checked: a `match` on a variable that a
+  as the term that was checked: a case on a variable that a
   computation has since given a value, or that a refinement in force
   makes a constructor, is written as the function of that variable
-  called on the value (`match_over_variable`), since its
-  branches were typed under the variable refined, and so is the rest of
-  a sequence from a statement that takes such a variable apart, at the
-  type of the sequence the statement states (`take_over_variable`).
+  called on the value, its sequence from the case on at the motive
+  (`case_over_variable`), since its arms were typed under the variable
+  refined.
   A call with a variable out of the scope under it is opened, once,
   and the openings one inside another stop at `Limits::unfoldings`
   with `Bound`. The solution of an unknown applied to distinct variables out of its
@@ -1105,14 +1104,15 @@ The block in work is the check's writer (`Check::work`).
   (`convert.rs`, `held_step`); and where a value is asked for its
   constructor (`constructor_written`). Against a number it is an atom
   of the linear forms.
-- Two `match`es that wait are compared by the value each waits on and by
-  what the term reads of its environment (`reads.rs`): a variable read
-  only through fields at those fields; two of two terms by their motives
-  and branches. Two sequences stopped at a statement that takes one value
-  apart are compared the same way: of one term at one statement by what
-  it reads, the names bound before among it; of two terms by the
-  constructors their statements are for, each sequence taken up at each
-  of those over the same new variables.
+- Two cases that wait (`Elimination::Case`), a `match` or a sequence
+  stopped at a binding by a pattern, are compared by one rule: by the
+  value each waits on, and of one term at one cursor by what the
+  sequence reads of its environment from the case on (`reads.rs`), the
+  names bound before among it and a variable read only through fields
+  at those fields; of two terms by the constructors they name, their
+  motives, each taken at each of those constructors over the same new
+  fields, its branch or the rest of its sequence, and their default
+  branches. So a `match` and the binding it stands for compare as one.
 - `equality.rs` is `Equal`, `cast` and `ap`. An `Equal` stays its former
   as a value and `row` opens it by the head of the type of its sides. A
   row over binders or fields is a telescope that gives the types of the

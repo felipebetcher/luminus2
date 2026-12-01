@@ -123,10 +123,10 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     let successor = builder.mention(successor, None);
     let next = builder.application(successor, &[rest.term()]);
     let successor = builder.branch(&[(p, None)], next);
-    let chosen = builder.match_(
+    let chosen = builder.case(luminus_terms::CaseBound {
         scrutinee,
         motive,
-        &[
+        branches: vec![
             (
                 luminus_rules::enumerations::NaturalForm::Zero.number(),
                 zero,
@@ -136,8 +136,10 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
                 successor,
             ),
         ],
-        None,
-    );
+        default: None,
+        respects: None,
+        rest: None,
+    });
     let body = builder.function(
         Kind::Erased,
         &[(a, binder(natural.term())), (b, binder(natural.term()))],
@@ -303,10 +305,10 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let at_zero = builder.branch(&[], one);
     let p = builder.bind();
     let at_successor = builder.branch(&[(p, None)], zero);
-    let chosen = builder.match_(
-        called,
+    let chosen = builder.case(luminus_terms::CaseBound {
+        scrutinee: called,
         motive,
-        &[
+        branches: vec![
             (
                 luminus_rules::enumerations::NaturalForm::Zero.number(),
                 at_zero,
@@ -316,8 +318,10 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
                 at_successor,
             ),
         ],
-        None,
-    );
+        default: None,
+        respects: None,
+        rest: None,
+    });
     let mut check = checked(builder);
     let natural = value_of(&mut check, natural.term());
     check.declare_entry(unknown, natural).unwrap();

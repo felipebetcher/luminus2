@@ -376,7 +376,11 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
     let Form::Function { body, .. } = block.form(arguments.get(0)) else {
         panic!("the argument is a function");
     };
-    let Form::Sequence { statements, result } = block.form(body) else {
+    let Form::Sequence {
+        statements,
+        result: Some(result),
+    } = block.form(body)
+    else {
         panic!("the body written back is a sequence");
     };
     let kinds: Vec<bool> = statements
@@ -452,14 +456,18 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     let Form::Function { body, .. } = block.form(body) else {
         panic!("a function");
     };
-    let Form::Match {
-        branches, default, ..
+    let Form::Sequence {
+        statements,
+        result: None,
     } = block.form(body)
     else {
         panic!("its body is the `match`");
     };
-    assert_eq!(branches.len(), 2);
-    assert!(default.is_some());
+    let Some(SequenceStatement::Case(case)) = statements.iter().next() else {
+        panic!("a `match` is a case");
+    };
+    assert_eq!(case.branches.len(), 2);
+    assert!(case.default.is_some());
 }
 
 /// A block of thousands of bindings by a pattern with `else` is one
@@ -504,7 +512,9 @@ long = function (option: Option(Color)) -> Color {
     };
     let taken = written
         .iter()
-        .filter(|statement| matches!(statement, SequenceStatement::Take { .. }))
+        .filter(
+            |statement| matches!(statement, SequenceStatement::Case(case) if case.rest.is_some()),
+        )
         .count();
     assert_eq!(taken, statements + 1);
 }
@@ -915,22 +925,6 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 right,
                 proof,
             } => work.extend([family.term(), left, right, proof]),
-            Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                work.push(scrutinee.term());
-                let arms = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default)
-                    .chain(respects);
-                for branch in arms {
-                    work.extend(block.branch_form(branch).parts().map(|(term, _)| term));
-                }
-            }
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
                     match statement {
@@ -939,15 +933,10 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                             work.extend([type_, value]);
                         }
                         SequenceStatement::Open { value, .. } => work.push(value.term()),
-                        SequenceStatement::Take {
-                            value,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            work.push(value.term());
+                        SequenceStatement::Case(case) => {
+                            work.push(case.scrutinee.term());
                             work.extend(statement.stated().map(|(term, _)| term));
-                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
+                            for branch in case.branches_held() {
                                 work.extend(
                                     block.branch_form(branch).parts().map(|(term, _)| term),
                                 );
@@ -955,7 +944,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                         }
                     }
                 }
-                work.push(result);
+                work.extend(result);
             }
         }
     }
@@ -1151,8 +1140,11 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     let (mut matches, mut work) = (0, vec![body]);
     while let Some(term) = work.pop() {
         let form = block.form(term);
-        if let Form::Match { .. } = form {
-            matches += 1;
+        if let Form::Sequence { statements, .. } = form {
+            matches += statements
+                .iter()
+                .filter(|statement| matches!(statement, SequenceStatement::Case(_)))
+                .count();
         }
         form.parts(|branch| block.branch_form(branch), &mut |part, _| {
             work.push(part)

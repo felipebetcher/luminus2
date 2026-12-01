@@ -1202,14 +1202,6 @@ impl Freezer<'_> {
                 }
                 word(extra[2], names);
             }
-            Tag::Match => {
-                for &part in &extra[..4] {
-                    word(part, 0);
-                }
-                for pair in extra[5..5 + 2 * extra[4] as usize].chunks(2) {
-                    word(pair[1], 0);
-                }
-            }
             Tag::Sequence => {
                 let (mut at, mut before) = (4, 0);
                 for _ in 0..extra[2] {
@@ -1230,16 +1222,16 @@ impl Freezer<'_> {
                             let bound = crate::store::join_names(extra, at);
                             (at, before) = (at + 5 + names as usize, before + bound);
                         }
-                        StatementKind::Take => {
-                            word(extra[at + 1], before);
-                            word(extra[at + 3], before);
-                            word(extra[at + 5], before);
-                            let hypotheses = extra[at + 4];
-                            let others = 2 * extra[at + 6] as usize;
-                            for pair in extra[at + 7..at + 7 + others].chunks(2) {
+                        StatementKind::Case => {
+                            for part in 1..5 {
+                                word(extra[at + part], before);
+                            }
+                            let hypotheses = extra[at + 6];
+                            let others = 2 * extra[at + 7] as usize;
+                            for pair in extra[at + 8..at + 8 + others].chunks(2) {
                                 word(pair[1], before);
                             }
-                            let types = at + 7 + others + names as usize;
+                            let types = at + 8 + others + names as usize;
                             for (position, &type_) in
                                 extra[types..types + hypotheses as usize].iter().enumerate()
                             {
@@ -1444,28 +1436,6 @@ impl Freezer<'_> {
                 }
                 Node::new(Tag::Branch, range, start as u32)?
             }
-            Tag::Match => {
-                let scrutinee = self.copied(piece, extra[0], 0);
-                let motive = self.copied(piece, extra[1], 0);
-                height = self.height(scrutinee).max(self.height(motive));
-                range = self.range(scrutinee, 0).max(self.range(motive, 0));
-                let default = self.copied(piece, extra[2], 0);
-                let respects = self.copied(piece, extra[3], 0);
-                height = height.max(self.height(default)).max(self.height(respects));
-                range = range
-                    .max(self.range(default, 0))
-                    .max(self.range(respects, 0));
-                self.to
-                    .extra
-                    .extend([scrutinee, motive, default, respects, extra[4]]);
-                for pair in extra[5..5 + 2 * extra[4] as usize].chunks(2) {
-                    let branch = self.copied(piece, pair[1], 0);
-                    height = height.max(self.height(branch));
-                    range = range.max(self.range(branch, 0));
-                    self.to.extra.extend([pair[0], branch]);
-                }
-                Node::new(Tag::Match, range, start as u32)?
-            }
             Tag::Sequence => {
                 let result = self.copied(piece, extra[1], extra[0]);
                 (height, range) = (self.height(result), self.range(result, extra[0]));
@@ -1513,25 +1483,27 @@ impl Freezer<'_> {
                             (at, before) = (at + 5 + names as usize, before + bound);
                             continue;
                         }
-                        StatementKind::Take => {
-                            let value = part(self, extra[at + 1]);
+                        StatementKind::Case => {
+                            let scrutinee = part(self, extra[at + 1]);
+                            let motive = part(self, extra[at + 2]);
                             let default = part(self, extra[at + 3]);
-                            let type_ = part(self, extra[at + 5]);
+                            let respects = part(self, extra[at + 4]);
                             self.to.extra.extend([
                                 extra[at],
-                                value,
-                                extra[at + 2],
+                                scrutinee,
+                                motive,
                                 default,
-                                extra[at + 4],
-                                type_,
+                                respects,
+                                extra[at + 5],
                                 extra[at + 6],
+                                extra[at + 7],
                             ]);
-                            let others = 2 * extra[at + 6] as usize;
-                            for pair in extra[at + 7..at + 7 + others].chunks(2) {
+                            let others = 2 * extra[at + 7] as usize;
+                            for pair in extra[at + 8..at + 8 + others].chunks(2) {
                                 let branch = part(self, pair[1]);
                                 self.to.extra.extend([pair[0], branch]);
                             }
-                            (at + 7 + others, extra[at + 4])
+                            (at + 8 + others, extra[at + 6])
                         }
                     };
                     for &name in &extra[first_name..first_name + names as usize] {

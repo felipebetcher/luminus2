@@ -448,7 +448,7 @@ fn waited_variable(
         return Ok(None);
     };
     let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
+    let (Some(EliminationShape::Case(..)), None, HeadShape::Local(variable)) =
         (shape.elimination, shape.of, shape.head)
     else {
         return Ok(None);
@@ -484,7 +484,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             Shape::Neutral(neutral) => {
                 let shape = check.neutral(neutral);
                 match shape.elimination {
-                    Some(EliminationShape::Match(_)) => match (shape.of, shape.head) {
+                    Some(EliminationShape::Case(..)) => match (shape.of, shape.head) {
                         (None, HeadShape::Local(local)) => {
                             if check.local_value(local).is_none() {
                                 found.push(Waited::Variable(local));

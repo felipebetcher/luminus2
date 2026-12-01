@@ -815,14 +815,11 @@ enum Statement {
         value: luminus_terms::Inferable,
         count: usize,
     },
-    Take {
-        value: luminus_terms::Inferable,
-        type_: Term,
-        constructor: ConstructorNumber,
-        count: usize,
-        own: Vec<ConstructorNumber>,
-        default: bool,
-    },
+    /// A case whose rest is the rest of the sequence, read again from
+    /// its place (`case_read`): how many names its rest binds.
+    Case { count: usize },
+    /// A case with no rest, which no sequence with a result holds.
+    Malformed,
     Join {
         type_: Term,
         value: Term,
@@ -831,6 +828,17 @@ enum Statement {
     /// A join point whose body is the rest of the sequence: its value is
     /// the entry.
     Label { type_: Term, entry: Term },
+}
+
+/// A case of a finished term, read with nothing borrowed
+/// (`Check::case_read`).
+struct CaseRead {
+    scrutinee: luminus_terms::Inferable,
+    motive: Term,
+    own: Vec<ConstructorNumber>,
+    default: bool,
+    respects: bool,
+    rest: Option<(ConstructorNumber, usize)>,
 }
 
 /// A refusal of a rule, as the error of whoever drives it.
@@ -1899,10 +1907,11 @@ impl<'s> Typing<'s> {
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
+            // A `match`: the sequence of one case with no rest.
+            Form::Sequence { result: None, .. } => self.infer_case(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
-            Form::Match { .. } => self.infer_match(term, environment),
         }
     }
 
@@ -2391,40 +2400,61 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// The type of a `match` of a finished term.
-    #[inline(never)]
-    fn infer_match(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Match {
-            scrutinee,
-            motive,
-            branches,
-            default,
-            respects,
-        } = self.work().form(term)
-        else {
-            return Err(Wrong::malformed().into());
+    /// A case of a finished term at a cursor of its sequence, read with
+    /// nothing borrowed: its scrutinee, the body of its motive, the
+    /// constructors with a branch of their own, whether it has a default
+    /// branch and the proof of a quotient, and its rest's constructor and
+    /// how many names that binds. O(the branches).
+    fn case_read(&self, term: Term, cursor: StatementCursor) -> Result<CaseRead, Wrong> {
+        let Form::Sequence { statements, .. } = self.work().form(term) else {
+            return Err(Wrong::malformed());
         };
-        let own: Vec<ConstructorNumber> = branches.iter().map(|(number, _)| number).collect();
-        let default = default.is_some();
-        let motive = self.work().branch_form(motive);
+        let Some((SequenceStatement::Case(case), _)) = statements.read(cursor) else {
+            return Err(Wrong::malformed());
+        };
+        let motive = self.work().branch_form(case.motive);
         if motive.names.len() != 1 {
-            return Err(Wrong::BinderCount.into());
+            return Err(Wrong::BinderCount);
         }
-        let motive = motive.body;
+        Ok(CaseRead {
+            scrutinee: case.scrutinee,
+            motive: motive.body,
+            own: case.branches.iter().map(|(number, _)| number).collect(),
+            default: case.default.is_some(),
+            respects: case.respects.is_some(),
+            rest: case.rest.map(|rest| (rest.constructor, rest.names.len())),
+        })
+    }
+
+    /// The type of a `match` of a finished term: the sequence of one case
+    /// with no rest.
+    #[inline(never)]
+    fn infer_case(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+        let cursor = match self.work().form(term) {
+            Form::Sequence {
+                statements,
+                result: None,
+            } if statements.len() == 1 => statements.start(),
+            _ => return Err(Wrong::malformed().into()),
+        };
+        let case = self.case_read(term, cursor)?;
+        if case.rest.is_some() {
+            return Err(Wrong::malformed().into());
+        }
         let subject = self.subject();
-        let scrutinee = self.infer(scrutinee, environment)?;
-        let mut read = Asked::new(usize::from(respects.is_some()));
+        let scrutinee = self.infer(case.scrutinee, environment)?;
+        let mut read = Asked::new(usize::from(case.respects));
         let node = Self::read_node(term, environment);
-        let asking = self.eliminate(node, scrutinee, &subject, own, default)?;
-        let motive = Motive::Family(self.infer_written(motive, asking.inside())?);
+        let asking = self.eliminate(node, scrutinee, &subject, case.own, case.default)?;
+        let motive = Motive::Family(self.infer_written(case.motive, asking.inside())?);
         let step = asking.answer(self, motive)?;
-        let mut ends = self.split_driven(step, term, None)?;
+        let mut ends = self.split_driven(step, term, cursor)?;
         let typed = loop {
             ends = match ends {
                 MatchEnds::AsksBranchAt(asking) => {
                     // A class of a quotient is its one constructor.
                     let branch =
-                        self.branch_of(term, None, Arm::Constructor(ConstructorNumber::ONLY))?;
+                        self.branch_of(term, cursor, Arm::Constructor(ConstructorNumber::ONLY))?;
                     let branch = branch.ok_or(Wrong::MissingBranch(ConstructorNumber::ONLY))?;
                     let value = self.branch_at(branch, asking.environment(), &[asking.field()])?;
                     asking.answer(self, value)?
@@ -2432,10 +2462,10 @@ impl<'s> Typing<'s> {
                 MatchEnds::AsksRespects(asking) => {
                     // A proof the term lacks is said by the rule of the
                     // part.
-                    if respects.is_some() {
+                    if case.respects {
                         read.ask(0)?;
                     }
-                    let proof = self.stated_respects(term, asking.inside())?;
+                    let proof = self.stated_respects(term, cursor, asking.inside())?;
                     asking.answer(self, proof)?
                 }
                 MatchEnds::Typed(typed) => break typed,
@@ -2445,16 +2475,15 @@ impl<'s> Typing<'s> {
         Ok(typed)
     }
 
-    /// The driver of a finished term of the branches of a `match` of a finished
-    /// term, or of the other branches of the statement at a cursor of a
-    /// sequence of one: each hypothesis the type the branch states, each
-    /// branch its body checked against the type it has. It has no
-    /// unknown, so no comparison waits.
+    /// The driver of a finished term of the branches of the case at a
+    /// cursor of a sequence of one, its rest's aside: each hypothesis the
+    /// type the branch states, each branch its body checked against the
+    /// type it has. It has no unknown, so no comparison waits.
     fn split_driven<K: SplitKind>(
         &mut self,
         mut step: SplitStep<K>,
         term: Term,
-        statement: Option<StatementCursor>,
+        statement: StatementCursor,
     ) -> Rule<K::Ends> {
         loop {
             step = match step {
@@ -2543,50 +2572,37 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// The branch of an arm of a `match` of a finished term, or of the
-    /// statement at a cursor of a sequence of one; none where the arm
-    /// has no branch.
+    /// The branch of an arm of the case at a cursor of a sequence of a
+    /// finished term; none where the arm has no branch of its own.
     fn branch_of(
         &self,
         term: Term,
-        statement: Option<StatementCursor>,
+        cursor: StatementCursor,
         arm: Arm,
     ) -> Result<Option<luminus_terms::Branch>, Wrong> {
-        let (branches, default) = match (self.work().form(term), statement) {
-            (
-                Form::Match {
-                    branches, default, ..
-                },
-                None,
-            ) => (branches, default),
-            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
-                Some((
-                    SequenceStatement::Take {
-                        others, default, ..
-                    },
-                    _,
-                )) => (others, default),
-                _ => return Err(Wrong::malformed()),
-            },
-            _ => return Err(Wrong::malformed()),
+        let Form::Sequence { statements, .. } = self.work().form(term) else {
+            return Err(Wrong::malformed());
+        };
+        let Some((SequenceStatement::Case(case), _)) = statements.read(cursor) else {
+            return Err(Wrong::malformed());
         };
         Ok(match arm {
-            Arm::Constructor(number) => branches.get(number),
-            Arm::Default => default,
+            Arm::Constructor(number) => case.branches.get(number),
+            Arm::Default => case.default,
             Arm::Motive | Arm::Respects => None,
         })
     }
 
-    /// A branch a rule offers, of a `match` of a finished term or of the
-    /// statement at a cursor of a sequence of one: it binds the fields
-    /// and the hypotheses offered, and its body has the type expected.
+    /// A branch a rule offers, of the case at a cursor of a sequence of a
+    /// finished term: it binds the fields and the hypotheses offered, and
+    /// its body has the type expected.
     fn branch(
         &mut self,
         term: Term,
-        statement: Option<StatementCursor>,
+        cursor: StatementCursor,
         offer: &Offer<'_>,
     ) -> Rule<BranchPart> {
-        let branch = self.branch_of(term, statement, offer.arm)?;
+        let branch = self.branch_of(term, cursor, offer.arm)?;
         let form = self
             .work()
             .branch_form(branch.ok_or_else(|| missing(offer.arm))?);
@@ -2602,15 +2618,23 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// The proof a `match` of a finished term on a class of a quotient
-    /// holds that related values give one value, typed under the three
-    /// names the rule gave.
-    fn stated_respects(&mut self, term: Term, inside: Environment) -> Rule<Typed> {
-        let Form::Match {
-            respects: Some(proof),
-            ..
-        } = self.work().form(term)
-        else {
+    /// The proof a case of a finished term on a class of a quotient holds
+    /// that related values give one value, typed under the three names
+    /// the rule gave.
+    fn stated_respects(
+        &mut self,
+        term: Term,
+        cursor: StatementCursor,
+        inside: Environment,
+    ) -> Rule<Typed> {
+        let respects = match self.work().form(term) {
+            Form::Sequence { statements, .. } => match statements.read(cursor) {
+                Some((SequenceStatement::Case(case), _)) => case.respects,
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(proof) = respects else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
         let form = self.work().branch_form(proof);
@@ -2621,32 +2645,28 @@ impl<'s> Typing<'s> {
     }
 
     /// The type a finished term states for a hypothesis a rule asks of:
-    /// the branch of the arm states it, or, for the constructor a
-    /// statement takes a value apart by, the statement.
+    /// the branch of the arm states it, or, for the constructor of the
+    /// rest of the case, the case.
     fn stated_hypothesis(
         &mut self,
         term: Term,
-        statement: Option<StatementCursor>,
+        cursor: StatementCursor,
         hypothesis: &Hypothesis<'_>,
     ) -> Rule<Option<Value>> {
-        let taken = match (self.work().form(term), statement) {
-            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
-                Some((
-                    SequenceStatement::Take {
-                        constructor,
-                        hypotheses,
-                        ..
-                    },
-                    _,
-                )) if hypothesis.arm == Arm::Constructor(constructor) => Some(hypotheses),
+        let rest = match self.work().form(term) {
+            Form::Sequence { statements, .. } => match statements.read(cursor) {
+                Some((SequenceStatement::Case(case), _)) => case
+                    .rest
+                    .filter(|rest| hypothesis.arm == Arm::Constructor(rest.constructor))
+                    .map(|rest| rest.hypotheses),
                 _ => None,
             },
             _ => None,
         };
-        let stated = match taken {
+        let stated = match rest {
             Some(stated) => stated,
             None => {
-                let branch = self.branch_of(term, statement, hypothesis.arm)?;
+                let branch = self.branch_of(term, cursor, hypothesis.arm)?;
                 self.work()
                     .branch_form(branch.ok_or_else(|| missing(hypothesis.arm))?)
                     .hypotheses
@@ -2780,21 +2800,12 @@ impl<'s> Typing<'s> {
                                     entry: value,
                                 },
                             },
-                            SequenceStatement::Take {
-                                value,
-                                type_,
-                                constructor,
-                                names,
-                                others,
-                                default,
-                                ..
-                            } => Statement::Take {
-                                value,
-                                type_,
-                                constructor,
-                                count: names.len(),
-                                own: others.iter().map(|(number, _)| number).collect(),
-                                default: default.is_some(),
+                            // A case with no rest is a sequence of its own.
+                            SequenceStatement::Case(case) => match case.rest {
+                                Some(rest) => Statement::Case {
+                                    count: rest.names.len(),
+                                },
+                                None => Statement::Malformed,
                             },
                         };
                         (statement, next)
@@ -2860,33 +2871,33 @@ impl<'s> Typing<'s> {
                     let value = self.infer(value, inside)?;
                     self.open_statement(&mut sequence, value, &subject, &vec![None; count])?;
                 }
-                Statement::Take {
-                    value,
-                    type_,
-                    constructor,
-                    count,
-                    own,
-                    default,
-                } => {
+                Statement::Malformed => return Err(Wrong::malformed().into()),
+                Statement::Case { count } => {
+                    let case = self.case_read(term, cursor)?;
+                    let (constructor, _) = case.rest.ok_or(Wrong::malformed())?;
                     let inside = sequence.inside();
                     let subject = self.subject();
-                    let value = self.infer(value, inside)?;
+                    let value = self.infer(case.scrutinee, inside)?;
                     // A statement that failed left its branches open: the
                     // member is refused whole.
-                    let own = own.to_vec();
-                    let asking =
-                        self.take_statement(&sequence, value, subject, constructor, own, default)?;
-                    let stated = self.infer_written(type_, asking.inside())?;
+                    let asking = self.take_statement(
+                        &sequence,
+                        value,
+                        subject,
+                        constructor,
+                        case.own,
+                        case.default,
+                    )?;
+                    let stated = self.infer_written(case.motive, asking.inside())?;
                     let stated = asking.answer(self, stated)?;
                     let step = self.went_on(stated)?;
-                    let rest = self.split_driven(step, term, Some(cursor))?;
+                    let rest = self.split_driven(step, term, cursor)?;
                     let mut binding = rest.bind(self, &mut sequence, Vec::new())?;
                     let fields = loop {
                         binding = match binding {
                             RestStep::AsksHypothesis(asking) => {
                                 let hypothesis = asking.hypothesis();
-                                let stated =
-                                    self.stated_hypothesis(term, Some(cursor), &hypothesis)?;
+                                let stated = self.stated_hypothesis(term, cursor, &hypothesis)?;
                                 asking.answer(self, &mut sequence, stated)?
                             }
                             RestStep::Bound(bound) => break bound.len(),
@@ -2902,7 +2913,7 @@ impl<'s> Typing<'s> {
         if sequence.names.given != sequence.names.slots {
             return Err(Wrong::malformed().into());
         }
-        Ok((sequence, result))
+        Ok((sequence, result.ok_or(Wrong::malformed())?))
     }
 
     /// One binder of a function or of a function type of a finished term,
@@ -2987,7 +2998,10 @@ impl<'s> Typing<'s> {
             Form::Tuple { .. } => {
                 return self.nested(|check| check.check_tuple(term, environment, expected));
             }
-            Form::Sequence { .. } => {
+            // A `match` has its type found.
+            Form::Sequence {
+                result: Some(_), ..
+            } => {
                 return self.nested(|check| check.check_sequence(term, environment, expected));
             }
             _ => {}

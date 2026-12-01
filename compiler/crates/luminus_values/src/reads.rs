@@ -1,11 +1,11 @@
 //! What a term reads of the environment it stands in.
 //!
-//! Two `match`es of one term that wait are one where they wait on the
-//! same value and read the same of their scope, a variable read only
-//! through fields being compared at those fields
-//! (`language/theory.md`, Conversion and equality). So the comparison
-//! needs, of a term, the variables of its environment that it reads, and
-//! of each whether it is read whole or by which fields.
+//! Two cases of one term that wait are one where they wait on the same
+//! value and read the same of their scope, a variable read only through
+//! fields being compared at those fields (`language/theory.md`,
+//! Conversion and equality). So the comparison needs, of a term, the
+//! variables of its environment that it reads, and of each whether it is
+//! read whole or by which fields.
 //!
 //! The answer is found by one walk of the term as written, on a stack of
 //! its own, and kept for the term: O(the term) in time the first time a
@@ -75,9 +75,9 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         closure: ClosureNode,
         inner: u32,
-        past_scrutinee: bool,
+        from: Option<u32>,
     ) -> Result<TermReads, Wrong> {
-        let reads = self.reads(work, closure, past_scrutinee)?;
+        let reads = self.reads(work, closure, from)?;
         let whole = match reads {
             Some(_) => inner,
             None => {
@@ -115,16 +115,19 @@ impl<'s> State<'s> {
     /// by its index there, with the field it is read by or `WHOLE`, in
     /// the order of the indices, a variable read whole once. None where
     /// the term holds an unsolved unknown: it may read all it sees. With
-    /// `past_scrutinee` the term is a `match` and its scrutinee is not
-    /// walked: what the `match` waits on is compared apart.
+    /// `from` the term is a sequence stopped at the case at that cursor,
+    /// and what is walked is the sequence from there, past the value the
+    /// case takes apart: what the case waits on is compared apart, and
+    /// the names bound before it whole. O(the statements before the
+    /// cursor) beside the walk.
     pub(crate) fn reads(
         &mut self,
         work: &TermBuilder<'s>,
         closure: ClosureNode,
-        past_scrutinee: bool,
+        from: Option<u32>,
     ) -> Result<Option<(u32, u32)>, Wrong> {
         let source = self.region.instances[closure.instance.0].source.0;
-        let key = (source, closure.term, past_scrutinee);
+        let key = (source, closure.term, from);
         if self.takes(crate::limits::Shortcut::Kept)
             && let Some(kept) = self.region.reads.get(&key)
         {
@@ -140,13 +143,39 @@ impl<'s> State<'s> {
                 pending.push((part, inside.under(binders)));
             });
         };
-        match (past_scrutinee, self.form(work, instance, closure.term)) {
-            (true, Form::Match { .. }) => {
-                push_parts(self, &mut pending, closure.term, Inside::ROOT);
-                // The scrutinee is the first part of a `match`.
-                pending.remove(0);
+        match (from, self.form(work, instance, closure.term)) {
+            (Some(cursor), Form::Sequence { statements, result }) => {
+                let branch_form = |branch| self.branch_form(work, instance, branch);
+                let (mut at, mut before) = (statements.start(), 0);
+                let mut past = false;
+                while let Some((statement, next)) = statements.read(at) {
+                    if at == statements.at(cursor) {
+                        // The value the case takes apart is its first
+                        // part.
+                        let mut first = true;
+                        statement.parts(&branch_form, &mut |part, under| {
+                            if !std::mem::take(&mut first) {
+                                pending.push((part, Inside::ROOT.under(before + under)));
+                            }
+                        });
+                        past = true;
+                    } else if past {
+                        statement.parts(&branch_form, &mut |part, under| {
+                            pending.push((part, Inside::ROOT.under(before + under)));
+                        });
+                    }
+                    before += statement.slots();
+                    at = next;
+                }
+                if !past {
+                    return Err(Wrong::malformed());
+                }
+                if let Some(result) = result {
+                    pending.push((result, Inside::ROOT.under(before)));
+                }
             }
-            _ => pending.push((closure.term, Inside::ROOT)),
+            (Some(_), _) => return Err(Wrong::malformed()),
+            (None, _) => pending.push((closure.term, Inside::ROOT)),
         }
         while let Some((term, inside)) = pending.pop() {
             self.step()?;

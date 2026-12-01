@@ -2444,7 +2444,7 @@ fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
         && one.of == other.of
         && std::mem::discriminant(&one.elimination) == std::mem::discriminant(&other.elimination)
         && match (one.elimination, other.elimination) {
-            (Some(EliminationShape::Match(_)), Some(EliminationShape::Match(_))) | (None, None) => {
+            (Some(EliminationShape::Case(..)), Some(EliminationShape::Case(..))) | (None, None) => {
                 true
             }
             (Some(EliminationShape::Project(one)), Some(EliminationShape::Project(other))) => {

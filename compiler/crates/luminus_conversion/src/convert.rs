@@ -59,7 +59,7 @@
 //! the heap (`Check::machine`, `Rest`), as evaluation is (`evaluate.rs`,
 //! `Pending`): a pair asked is a turn pushed, and a rule that compares
 //! several pairs (the arguments of two calls, the binders of two function
-//! types, the fields under eta, what two `match`es read, the levels of
+//! types, the fields under eta, what two cases read, the levels of
 //! two spines, the rows of two equalities) pushes what it does once a pair
 //! is answered, a `Rest` with its cursor and the answer so far, and asks
 //! the pair. The last pair of a turn is the turn's next pair, not a pair
@@ -214,7 +214,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{ConstructorNumber, Declaration, Kinded, Known, OneKind, Term};
+use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
@@ -301,9 +301,8 @@ pub struct Comparisons {
     pub rows_in_work: Vec<[Value; 2]>,
     /// How many rows of equalities a comparison is inside of.
     pub rows_depth: u32,
-    /// The pairs of the terms of two `match`es, or of two sequences
-    /// stopped at a statement that takes a value apart, whose branches a
-    /// comparison is inside of (`arms_begin`).
+    /// The pairs of the terms of two cases whose arms a comparison is
+    /// inside of (`cases_begin`).
     pub matches_in_work: Vec<[(crate::value::Instance, luminus_terms::Term); 2]>,
 }
 
@@ -447,12 +446,9 @@ enum Rest<A> {
     },
     /// A level of two spines of one shape so far.
     Spine(SpineRest<A>),
-    /// What two `match`es of one term read of their environments.
+    /// What two cases of one term read of their environments.
     Reads(ReadsRest<A>),
-    /// Two sequences stopped at a statement that takes a value apart,
-    /// taken up at each constructor.
-    Takes(TakesRest<A>),
-    /// Two `match`es of two terms, branch by branch.
+    /// Two cases of two terms, arm by arm.
     Arms(ArmsRest<A>),
     /// The two types and the value of two casts.
     Casts(CastsRest<A>),
@@ -572,21 +568,13 @@ struct ReadsRest<A> {
     answer: Conversion<A>,
 }
 
-struct TakesRest<A> {
-    former: crate::value::RigidNode,
-    constructors: Vec<crate::value::Mention>,
-    arms: Vec<ConstructorNumber>,
-    cursor: Cursor,
+/// Two cases of two terms compared arm by arm: the motive at a new
+/// value, each constructor named taken at its value over new fields, and
+/// the default branch.
+struct ArmsRest<A> {
     left: (Closure, u32),
     right: (Closure, u32),
-    mode: Mode,
-    answer: Conversion<A>,
-}
-
-struct ArmsRest<A> {
-    left: crate::value::ClosureNode,
-    right: crate::value::ClosureNode,
-    arms: Vec<(Arm, Vec<Value>)>,
+    arms: Vec<(Arm, usize, Value)>,
     cursor: Cursor,
     mode: Mode,
     answer: Conversion<A>,
@@ -1251,13 +1239,6 @@ impl<'s> Converting<'s> {
                     return Ok(Step::Answer(rest.answer));
                 }
                 self.reads_next(rests, rest)
-            }
-            Rest::Takes(mut rest) => {
-                rest.answer = self.and(rest.answer, answer);
-                if rest.answer.ends() {
-                    return self.matches_end(rest.answer);
-                }
-                self.takes_next(rests, rest)
             }
             Rest::Arms(mut rest) => {
                 rest.answer = self.and(rest.answer, answer);
@@ -1944,11 +1925,10 @@ impl<'s> Converting<'s> {
         Ok(Step::Answer(self.and(written, next)))
     }
 
-    /// Two values that wait on two heads, where each is a `match`, or a
-    /// sequence stopped at one statement: compared as two of one head
-    /// are, by what they wait on and by their terms. Different for any
-    /// other two.
-    fn matches_alike<A: Difference>(
+    /// Two values that wait on two heads, where each is a case: compared
+    /// as two of one head are, by what they wait on and by their terms.
+    /// Different for any other two.
+    fn cases_alike<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
         left: Value,
@@ -1960,8 +1940,7 @@ impl<'s> Converting<'s> {
         };
         let (left_node, right_node) = (self.state().region()[left], self.state().region()[right]);
         match (left_node.elimination(), right_node.elimination()) {
-            (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
-            | (Some(Elimination::Take(..)), Some(Elimination::Take(..))) => {
+            (Some(Elimination::Case(..)), Some(Elimination::Case(..))) => {
                 self.spines_begin(rests, left, right, mode)
             }
             _ => Ok(Step::Answer(self.different())),
@@ -1969,7 +1948,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Two values that wait, compared as written by their spines where
-    /// they are of one head, else as two `match`es alike.
+    /// they are of one head, else as two cases alike.
     fn written_or_alike<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1981,7 +1960,7 @@ impl<'s> Converting<'s> {
         if same {
             self.written_begins(rests, left, right, mode)
         } else {
-            self.matches_alike(rests, left, right, mode)
+            self.cases_alike(rests, left, right, mode)
         }
     }
 
@@ -2404,13 +2383,12 @@ impl<'s> Converting<'s> {
                     at,
                 })
             };
-            // What two `match`es wait on is compared as two values, so two
+            // What two cases wait on is compared as two values, so two
             // proofs are one whatever their heads; any other elimination is
             // of one head, compared from the head outward.
             if matches!(
                 (left_node.elimination(), right_node.elimination()),
-                (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
-                    | (Some(Elimination::Take(..)), Some(Elimination::Take(..)))
+                (Some(Elimination::Case(..)), Some(Elimination::Case(..)))
             ) {
                 let (one, other) = (
                     left_node.eliminated().ok_or(Wrong::malformed())?,
@@ -2448,7 +2426,9 @@ impl<'s> Converting<'s> {
                             } else {
                                 let before = self.state().names_before(self.work(), node, at)?;
                                 rests.push(rest(SpineAt::Heads));
-                                self.reads_begin(rests, one, other, before, None, mode)
+                                let (left, right) =
+                                    (self.state().region()[one], self.state().region()[other]);
+                                self.reads_begin(rests, (left, right), before, None, mode)
                             }
                         }
                         (Head::Unknown(one), Head::Unknown(other))
@@ -2506,9 +2486,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let shaped = below
             && match (left.elimination(), right.elimination()) {
-                (None, None)
-                | (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
-                | (Some(Elimination::Take(..)), Some(Elimination::Take(..))) => true,
+                (None, None) | (Some(Elimination::Case(..)), Some(Elimination::Case(..))) => true,
                 (Some(Elimination::Apply(one)), Some(Elimination::Apply(other)))
                 | (Some(Elimination::View(_, one)), Some(Elimination::View(_, other))) => {
                     one.count() == other.count()
@@ -2569,15 +2547,10 @@ impl<'s> Converting<'s> {
                     ArgumentsThen::Answer,
                 );
             }
-            (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) => {
+            (Some(Elimination::Case(closure, stopped)), Some(Elimination::Case(other, at))) => {
                 let waited = left.eliminated().ok_or(Wrong::malformed())?;
                 rests.push(rest);
-                return self.reads_begin(rests, closure, other, 0, Some(waited), mode);
-            }
-            (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at))) => {
-                let waited = left.eliminated().ok_or(Wrong::malformed())?;
-                rests.push(rest);
-                return self.takes_begin(rests, (closure, stopped), (other, at), waited, mode);
+                return self.cases_begin(rests, (closure, stopped), (other, at), waited, mode);
             }
             (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
                 self.equal_if(left == right)
@@ -2611,34 +2584,92 @@ impl<'s> Converting<'s> {
         Step::Answer(Self::nothing_beside(answer, shaped))
     }
 
-    /// Two `match`es that wait are one where they are one term and agree
-    /// on what the term reads of its environment, a variable read only
-    /// through fields at those fields, and on the `inner` values that
-    /// stand in front of that. `waited` is the value the left one waits
-    /// on, where the two are `match`es: the scrutinee is then no part of
-    /// what is read, and two `match`es of two terms, as two on two proofs
-    /// are, are one where their motives and their branches are.
+    /// Two cases that wait on one value. Of one term at one cursor, they
+    /// are one where what the sequence reads of its scope from the case
+    /// on agrees, the names bound before the case among it: the value the
+    /// case takes apart is no part of that, so two cases on two proofs
+    /// are one where the rest is. Of two terms, they are one where they
+    /// name the same constructors, with as many fields, and have a default
+    /// branch alike, and where their motives, the two taken at each named
+    /// constructor over the same new fields, and their default branches
+    /// are one. O(what the sequence reads, or the arms) comparisons, beside
+    /// the walk of the term the first time it is asked (`reads.rs`).
+    fn cases_begin<A: Difference>(
+        &mut self,
+        rests: &mut Vec<Rest<A>>,
+        left: (Closure, u32),
+        right: (Closure, u32),
+        waited: Value,
+        mode: Mode,
+    ) -> Answer<Step<A>> {
+        let (one, other) = (
+            self.state().region()[left.0],
+            self.state().region()[right.0],
+        );
+        if left.1 == right.1 && self.state().same_term(one, other) {
+            let before = self.state().names_before(self.work(), one, left.1)?;
+            return self.reads_begin(rests, (one, other), before, Some(left.1), mode);
+        }
+        if !self.matches_begin(one, other) {
+            return Ok(Step::Answer(self.different()));
+        }
+        let (named, default) = self.state().case_arms(self.work(), one, left.1)?;
+        if (named.clone(), default) != self.state().case_arms(self.work(), other, right.1)? {
+            let different = self.different();
+            return self.matches_end(different);
+        }
+        let Some(type_) = self.matched_type(waited)? else {
+            let different = self.different();
+            return self.matches_end(different);
+        };
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            let different = self.different();
+            return self.matches_end(different);
+        };
+        let former = self.state().region()[former];
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), former.mention());
+        let scrutinee = self.state_mut().values().local(type_);
+        let mut arms = vec![(Arm::Motive, 1, scrutinee)];
+        for (number, _) in named {
+            let Some(&constructor) = number.item(&constructors) else {
+                return Err(Wrong::malformed());
+            };
+            let built = self.constructed(former, constructor, Environment::EMPTY)?;
+            arms.push((Arm::Constructor(number), built.fields.len(), built.value));
+        }
+        if default {
+            arms.push((Arm::Default, 0, scrutinee));
+        }
+        let rest = ArmsRest {
+            left,
+            right,
+            cursor: Cursor::new(arms.len() as u32),
+            arms,
+            mode,
+            answer: Conversion::Equal,
+        };
+        self.arms_next(rests, rest)
+    }
+
+    /// Two closures of one term are one where they agree on what the
+    /// term reads of their environments, a variable read only through
+    /// fields at those fields, and on the `inner` values that stand in
+    /// front of that. With `from`, the term is a sequence stopped at the
+    /// case at that cursor, read from there on (`reads.rs`).
     ///
     /// Time: O(what the term reads), beside the walk of the term the
     /// first time it is asked (`reads.rs`).
     fn reads_begin<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
-        left: Closure,
-        right: Closure,
+        (left, right): (crate::value::ClosureNode, crate::value::ClosureNode),
         inner: u32,
-        waited: Option<Value>,
+        from: Option<u32>,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
-        if !self.state().same_term(left, right) {
-            return match waited {
-                Some(waited) => self.arms_begin(rests, left, right, waited, mode),
-                None => Ok(Step::Answer(self.different())),
-            };
-        }
-        let reads = self
-            .evaluating(|machine, work| machine.term_reads(work, left, inner, waited.is_some()))?;
+        let reads = self.evaluating(|machine, work| machine.term_reads(work, left, inner, from))?;
         let rest = ReadsRest {
             left,
             right,
@@ -2678,183 +2709,8 @@ impl<'s> Converting<'s> {
         })
     }
 
-    /// Two sequences stopped at a statement that takes apart one value
-    /// that waits. Of one term at one statement, they are one where what
-    /// the term reads of their scopes is, the names bound before the
-    /// statement among it. Of two terms, as two `match`es of two terms:
-    /// one where their statements are for the same constructors, and the
-    /// two sequences taken up at each of those constructors over the same
-    /// new variables, and at one their branches leave to the default, are
-    /// one. O(the branches) comparisons.
-    fn takes_begin<A: Difference>(
-        &mut self,
-        rests: &mut Vec<Rest<A>>,
-        (left, stopped): (Closure, u32),
-        (right, at): (Closure, u32),
-        waited: Value,
-        mode: Mode,
-    ) -> Answer<Step<A>> {
-        let (one, other) = (self.state().region()[left], self.state().region()[right]);
-        if stopped == at && self.state().same_term(one, other) {
-            // The names bound before the statement stand in front of
-            // what the sequence reads of its scope.
-            let before = self.state().names_before(self.work(), one, stopped)?;
-            return self.reads_begin(rests, left, right, before, None, mode);
-        }
-        if !self.matches_begin(one, other) {
-            return Ok(Step::Answer(self.different()));
-        }
-        let (constructor, mut others, default) =
-            self.state().take_arms(self.work(), one, stopped)?;
-        let (other_constructor, mut other_others, other_default) =
-            self.state().take_arms(self.work(), other, at)?;
-        others.sort_unstable();
-        other_others.sort_unstable();
-        if (constructor, &others, default) != (other_constructor, &other_others, other_default) {
-            let different = self.different();
-            return self.matches_end(different);
-        }
-        let Some(type_) = self.matched_type(waited)? else {
-            let different = self.different();
-            return self.matches_end(different);
-        };
-        let Value::Rigid(former) = self.weak_head(type_)? else {
-            let different = self.different();
-            return self.matches_end(different);
-        };
-        let former = self.state().region()[former];
-        let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let mut arms = vec![constructor];
-        arms.extend(&others);
-        // The default stands for every other constructor alike: one is
-        // enough to take both up at.
-        if default
-            && let Some(left_out) =
-                ConstructorNumber::each(constructors.len()).find(|number| !arms.contains(number))
-        {
-            arms.push(left_out);
-        }
-        let rest = TakesRest {
-            former,
-            constructors,
-            cursor: Cursor::new(arms.len() as u32),
-            arms,
-            left: (left, stopped),
-            right: (right, at),
-            mode,
-            answer: Conversion::Equal,
-        };
-        self.takes_next(rests, rest)
-    }
-
-    fn takes_next<A: Difference>(
-        &mut self,
-        rests: &mut Vec<Rest<A>>,
-        mut rest: TakesRest<A>,
-    ) -> Answer<Step<A>> {
-        let Some(at) = rest.cursor.next() else {
-            return self.matches_end(rest.answer);
-        };
-        let number = rest.arms[at as usize];
-        let Some(&constructor) = number.item(&rest.constructors) else {
-            return Err(Wrong::malformed());
-        };
-        let built = self.constructed(rest.former, constructor, Environment::EMPTY)?;
-        let one = self.evaluating(|machine, work| {
-            machine.eliminate_value(
-                work,
-                built.value,
-                Elimination::Take(rest.left.0, rest.left.1),
-            )
-        })?;
-        let other = self.evaluating(|machine, work| {
-            machine.eliminate_value(
-                work,
-                built.value,
-                Elimination::Take(rest.right.0, rest.right.1),
-            )
-        })?;
-        let mode = rest.mode;
-        rests.push(Rest::Takes(rest));
-        Ok(Step::Ask {
-            left: one,
-            right: other,
-            mode,
-            fit: false,
-        })
-    }
-
-    /// Two `match`es of two terms that wait on one value: one where they have
-    /// branches for the same constructors, and their motives and their
-    /// branches are one under the same new variables. O(the branches)
-    /// comparisons.
-    fn arms_begin<A: Difference>(
-        &mut self,
-        rests: &mut Vec<Rest<A>>,
-        left: crate::value::ClosureNode,
-        right: crate::value::ClosureNode,
-        waited: Value,
-        mode: Mode,
-    ) -> Answer<Step<A>> {
-        if !self.matches_begin(left, right) {
-            return Ok(Step::Answer(self.different()));
-        }
-        let (branches, default) = self.state().match_branches(self.work(), left)?;
-        if (branches.clone(), default) != self.state().match_branches(self.work(), right)? {
-            let different = self.different();
-            return self.matches_end(different);
-        }
-        let Some(type_) = self.matched_type(waited)? else {
-            let different = self.different();
-            return self.matches_end(different);
-        };
-        let Value::Rigid(former) = self.weak_head(type_)? else {
-            let different = self.different();
-            return self.matches_end(different);
-        };
-        let former = self.state().region()[former];
-        let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let scrutinee = self.state_mut().values().local(type_);
-        let mut arms = vec![(Arm::Motive, vec![scrutinee])];
-        for (number, fields) in branches {
-            let Some(&constructor) = number.item(&constructors) else {
-                return Err(Wrong::malformed());
-            };
-            let mut variables = Vec::new();
-            if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
-                variables.extend(
-                    self.open_binders(&mut telescope)?
-                        .into_iter()
-                        .map(|(_, variable)| variable),
-                );
-            }
-            if variables.len() != fields {
-                return Err(Wrong::malformed());
-            }
-            arms.push((Arm::Constructor(number), variables));
-        }
-        if default {
-            arms.push((Arm::Default, Vec::new()));
-        }
-        let rest = ArmsRest {
-            left,
-            right,
-            cursor: Cursor::new(arms.len() as u32),
-            arms,
-            mode,
-            answer: Conversion::Equal,
-        };
-        self.arms_next(rests, rest)
-    }
-
-    /// Two `match`es of two terms, or two sequences of two terms
-    /// stopped at a statement that takes a value apart, are compared by
-    /// their branches: whether they may be, and their two terms in work
-    /// from here on. A pair of the same two terms met again inside its
+    /// Two cases of two terms are compared by their arms: whether they
+    /// may be, and their two terms in work from here on. A pair of the same two terms met again inside its
     /// own branches is not one: on data, a branch that calls its
     /// function opens two more there at each level, and the comparison
     /// would never end. So two functions of one shape that call
@@ -2876,8 +2732,7 @@ impl<'s> Converting<'s> {
         true
     }
 
-    /// The answer of the branches of two `match`es, their terms out of
-    /// work.
+    /// The answer of the arms of two cases, their terms out of work.
     fn matches_end<A>(&mut self, answer: Conversion<A>) -> Answer<Step<A>> {
         self.comparisons.matches_in_work.pop();
         Ok(Step::Answer(answer))
@@ -2891,11 +2746,23 @@ impl<'s> Converting<'s> {
         let Some(at) = rest.cursor.next() else {
             return self.matches_end(rest.answer);
         };
-        let (arm, variables) = &rest.arms[at as usize];
-        let one = self
-            .evaluating(|machine, work| machine.enter_branch(work, rest.left, *arm, variables))?;
-        let other = self
-            .evaluating(|machine, work| machine.enter_branch(work, rest.right, *arm, variables))?;
+        let (arm, fields, value) = rest.arms[at as usize];
+        let taken = |check: &mut Self, (stopped, cursor): (Closure, u32)| {
+            let closure = check.state().region()[stopped];
+            check.evaluating(|machine, work| match arm {
+                // The case taken at the value of the constructor: its
+                // branch, or the rest of its sequence.
+                Arm::Constructor(number) => {
+                    machine.case_taken(work, (stopped, cursor), (number, fields), value)
+                }
+                Arm::Motive => machine.enter_branch(work, (closure, cursor), arm, &[value]),
+                Arm::Default | Arm::Respects => {
+                    machine.enter_branch(work, (closure, cursor), arm, &[])
+                }
+            })
+        };
+        let one = taken(self, rest.left)?;
+        let other = taken(self, rest.right)?;
         let mode = rest.mode;
         rests.push(Rest::Arms(rest));
         Ok(Step::Ask {
@@ -4334,15 +4201,12 @@ impl<'s> Converting<'s> {
                         Err(Refusal::Stuck(_)) => return Ok(None),
                     }
                 }
-                Some(Elimination::Match(closure)) => {
+                Some(Elimination::Case(closure, cursor)) => {
                     let node = self.state().region()[closure];
                     self.evaluating(|machine, work| {
-                        machine.enter_branch(work, node, Arm::Motive, &[eliminated])
+                        machine.enter_branch(work, (node, cursor), Arm::Motive, &[eliminated])
                     })?
                 }
-                // A sequence that stopped holds no motive: its type is
-                // that expected of it, which the value does not say.
-                Some(Elimination::Take(..)) => return Ok(None),
                 Some(Elimination::Address(type_, _) | Elimination::View(type_, _)) => {
                     let node = self.state().region()[type_];
                     self.evaluating(|machine, work| {

@@ -64,17 +64,20 @@
 //! writes a branch (`typing/search.rs`).
 //!
 //! **Taking apart in a sequence.** `pattern = e else { ... };` is a
-//! `match` whose branch for the pattern is the rest of the block. Its
-//! statement binds the fields as names of the sequence and leaves the
-//! refinement in force to the end of the sequence, so a block of many
-//! such statements is one frame and one level of nesting. The other
-//! branches give the value of the sequence, whose type is so the type
-//! expected of it: a sequence that takes a value apart is checked against
-//! a type and never has its type found.
+//! `match` whose branch for the pattern is the rest of the block: one
+//! case of the core, whose rest is that branch (`luminus_terms`,
+//! `Case`). Its statement binds the fields as names of the sequence and
+//! leaves the refinement in force to the end of the sequence, so a block
+//! of many such statements is one frame and one level of nesting. The
+//! other branches give the value of the sequence, whose type is so the
+//! type expected of it: a sequence whose case has a rest is checked
+//! against a type and never has its type found. Its motive is that type,
+//! under a name nothing reads.
 //!
 //! **As a value.** Each rule is a value its driver advances (`call.rs`,
 //! the top). A `match` asks its motive (`AskingMotive`), a statement the
-//! type of its sequence (`AskingStated`); then both are one `Split`: each
+//! type of its sequence (`AskingStated`), each under the one name of the
+//! motive; then both are one `Split`: each
 //! constructor in turn, each hypothesis of its branch where nothing is
 //! counted (`AskingHypothesis`), then the branch (`AskingBranch`), whose
 //! step holds the refinement of the constructor in force while the
@@ -244,11 +247,14 @@ pub struct AskingMotive {
 }
 
 /// A statement that takes a value apart, before its other branches: the
-/// rule asks the type of the sequence it states, whose position is
-/// entered (`Check::take_statement`).
+/// rule asks the type of the sequence it states, its motive under one
+/// binder of the type of the value, whose position is entered
+/// (`Check::take_statement`).
 #[must_use]
 pub struct AskingStated {
     split: Box<Split<Stating>>,
+    inside: Environment,
+    motive_variable: Option<Variable>,
 }
 
 /// What a statement that takes a value apart holds before the type it
@@ -262,10 +268,10 @@ pub struct Stating {
 }
 
 /// Where a statement that takes a value apart waits: the type it states
-/// against the type expected of its sequence.
+/// against the type expected of its sequence, and its motive written.
 pub struct StatedWaits {
     split: Box<Split<Stating>>,
-    stated: Typed,
+    motive: Option<Branch>,
 }
 
 /// The branches of a `match`, or the other branches of a statement that
@@ -378,11 +384,11 @@ pub struct OfMatch {
 
 /// A statement that takes a value apart: the constructor it takes, the
 /// type expected of its sequence, which each other branch has, and the
-/// terms of the value and of the type it states.
+/// motive it states, written where the rule writes.
 pub struct OfTake {
     constructor: ConstructorNumber,
     expected: Value,
-    type_term: Term,
+    motive: Option<Branch>,
     /// Where what the other branches hold begins among the holdings of
     /// branches.
     held_before: usize,
@@ -1312,7 +1318,18 @@ impl<'s> Typing<'s> {
         let (former, constructors) = self.taken_apart::<Refusal>(value_type)?;
         branches_stand(&own, Some(constructor), constructors.len())?;
         let environment = sequence.inside();
-        // The type of the sequence the statement states.
+        // The type of the sequence the statement states, under one binder
+        // of the type of the value, which it does not read: the motive.
+        let variable = self.state_mut().values().local(value_type);
+        let frame = self.state_mut().values().frame(environment, 1);
+        let start = self.state().region()[frame].start();
+        self.state_mut().values().give(start, variable);
+        let inside = Environment::of(environment, frame, 1);
+        let motive_variable = node.and_then(|node| {
+            let variable = self.bind_local(node, Some(variable));
+            self.work_mut().stand_in(node, inside);
+            variable
+        });
         self.enter_type();
         let numbers = asked_in_turn(&own, default, constructors.len());
         let split = Split {
@@ -1342,6 +1359,8 @@ impl<'s> Typing<'s> {
         };
         let asking = AskingStated {
             split: Box::new(split),
+            inside,
+            motive_variable,
         };
         Ok(InAttempt::made(self, asking))
     }
@@ -1465,10 +1484,11 @@ impl<'s> InAttempt<AskingMotive> {
 }
 
 impl AskingStated {
-    /// The environment the type is stated in: before the statement.
+    /// The environment the type is stated in: before the statement, and
+    /// the variable of the motive.
     #[must_use]
     pub fn inside(&self) -> Environment {
-        self.split.environment
+        self.inside
     }
 
     /// The type expected of the sequence.
@@ -1486,15 +1506,33 @@ impl<'s> InAttempt<AskingStated> {
     ///
     /// `Misplaced`, `NotAType`, `Mismatch`, and what comes after.
     pub fn answer(self, check: &mut Typing<'s>, stated: Typed) -> Rule<Next<StatedWaits>> {
-        let split = self.taken(check)?.split;
+        let AskingStated {
+            split,
+            motive_variable,
+            ..
+        } = self.taken(check)?;
         check.take(&stated)?;
         check.leave();
         check.is_sort(stated.type_())?;
         let stated_type = check.value(&stated)?;
+        let motive = match motive_variable {
+            Some(variable) => {
+                let body = check.statement_part(split.kind.at, 1, &stated)?;
+                Some(
+                    check
+                        .work_mut()
+                        .write_branch(&[(variable, None)], &[], body),
+                )
+            }
+            None => None,
+        };
+        if let Some(node) = split.node {
+            check.work_mut().stand_in(node, split.environment);
+        }
         match check.fit_or_waits(split.kind.expected, stated_type)? {
-            Compared::Holds => Ok(Next::Step((*split).stated_holds(check, stated)?)),
+            Compared::Holds => Ok(Next::Step((*split).stated_holds(check, motive)?)),
             Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
-                StatedWaits { split, stated },
+                StatedWaits { split, motive },
                 blocked,
                 comparison,
             )))),
@@ -1505,8 +1543,11 @@ impl<'s> InAttempt<AskingStated> {
 impl<'s> Split<Stating> {
     /// The type a statement states fits the type expected: the statement
     /// takes its value apart, and its other branches are asked.
-    fn stated_holds(self, check: &mut Typing<'s>, stated: Typed) -> Rule<SplitStep<OfTake>> {
-        let type_term = check.statement_part(self.kind.at, 0, &stated)?;
+    fn stated_holds(
+        self,
+        check: &mut Typing<'s>,
+        motive: Option<Branch>,
+    ) -> Rule<SplitStep<OfTake>> {
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
         if check.match_reads(self.former, self.scrutinee_type, self.kind.expected)? {
@@ -1526,7 +1567,7 @@ impl<'s> Split<Stating> {
         let kind = OfTake {
             constructor: self.kind.constructor,
             expected: self.kind.expected,
-            type_term,
+            motive,
             held_before: check.recursion.branch_held.len(),
         };
         let mut split = self.with_kind(kind);
@@ -1539,7 +1580,7 @@ impl GoesOn for StatedWaits {
     type Step = SplitStep<OfTake>;
 
     fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Self::Step> {
-        (*self.split).stated_holds(check, self.stated)
+        (*self.split).stated_holds(check, self.motive)
     }
 }
 
@@ -1980,7 +2021,14 @@ impl<'s> Split<OfMatch> {
         Ok(
             check.typed(node, type_, holding, |builder| match motive_branch {
                 Some(motive) => builder
-                    .match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
+                    .case(luminus_terms::CaseBound {
+                        scrutinee: scrutinee_term,
+                        motive,
+                        branches: written,
+                        default: otherwise,
+                        respects: respecting,
+                        rest: None,
+                    })
                     .term(),
                 None => scrutinee_term.term(),
             }),
@@ -2311,20 +2359,23 @@ impl<'s> BindingRest {
                 kind:
                     OfTake {
                         constructor,
-                        type_term,
+                        motive,
                         ..
                     },
                 ..
             } = *split;
-            sequence.push_written(luminus_terms::Bound::Take {
-                value: scrutinee_term,
-                type_: type_term,
-                constructor,
-                count: bound.len() as u32,
-                hypotheses: types,
-                others: written,
+            sequence.push_written(luminus_terms::Bound::Case(luminus_terms::CaseBound {
+                scrutinee: scrutinee_term,
+                motive: motive.ok_or(Wrong::malformed())?,
+                branches: written,
                 default: otherwise,
-            });
+                respects: None,
+                rest: Some(luminus_terms::RestBound {
+                    constructor,
+                    count: bound.len() as u32,
+                    hypotheses: types,
+                }),
+            }));
         }
         sequence.opened.push(crate::forms::Opened::Taking(Taking {
             before,

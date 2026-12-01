@@ -13,14 +13,14 @@
 //! (`Shapes::of_atoms`) reads two things more, as conversion compares
 //! them: a mention by its member alone, its reading, the levels it is
 //! read at, told apart by whoever finds a value by its shape, with a
-//! comparison as written; and a `match` that waits by its term, what it
-//! waits on and what its term reads of its environment, each value it
-//! reads whole or at the field it reads (`reads.rs`), which is when two
-//! such `match`es of one term are one (`luminus_conversion`, `convert.rs`,
-//! `reads_begin`). So two values of one shape are one value up to
-//! conversion, and two of different shapes may still be one after
-//! computing, which a shape does not say. Nothing is computed but the
-//! field a `match` reads of a value.
+//! comparison as written; and a case that waits by its term and its
+//! cursor, what it waits on and what its sequence reads of its
+//! environment from there, each value it reads whole or at the field it
+//! reads (`reads.rs`), which is when two such cases of one term are one
+//! (`luminus_conversion`, `convert.rs`, `reads_begin`). So two values of
+//! one shape are one value up to conversion, and two of different shapes
+//! may still be one after computing, which a shape does not say. Nothing
+//! is computed but the field a case reads of a value.
 //!
 //! Its cost follows what is new: each value is read once in a table,
 //! its nodes taken from a stack of their own, so a value nested deep
@@ -42,17 +42,21 @@ use luminus_terms::{Member, Term, TermBuilder};
 pub struct Shapes {
     numbers: Map<Shape, u32>,
     of: Map<Value, u32>,
-    /// What each `match` that waits reads, where the table reads it:
-    /// its term and block, and each value with the field it is read at.
-    matches: Map<Value, MatchRead>,
+    /// What each case that waits reads, where the table reads it: its
+    /// term, cursor and block, and each value with the field it is read
+    /// at.
+    cases: Map<Value, CaseRead>,
     /// Whether the table is of atoms: two mentions of one member under
-    /// two readings are one shape, and a `match` is read by its term.
+    /// two readings are one shape, and a case is read by its term.
     of_atoms: bool,
 }
 
-/// What a `match` that waits is read by: the block and the term, and
-/// each value the term reads with the field it is read at.
-type MatchRead = ((usize, Term), Vec<(Value, u32)>);
+/// The block of a term, the term and the cursor of a case in it.
+type CaseKey = (usize, Term, u32);
+
+/// What a case that waits is read by: its key, and each value the
+/// sequence reads with the field it is read at.
+type CaseRead = (CaseKey, Vec<(Value, u32)>);
 
 /// One node of a shape, its parts by their numbers.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -71,9 +75,9 @@ enum Shape {
     Applied(u32, Vec<u32>),
     /// A field of what a shape is.
     Field(u32, u32),
-    /// A `match` of a term of a block that waits on what a shape is,
+    /// A case of a term of a block that waits on what a shape is,
     /// reading values of those shapes at those fields.
-    Matched((usize, Term), u32, Vec<(u32, u32)>),
+    Cased(CaseKey, u32, Vec<(u32, u32)>),
 }
 
 /// What a mention is read by: its member in its block, and its reading
@@ -89,8 +93,8 @@ impl Shapes {
 
     /// A table of the atoms of the arithmetic: two mentions of one member
     /// are one shape whatever their readings, whose levels a comparison
-    /// as written tells apart, and a `match` that waits is read by its
-    /// term and what it reads.
+    /// as written tells apart, and a case that waits is read by its term
+    /// and what it reads.
     #[must_use]
     pub fn of_atoms() -> Self {
         Self {
@@ -183,10 +187,10 @@ impl<'s> State<'s> {
                 }
                 match node.elimination {
                     Some(Elimination::Apply(arguments)) => parts.extend(self.run(arguments)),
-                    Some(Elimination::Match(closure)) if shapes.of_atoms => {
-                        if let Some(read) = self.match_reads(work, closure)? {
+                    Some(Elimination::Case(closure, cursor)) if shapes.of_atoms => {
+                        if let Some(read) = self.case_reads(work, closure, cursor)? {
                             parts.extend(read.1.iter().map(|&(read, _)| read));
-                            shapes.matches.insert(value, read);
+                            shapes.cases.insert(value, read);
                         }
                     }
                     _ => {}
@@ -200,20 +204,22 @@ impl<'s> State<'s> {
         })
     }
 
-    /// What a `match` that waits is compared at: its term and the block
-    /// of its term, and each value its term reads of its environment,
-    /// taken at the field it is read at. None where the term may read all
-    /// it sees.
-    fn match_reads(
+    /// What a case that waits is compared at: its key, and each value
+    /// its sequence reads of its environment from the case on, the names
+    /// bound before it among them, taken at the field it is read at. None
+    /// where the term may read all it sees.
+    fn case_reads(
         &mut self,
         work: &TermBuilder<'s>,
         closure: crate::value::Closure,
-    ) -> Result<Option<MatchRead>, Wrong> {
+        cursor: u32,
+    ) -> Result<Option<CaseRead>, Wrong> {
         let node = self.region.closures[closure.0];
-        if self.reads(work, node, true)?.is_none() {
+        if self.reads(work, node, Some(cursor))?.is_none() {
             return Ok(None);
         }
-        let reads = self.term_reads(work, node, 0, true)?;
+        let before = self.names_before(work, node, cursor)?;
+        let reads = self.term_reads(work, node, before, Some(cursor))?;
         let mut read = Vec::with_capacity(reads.count() as usize);
         for at in 0..reads.count() {
             let (mut value, field) = self.read_at(reads, node.environment, at)?;
@@ -223,7 +229,7 @@ impl<'s> State<'s> {
             read.push((value, field));
         }
         let block = self.block_key(self.region.instances[node.instance.0].source);
-        Ok(Some(((block, node.term), read)))
+        Ok(Some(((block, node.term, cursor), read)))
     }
 
     /// What a mention is read by in a table: its member in its block,
@@ -285,10 +291,10 @@ impl<'s> State<'s> {
                             .collect(),
                     ),
                     (Some(below), Some(Elimination::Project(field))) => Shape::Field(below, field),
-                    (Some(below), Some(Elimination::Match(_))) => {
-                        match shapes.matches.get(&value).cloned() {
-                            Some((term, read)) => Shape::Matched(
-                                term,
+                    (Some(below), Some(Elimination::Case(..))) => {
+                        match shapes.cases.get(&value).cloned() {
+                            Some((key, read)) => Shape::Cased(
+                                key,
                                 below,
                                 read.into_iter()
                                     .map(|(part, field)| (of(shapes, part), field))

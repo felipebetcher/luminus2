@@ -595,7 +595,14 @@ impl<'s> Writing<'s> {
                 Ok(self
                     .work_mut()
                     .builder
-                    .match_(scrutinee, motive, &written, None)
+                    .case(luminus_terms::CaseBound {
+                        scrutinee,
+                        motive,
+                        branches: written,
+                        default: None,
+                        respects: None,
+                        rest: None,
+                    })
                     .term())
             }
             // Its steps are its own.
@@ -621,7 +628,16 @@ impl<'s> Writing<'s> {
                 let motive = self.proof_part(unknown, motive, naming, steps)?;
                 let builder = &mut self.work_mut().builder;
                 let motive = builder.branch(&[(variable, None)], motive);
-                Ok(builder.match_(scrutinee, motive, &[], None).term())
+                Ok(builder
+                    .case(luminus_terms::CaseBound {
+                        scrutinee,
+                        motive,
+                        branches: Vec::new(),
+                        default: None,
+                        respects: None,
+                        rest: None,
+                    })
+                    .term())
             }
         }
     }
@@ -735,7 +751,14 @@ impl<'s> Writing<'s> {
             arguments.push(self.proof_part(unknown, argument, naming, steps)?);
         }
         let builder = &mut self.work_mut().builder;
-        let matched = builder.match_(scrutinee, motive, &written, None);
+        let matched = builder.case(luminus_terms::CaseBound {
+            scrutinee,
+            motive,
+            branches: written,
+            default: None,
+            respects: None,
+            rest: None,
+        });
         Ok(builder.application(matched, &arguments).term())
     }
 

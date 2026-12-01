@@ -5,7 +5,7 @@
 //! **The decomposition.** A type at its weak head is one `Shape`: a sort,
 //! a function type, a row type, a tuple type, a `type` at its arguments, a
 //! declared former, a member of the block declared ahead of its statement,
-//! a `match` that waits, or a value that waits on a variable. Its parts
+//! a case that waits, or a value that waits on a variable. Its parts
 //! (`each_part`) each stand at a polarity, the vocabulary of the
 //! positions of a type:
 //!
@@ -18,13 +18,13 @@
 //!   nothing or the binder is no sort.
 //!
 //! Each part after the first is read under a new variable for those
-//! before it. The branches of a `match` that waits are not parts: the
-//! driver reads each under the refinement of its scrutinee, and joins
-//! them by `across`, as an instance that picks one would. Where the
-//! scrutinee is made of a field a walk in work bound (`each_field`), it is
-//! a value whoever builds the type chooses: the branches are joined by
-//! `either`, as constructors are, and a branch that is the same `match`
-//! again is a further value, which the walk assumes.
+//! before it. The arms of a case that waits are not parts: the driver
+//! reads each under the refinement of its scrutinee, and joins them by
+//! `across`, as an instance that picks one would. Where the scrutinee is
+//! made of a field a walk in work bound (`each_field`), it is a value
+//! whoever builds the type chooses: the arms are joined by `either`, as
+//! constructors are, and an arm that is the same case again is a further
+//! value, which the walk assumes.
 //!
 //! **The driver** (`walk`) reads a property through the parts, where the
 //! property says which it enters, what it answers at a leaf, and how the
@@ -37,7 +37,7 @@
 //!   walk read (`answers.rs`): an answer that may compute further once
 //!   more is known, so one found before a refinement came into force is
 //!   not read under it;
-//! - **the stack** of the `type`s and the `match`es being read, of every
+//! - **the stack** of the `type`s and the cases being read, of every
 //!   property at once (`Check::walking`), so a walk that a property asks
 //!   from inside another reading of it, as the class of a function type
 //!   asks the class of its binders, meets the types read around it;
@@ -54,7 +54,7 @@
 //!   arguments are each a part of those above it came from those
 //!   arguments, not from the fields, and is compared by conversion alone.
 //!   Any other mention is read again, within the bound of the stack. A
-//!   `match` met again on the same terms inside one of its branches adds
+//!   case met again on the same terms inside one of its arms adds
 //!   nothing;
 //! - **provisional answers**. An answer that leaned on the assumption of a
 //!   type further out is not kept, since that type may yet add to it, and
@@ -117,7 +117,7 @@ pub enum Shape {
     /// A member of the block in work declared ahead of its statement:
     /// its type alone is known.
     Ahead(RigidNode),
-    /// A `match` that waits.
+    /// A case that waits.
     Branches(Neutral),
     /// A value that waits on a variable: a variable, an application of
     /// one, a projection or a call that does not reduce.
@@ -174,11 +174,11 @@ pub enum Kept {
 
 /// What is being read, by every walk at once: a `type` with its
 /// arguments and how many variables the walks had made when it was met,
-/// or a `match`.
+/// or a case, by its sequence and its cursor.
 #[derive(Clone, Copy, Debug)]
 pub enum Inside {
     Former(Global, Option<Arguments>, usize),
-    Match(ClosureNode),
+    Case(ClosureNode, u32),
 }
 
 /// The state of the walks being read (`Check::walking`).
@@ -390,7 +390,7 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral)
                 if matches!(
                     self.state().region()[neutral].elimination(),
-                    Some(Elimination::Match(_))
+                    Some(Elimination::Case(..))
                 ) =>
             {
                 Shape::Branches(neutral)
@@ -761,10 +761,12 @@ impl<'s> Converting<'s> {
         Ok(property.settled(*whole))
     }
 
-    /// The answer of a `match` that waits: what each branch gives, read
-    /// under the refinement of a scrutinee that is a variable, joined. A
-    /// branch that is the same `match` again adds nothing, and a `match`
-    /// whose scrutinee is of no `type` is read as a value that waits.
+    /// The answer of a case that waits: what each arm gives, read under
+    /// the refinement of a scrutinee that is a variable, joined. An arm
+    /// that is the same case again adds nothing, and a case whose
+    /// scrutinee is of no `type` is read as a value that waits. The arm
+    /// of a constructor is the case taken at its value over new fields,
+    /// its branch or the rest of its sequence.
     fn walk_branches<P: Property<'s>>(
         &mut self,
         property: &mut P,
@@ -772,14 +774,15 @@ impl<'s> Converting<'s> {
         neutral: Neutral,
     ) -> Rule<P::Answer> {
         let node = self.state().region()[neutral];
-        let Some(Elimination::Match(closure)) = node.elimination() else {
+        let Some(elimination @ Elimination::Case(stopped, cursor)) = node.elimination() else {
             return Err(Wrong::malformed().into());
         };
-        let closure = self.state().region()[closure];
+        let closure = self.state().region()[stopped];
         let asked = property.asked();
         let again = self.walking.inside.iter().any(|&(met, inside)| {
             met == asked
-                && matches!(inside, Inside::Match(other) if self.state().same_term(other, closure))
+                && matches!(inside, Inside::Case(other, at)
+                    if at == cursor && self.state().same_term(other, closure))
         });
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
@@ -802,13 +805,13 @@ impl<'s> Converting<'s> {
             _ => None,
         };
         // A scrutinee made of a field the walk bound is a value whoever
-        // builds the type chooses: the `match` is each branch, as the
+        // builds the type chooses: the case is each arm, as the
         // constructors of a `type` are.
         let chosen = self.names_chosen(scrutinee)?;
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let (written, default) = self.state().match_branches(self.work(), closure)?;
+        let (written, default) = self.state().case_arms(self.work(), closure, cursor)?;
         type Branch = (Arm, Vec<Value>, Option<Value>);
         let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
@@ -829,7 +832,9 @@ impl<'s> Converting<'s> {
         if default {
             arms.push((Arm::Default, Vec::new(), None));
         }
-        self.walking.inside.push((asked, Inside::Match(closure)));
+        self.walking
+            .inside
+            .push((asked, Inside::Case(closure, cursor)));
         let mut whole: Option<P::Answer> = None;
         let mut outcome = Ok(());
         for (arm, bound, value) in arms {
@@ -842,12 +847,13 @@ impl<'s> Converting<'s> {
             if chosen {
                 self.walking.chosen.extend(bound.iter().copied());
             }
-            let branch = self.branch_answer(property, closure, arm, &bound);
+            let taken = value.map(|value| (bound.len(), value));
+            let branch = self.branch_answer(property, (elimination, closure), arm, taken);
             self.walking.chosen.truncate(pieces);
             self.refine_to(before);
-            // A branch that is the same `match` again is, over a value
-            // whoever builds the type chooses, a value further on, not the
-            // same: it is what the walk assumes until it knows.
+            // An arm that is the same case again is, over a value whoever
+            // builds the type chooses, a value further on, not the same:
+            // it is what the walk assumes until it knows.
             let branch = match branch {
                 Ok(None) if chosen => Ok(Some(property.assumed())),
                 branch => branch,
@@ -872,10 +878,10 @@ impl<'s> Converting<'s> {
         }
         self.walking.inside.pop();
         match outcome {
-            // A branch read outside the refinement it is checked under,
+            // An arm read outside the refinement it is checked under,
             // where the scrutinee is no variable, may hold a value whose
-            // type only that refinement gives: what the sort of the `match`
-            // says bounds every branch.
+            // type only that refinement gives: what the sort of the case
+            // says bounds every arm.
             Err(Refusal::Wrong(Wrong::NotAType)) => {
                 return match property.leaf(self, type_, Shape::Waiting)? {
                     Some(answer) => Ok(answer),
@@ -887,23 +893,31 @@ impl<'s> Converting<'s> {
         Ok(whole.unwrap_or_else(|| property.assumed()))
     }
 
-    /// The answer of one branch of a `match`, none where it is the same
-    /// `match` again.
+    /// The answer of one arm of a case, none where it is the same case
+    /// again: the case taken at the value of a constructor, or its
+    /// default branch.
     fn branch_answer<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        closure: ClosureNode,
+        (elimination, closure): (Elimination, ClosureNode),
         arm: Arm,
-        bound: &[Value],
+        taken: Option<(usize, Value)>,
     ) -> Rule<Option<P::Answer>> {
-        let branch =
-            self.evaluating(|machine, work| machine.enter_branch(work, closure, arm, bound))?;
+        let Elimination::Case(stopped, cursor) = elimination else {
+            return Err(Wrong::malformed().into());
+        };
+        let branch = self.evaluating(|machine, work| match (arm, taken) {
+            (Arm::Constructor(number), Some((fields, value))) => {
+                machine.case_taken(work, (stopped, cursor), (number, fields), value)
+            }
+            _ => machine.enter_branch(work, (closure, cursor), arm, &[]),
+        })?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
-            && let Some(Elimination::Match(inner)) = self.state().region()[neutral].elimination()
+            && let Some(Elimination::Case(inner, at)) = self.state().region()[neutral].elimination()
         {
             let inner = self.state().region()[inner];
-            if self.state().same_term(inner, closure) {
+            if at == cursor && self.state().same_term(inner, closure) {
                 return Ok(None);
             }
         }

@@ -12,13 +12,13 @@ mod share;
 mod store;
 
 pub use block::{Apart, Block, FreezeError, Reached, Shape};
-pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
+pub use builder::{Bound, CaseBound, Detached, JoinEnds, RestBound, TermBuilder, Variable};
 pub use bytes::{FORMAT, Unreadable};
 pub use form::{
-    Acts, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class,
+    Acts, Arm, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Case, Class,
     ConstructorNumber, Declaration, Default, Ending, Ends, Form, FractionLaw, Holds, Import,
     Imports, Instruction, Judgment, Kind, Kinded, Known, LawKind, Log, Measure, Member, Memory,
-    Never, NumberOf, OfSite, Operation, Polarities, Polarity, Primitive, Read, RepWord,
+    Never, NumberOf, OfSite, Operation, Polarities, Polarity, Primitive, Read, RepWord, Rest,
     SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table, TagWidth, Target,
     Term, Termination, Terms, Unknown, Written,
 };

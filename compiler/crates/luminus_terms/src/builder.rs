@@ -29,7 +29,7 @@ use crate::form::{
 use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
-    Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
+    CASE, Entry, Node, OPEN, Store, Tag, WAITS, pack_class, pack_kind, pack_mark,
     pack_mark_and_default, pack_target, read_store,
 };
 use luminus_structures::Map;
@@ -67,21 +67,11 @@ pub enum Bound {
     /// Binds `count` names, one for each field of a value, which the
     /// rules infer.
     Open { value: Inferable, count: u32 },
-    /// Binds `count` names, one for each field of the constructor of
-    /// that number, where the value is of it, then one for each
-    /// hypothesis, whose types are `hypotheses`; `others` and `default`
-    /// are the branches of the other constructors, as in a `match`.
-    /// `type_` is the type of the sequence, under the names before the
-    /// statement, as the motive of a `match`. The value is inferred.
-    Take {
-        value: Inferable,
-        type_: Term,
-        constructor: ConstructorNumber,
-        count: u32,
-        hypotheses: Vec<Term>,
-        others: Vec<(ConstructorNumber, Branch)>,
-        default: Option<Branch>,
-    },
+    /// A case whose rest is the rest of the sequence (`form.rs`,
+    /// `Case`): it binds the names of its rest. Its scrutinee is
+    /// inferred. A case with no rest is a sequence of its own
+    /// (`TermBuilder::case`).
+    Case(CaseBound),
     /// Binds one name to a join point: `value` is a function that stands
     /// under that name too, and calls itself through it. A label binds
     /// its parameters after its name, and its `value` is the entry, the
@@ -91,6 +81,28 @@ pub enum Bound {
         value: Term,
         ends: JoinEnds,
     },
+}
+
+/// A case being written: its branches, each with the number of its
+/// constructor, and its rest.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CaseBound {
+    pub scrutinee: Inferable,
+    pub motive: Branch,
+    pub branches: Vec<(ConstructorNumber, Branch)>,
+    pub default: Option<Branch>,
+    pub respects: Option<Branch>,
+    pub rest: Option<RestBound>,
+}
+
+/// The rest of a case being written: the constructor whose branch it is,
+/// and the names it binds, `count` of them, the last of which are the
+/// hypotheses whose types are `hypotheses`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RestBound {
+    pub constructor: ConstructorNumber,
+    pub count: u32,
+    pub hypotheses: Vec<Term>,
 }
 
 /// How a join point a sequence binds ends, and what its body is.
@@ -1202,51 +1214,90 @@ impl<'s> TermBuilder<'s> {
     ///
     /// # Panics
     ///
-    /// When the statements do not bind exactly `names`.
+    /// When the statements do not bind exactly `names`, and for a case
+    /// with no rest, which `case` writes.
     pub fn sequence(
         &mut self,
         statements: &[Bound],
         names: &[(Variable, Option<Name>)],
         result: impl Into<Term>,
     ) -> Term {
-        let result = result.into();
+        self.sequence_ending(statements, names, Some(result.into()))
+    }
+
+    /// A `match`: the sequence of one case with no rest, and no result.
+    /// O(the branches).
+    ///
+    /// # Panics
+    ///
+    /// When two branches are of one constructor, and for a case with a
+    /// rest.
+    pub fn case(&mut self, case: CaseBound) -> Inferable {
+        assert!(case.rest.is_none(), "a case alone has no rest");
+        Inferable::known(self.sequence_ending(&[Bound::Case(case)], &[], None))
+    }
+
+    /// A sequence, its result, or none where its last statement is a case
+    /// with no rest.
+    fn sequence_ending(
+        &mut self,
+        statements: &[Bound],
+        names: &[(Variable, Option<Name>)],
+        result: Option<Term>,
+    ) -> Term {
+        let ends_in_case = matches!(
+            statements.last(),
+            Some(Bound::Case(CaseBound { rest: None, .. }))
+        );
+        assert!(
+            result.is_none() == ends_in_case,
+            "a sequence has a result, but where it ends in a case with no rest"
+        );
         self.close(names.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
-        let mut range = self.under(result, names.len());
+        let mut range = result.map_or(0, |result| self.under(result, names.len()));
         self.store.extra.extend([
             count(names.len()),
-            result.0.word(),
+            result.map_or(0, |result| result.0.word()),
             count(statements.len()),
             0,
         ]);
         let mut before = 0;
-        for statement in statements {
+        for (position, statement) in statements.iter().enumerate() {
             match *statement {
-                Bound::Take {
-                    value,
-                    type_,
-                    constructor,
-                    count: fields,
-                    ref hypotheses,
-                    ref others,
+                Bound::Case(CaseBound {
+                    scrutinee,
+                    motive,
+                    ref branches,
                     default,
-                } => {
-                    let value = value.term();
+                    respects,
+                    ref rest,
+                }) => {
+                    assert!(
+                        rest.is_some() || position + 1 == statements.len(),
+                        "a case with no rest ends its sequence"
+                    );
+                    let scrutinee = scrutinee.term();
                     range = range
-                        .max(self.under(value, before))
-                        .max(self.under(type_, before));
+                        .max(self.under(scrutinee, before))
+                        .max(self.branch_under(motive, before));
+                    let (fields, constructor, hypotheses) = match rest {
+                        Some(rest) => (rest.count, rest.constructor.0 + 1, &rest.hypotheses[..]),
+                        None => (0, 0, &[][..]),
+                    };
                     self.store.extra.extend([
-                        crate::store::head_word(fields, TAKE),
-                        value.0.word(),
-                        constructor.0,
+                        crate::store::head_word(fields, CASE),
+                        scrutinee.0.word(),
+                        motive.0.word(),
                         default.map_or(0, |branch| branch.0.word()),
+                        respects.map_or(0, |branch| branch.0.word()),
+                        constructor,
                         count(hypotheses.len()),
-                        type_.0.word(),
                     ]);
-                    if let Some(default) = default {
-                        range = range.max(self.branch_under(default, before));
+                    for branch in [default, respects].into_iter().flatten() {
+                        range = range.max(self.branch_under(branch, before));
                     }
-                    range = range.max(self.branches(others, before));
+                    range = range.max(self.branches(branches, before));
                     for (_, name) in &names[before..before + fields as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
@@ -1373,7 +1424,7 @@ impl<'s> TermBuilder<'s> {
         self.large(tag, range, start)
     }
 
-    /// A branch of a `match` or its motive, which closes the binders of its
+    /// A branch of a case or its motive, which closes the binders of its
     /// names.
     pub fn branch(&mut self, names: &[(Variable, Option<Name>)], body: impl Into<Term>) -> Branch {
         let body = body.into();
@@ -1411,56 +1462,6 @@ impl<'s> TermBuilder<'s> {
             self.store.extra.push(type_.0.word());
         }
         Branch(self.large(Tag::Branch, range, start), 0)
-    }
-
-    /// A `match`: the branch of each constructor that has one, by the
-    /// number of the constructor, and the branch of every other
-    /// constructor, which binds no name.
-    ///
-    /// # Panics
-    ///
-    /// When two branches are of one constructor.
-    pub fn match_(
-        &mut self,
-        scrutinee: Inferable,
-        motive: Branch,
-        branches: &[(ConstructorNumber, Branch)],
-        default: Option<Branch>,
-    ) -> Inferable {
-        self.match_respecting(scrutinee, motive, branches, default, None)
-    }
-
-    /// A `match` on a class of a quotient, with the proof that its branch
-    /// gives one value for related values: a branch under three names.
-    ///
-    /// # Panics
-    ///
-    /// When two branches are of one constructor.
-    pub fn match_respecting(
-        &mut self,
-        scrutinee: Inferable,
-        motive: Branch,
-        branches: &[(ConstructorNumber, Branch)],
-        default: Option<Branch>,
-        respects: Option<Branch>,
-    ) -> Inferable {
-        let scrutinee = scrutinee.term();
-        let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(scrutinee.0)
-            .max(self.store.free_range(motive.0));
-        self.store.extra.extend([
-            scrutinee.0.word(),
-            motive.0.word(),
-            default.map_or(0, |branch| branch.0.word()),
-            respects.map_or(0, |branch| branch.0.word()),
-        ]);
-        for branch in [default, respects].into_iter().flatten() {
-            range = range.max(self.store.free_range(branch.0));
-        }
-        range = range.max(self.branches(branches, 0));
-        Inferable::known(Term(self.large(Tag::Match, range, start), 0))
     }
 
     /// Writes the count of some branches, then each with the number of

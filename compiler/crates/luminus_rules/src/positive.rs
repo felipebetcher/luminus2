@@ -101,7 +101,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Aside, Gives};
-use luminus_terms::{Declaration, Member, Polarity, Target};
+use luminus_terms::{ConstructorNumber, Declaration, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
@@ -157,8 +157,9 @@ struct Reading {
     sought: Sought,
     /// The definitions opened on the way to what is read now.
     opened: Vec<Itself>,
-    /// The `match`es that wait whose branches are being read.
-    matches: Vec<ClosureNode>,
+    /// The cases that wait whose arms are being read, each its sequence
+    /// and its cursor.
+    matches: Vec<(ClosureNode, u32)>,
     /// The parameters each `type` and each definition uses only
     /// positively, once found.
     positive: Map<Key, Vec<bool>>,
@@ -563,7 +564,7 @@ impl<'s> Check<'s> {
         };
         if over
             .iter()
-            .any(|(_, elimination)| matches!(elimination, Some(Elimination::Match(_))))
+            .any(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))))
         {
             return self.strictly_on_chain(reading, whole, chain, None);
         }
@@ -649,7 +650,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let first = chain
             .iter()
-            .position(|(_, elimination)| matches!(elimination, Some(Elimination::Match(_))));
+            .position(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))));
         let scrutinee = match first {
             Some(0) => alone,
             Some(first) => Some(Value::Neutral(chain[first - 1].0)),
@@ -658,26 +659,31 @@ impl<'s> Check<'s> {
         let (Some(first), Some(scrutinee)) = (first, scrutinee) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
-        let Some(Elimination::Match(closure)) = chain[first].1 else {
+        let Some(elimination @ Elimination::Case(..)) = chain[first].1 else {
             return Err(Wrong::malformed().into());
         };
         let after: Vec<Elimination> = chain[first + 1..]
             .iter()
             .filter_map(|(_, elimination)| *elimination)
             .collect();
-        self.strictly_branches(reading, whole, scrutinee, closure, &after)
+        self.strictly_branches(reading, whole, scrutinee, elimination, &after)
     }
 
-    /// A `match` that waits on `scrutinee`, with the eliminations that
-    /// stand over it: each branch is read on, under them.
+    /// A case that waits on `scrutinee`, with the eliminations that stand
+    /// over it: each arm is read on, under them, the case taken at each
+    /// constructor it names over new fields, its branch or the rest of
+    /// its sequence, and its default branch.
     fn strictly_branches(
         &mut self,
         reading: &mut Reading,
         whole: Value,
         scrutinee: Value,
-        closure: crate::value::Closure,
+        elimination: Elimination,
         after: &[Elimination],
     ) -> Rule<bool> {
+        let Elimination::Case(closure, cursor) = elimination else {
+            return Err(Wrong::malformed().into());
+        };
         let node = self.state().region()[closure];
         let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
@@ -687,7 +693,7 @@ impl<'s> Check<'s> {
             None => None,
         };
         let motive = self.evaluating(|machine, work| {
-            machine.branch_body(work, node, Arm::Motive, &[scrutinee])
+            machine.branch_body(work, (node, cursor), Arm::Motive, &[scrutinee])
         })?;
         let chooses = self.occurs(reading, scrutinee, true)? || {
             let sought = reading.sought;
@@ -710,47 +716,44 @@ impl<'s> Check<'s> {
         let again = reading
             .matches
             .iter()
-            .any(|met| self.state().same_term(*met, node));
+            .any(|&(met, at)| at == cursor && self.state().same_term(met, node));
         // A `match` on an address reads the value in a cell, through the
         // token at it: what is looked for stands in none of its branches
         // (`language/syntax.md`, Under a `match` that does not reduce).
-        let in_cell = match self.state().form(self.work(), node.instance(), node.term()) {
-            Form::Match { scrutinee, .. } => matches!(
-                self.state()
-                    .form(self.work(), node.instance(), scrutinee.term()),
-                Form::Primitive {
-                    primitive: Primitive::Tag,
-                    ..
-                }
-            ),
-            _ => return Err(Wrong::malformed().into()),
-        };
+        let case = self.state().case_at(self.work(), node, cursor)?;
+        let in_cell = matches!(
+            self.state()
+                .form(self.work(), node.instance(), case.scrutinee.term()),
+            Form::Primitive {
+                primitive: Primitive::Tag,
+                ..
+            }
+        );
         let Some(former) = former.filter(|_| !chooses && !again && !in_cell) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let (written, default) = self.state().match_branches(self.work(), node)?;
-        let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
+        let (written, default) = self.state().case_arms(self.work(), node, cursor)?;
+        let mut arms: Vec<Option<(ConstructorNumber, usize, Value)>> = Vec::new();
         for (number, _) in written {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, node.environment())?;
-            let fields = constructed
-                .fields
-                .into_iter()
-                .map(|field| field.0)
-                .collect();
-            arms.push((Arm::Constructor(number), fields));
+            arms.push(Some((number, constructed.fields.len(), constructed.value)));
         }
         if default {
-            arms.push((Arm::Default, Vec::new()));
+            arms.push(None);
         }
-        reading.matches.push(node);
+        reading.matches.push((node, cursor));
         let mut stands = Ok(true);
-        for (arm, fields) in arms {
-            let mut branch =
-                self.evaluating(|machine, work| machine.enter_branch(work, node, arm, &fields))?;
+        for arm in arms {
+            let mut branch = self.evaluating(|machine, work| match arm {
+                Some((number, fields, value)) => {
+                    machine.case_taken(work, (closure, cursor), (number, fields), value)
+                }
+                None => machine.enter_branch(work, (node, cursor), Arm::Default, &[]),
+            })?;
             for elimination in after {
                 branch = self.evaluating(|machine, work| {
                     machine.eliminate_value(work, branch, *elimination)

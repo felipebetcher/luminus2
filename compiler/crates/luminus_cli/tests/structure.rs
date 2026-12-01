@@ -916,8 +916,8 @@ const DECIDERS: &[Decider] = &[
                 "a call or a field of a proof is a proof",
             ),
             (
-                "luminus_conversion/src/proposition.rs method match_step",
-                "a neutral that holds no match has no match to take by its indices",
+                "luminus_conversion/src/proposition.rs method case_step",
+                "a neutral that holds no case has no case to take by its indices",
             ),
             (
                 "luminus_values/src/evaluate.rs method waits_on_its_head",
@@ -2172,12 +2172,8 @@ const DECIDERS: &[Decider] = &[
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
-                "luminus_typing/src/quote.rs method match_written",
-                "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
-            ),
-            (
-                "luminus_typing/src/quote.rs method sequence",
-                "a statement that takes a value apart written back, what it states",
+                "luminus_typing/src/quote.rs method case_written",
+                "a case written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
             ),
         ],
     ),
@@ -2404,7 +2400,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/store.rs",
-        &["BIND", "OPEN", "TAKE", "JOIN", "WAITS"],
+        &["BIND", "OPEN", "CASE", "JOIN", "WAITS"],
         "the kinds of a statement, and the kind that waits in the word of a binding",
     ),
     (
