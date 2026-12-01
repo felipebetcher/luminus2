@@ -1176,7 +1176,7 @@ The block in work is the check's writer (`Check::work`).
   the array type to itself, which a rule that compares opens and a
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
-  where code runs is `Primitive::Array` (`cells.rs`, `array`): its items at
+  where code runs is `Primitive::Array`, or `RepeatedArray` (`cells.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
   (`luminus_values`, `value.rs`, `Seen`), the constructors
@@ -1271,7 +1271,7 @@ The block in work is the check's writer (`Check::work`).
   move is a new value, as a cut is (`Head::Unopened`).
 - `divided.rs` is the cut by field of a token of another former than
   `Access` through its instance of `Divisible`, and its mend: the same
-  rules as an access's (`Primitive::Cut` and `Mend`, `through`), the
+  rules as an access's (`Primitive::CutThrough` and `MendThrough`), the
   instance in the place of the shell. It reads a family of tokens
   (`Family`): its former and where each of its binders stands among the
   former's arguments, for `Divisible` and for the family of a shell

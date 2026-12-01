@@ -1191,75 +1191,196 @@ pub enum FractionLaw {
 
 /// An operation only the checker writes (`Form::Primitive`): one kind
 /// of node over a fixed set of operations, as GHC holds its primitive
-/// operations and LLVM its intrinsics. Each states its type, and its
-/// rule derives the type and compares. What its parts are:
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Primitive {
+/// operations and LLVM its intrinsics. Each states its type beside it,
+/// and its rule derives the type and compares. Each holds its parts by
+/// name, a part the rules infer as an `Inferable`: `I` is a list of
+/// parts the rules infer and `C` one of parts that only check, slices or
+/// vectors where a builder is given them, `Inferables` and `Terms` where
+/// a form is read (`Form::Primitive`). A walk that reads every part alike
+/// takes them in the order a node holds them (`parts`).
+#[derive(Clone, Copy, Debug)]
+pub enum Primitive<I, C> {
     /// The address of the field of that number, counted from zero among
-    /// the fields of the constructor of that number, in the cell at the
-    /// address of its one part; its type is `Pointer` of the cell of the
-    /// field (`language/memory.md`, A record in a cell, A variant in a
-    /// cell). A record is the case of its one constructor.
+    /// the fields of the constructor of that number, in the cell at
+    /// `address`; its type is `Pointer` of the cell of the field
+    /// (`language/memory.md`, A record in a cell, A variant in a cell). A
+    /// record is the case of its one constructor.
     FieldAddress {
         constructor: ConstructorNumber,
         field: u32,
+        address: Inferable,
     },
-    /// The cut of a token of a record by field, a tuple of its type: of an
-    /// access, its one part, into the access to the cell of each field in
-    /// the program, the `tracked` fields of its content and the shell
-    /// (`language/memory.md`, A record in a cell); `through` an instance of
-    /// `Divisible`, its first part, of the token, its second, into the
-    /// token at each field in the program (`language/tokens.md`, Cutting
-    /// and mending).
-    Cut { through: bool },
-    /// The mend of a token of a record by field, of its type: its parts
-    /// are the shell, or the instance of `Divisible` where `through`, then
-    /// a piece for each field the cut gives, in order.
-    Mend { through: bool },
-    /// The values of an array where code runs, of its type,
-    /// `Array(T, n)` written out. Its first part is the type of its
-    /// cells, `List(Content(T))` written out, and the others its items:
-    /// its value is the list of `.Initialized` of each
-    /// (`language/memory.md`, Arrays). Where `repeated` holds there is
-    /// one item, taken `n` times, and `n` is a closed number.
-    Array { repeated: bool },
+    /// The cut of an access to a record by field, a tuple of its type:
+    /// into the access to the cell of each field in the program, the
+    /// `tracked` fields of its content and the shell (`language/memory.md`,
+    /// A record in a cell).
+    Cut { access: Inferable },
+    /// The cut of a token of a record through an instance of `Divisible`,
+    /// into the token at each field in the program (`language/tokens.md`,
+    /// Cutting and mending); through one of `Shelled`, the cut of a token
+    /// of the instance's family as of an access, its pieces and its shell
+    /// of that family.
+    CutThrough {
+        instance: Inferable,
+        token: Inferable,
+    },
+    /// The mend of a token of a record by field, of its type, from the
+    /// shell of a cut and a piece for each field the cut gives, in order.
+    Mend { shell: Inferable, pieces: I },
+    /// The mend of a token of a record through an instance of
+    /// `Divisible`, from the token at each field in the program, in order.
+    MendThrough { instance: Inferable, pieces: I },
+    /// The values of an array where code runs, of its type, `Array(T, n)`
+    /// written out: its value is the list of `.Initialized` of each item,
+    /// a list of the type of its cells, `List(Content(T))` written out
+    /// (`language/memory.md`, Arrays).
+    Array { cells_type: Term, items: C },
+    /// The values of an array where code runs that repeats one item, taken
+    /// `n` times, `n` a closed number, as `Array`.
+    RepeatedArray { cells_type: Term, item: Term },
     /// A list of cells where an array is expected, seen at its type,
-    /// `Array(T, n)` written out. Its parts are the cells, a
-    /// `List(Content(T))`, the proof of their length, and the mention of
-    /// `array_length` that states it at `T` and `n` (`language/memory.md`,
-    /// The length of a content). Its value is that of the cells.
-    Sized,
+    /// `Array(T, n)` written out: the cells, a `List(Content(T))`, the
+    /// proof of their length, and the mention of `array_length` that
+    /// states it at `T` and `n` (`language/memory.md`, The length of a
+    /// content). Its value is that of the cells.
+    Sized {
+        cells: Inferable,
+        proof: Term,
+        statement: Inferable,
+    },
     /// The address of a cell of a some-type `S` viewed at values of the
-    /// binders it leaves out (`language/memory.md`, Views): its parts
-    /// are the address, then those values, each erased; its type is
-    /// `Pointer` of the value's type at them. An address grants nothing:
-    /// only a move of a view makes a token at it.
-    View,
+    /// binders it leaves out, each erased (`language/memory.md`, Views):
+    /// its type is `Pointer` of the value's type at them. An address
+    /// grants nothing: only a move of a view makes a token at it.
+    View { address: Inferable, values: I },
     /// A move of a view: a token of a cell of a some-type taken at its
-    /// view, `into` it, or back. Its one part is the token, its type the
-    /// access it gives (`language/memory.md`, Views).
-    Viewed { into: bool },
+    /// view, `into` it, or back. Its type is the access it gives
+    /// (`language/memory.md`, Views).
+    Viewed { into: bool, token: Inferable },
     /// The value in a cell, read for its tag by a `match` on its address
-    /// (`language/syntax.md`, A `match` on an address): its parts are a
-    /// token at the cell, an access or a shell whose content is
-    /// `.Initialized(v)`, which it looks at and does not take, and `v`,
-    /// erased, which is its value. Its type is the cell's.
-    Tag,
+    /// (`language/syntax.md`, A `match` on an address): a token at the
+    /// cell, an access or a shell whose content is `.Initialized(value)`,
+    /// which it looks at and does not take, and the value, erased, which
+    /// is its value. Its type is the cell's.
+    Tag { token: Inferable, value: Inferable },
 }
 
-impl Primitive {
-    /// Whether it may have that many parts.
-    #[must_use]
-    pub fn takes(self, parts: usize) -> bool {
+/// A primitive as whoever writes one gives it to the builder
+/// (`TermBuilder::primitive`), its lists slices.
+pub type WrittenPrimitive<'a> = Primitive<&'a [Inferable], &'a [Term]>;
+
+impl<I, C> Primitive<I, C>
+where
+    I: IntoIterator,
+    I::Item: std::borrow::Borrow<Inferable>,
+    C: IntoIterator,
+    C::Item: std::borrow::Borrow<Term>,
+{
+    /// The same primitive with its lists in vectors of its own, apart
+    /// from the store it was read from. O(the parts).
+    pub fn owned(self) -> Primitive<Vec<Inferable>, Vec<Term>> {
+        use std::borrow::Borrow;
+        let inferred = |list: I| list.into_iter().map(|each| *each.borrow()).collect();
         match self {
-            Self::FieldAddress { .. } | Self::Cut { through: false } => parts == 1,
-            Self::Array { repeated: true } | Self::Cut { through: true } => parts == 2,
-            Self::Mend { through: false } | Self::Array { repeated: false } => parts >= 1,
-            Self::Mend { through: true } => parts >= 2,
-            Self::Sized => parts == 3,
-            Self::View => parts >= 2,
-            Self::Viewed { .. } => parts == 1,
-            Self::Tag => parts == 2,
+            Self::FieldAddress {
+                constructor,
+                field,
+                address,
+            } => Primitive::FieldAddress {
+                constructor,
+                field,
+                address,
+            },
+            Self::Cut { access } => Primitive::Cut { access },
+            Self::CutThrough { instance, token } => Primitive::CutThrough { instance, token },
+            Self::Mend { shell, pieces } => Primitive::Mend {
+                shell,
+                pieces: inferred(pieces),
+            },
+            Self::MendThrough { instance, pieces } => Primitive::MendThrough {
+                instance,
+                pieces: inferred(pieces),
+            },
+            Self::Array { cells_type, items } => Primitive::Array {
+                cells_type,
+                items: items.into_iter().map(|each| *each.borrow()).collect(),
+            },
+            Self::RepeatedArray { cells_type, item } => {
+                Primitive::RepeatedArray { cells_type, item }
+            }
+            Self::Sized {
+                cells,
+                proof,
+                statement,
+            } => Primitive::Sized {
+                cells,
+                proof,
+                statement,
+            },
+            Self::View { address, values } => Primitive::View {
+                address,
+                values: inferred(values),
+            },
+            Self::Viewed { into, token } => Primitive::Viewed { into, token },
+            Self::Tag { token, value } => Primitive::Tag { token, value },
+        }
+    }
+
+    /// Each part, in the order a node holds them (`store.rs`): the order
+    /// of the fields of its variant, a list in its order. O(the parts).
+    pub fn parts(self, mut part: impl FnMut(Term)) {
+        use std::borrow::Borrow;
+        match self {
+            Self::FieldAddress { address: one, .. }
+            | Self::Cut { access: one }
+            | Self::Viewed { token: one, .. } => part(one.term()),
+            Self::CutThrough {
+                instance: first,
+                token: second,
+            }
+            | Self::Tag {
+                token: first,
+                value: second,
+            } => {
+                part(first.term());
+                part(second.term());
+            }
+            Self::Mend {
+                shell: first,
+                pieces: list,
+            }
+            | Self::MendThrough {
+                instance: first,
+                pieces: list,
+            }
+            | Self::View {
+                address: first,
+                values: list,
+            } => {
+                part(first.term());
+                for each in list {
+                    part(each.borrow().term());
+                }
+            }
+            Self::Array { cells_type, items } => {
+                part(cells_type);
+                for item in items {
+                    part(*item.borrow());
+                }
+            }
+            Self::RepeatedArray { cells_type, item } => {
+                part(cells_type);
+                part(item);
+            }
+            Self::Sized {
+                cells,
+                proof,
+                statement,
+            } => {
+                part(cells.term());
+                part(proof);
+                part(statement.term());
+            }
         }
     }
 }
@@ -1613,12 +1734,11 @@ pub enum Form<'t, U> {
         field: u32,
     },
     /// An operation only the checker writes, with the type it states and
-    /// its parts (`Primitive`). Its rule derives the type and compares
-    /// it with the one stated.
+    /// its parts by name (`Primitive`). Its rule derives the type and
+    /// compares it with the one stated.
     Primitive {
-        primitive: Primitive,
         type_: Term,
-        parts: Terms<'t>,
+        primitive: Primitive<Inferables<'t>, Terms<'t>>,
     },
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two types are equal (`language/theory.md`, Cast). Only
@@ -1748,11 +1868,9 @@ impl<'t, U> Form<'t, U> {
                 }
             }
             Self::Projection { value, .. } => part(value.term(), 0),
-            Self::Primitive { type_, parts, .. } => {
+            Self::Primitive { type_, primitive } => {
                 part(type_, 0);
-                for term in parts.iter() {
-                    part(term, 0);
-                }
+                primitive.parts(|term| part(term, 0));
             }
             Self::Number { type_, .. } => part(type_, 0),
             Self::Offset { type_, rest, .. } => {
@@ -1824,15 +1942,7 @@ impl<'t, U> Form<'t, U> {
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
-            Self::Primitive {
-                primitive,
-                type_,
-                parts,
-            } => Form::Primitive {
-                primitive,
-                type_,
-                parts,
-            },
+            Self::Primitive { type_, primitive } => Form::Primitive { type_, primitive },
             Self::Number {
                 type_,
                 negative,
@@ -1950,6 +2060,70 @@ impl<'t> Terms<'t> {
             words: &self.words[index..],
             offsets: self.offsets.from(index),
         }
+    }
+}
+
+impl<'t> IntoIterator for Terms<'t> {
+    type Item = Term;
+    type IntoIter = EachTerm<'t>;
+
+    fn into_iter(self) -> EachTerm<'t> {
+        EachTerm {
+            terms: self,
+            next: 0,
+        }
+    }
+}
+
+/// Each term of a list of them, in order.
+#[derive(Clone, Debug)]
+pub struct EachTerm<'t> {
+    terms: Terms<'t>,
+    next: usize,
+}
+
+impl Iterator for EachTerm<'_> {
+    type Item = Term;
+
+    fn next(&mut self) -> Option<Term> {
+        let term = (self.next < self.terms.len()).then(|| self.terms.get(self.next))?;
+        self.next += 1;
+        Some(term)
+    }
+}
+
+/// Terms the rules infer, read from a place that holds them: the lists
+/// of a primitive (`Primitive`).
+#[derive(Clone, Copy, Debug)]
+pub struct Inferables<'t>(pub(crate) Terms<'t>);
+
+impl<'t> Inferables<'t> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.0.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(self, index: usize) -> Inferable {
+        Inferable::known(self.0.get(index))
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Inferable> + use<'t> {
+        self.0.iter().map(Inferable::known)
+    }
+}
+
+impl<'t> IntoIterator for Inferables<'t> {
+    type Item = Inferable;
+    type IntoIter = std::iter::Map<EachTerm<'t>, fn(Term) -> Inferable>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter().map(Inferable::known)
     }
 }
 

@@ -30,7 +30,7 @@
 //! the layout of `T`.
 
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Primitive, Read};
+use luminus_terms::{Primitive, Read, WrittenPrimitive};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -64,7 +64,7 @@ impl<'s> Typing<'s> {
         matches!(
             self.work().form(term),
             luminus_terms::Form::Primitive {
-                primitive: Primitive::Tag,
+                primitive: Primitive::Tag { .. },
                 ..
             }
         )
@@ -190,13 +190,16 @@ impl Parts for Tag {
                 if constructor.is_none() && check.state().region().path_of(weak).is_none() {
                     return Err(Wrong::UnnamedInCell.into());
                 }
-                let parts = [check.here_inferred(&token)?, check.here_inferred(&part)?];
+                let primitive = WrittenPrimitive::Tag {
+                    token: check.here_inferred(&token)?,
+                    value: check.here_inferred(&part)?,
+                };
                 let type_term = check.here(&type_);
                 Ok(PartStep::Typed(check.typed(
                     self.node,
                     stated,
                     None,
-                    |builder| builder.primitive(Primitive::Tag, type_term, &parts).term(),
+                    |builder| builder.primitive(type_term, primitive).term(),
                 )))
             }
         }

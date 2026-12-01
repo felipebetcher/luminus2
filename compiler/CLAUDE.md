@@ -124,8 +124,8 @@ why nothing can.
   parts whose part comes by the step any part answers, the proof of a
   `cast`, the family of an `ap` and the parts of a primitive, reads the
   class of the part where it writes it and refuses one that only checks,
-  at run time (`Check::here_inferred`); a primitive's parts are read back
-  as terms; a block read from bytes holds what its bytes say, which `infer`
+  at run time (`Check::here_inferred`); a block read from bytes holds
+  what its bytes say, which `infer`
   refuses where it finds a function or a tuple; and a sequence that binds
   a function with its type and calls it, as quote writes a `match` over a
   variable (`match_over_variable`), is written by hand. What whoever

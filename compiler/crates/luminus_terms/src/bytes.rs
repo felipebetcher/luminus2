@@ -23,7 +23,9 @@
 //! format, each length, each tag, and each member, import, node and
 //! site an entry or a table names), which is what a writer of another
 //! version would get wrong first, and not each record of a node against
-//! its form. What the terms say is the rules' to check.
+//! its form, but a primitive's, whose form holds its parts by name
+//! (`store.rs`, `read_primitive`). What the terms say is the rules' to
+//! check.
 //!
 //! Time and space: O(the words of the block) each way.
 
@@ -35,11 +37,11 @@ use luminus_structures::{Id, Table};
 use crate::block::Block;
 use crate::form::{
     Acts, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction, Judgment,
-    Known, Log, Measure, Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated,
+    Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities, RepWord, Stated,
     Table as Laid, TagWidth, Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
-use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
+use crate::store::{Entry, Node, Store, Tag, pack_target, read_primitive, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
@@ -155,6 +157,15 @@ impl Block {
         }
         store.nodes = table;
         store.extra = from.table()?;
+        // A primitive's form reads its parts by name.
+        for index in 0..store.nodes.len() {
+            let node = store.nodes[Id::from_index(index)];
+            if node.tag() == Tag::Primitive
+                && read_primitive(&store.extra, node.payload as usize, Offsets::NONE).is_none()
+            {
+                return Err(Unreadable);
+            }
+        }
         store.sites = from.word()?;
         let paths = from.length()?;
         for _ in 0..paths {

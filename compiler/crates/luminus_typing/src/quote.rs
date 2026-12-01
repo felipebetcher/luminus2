@@ -62,6 +62,7 @@ use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
     Binder, BinderLevel, Bound, CaseBound, ConstructorNumber, Default, Inferable, JoinEnds, Kind,
     Primitive, Read as _, RestBound, Site, Target as Mention, Term, TermBuilder, Unknown,
+    WrittenPrimitive,
 };
 use luminus_work::for_rules::WorkForRules;
 
@@ -1173,10 +1174,13 @@ impl Quote {
             terms.push(check.nested(|check| self.value(check, item))?);
         }
         let type_ = check.nested(|check| self.value(check, type_))?;
-        let cells = check.nested(|check| self.value(check, of))?;
-        Ok(Self::builder(check)
-            .array(repeated.is_some(), type_, cells, &terms)
-            .term())
+        let cells_type = check.nested(|check| self.value(check, of))?;
+        let primitive = match (repeated, &terms[..]) {
+            (Some(_), &[item]) => WrittenPrimitive::RepeatedArray { cells_type, item },
+            (Some(_), _) => return Err(Wrong::malformed().into()),
+            (None, items) => WrittenPrimitive::Array { cells_type, items },
+        };
+        Ok(Self::builder(check).primitive(type_, primitive).term())
     }
 
     fn application<'s>(
@@ -1563,9 +1567,12 @@ impl Quote {
                     match seen {
                         Some(Seen::Sized(statement)) => {
                             let statement = part(check, statement)?;
-                            let cells = Self::of_class(check, value)?;
-                            let statement = Self::of_class(check, statement)?;
-                            Self::builder(check).sized(to, cells, proof, statement)
+                            let primitive = WrittenPrimitive::Sized {
+                                cells: Self::of_class(check, value)?,
+                                proof,
+                                statement: Self::of_class(check, statement)?,
+                            };
+                            Self::builder(check).primitive(to, primitive)
                         }
                         _ => {
                             let proof = Self::of_class(check, proof)?;
@@ -1592,31 +1599,70 @@ impl Quote {
                 // written back.
                 HeadShape::Unopened(closure) => {
                     let node = check.state().region()[closure];
-                    let luminus_terms::Form::Primitive {
-                        primitive: primitive @ (Primitive::Cut { .. } | Primitive::Mend { .. }),
-                        type_,
-                        parts,
-                    } = check
-                        .state()
-                        .form(check.work(), node.instance(), node.term())
-                    else {
-                        return Err(Wrong::malformed().into());
-                    };
-                    let parts: Vec<Term> = std::iter::once(type_).chain(parts.iter()).collect();
-                    let mut written = Vec::with_capacity(parts.len());
-                    for part in parts {
+                    let (type_, primitive) =
+                        match check
+                            .state()
+                            .form(check.work(), node.instance(), node.term())
+                        {
+                            luminus_terms::Form::Primitive {
+                                type_,
+                                primitive:
+                                    primitive @ (Primitive::Cut { .. }
+                                    | Primitive::CutThrough { .. }
+                                    | Primitive::Mend { .. }
+                                    | Primitive::MendThrough { .. }),
+                            } => (type_, primitive.owned()),
+                            _ => return Err(Wrong::malformed().into()),
+                        };
+                    let mut written = |check: &mut Typing<'s>, part: Term| {
                         let value = check.evaluating(|machine, work| {
                             machine.argument(work, node.instance(), part, node.environment())
                         })?;
-                        written.push(check.nested(|check| self.value(check, value))?);
-                    }
-                    let mut inferred = Vec::with_capacity(written.len() - 1);
-                    for part in &written[1..] {
-                        inferred.push(Self::of_class(check, *part)?);
-                    }
-                    Self::builder(check)
-                        .primitive(primitive, written[0], &inferred)
-                        .term()
+                        check.nested(|check| self.value(check, value))
+                    };
+                    let type_ = written(check, type_)?;
+                    let mut inferred = |check: &mut Typing<'s>, part: Inferable| {
+                        let term = written(check, part.term())?;
+                        Self::of_class(check, term)
+                    };
+                    let mut pieces = Vec::new();
+                    let primitive = match primitive {
+                        Primitive::Cut { access } => WrittenPrimitive::Cut {
+                            access: inferred(check, access)?,
+                        },
+                        Primitive::CutThrough { instance, token } => WrittenPrimitive::CutThrough {
+                            instance: inferred(check, instance)?,
+                            token: inferred(check, token)?,
+                        },
+                        Primitive::Mend {
+                            shell,
+                            pieces: given,
+                        } => {
+                            let shell = inferred(check, shell)?;
+                            for piece in given {
+                                pieces.push(inferred(check, piece)?);
+                            }
+                            WrittenPrimitive::Mend {
+                                shell,
+                                pieces: &pieces,
+                            }
+                        }
+                        Primitive::MendThrough {
+                            instance,
+                            pieces: given,
+                        } => {
+                            let instance = inferred(check, instance)?;
+                            for piece in given {
+                                pieces.push(inferred(check, piece)?);
+                            }
+                            WrittenPrimitive::MendThrough {
+                                instance,
+                                pieces: &pieces,
+                            }
+                        }
+                        _ => return Err(Wrong::malformed().into()),
+                    };
+                    Self::builder(check).primitive(type_, primitive).term()
                 }
                 // Its goal, closed, written back as the type it is, with
                 // its certificate as it is, and read again in the block it
@@ -1684,22 +1730,25 @@ impl Quote {
                     machine.argument(work, node.instance(), node.term(), node.environment())
                 })?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
-                let mut parts = vec![Self::of_class(check, inner)?];
+                let address = Self::of_class(check, inner)?;
+                let mut values = Vec::new();
                 let primitive = match addressed {
-                    crate::value::Addressed::Field(field) => Primitive::FieldAddress {
+                    crate::value::Addressed::Field(field) => WrittenPrimitive::FieldAddress {
                         constructor: field.constructor(),
                         field: field.field(),
+                        address,
                     },
-                    crate::value::Addressed::View(values) => {
-                        for value in self.arguments(check, values)? {
-                            parts.push(Self::of_class(check, value)?);
+                    crate::value::Addressed::View(given) => {
+                        for value in self.arguments(check, given)? {
+                            values.push(Self::of_class(check, value)?);
                         }
-                        Primitive::View
+                        WrittenPrimitive::View {
+                            address,
+                            values: &values,
+                        }
                     }
                 };
-                Ok(Self::builder(check)
-                    .primitive(primitive, type_, &parts)
-                    .term())
+                Ok(Self::builder(check).primitive(type_, primitive).term())
             }
         }
     }

@@ -725,7 +725,7 @@ impl<'s> Check<'s> {
             self.state()
                 .form(self.work(), node.instance(), case.scrutinee.term()),
             Form::Primitive {
-                primitive: Primitive::Tag,
+                primitive: Primitive::Tag { .. },
                 ..
             }
         );

@@ -376,16 +376,22 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             // The length of a list seen as an array is a proof, and the
             // mention of `array_length` reads it.
             Form::Primitive {
-                primitive,
                 type_,
-                parts,
+                primitive:
+                    Primitive::Sized {
+                        cells,
+                        proof,
+                        statement,
+                    },
             } => {
                 work.push((type_, inside, false));
-                for (position, part) in parts.iter().enumerate() {
-                    let proof = primitive == Primitive::Sized && position > 0;
-                    let standing = if proof { Standing::Irrelevant } else { inside };
-                    work.push((part, standing, false));
-                }
+                work.push((cells.term(), inside, false));
+                work.push((proof, Standing::Irrelevant, false));
+                work.push((statement.term(), Standing::Irrelevant, false));
+            }
+            Form::Primitive { type_, primitive } => {
+                work.push((type_, inside, false));
+                primitive.parts(|part| work.push((part, inside, false)));
             }
             Form::Number { type_, .. } => work.push((type_, inside, false)),
             Form::Offset { type_, rest, .. } => {

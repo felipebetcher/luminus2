@@ -23,8 +23,8 @@ use luminus_structures::{Id, InternTable, Name, hash_words};
 use crate::block::Block;
 use crate::form::{
     Acts, Binder, Branch, BranchForm, Class, ConstructorNumber, Declaration, Default, Ending, Form,
-    Import, Kind, Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term,
-    Termination, Unknown, Written,
+    Import, Kind, Kinded, Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination,
+    Unknown, Written, WrittenPrimitive,
 };
 use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
 use crate::scope::{BinderLevel, Depth};
@@ -1041,76 +1041,23 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// An operation only the checker writes, of the type it states, with
-    /// its parts, each of which the rules infer: every primitive but an
-    /// array (`array`) and a list of cells seen as one (`sized`).
-    ///
-    /// # Panics
-    ///
-    /// Where the primitive takes another count of parts, and for an array
-    /// or a list of cells seen as one.
+    /// its parts by name (`Primitive`).
     pub fn primitive(
         &mut self,
-        primitive: Primitive,
         type_: impl Into<Term>,
-        parts: &[Inferable],
+        primitive: WrittenPrimitive<'_>,
     ) -> Inferable {
         let type_ = type_.into();
-        assert!(
-            !matches!(primitive, Primitive::Array { .. } | Primitive::Sized),
-            "an array and a list of cells seen as one have parts that only check"
-        );
-        let parts: Vec<Term> = parts.iter().map(|part| part.term()).collect();
-        self.primitive_of(primitive, type_, &parts)
-    }
-
-    /// The values of an array where code runs (`Primitive::Array`): the
-    /// type of its cells, then its items, each checked against it.
-    pub fn array(
-        &mut self,
-        repeated: bool,
-        type_: impl Into<Term>,
-        cells: impl Into<Term>,
-        items: &[Term],
-    ) -> Inferable {
-        let type_ = type_.into();
-        let cells = cells.into();
-        let parts: Vec<Term> = std::iter::once(cells)
-            .chain(items.iter().copied())
-            .collect();
-        self.primitive_of(Primitive::Array { repeated }, type_, &parts)
-    }
-
-    /// A list of cells seen as an array (`Primitive::Sized`): the cells
-    /// and the mention that states their length, which the rules infer,
-    /// and the proof of it.
-    pub fn sized(
-        &mut self,
-        type_: impl Into<Term>,
-        cells: Inferable,
-        proof: impl Into<Term>,
-        statement: Inferable,
-    ) -> Inferable {
-        let type_ = type_.into();
-        let proof = proof.into();
-        self.primitive_of(
-            Primitive::Sized,
-            type_,
-            &[cells.term(), proof, statement.term()],
-        )
-    }
-
-    fn primitive_of(&mut self, primitive: Primitive, type_: Term, parts: &[Term]) -> Inferable {
-        assert!(primitive.takes(parts.len()), "a primitive has its parts");
         let start = self.store.extra.len();
         let mut range = self.store.free_range(type_.0);
-        let [word, second] = crate::store::pack_primitive(primitive);
-        self.store
-            .extra
-            .extend([type_.0.word(), word, second, count(parts.len())]);
-        for part in parts {
+        let [word, second] = crate::store::pack_primitive(&primitive);
+        // The count of the parts, written once they are.
+        self.store.extra.extend([type_.0.word(), word, second, 0]);
+        primitive.parts(|part| {
             range = range.max(self.store.free_range(part.0));
             self.store.extra.push(part.0.word());
-        }
+        });
+        self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
         Inferable::known(Term(self.large(Tag::Primitive, range, start), 0))
     }
 

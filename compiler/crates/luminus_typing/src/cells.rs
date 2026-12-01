@@ -48,7 +48,9 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
-use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Term};
+use luminus_terms::{
+    Class, Form, Known, Memory, Operation, Primitive, Read, Term, WrittenPrimitive,
+};
 use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_work::for_rules::WorkForRules;
 
@@ -678,12 +680,12 @@ impl Parts for FieldAddress {
             |builder| {
                 builder
                     .primitive(
-                        Primitive::FieldAddress {
+                        type_,
+                        WrittenPrimitive::FieldAddress {
                             constructor: field.constructor(),
                             field: field.field(),
+                            address: at,
                         },
-                        type_,
-                        &[at],
                     )
                     .term()
             },
@@ -1668,18 +1670,14 @@ impl Parts for Cut {
                     stated,
                     None,
                     |builder| {
-                        match instance {
-                            Some(instance) => builder
-                                .primitive(
-                                    Primitive::Cut { through: true },
-                                    pieces,
-                                    &[instance, access],
-                                )
-                                .term(),
-                            None => builder
-                                .primitive(Primitive::Cut { through: false }, pieces, &[access])
-                                .term(),
-                        }
+                        let primitive = match instance {
+                            Some(instance) => WrittenPrimitive::CutThrough {
+                                instance,
+                                token: access,
+                            },
+                            None => WrittenPrimitive::Cut { access },
+                        };
+                        builder.primitive(pieces, primitive).term()
                     },
                 )))
             }
@@ -1914,21 +1912,27 @@ impl<'s> Mend {
             return Ok(PartStep::asks(check, Box::new(next), PartAt::Any));
         }
         check.moved(place);
-        let through = mending.through.is_some();
         let type_here = check.here(&type_);
-        let mut written = Vec::with_capacity(1 + pieces.len());
-        for part in std::iter::once(&shell).chain(&pieces) {
-            written.push(check.here_inferred(part)?);
+        let shell = check.here_inferred(&shell)?;
+        let mut written = Vec::with_capacity(pieces.len());
+        for piece in &pieces {
+            written.push(check.here_inferred(piece)?);
         }
+        let primitive = match mending.through {
+            Some(_) => WrittenPrimitive::MendThrough {
+                instance: shell,
+                pieces: &written,
+            },
+            None => WrittenPrimitive::Mend {
+                shell,
+                pieces: &written,
+            },
+        };
         Ok(PartStep::Typed(check.typed(
             node,
             access,
             None,
-            |builder| {
-                builder
-                    .primitive(Primitive::Mend { through }, type_here, &written)
-                    .term()
-            },
+            |builder| builder.primitive(type_here, primitive).term(),
         )))
     }
 }
@@ -2167,9 +2171,8 @@ impl<'s> Items {
             } => {
                 let type_term = check.stated(node, head, sort, |form| match form {
                     Form::Primitive {
-                        primitive: Primitive::Array { .. },
                         type_,
-                        ..
+                        primitive: Primitive::Array { .. } | Primitive::RepeatedArray { .. },
                     } => Some(type_),
                     _ => None,
                 })?;
@@ -2187,17 +2190,27 @@ impl<'s> Items {
                 }
                 let cells_term = check.stated(node, cells, sort, |form| match form {
                     Form::Primitive {
-                        primitive: Primitive::Array { .. },
-                        parts,
+                        primitive:
+                            Primitive::Array { cells_type, .. }
+                            | Primitive::RepeatedArray { cells_type, .. },
                         ..
-                    } => Some(parts.get(0)),
+                    } => Some(cells_type),
                     _ => None,
                 })?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
+                let primitive = match (repeated, &items[..]) {
+                    (true, &[item]) => WrittenPrimitive::RepeatedArray {
+                        cells_type: cells_term,
+                        item,
+                    },
+                    (true, _) => return Err(Wrong::malformed().into()),
+                    (false, items) => WrittenPrimitive::Array {
+                        cells_type: cells_term,
+                        items,
+                    },
+                };
                 check.typed(node, head, None, |builder| {
-                    builder
-                        .array(repeated, type_term, cells_term, &items)
-                        .term()
+                    builder.primitive(type_term, primitive).term()
                 })
             }
         };
@@ -2346,8 +2359,13 @@ impl Parts for Sized {
                 let cells = check.here_inferred(&cells)?;
                 let statement = check.here_inferred(&statement)?;
                 let proof = check.here(&part);
+                let primitive = WrittenPrimitive::Sized {
+                    cells,
+                    proof,
+                    statement,
+                };
                 Ok(PartStep::Typed(check.typed(node, array, None, |builder| {
-                    builder.sized(type_, cells, proof, statement).term()
+                    builder.primitive(type_, primitive).term()
                 })))
             }
         }

@@ -33,7 +33,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Class, Primitive};
+use luminus_terms::{Class, WrittenPrimitive};
 
 use crate::layer::Typing;
 use crate::parts::{PartAt, PartStep, Parts};
@@ -257,15 +257,20 @@ impl Parts for View {
                 let derived = check.view_binder(self.some, &given)?;
                 check.fits_alone(derived, stated)?;
                 let type_ = check.here(&part);
-                let mut parts = vec![check.here_inferred(&self.at)?];
+                let address = check.here_inferred(&self.at)?;
+                let mut values = Vec::with_capacity(self.values.len());
                 for (value, _) in &self.values {
-                    parts.push(check.here_inferred(value)?);
+                    values.push(check.here_inferred(value)?);
                 }
+                let primitive = WrittenPrimitive::View {
+                    address,
+                    values: &values,
+                };
                 Ok(PartStep::Typed(check.typed(
                     self.node,
                     pointer,
                     None,
-                    |builder| builder.primitive(Primitive::View, type_, &parts).term(),
+                    |builder| builder.primitive(type_, primitive).term(),
                 )))
             }
         }
@@ -346,7 +351,7 @@ impl Parts for Viewed {
                     None,
                     |builder| {
                         builder
-                            .primitive(Primitive::Viewed { into }, type_, &[token])
+                            .primitive(type_, WrittenPrimitive::Viewed { into, token })
                             .term()
                     },
                 )))

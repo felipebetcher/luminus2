@@ -362,41 +362,47 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Term(value.term(), Around::Given));
                 then.push(Work::Owned(format!(".{name}")));
             }
-            Form::Primitive {
-                primitive, parts, ..
-            } => match primitive {
-                Primitive::FieldAddress { field, .. } => {
-                    let name = self.pointed_field_name(parts.get(0), field);
-                    then.push(Work::Term(parts.get(0), Around::Given));
+            Form::Primitive { primitive, .. } => match primitive {
+                Primitive::FieldAddress { field, address, .. } => {
+                    let name = self.pointed_field_name(address.term(), field);
+                    then.push(Work::Term(address.term(), Around::Given));
                     then.push(Work::Owned(format!(".{name}.pointer")));
                 }
-                Primitive::Cut { .. } => {
+                // The instance a cut is through is found, not written.
+                Primitive::Cut { access: token } | Primitive::CutThrough { token, .. } => {
                     then.push(Work::Text("cut("));
-                    then.push(Work::Term(parts.get(0), Around::Given));
+                    then.push(Work::Term(token.term(), Around::Given));
                     then.push(Work::Text(")"));
                 }
-                Primitive::Mend { .. } => {
+                Primitive::Mend { .. } | Primitive::MendThrough { .. } => {
+                    let mut parts = Vec::new();
+                    primitive.parts(|part| parts.push(part));
                     then.push(Work::Text("mend("));
-                    self.list(parts.iter(), then);
+                    self.list(parts.into_iter(), then);
                     then.push(Work::Text(")"));
                 }
-                Primitive::Array { repeated } => {
+                Primitive::Array { items, .. } => {
                     then.push(Work::Text("["));
-                    self.list(parts.from(1).iter(), then);
-                    if repeated {
-                        then.push(Work::Text("; ..."));
-                    }
+                    self.list(items.iter(), then);
+                    then.push(Work::Text("]"));
+                }
+                Primitive::RepeatedArray { item, .. } => {
+                    then.push(Work::Text("["));
+                    self.list(std::iter::once(item), then);
+                    then.push(Work::Text("; ..."));
                     then.push(Work::Text("]"));
                 }
                 // A view is the address it views, as the source writes it.
-                Primitive::Sized | Primitive::View => then.push(Work::Term(parts.get(0), around)),
-                Primitive::Viewed { .. } => {
+                Primitive::Sized { cells: shown, .. } | Primitive::View { address: shown, .. } => {
+                    then.push(Work::Term(shown.term(), around));
+                }
+                Primitive::Viewed { token, .. } => {
                     then.push(Work::Text("viewed("));
-                    then.push(Work::Term(parts.get(0), Around::Given));
+                    then.push(Work::Term(token.term(), Around::Given));
                     then.push(Work::Text(")"));
                 }
                 // The value in a cell a `match` on its address reads.
-                Primitive::Tag => then.push(Work::Term(parts.get(1), around)),
+                Primitive::Tag { value, .. } => then.push(Work::Term(value.term(), around)),
             },
             Form::Cast { value, .. } => then.push(Work::Term(value, around)),
             Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
@@ -504,9 +510,8 @@ impl<R: Read> Printer<'_, R> {
                 Named::Opened(_) | Named::Unbound => None,
             },
             Form::Primitive {
-                primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 type_,
-                ..
+                primitive: Primitive::FieldAddress { .. } | Primitive::View { .. },
             } => match self.terms.form(type_) {
                 Form::Application { arguments, .. } if arguments.len() == 1 => {
                     self.fields_of_type(arguments.get(0))
@@ -1285,10 +1290,9 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                 read
             }
             Form::Primitive {
-                primitive: Primitive::FieldAddress { .. } | Primitive::View,
-                parts,
+                primitive: Primitive::FieldAddress { address, .. } | Primitive::View { address, .. },
                 ..
-            } => vec![(parts.get(0), 0)],
+            } => vec![(address.term(), 0)],
             _ => Vec::new(),
         };
         for (read, under) in read {

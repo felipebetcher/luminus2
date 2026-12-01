@@ -1681,59 +1681,68 @@ impl<'s> State<'s> {
                     .push(Pending::Eliminate(Elimination::Project(field)));
                 return Ok(self.held_or_entered(work, inside(value.term())));
             }
-            Form::Primitive {
-                primitive,
-                type_,
-                parts,
-            } => match primitive {
-                Primitive::FieldAddress { constructor, field } => {
+            Form::Primitive { type_, primitive } => match primitive {
+                Primitive::FieldAddress {
+                    constructor,
+                    field,
+                    address,
+                } => {
                     let type_ = self.region.closure(inside(type_));
                     let at = crate::value::FieldAt { constructor, field };
                     self.pending.push(Pending::Eliminate(Elimination::Address(
                         type_,
                         crate::value::Addressed::Field(at),
                     )));
-                    return Ok(Control::Enter(inside(parts.get(0))));
+                    return Ok(Control::Enter(inside(address.term())));
                 }
                 // The value in a cell read for its tag is the value.
-                Primitive::Tag => return Ok(Control::Enter(inside(parts.get(1)))),
+                Primitive::Tag { value, .. } => return Ok(Control::Enter(inside(value.term()))),
                 // The view of an address keeps its type and its values.
-                Primitive::View => {
+                Primitive::View { address, values } => {
                     let type_ = self.region.closure(inside(type_));
-                    let values = parts.from(1);
                     let given = self.region.reserve(values.len());
                     for (position, value) in values.iter().enumerate() {
-                        let value = self.argument(work, instance, value, environment)?;
+                        let value = self.argument(work, instance, value.term(), environment)?;
                         self.region.give(given.start + position as u32, value);
                     }
                     self.pending.push(Pending::Eliminate(Elimination::Address(
                         type_,
                         crate::value::Addressed::View(given),
                     )));
-                    return Ok(Control::Enter(inside(parts.get(0))));
+                    return Ok(Control::Enter(inside(address.term())));
                 }
-                Primitive::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
+                Primitive::Array { .. } | Primitive::RepeatedArray { .. } => {
+                    self.array_at(work, closure, Copies::AsItStands)?
+                }
                 // A list of cells seen as an array is that list, where a
                 // rule that compares opens it: a cast from the array type
                 // to itself, which keeps how it was written.
-                Primitive::Sized => {
+                Primitive::Sized {
+                    cells,
+                    proof,
+                    statement,
+                } => {
                     let type_ = self.argument(work, instance, type_, environment)?;
                     let node = crate::value::CastNode {
                         from: type_,
                         to: type_,
-                        value: self.argument(work, instance, parts.get(0), environment)?,
-                        proof: Some(self.argument(work, instance, parts.get(1), environment)?),
+                        value: self.argument(work, instance, cells.term(), environment)?,
+                        proof: Some(self.argument(work, instance, proof, environment)?),
                         seen: Some(crate::value::Seen::Sized(self.argument(
                             work,
                             instance,
-                            parts.get(2),
+                            statement.term(),
                             environment,
                         )?)),
                     };
                     self.region.cast(node)
                 }
                 // A move of tokens nothing opens.
-                Primitive::Cut { .. } | Primitive::Mend { .. } | Primitive::Viewed { .. } => {
+                Primitive::Cut { .. }
+                | Primitive::CutThrough { .. }
+                | Primitive::Mend { .. }
+                | Primitive::MendThrough { .. }
+                | Primitive::Viewed { .. } => {
                     let closure = self.region.closure(inside(term));
                     self.region.neutral(Head::Unopened(closure), None, None)
                 }
@@ -2520,15 +2529,18 @@ impl<'s> State<'s> {
             term,
             environment,
         } = closure;
-        let Form::Primitive {
-            primitive: Primitive::Array { repeated },
-            type_,
-            parts,
-        } = self.form(work, instance, term)
-        else {
-            return Err(Wrong::malformed());
-        };
-        let (cells, items) = (parts.get(0), parts.from(1));
+        let (type_, cells, items, repeated): (Term, Term, Vec<Term>, bool) =
+            match self.form(work, instance, term) {
+                Form::Primitive {
+                    type_,
+                    primitive: Primitive::Array { cells_type, items },
+                } => (type_, cells_type, items.iter().collect(), false),
+                Form::Primitive {
+                    type_,
+                    primitive: Primitive::RepeatedArray { cells_type, item },
+                } => (type_, cells_type, vec![item], true),
+                _ => return Err(Wrong::malformed()),
+            };
         let (of, content) = self.written_known(work, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
             return Err(Wrong::malformed());
@@ -2546,11 +2558,7 @@ impl<'s> State<'s> {
                 crate::enumerations::ContentForm::Initialized.number(),
             )
             .ok_or(Wrong::malformed())?;
-        let items: Vec<Term> = items.iter().collect();
         let repeated = if repeated {
-            if items.len() != 1 {
-                return Err(Wrong::malformed());
-            }
             match copies {
                 Copies::Closed(count) => Repeated::Closed(count),
                 Copies::Open { count, replicate } => Repeated::Open { count, replicate },
@@ -2634,9 +2642,8 @@ impl<'s> State<'s> {
             environment,
         } = closure;
         let Form::Primitive {
-            primitive: Primitive::Array { repeated: true },
             type_,
-            ..
+            primitive: Primitive::RepeatedArray { .. },
         } = self.form(work, instance, term)
         else {
             return Ok(None);
@@ -2670,9 +2677,11 @@ impl<'s> State<'s> {
             | Form::Primitive {
                 primitive:
                     Primitive::FieldAddress { .. }
-                    | Primitive::View
+                    | Primitive::View { .. }
                     | Primitive::Cut { .. }
+                    | Primitive::CutThrough { .. }
                     | Primitive::Mend { .. }
+                    | Primitive::MendThrough { .. }
                     | Primitive::Viewed { .. },
                 ..
             }

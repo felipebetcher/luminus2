@@ -1908,19 +1908,21 @@ impl<'s> Typing<'s> {
         }
         match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
-            // A block read from bytes may hold any count of parts.
-            Form::Primitive {
-                primitive, parts, ..
-            } if !primitive.takes(parts.len()) => Err(Wrong::malformed().into()),
             Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress { .. } => self.infer_field(term, environment),
-                Primitive::Cut { .. } => self.infer_cut(term, environment),
-                Primitive::Mend { .. } => self.infer_mend(term, environment),
-                Primitive::Array { .. } => self.infer_array(term, environment),
-                Primitive::Sized => self.infer_sized(term, environment),
-                Primitive::View => self.infer_view(term, environment),
-                Primitive::Viewed { into } => self.infer_viewed(term, environment, into),
-                Primitive::Tag => self.infer_tag(term, environment),
+                Primitive::Cut { .. } | Primitive::CutThrough { .. } => {
+                    self.infer_cut(term, environment)
+                }
+                Primitive::Mend { .. } | Primitive::MendThrough { .. } => {
+                    self.infer_mend(term, environment)
+                }
+                Primitive::Array { .. } | Primitive::RepeatedArray { .. } => {
+                    self.infer_array(term, environment)
+                }
+                Primitive::Sized { .. } => self.infer_sized(term, environment),
+                Primitive::View { .. } => self.infer_view(term, environment),
+                Primitive::Viewed { .. } => self.infer_viewed(term, environment),
+                Primitive::Tag { .. } => self.infer_tag(term, environment),
             },
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
@@ -2045,16 +2047,18 @@ impl<'s> Typing<'s> {
     /// whose cells are the type it states of them.
     #[inline(never)]
     fn infer_array(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive {
-            primitive: Primitive::Array { repeated },
-            type_,
-            parts,
-        } = self.work().form(term)
-        else {
-            return Err(Wrong::malformed().into());
-        };
-        let cells = parts.get(0);
-        let items: Vec<Term> = parts.from(1).iter().collect();
+        let (type_, cells, items, repeated): (Term, Term, Vec<Term>, bool) =
+            match self.work().form(term) {
+                Form::Primitive {
+                    type_,
+                    primitive: Primitive::Array { cells_type, items },
+                } => (type_, cells_type, items.iter().collect(), false),
+                Form::Primitive {
+                    type_,
+                    primitive: Primitive::RepeatedArray { cells_type, item },
+                } => (type_, cells_type, vec![item], true),
+                _ => return Err(Wrong::malformed().into()),
+            };
         let mut stated = [type_, cells].map(|_| Value::sort(None));
         self.enter_type();
         let walked = (|| {
@@ -2079,21 +2083,24 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_sized(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::Sized,
             type_,
-            parts,
+            primitive:
+                Primitive::Sized {
+                    cells,
+                    proof,
+                    statement,
+                },
         } = self.work().form(term)
         else {
             return Err(Wrong::malformed().into());
         };
-        let (cells, length, statement) = (parts.get(0), parts.get(1), parts.get(2));
         let step = self.sized(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
             let term = match part {
                 SizedPart::Type => type_,
-                SizedPart::Statement => statement,
-                SizedPart::Cells => cells,
-                SizedPart::Length => length,
+                SizedPart::Statement => statement.term(),
+                SizedPart::Cells => cells.term(),
+                SizedPart::Length => proof,
             };
             check.part_of(term, environment, expected)
         })
@@ -2202,14 +2209,18 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_field(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::FieldAddress { constructor, field },
             type_,
-            parts,
+            primitive:
+                Primitive::FieldAddress {
+                    constructor,
+                    field,
+                    address,
+                },
         } = self.work().form(term)
         else {
             return Err(Wrong::malformed().into());
         };
-        let at = self.infer_written(parts.get(0), environment)?;
+        let at = self.infer_written(address.term(), environment)?;
         let field = crate::cells::FieldAt::new(constructor, field);
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer_written(type_, environment))
@@ -2219,16 +2230,14 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_view(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::View,
             type_,
-            parts,
+            primitive: Primitive::View { address, values },
         } = self.work().form(term)
         else {
             return Err(Wrong::malformed().into());
         };
-        let address = parts.get(0);
-        let values: Vec<Term> = parts.from(1).iter().collect();
-        let at = self.infer_written(address, environment)?;
+        let values: Vec<Term> = values.iter().map(Inferable::term).collect();
+        let at = self.infer_written(address.term(), environment)?;
         let step = self.view(Self::read_node(term, environment), at, values.len())?;
         self.parts_driven(step, |check, part, _| {
             let term = match part {
@@ -2241,16 +2250,19 @@ impl<'s> Typing<'s> {
 
     /// The type of a move of a view of a finished term.
     #[inline(never)]
-    fn infer_viewed(&mut self, term: Term, environment: Environment, into: bool) -> Rule<Typed> {
-        let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
+    fn infer_viewed(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+        let Form::Primitive {
+            type_,
+            primitive: Primitive::Viewed { into, token },
+        } = self.work().form(term)
+        else {
             return Err(Wrong::malformed().into());
         };
-        let token = parts.get(0);
         let step = self.viewed(Self::read_node(term, environment), into);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 ViewedPart::Type => type_,
-                ViewedPart::Token => token,
+                ViewedPart::Token => token.term(),
             };
             check.infer_written(term, environment)
         })
@@ -2260,16 +2272,19 @@ impl<'s> Typing<'s> {
     /// term.
     #[inline(never)]
     fn infer_tag(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
+        let Form::Primitive {
+            type_,
+            primitive: Primitive::Tag { token, value },
+        } = self.work().form(term)
+        else {
             return Err(Wrong::malformed().into());
         };
-        let (token, value) = (parts.get(0), parts.get(1));
         let step = self.tag(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 crate::tags::TagPart::Type => type_,
-                crate::tags::TagPart::Token => token,
-                crate::tags::TagPart::Value => value,
+                crate::tags::TagPart::Token => token.term(),
+                crate::tags::TagPart::Value => value.term(),
             };
             check.infer_written(term, environment)
         })
@@ -2278,24 +2293,23 @@ impl<'s> Typing<'s> {
     /// The type of a cut of a finished term.
     #[inline(never)]
     fn infer_cut(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive {
-            primitive: Primitive::Cut { through },
-            type_: pieces,
-            parts,
-        } = self.work().form(term)
-        else {
-            return Err(Wrong::malformed().into());
+        let (pieces, instance, access) = match self.work().form(term) {
+            Form::Primitive {
+                type_,
+                primitive: Primitive::Cut { access },
+            } => (type_, None, access),
+            Form::Primitive {
+                type_,
+                primitive: Primitive::CutThrough { instance, token },
+            } => (type_, Some(instance), token),
+            _ => return Err(Wrong::malformed().into()),
         };
-        let (instance, access) = match through {
-            true => (Some(parts.get(0)), parts.get(1)),
-            false => (None, parts.get(0)),
-        };
-        let step = self.cut(Self::read_node(term, environment), through);
+        let step = self.cut(Self::read_node(term, environment), instance.is_some());
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 CutPart::Pieces => pieces,
-                CutPart::Instance => instance.ok_or(Wrong::malformed())?,
-                CutPart::Access => access,
+                CutPart::Instance => instance.ok_or(Wrong::malformed())?.term(),
+                CutPart::Access => access.term(),
             };
             check.infer_written(term, environment)
         })
@@ -2304,21 +2318,23 @@ impl<'s> Typing<'s> {
     /// The type of a mend of a finished term.
     #[inline(never)]
     fn infer_mend(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive {
-            primitive: Primitive::Mend { through },
-            type_,
-            parts,
-        } = self.work().form(term)
-        else {
-            return Err(Wrong::malformed().into());
+        let (type_, shell, pieces, through) = match self.work().form(term) {
+            Form::Primitive {
+                type_,
+                primitive: Primitive::Mend { shell, pieces },
+            } => (type_, shell, pieces, false),
+            Form::Primitive {
+                type_,
+                primitive: Primitive::MendThrough { instance, pieces },
+            } => (type_, instance, pieces, true),
+            _ => return Err(Wrong::malformed().into()),
         };
-        let shell = parts.get(0);
-        let pieces: Vec<Term> = parts.from(1).iter().collect();
+        let pieces: Vec<Term> = pieces.iter().map(Inferable::term).collect();
         let step = self.mend(Self::read_node(term, environment), pieces.len(), through);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 MendPart::Type => type_,
-                MendPart::Shell | MendPart::Instance => shell,
+                MendPart::Shell | MendPart::Instance => shell.term(),
                 MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::malformed())?,
             };
             check.infer_written(term, environment)

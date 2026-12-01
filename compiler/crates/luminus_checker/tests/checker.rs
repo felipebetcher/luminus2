@@ -902,9 +902,9 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
             Form::TupleType { binders: written } => binders(written, &mut work),
             Form::Tuple { fields } => work.extend(fields.iter()),
             Form::Projection { value, .. } => work.push(value.term()),
-            Form::Primitive { type_, parts, .. } => {
+            Form::Primitive { type_, primitive } => {
                 work.push(type_);
-                work.extend(parts.iter());
+                primitive.parts(|part| work.push(part));
             }
             Form::Number { type_, .. } => work.push(type_),
             Form::Offset { type_, rest, .. } => work.extend([type_, rest]),

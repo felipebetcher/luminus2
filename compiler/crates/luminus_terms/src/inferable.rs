@@ -13,9 +13,8 @@
 //! `ap`, the proof a `cast` reads, a part of a primitive but the items of
 //! an array and the proof of a list seen as one, and the solution of an
 //! unknown, which stands wherever a term does, the builder takes an
-//! `Inferable`, and the form read back gives one, but for a primitive,
-//! whose parts every walk reads alike: so a term copied from one such
-//! place to another is one with no question asked.
+//! `Inferable`, and the form read back gives one: so a term copied from
+//! one such place to another is one with no question asked.
 //!
 //! This is the line of Löh, McBride and Swierstra, "A tutorial
 //! implementation of a dependently typed lambda calculus" (Fundamenta

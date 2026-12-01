@@ -59,10 +59,12 @@
 //!
 //! The word of a primitive holds what it is in its low four bits, room
 //! for sixteen, and above them its number: the constructor of a
-//! `FieldAddress`, one for an `Array` that is `repeated` and for a
-//! `Viewed` move `into` the view, else zero; the word after it is its
-//! second number, the field of a `FieldAddress`, else zero
-//! (`pack_primitive`).
+//! `FieldAddress`, one for a cut and a mend through an instance, a
+//! `RepeatedArray` and a `Viewed` move `into` the view, else zero; the
+//! word after it is its second number, the field of a `FieldAddress`,
+//! else zero (`pack_primitive`). Its parts are those of its variant, in
+//! order (`Primitive::parts`), and `read_primitive` reads them back by
+//! name.
 //!
 //! A number and a list are one node whatever their size: a numeral of n
 //! bits is n/32 words, and a list of n items n words, read in a loop.
@@ -74,7 +76,8 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Class, ConstructorNumber, Declaration, Default, Form,
-    Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms, Unknown,
+    Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms,
+    Unknown,
 };
 use crate::inferable::Inferable;
 use crate::{Import, Read};
@@ -319,16 +322,21 @@ const PRIMITIVE_BITS: u32 = 4;
 ///
 /// Where the constructor of a `FieldAddress` is past what the word holds
 /// above its four bits.
-pub(crate) fn pack_primitive(primitive: Primitive) -> [u32; 2] {
-    let (kind, number, second) = match primitive {
-        Primitive::FieldAddress { constructor, field } => (0, constructor.0, field),
-        Primitive::Cut { through } => (1, u32::from(through), 0),
-        Primitive::Mend { through } => (2, u32::from(through), 0),
-        Primitive::Array { repeated } => (3, u32::from(repeated), 0),
-        Primitive::Sized => (4, 0, 0),
-        Primitive::View => (5, 0, 0),
-        Primitive::Viewed { into } => (6, u32::from(into), 0),
-        Primitive::Tag => (7, 0, 0),
+pub(crate) fn pack_primitive<I, C>(primitive: &Primitive<I, C>) -> [u32; 2] {
+    let (kind, number, second) = match *primitive {
+        Primitive::FieldAddress {
+            constructor, field, ..
+        } => (0, constructor.0, field),
+        Primitive::Cut { .. } => (1, 0, 0),
+        Primitive::CutThrough { .. } => (1, 1, 0),
+        Primitive::Mend { .. } => (2, 0, 0),
+        Primitive::MendThrough { .. } => (2, 1, 0),
+        Primitive::Array { .. } => (3, 0, 0),
+        Primitive::RepeatedArray { .. } => (3, 1, 0),
+        Primitive::Sized { .. } => (4, 0, 0),
+        Primitive::View { .. } => (5, 0, 0),
+        Primitive::Viewed { into, .. } => (6, u32::from(into), 0),
+        Primitive::Tag { .. } => (7, 0, 0),
     };
     assert!(
         number < 1 << (32 - PRIMITIVE_BITS),
@@ -337,27 +345,83 @@ pub(crate) fn pack_primitive(primitive: Primitive) -> [u32; 2] {
     [number << PRIMITIVE_BITS | kind, second]
 }
 
-pub(crate) fn unpack_primitive(word: u32, second: u32) -> Primitive {
+/// The primitive whose record starts at `start` in `extra`, past its
+/// type, each part with its offset; none where the record is no
+/// primitive's: its words past `extra`, a word `pack_primitive` writes
+/// for none, a part that is no term, or a count of parts other than it
+/// takes. The one decoder of the record `pack_primitive` and the builder
+/// write: a block read from bytes is refused where it gives none
+/// (`bytes.rs`), so a form read from a store gives one. O(1): a list is
+/// read where its parts are.
+pub(crate) fn read_primitive<'t>(
+    extra: &'t [u32],
+    start: usize,
+    offsets: Offsets<'t>,
+) -> Option<Primitive<Inferables<'t>, Terms<'t>>> {
+    let &[_, word, second, count] = extra.get(start..start + 4)? else {
+        return None;
+    };
+    let parts = extra.get(start + 4..start + 4 + count as usize)?;
+    // The children of the node are its type, then its parts.
+    let term = |position: usize| {
+        Id::<Node>::from_word(*parts.get(position)?)?;
+        Some(offsets.term(parts[position], 1 + position))
+    };
+    let inferred = |position: usize| term(position).map(Inferable::known);
+    let list = |from: usize| Terms {
+        words: &parts[from..],
+        offsets: offsets.from(1 + from),
+    };
+    let what = word & ((1 << PRIMITIVE_BITS) - 1);
     let number = word >> PRIMITIVE_BITS;
-    match word & ((1 << PRIMITIVE_BITS) - 1) {
-        0 => Primitive::FieldAddress {
-            constructor: ConstructorNumber(number),
-            field: second,
+    Some(match (what, number, second, parts.len()) {
+        (0, constructor, field, 1) => Primitive::FieldAddress {
+            constructor: ConstructorNumber(constructor),
+            field,
+            address: inferred(0)?,
         },
-        1 => Primitive::Cut {
-            through: number != 0,
+        (1, 0, 0, 1) => Primitive::Cut {
+            access: inferred(0)?,
         },
-        2 => Primitive::Mend {
-            through: number != 0,
+        (1, 1, 0, 2) => Primitive::CutThrough {
+            instance: inferred(0)?,
+            token: inferred(1)?,
         },
-        3 => Primitive::Array {
-            repeated: number != 0,
+        (2, 0, 0, 1..) => Primitive::Mend {
+            shell: inferred(0)?,
+            pieces: Inferables(list(1)),
         },
-        4 => Primitive::Sized,
-        5 => Primitive::View,
-        6 => Primitive::Viewed { into: number != 0 },
-        _ => Primitive::Tag,
-    }
+        (2, 1, 0, 1..) => Primitive::MendThrough {
+            instance: inferred(0)?,
+            pieces: Inferables(list(1)),
+        },
+        (3, 0, 0, 1..) => Primitive::Array {
+            cells_type: term(0)?,
+            items: list(1),
+        },
+        (3, 1, 0, 2) => Primitive::RepeatedArray {
+            cells_type: term(0)?,
+            item: term(1)?,
+        },
+        (4, 0, 0, 3) => Primitive::Sized {
+            cells: inferred(0)?,
+            proof: term(1)?,
+            statement: inferred(2)?,
+        },
+        (5, 0, 0, 1..) => Primitive::View {
+            address: inferred(0)?,
+            values: Inferables(list(1)),
+        },
+        (6, into @ (0 | 1), 0, 1) => Primitive::Viewed {
+            into: into == 1,
+            token: inferred(0)?,
+        },
+        (7, 0, 0, 2) => Primitive::Tag {
+            token: inferred(0)?,
+            value: inferred(1)?,
+        },
+        _ => return None,
+    })
 }
 
 /// The word of a kind that is not found yet: the unknown that stands
@@ -604,17 +668,11 @@ impl Store {
                     },
                 }
             }
-            Tag::Primitive => {
-                let count = self.extra[start + 3] as usize;
-                Form::Primitive {
-                    primitive: unpack_primitive(self.extra[start + 1], self.extra[start + 2]),
-                    type_: term_at(0, 0),
-                    parts: Terms {
-                        words: &self.extra[start + 4..start + 4 + count],
-                        offsets: offsets.from(1),
-                    },
-                }
-            }
+            Tag::Primitive => Form::Primitive {
+                type_: term_at(0, 0),
+                primitive: read_primitive(&self.extra, start, offsets)
+                    .expect("a store holds the record of each primitive it has"),
+            },
             Tag::Decided => {
                 let words = start + 2;
                 Form::Decided {

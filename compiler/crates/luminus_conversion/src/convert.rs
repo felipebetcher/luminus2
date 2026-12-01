@@ -4172,12 +4172,13 @@ impl<'s> Converting<'s> {
                         let stated =
                             match self.state().form(self.work(), node.instance(), node.term()) {
                                 luminus_terms::Form::Primitive {
+                                    type_,
                                     primitive:
                                         luminus_terms::Primitive::Cut { .. }
+                                        | luminus_terms::Primitive::CutThrough { .. }
                                         | luminus_terms::Primitive::Mend { .. }
-                                        | luminus_terms::Primitive::Array { .. },
-                                    type_,
-                                    ..
+                                        | luminus_terms::Primitive::MendThrough { .. }
+                                        | luminus_terms::Primitive::RepeatedArray { .. },
                                 } => type_,
                                 _ => return Err(Wrong::malformed()),
                             };

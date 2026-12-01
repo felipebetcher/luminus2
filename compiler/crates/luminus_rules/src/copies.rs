@@ -457,23 +457,20 @@ impl<'s> Check<'s> {
             }
             Form::Tuple { fields } => parts.extend(fields.iter().map(at)),
             Form::Projection { value, .. } => parts.push(at(value.term())),
-            Form::Primitive {
-                primitive,
-                parts: of,
-                ..
-            } => match primitive {
+            Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress { .. }
                 | Primitive::Cut { .. }
+                | Primitive::CutThrough { .. }
                 | Primitive::Mend { .. }
-                | Primitive::Viewed { .. } => {
-                    parts.extend(of.iter().map(at));
-                }
+                | Primitive::MendThrough { .. }
+                | Primitive::Viewed { .. } => primitive.parts(|part| parts.push(at(part))),
                 // The value read for its tag is erased.
-                Primitive::Tag => parts.push(at(of.get(0))),
+                Primitive::Tag { token, .. } => parts.push(at(token.term())),
                 // The values a view is at are erased.
-                Primitive::View => parts.push(at(of.get(0))),
-                Primitive::Array { .. } => parts.extend(of.from(1).iter().map(at)),
-                Primitive::Sized => {}
+                Primitive::View { address, .. } => parts.push(at(address.term())),
+                Primitive::Array { items, .. } => parts.extend(items.iter().map(at)),
+                Primitive::RepeatedArray { item, .. } => parts.push(at(item)),
+                Primitive::Sized { .. } => {}
             },
             Form::Cast { value, .. } => parts.push(at(value)),
             Form::Application {

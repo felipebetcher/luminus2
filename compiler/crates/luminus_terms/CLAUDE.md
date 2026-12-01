@@ -34,8 +34,7 @@ only way to make one, and the block a finished one is frozen into.
   a `match`, the value a statement opens or takes apart, the family of an
   `ap`, the proof of a `cast` and the parts of a primitive but those of
   an array and a list's proof, the builder takes an `Inferable`, and the
-  form read back gives one, but for a primitive, whose parts every walk
-  reads alike. A constructor of a form that infers gives one; a
+  form read back gives one. A constructor of a form that infers gives one; a
   function, a tuple and a sequence give a `Term`, and `Read::inferable`
   reads the class of a term by its form. The one way from a term that
   only checks to one that infers is the sequence that binds it with its
@@ -169,25 +168,31 @@ only way to make one, and the block a finished one is frozen into.
   locals it reads and its hypotheses to what it proves, how many of its
   binders are locals, and those words.
 - A primitive is an operation only the checker writes, one form over a
-  fixed set (`Form::Primitive`, `Primitive`): the type it states and
-  its parts. A walk of the children treats every primitive alike, and a
-  rule dispatches on which it is. `FieldAddress` is the address of a
-  field of the record of a constructor in the cell at an address, of
-  the type `Pointer` of the cell of the field; `Cut` the cut of an access to a record, of
-  the tuple type of its pieces; `Mend` the mend, of the type of the
-  access it gives, from its shell and its pieces; each `through` an
-  instance of `Divisible`, which stands in the place of the shell, is
-  the cut and the mend of a token of another former; a cut `through` an
-  instance of `Shelled` is that of an access, its pieces and its shell of
-  the instance's family, and its mend takes the shell alone; `View` the address
-  of a cell of a some-type at values of the binders it leaves out, of
-  `Pointer` of the value's type at them; `Viewed` a move of a view, into
-  it or back, of the type of the access it gives; `Array` the values of
-  an array where code runs, with the type of its cells, one item
-  `repeated` or each; `Sized` a list of cells seen as an array, with the
-  proof of its length and the mention of `array_length` that states it;
-  `Tag` the value in a cell read for its tag through a token at the
-  cell, of the cell's type, the scrutinee of a `match` on an address.
+  fixed set (`Form::Primitive`, `Primitive`): the type it states, and a
+  variant for each operation that holds its parts by name, a part the
+  rules infer as an `Inferable`, so no count of parts and no flag says
+  what a part is. A walk of the children takes the parts of any
+  primitive in the order a node holds them (`Primitive::parts`), and a
+  rule matches the variant. `FieldAddress` is the address of a field of
+  the record of a constructor in the cell at an address, of the type
+  `Pointer` of the cell of the field; `Cut` the cut of an access to a
+  record, of the tuple type of its pieces; `Mend` the mend, of the type
+  of the access it gives, from its shell and its pieces; `CutThrough`
+  and `MendThrough`, through an instance of `Divisible`, which stands in
+  the place of the shell, are the cut and the mend of a token of another
+  former; a cut through an instance of `Shelled` is that of an access,
+  its pieces and its shell of the instance's family, and its mend takes
+  the shell alone; `View` the address of a cell of a some-type at values
+  of the binders it leaves out, of `Pointer` of the value's type at
+  them; `Viewed` a move of a view, into it or back, of the type of the
+  access it gives; `Array` the values of an array where code runs, with
+  the type of its cells, and `RepeatedArray` one item repeated; `Sized`
+  a list of cells seen as an array, with the proof of its length and
+  the mention of `array_length` that states it; `Tag` the value in a
+  cell read for its tag through a token at the cell, of the cell's
+  type, the scrutinee of a `match` on an address. The builder is given
+  the variant (`WrittenPrimitive`), and a block read from bytes whose
+  record of a primitive is none is refused (`read_primitive`).
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.
