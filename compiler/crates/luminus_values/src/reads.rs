@@ -178,7 +178,7 @@ impl<'s> State<'s> {
             (Some(0), Form::Match(case)) => {
                 let branch_form = |branch| self.branch_form(work, instance, branch);
                 let mut first = true;
-                case.parts(&branch_form, &mut |part, under| {
+                luminus_terms::CaseAt::Match(case).parts(&branch_form, &mut |part, under| {
                     if !std::mem::take(&mut first) {
                         pending.push((part, Inside::ROOT.under(under)));
                     }

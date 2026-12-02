@@ -101,11 +101,10 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Aside, Gives};
-use luminus_terms::{ConstructorNumber, Declaration, Member, Polarity, Target};
+use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
-use crate::evaluate::Arm;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral,
     RigidNode, Value,
@@ -696,7 +695,8 @@ impl<'s> Check<'s> {
             None => None,
         };
         let motive = self.evaluating(|machine, work| {
-            machine.branch_body(work, (node, cursor), Arm::Motive, &[scrutinee])
+            let motive = machine.case_at(work, node, cursor)?.motive();
+            machine.branch_body(work, node, motive, &[scrutinee])
         })?;
         let chooses = self.occurs(reading, scrutinee, true)? || {
             let sought = reading.sought;
@@ -726,7 +726,7 @@ impl<'s> Check<'s> {
         let case = self.state().case_at(self.work(), node, cursor)?;
         let in_cell = matches!(
             self.state()
-                .form(self.work(), node.instance(), case.case().scrutinee.term())
+                .form(self.work(), node.instance(), case.scrutinee().term())
                 .primitive(),
             Some((_, Primitive::Tag { .. }))
         );
@@ -736,24 +736,24 @@ impl<'s> Check<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let (written, default) = self.state().case_arms(self.work(), node, cursor)?;
-        let mut arms: Vec<Option<(ConstructorNumber, usize, Value)>> = Vec::new();
-        for (number, _) in written {
+        let case = self.state().case_arms(self.work(), node, cursor)?;
+        // The case taken at the value of each constructor it names, or its
+        // default branch.
+        let mut arms: Vec<Result<(ConstructorNumber, usize, Value), Branch>> = Vec::new();
+        for (number, _) in case.named {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, node.environment())?;
-            arms.push(Some((number, constructed.fields.len(), constructed.value)));
+            arms.push(Ok((number, constructed.fields.len(), constructed.value)));
         }
-        if default {
-            arms.push(None);
-        }
+        arms.extend(case.default.map(Err));
         reading.matches.push((node, cursor));
         let mut stands = Ok(true);
         for arm in arms {
             let mut branch = self.evaluating(|machine, work| match arm {
-                Some((number, fields, value)) => {
+                Ok((number, fields, value)) => {
                     machine.case_taken(work, (closure, cursor), (number, fields), value)
                 }
-                None => machine.enter_branch(work, (node, cursor), Arm::Default, &[]),
+                Err(default) => machine.enter_branch(work, node, default, &[]),
             })?;
             for elimination in after {
                 branch = self.evaluating(|machine, work| {

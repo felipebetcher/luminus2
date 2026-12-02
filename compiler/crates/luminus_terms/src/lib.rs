@@ -12,16 +12,18 @@ mod share;
 mod store;
 
 pub use block::{Apart, Block, FreezeError, Reached, Shape};
-pub use builder::{Bound, CaseBound, Detached, JoinEnds, RestBound, TermBuilder, Variable};
+pub use builder::{
+    ArmsBound, Bound, CaseBound, Detached, JoinEnds, RestBound, TakeBound, TermBuilder, Variable,
+};
 pub use bytes::{FORMAT, Unreadable};
 pub use form::{
-    Acts, Arm, AskedBy, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches,
-    Case, CaseAt, Class, ConstructorNumber, Declaration, Default, EachTerm, Ending, Ends, Form,
-    FractionLaw, Giving, Holds, Import, Imports, Inferables, Instruction, Judgment, Kind, Kinded,
-    Known, LawKind, Log, Measure, Member, Memory, Never, NumberOf, OfSite, Operation, Polarities,
-    Polarity, Primitive, Read, RepWord, Rest, SequenceStatement, Site, Stated, StatementCursor,
-    Statements, Stating, Table, TagWidth, Target, Term, Termination, Terms, Unknown, Written,
-    WrittenPrimitive,
+    Acts, Arm, Arms, AskedBy, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames,
+    Branches, Case, CaseAt, Class, ConstructorNumber, Declaration, Default, EachTerm, Ending, Ends,
+    Form, FractionLaw, Giving, Holds, Import, Imports, Inferables, Instruction, Judgment, Kind,
+    Kinded, Known, LawKind, Log, Measure, Member, Memory, Never, NumberOf, OfSite, Operation,
+    Polarities, Polarity, Primitive, Read, RepWord, Rest, SequenceStatement, Site, Stated,
+    StatementCursor, Statements, Stating, Table, TagWidth, Take, Taker, Target, Term, Termination,
+    Terms, Unknown, Written, WrittenPrimitive,
 };
 pub use inferable::{Checkable, Inferable};
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};

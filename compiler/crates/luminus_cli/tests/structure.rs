@@ -2120,8 +2120,12 @@ const DECIDERS: &[Decider] = &[
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
-                "luminus_typing/src/quote.rs method case_written",
-                "a case written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
+                "luminus_typing/src/quote.rs method branches_written",
+                "a branch of a case written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
+            ),
+            (
+                "luminus_typing/src/quote.rs method default_written",
+                "the default branch of a case written back, what it states",
             ),
         ],
     ),

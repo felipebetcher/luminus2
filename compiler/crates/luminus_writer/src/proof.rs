@@ -615,9 +615,10 @@ impl<'s> Writing<'s> {
                     .case(luminus_terms::CaseBound {
                         scrutinee,
                         motive,
-                        branches: written,
-                        default: None,
-                        respects: None,
+                        arms: luminus_terms::ArmsBound::Constructors {
+                            branches: written.into_iter().collect(),
+                            default: None,
+                        },
                     })
                     .term())
             }
@@ -648,9 +649,10 @@ impl<'s> Writing<'s> {
                     .case(luminus_terms::CaseBound {
                         scrutinee,
                         motive,
-                        branches: Vec::new(),
-                        default: None,
-                        respects: None,
+                        arms: luminus_terms::ArmsBound::Constructors {
+                            branches: std::collections::BTreeMap::new(),
+                            default: None,
+                        },
                     })
                     .term())
             }
@@ -769,9 +771,10 @@ impl<'s> Writing<'s> {
         let matched = builder.case(luminus_terms::CaseBound {
             scrutinee,
             motive,
-            branches: written,
-            default: None,
-            respects: None,
+            arms: luminus_terms::ArmsBound::Constructors {
+                branches: written.into_iter().collect(),
+                default: None,
+            },
         });
         Ok(builder.application(matched, &arguments).term())
     }

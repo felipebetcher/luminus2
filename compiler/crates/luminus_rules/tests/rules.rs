@@ -126,18 +126,19 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     let chosen = builder.case(luminus_terms::CaseBound {
         scrutinee,
         motive,
-        branches: vec![
-            (
-                luminus_rules::enumerations::NaturalForm::Zero.number(),
-                zero,
-            ),
-            (
-                luminus_rules::enumerations::NaturalForm::Successor.number(),
-                successor,
-            ),
-        ],
-        default: None,
-        respects: None,
+        arms: luminus_terms::ArmsBound::Constructors {
+            branches: std::collections::BTreeMap::from([
+                (
+                    luminus_rules::enumerations::NaturalForm::Zero.number(),
+                    zero,
+                ),
+                (
+                    luminus_rules::enumerations::NaturalForm::Successor.number(),
+                    successor,
+                ),
+            ]),
+            default: None,
+        },
     });
     let body = builder.function(
         Kind::Erased,
@@ -307,18 +308,19 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let chosen = builder.case(luminus_terms::CaseBound {
         scrutinee: called,
         motive,
-        branches: vec![
-            (
-                luminus_rules::enumerations::NaturalForm::Zero.number(),
-                at_zero,
-            ),
-            (
-                luminus_rules::enumerations::NaturalForm::Successor.number(),
-                at_successor,
-            ),
-        ],
-        default: None,
-        respects: None,
+        arms: luminus_terms::ArmsBound::Constructors {
+            branches: std::collections::BTreeMap::from([
+                (
+                    luminus_rules::enumerations::NaturalForm::Zero.number(),
+                    at_zero,
+                ),
+                (
+                    luminus_rules::enumerations::NaturalForm::Successor.number(),
+                    at_successor,
+                ),
+            ]),
+            default: None,
+        },
     });
     let mut check = checked(builder);
     let natural = value_of(&mut check, natural.term());

@@ -114,8 +114,8 @@ use std::fmt::Debug;
 
 use luminus_terms::{
     Among, Binder, Block, BranchForm, Case, CaseAt, ConstructorNumber, Declaration, Depth, Ends,
-    Form, Index, Kind, Kinded, Known, Primitive, Read, SequenceStatement, Site, Statements, Target,
-    Term,
+    Form, Index, Kind, Kinded, Known, Primitive, Read, SequenceStatement, Site, Statements, Taker,
+    Target, Term,
 };
 
 use std::sync::Arc;
@@ -355,6 +355,16 @@ pub enum Copies {
     /// A count that stays open, with the `replicate` the block states
     /// it read.
     Open { count: Value, replicate: Value },
+}
+
+/// The arms of a case (`State::case_arms`): each constructor it names,
+/// its rest's among them, in order, with how many fields its arm binds,
+/// its hypotheses aside; its motive; and its default branch.
+#[derive(Clone, Debug)]
+pub struct CaseArms {
+    pub named: Vec<(ConstructorNumber, usize)>,
+    pub motive: luminus_terms::Branch,
+    pub default: Option<luminus_terms::Branch>,
 }
 
 /// What an array holds of its items: each written, or one repeated a
@@ -958,24 +968,6 @@ impl<'s> State<'s> {
             .ok_or(Wrong::malformed())
     }
 
-    /// The branch an arm of the case at a cursor of the sequence of a
-    /// closure takes: a constructor's own, or the default one. The rest's
-    /// constructor has none: its branch is the rest of the sequence.
-    pub fn branch<'a>(
-        &self,
-        work: &'a TermBuilder<'s>,
-        closure: ClosureNode,
-        cursor: u32,
-        arm: Arm,
-    ) -> Result<BranchForm<'a>, Wrong>
-    where
-        's: 'a,
-    {
-        let case = self.case_at(work, closure, cursor)?;
-        let branch = case.branch(arm).ok_or(Wrong::malformed())?;
-        Ok(self.branch_form(work, closure.instance, branch))
-    }
-
     /// The kind of a function or of a function type, how many binders it
     /// has, and its body or its result. A tuple type has its fields for
     /// binders and nothing under them.
@@ -1085,14 +1077,11 @@ impl<'s> State<'s> {
         value: Value,
     ) -> Result<Value, Wrong> {
         let closure = self.region.closures[stopped.0];
-        let case = self.case_at(work, closure, cursor)?;
-        let binds = match (case.rest(), case.case().branches.get(number)) {
-            (Some(rest), _) if rest.constructor == number => {
-                Some(rest.names.len() - rest.hypotheses.len())
-            }
-            (_, Some(branch)) => Some(self.branch_form(work, closure.instance, branch).fields()),
+        let binds = match self.case_at(work, closure, cursor)?.taker(number) {
+            Taker::Rest(rest) => Some(rest.names.len() - rest.hypotheses.len()),
+            Taker::Own(branch) => Some(self.branch_form(work, closure.instance, branch).fields()),
             // The default branch binds no field, whatever the value gives.
-            _ => None,
+            Taker::Default(_) | Taker::Unreached => None,
         };
         if binds.is_some_and(|binds| binds != fields) {
             return Err(Wrong::malformed());
@@ -1100,60 +1089,63 @@ impl<'s> State<'s> {
         self.eliminate_value(work, value, Elimination::Case(stopped, cursor))
     }
 
-    /// The arms of the case at a cursor of the sequence of a closure:
-    /// the number of each constructor it names, its rest's among them, in
-    /// order, with how many fields it binds, its hypotheses aside; and
-    /// whether it has a default branch. The proof a case on a quotient
-    /// holds is no arm of these: no value reads it. O(the branches).
+    /// The arms of the case at a cursor of the sequence of a closure, or
+    /// of the `match` a closure is (`CaseArms`). The proof a case on a
+    /// quotient holds is no arm of these: no value reads it. O(the
+    /// branches).
     pub fn case_arms(
         &self,
         work: &TermBuilder<'s>,
         closure: ClosureNode,
         cursor: u32,
-    ) -> Result<(Vec<(ConstructorNumber, usize)>, bool), Wrong> {
+    ) -> Result<CaseArms, Wrong> {
         let case = self.case_at(work, closure, cursor)?;
-        let mut arms: Vec<(ConstructorNumber, usize)> = case
-            .case()
-            .branches
-            .iter()
+        let mut named: Vec<(ConstructorNumber, usize)> = case
+            .own()
             .map(|(number, branch)| {
                 let form = self.branch_form(work, closure.instance, branch);
                 (number, form.fields())
             })
             .collect();
         if let Some(rest) = case.rest() {
-            let at = arms.partition_point(|(number, _)| *number < rest.constructor);
+            let at = named.partition_point(|(number, _)| *number < rest.constructor);
             let fields = rest.names.len() - rest.hypotheses.len();
-            arms.insert(at, (rest.constructor, fields));
+            named.insert(at, (rest.constructor, fields));
         }
-        Ok((arms, case.case().default.is_some()))
+        Ok(CaseArms {
+            named,
+            motive: case.motive(),
+            default: case.default(),
+        })
     }
 
-    /// The body of an arm of the case at a cursor of the sequence of a
-    /// closure at values for the names it binds.
+    /// The body of a branch of the case at a cursor of the sequence of a
+    /// closure, or of the `match` a closure is, at values for the names it
+    /// binds.
     #[inline]
     pub fn enter_branch(
         &mut self,
         work: &TermBuilder<'s>,
-        (closure, cursor): (ClosureNode, u32),
-        arm: Arm,
+        closure: ClosureNode,
+        branch: luminus_terms::Branch,
         values: &[Value],
     ) -> Result<Value, Wrong> {
-        let body = self.branch_body(work, (closure, cursor), arm, values)?;
+        let body = self.branch_body(work, closure, branch, values)?;
         self.evaluate(work, body.instance, body.term, body.environment)
     }
 
-    /// The body of an arm of the case at a cursor of the sequence of a
-    /// closure, with the environment of values for the fields it binds
-    /// and of new variables for its hypotheses, not evaluated.
+    /// The body of a branch of the case at a cursor of the sequence of a
+    /// closure, or of the `match` a closure is, with the environment of
+    /// values for the fields it binds and of new variables for its
+    /// hypotheses, not evaluated.
     pub fn branch_body(
         &mut self,
         work: &TermBuilder<'s>,
-        (closure, cursor): (ClosureNode, u32),
-        arm: Arm,
+        closure: ClosureNode,
+        branch: luminus_terms::Branch,
         values: &[Value],
     ) -> Result<ClosureNode, Wrong> {
-        let form = self.branch(work, closure, cursor, arm)?;
+        let form = self.branch_form(work, closure.instance, branch);
         if form.names.len() - form.hypotheses.len() != values.len() {
             return Err(Wrong::malformed());
         }
@@ -2274,7 +2266,7 @@ impl<'s> State<'s> {
             let written = match statement {
                 SequenceStatement::Bind { value, .. } => value,
                 SequenceStatement::Open { value, .. } => value.term(),
-                SequenceStatement::Case(case, _) => case.scrutinee.term(),
+                SequenceStatement::Case(take) => take.scrutinee.term(),
                 // A join point is its head: nothing of it runs here. A
                 // label's entry is the value of the sequence from here,
                 // and a call of it goes on with the rest.
@@ -2340,7 +2332,7 @@ impl<'s> State<'s> {
                     }
                     given += fields;
                 }
-                SequenceStatement::Case(case, rest) => {
+                SequenceStatement::Case(take) => {
                     let (number, fields_given) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
@@ -2353,10 +2345,12 @@ impl<'s> State<'s> {
                             return Ok(Control::Return(self.eliminated(value, waits)?));
                         }
                     };
-                    if rest.constructor != number {
+                    if take.rest.constructor != number {
                         let taken = (number, fields_given);
+                        let case = CaseAt::Statement(take);
                         return self.branch_entered(work, instance, case, inside, taken);
                     }
+                    let rest = take.rest;
                     let fields = (rest.names.len() - rest.hypotheses.len()) as u32;
                     let of_fields = fields_given.first(fields).ok_or(Wrong::malformed())?;
                     let frame = frame.ok_or(Wrong::malformed())?;
@@ -2394,6 +2388,7 @@ impl<'s> State<'s> {
     ) -> Result<Control, Wrong> {
         match self.taken(work, value)? {
             Some(taken) => {
+                let case = CaseAt::Match(case);
                 self.branch_entered(work, closure.instance, case, closure.environment, taken)
             }
             None => {
@@ -2407,17 +2402,23 @@ impl<'s> State<'s> {
     /// The branch a case takes for a value of the constructor of a number
     /// over its fields, entered in the environment of the case: the
     /// constructor's own, or the default. O(log branches).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where nothing takes the constructor: the rule of the
+    /// case found that no value of it reaches the case, and this one did.
     fn branch_entered(
         &mut self,
         work: &TermBuilder<'s>,
         instance: Instance,
-        case: Case<'_>,
+        case: CaseAt<'_>,
         environment: Environment,
         (number, fields): (ConstructorNumber, Arguments),
     ) -> Result<Control, Wrong> {
-        let branch = case
-            .branch(Arm::Constructor(number))
-            .ok_or(Wrong::malformed())?;
+        let branch = match case.taker(number) {
+            Taker::Own(branch) | Taker::Default(branch) => branch,
+            Taker::Rest(_) | Taker::Unreached => return Err(Wrong::malformed()),
+        };
         let form = self.branch_form(work, instance, branch);
         Ok(Control::Enter(self.under_fields(
             work,

@@ -16,6 +16,7 @@
 //! binders aside in O(1) and stands at a depth of binders no `Variable`
 //! names, which is how a solution is written after its binders closed.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use luminus_structures::{Id, InternTable, Name, hash_words};
@@ -68,9 +69,9 @@ pub enum Bound {
     /// rules infer.
     Open { value: Inferable, count: u32 },
     /// A case whose rest is the rest of the sequence (`form.rs`,
-    /// `Case`): it binds the names of its rest. A case with no rest is a
+    /// `Take`): it binds the names of its rest. A case with no rest is a
     /// `match` (`TermBuilder::case`).
-    Case(CaseBound, RestBound),
+    Case(TakeBound),
     /// Binds one name to a join point: `value` is a function that stands
     /// under that name too, and calls itself through it. A label binds
     /// its parameters after its name, and its `value` is the entry, the
@@ -82,15 +83,72 @@ pub enum Bound {
     },
 }
 
-/// A case being written: its scrutinee, which the rules infer, its
-/// motive, and its branches, each with the number of its constructor.
+/// A `match` being written: its scrutinee, which the rules infer, its
+/// motive, and what takes each constructor (`form.rs`, `Case`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CaseBound {
     pub scrutinee: Inferable,
     pub motive: Branch,
-    pub branches: Vec<(ConstructorNumber, Branch)>,
-    pub default: Option<Branch>,
-    pub respects: Option<Branch>,
+    pub arms: ArmsBound,
+}
+
+/// What takes each constructor of a `match` being written (`form.rs`,
+/// `Arms`): a map holds one branch for each constructor.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ArmsBound {
+    Constructors {
+        branches: BTreeMap<ConstructorNumber, Branch>,
+        default: Option<Branch>,
+    },
+    /// The branch of the one constructor of a class of a quotient, and
+    /// the proof that it gives one value for related values.
+    Quotient { class: Branch, respects: Branch },
+}
+
+/// A statement that takes a value apart being written (`form.rs`,
+/// `Take`): its scrutinee, its motive, the branch of each constructor
+/// that has one, the default branch, and the rest. Only `TakeBound::new`
+/// makes one, so no branch stands for the rest's constructor.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TakeBound {
+    scrutinee: Inferable,
+    motive: Branch,
+    branches: BTreeMap<ConstructorNumber, Branch>,
+    default: Option<Branch>,
+    rest: RestBound,
+}
+
+impl TakeBound {
+    /// A statement that takes a value apart.
+    ///
+    /// # Errors
+    ///
+    /// The branch given for the rest's constructor, which the rest of the
+    /// sequence takes.
+    pub fn new(
+        scrutinee: Inferable,
+        motive: Branch,
+        branches: BTreeMap<ConstructorNumber, Branch>,
+        default: Option<Branch>,
+        rest: RestBound,
+    ) -> Result<Self, Branch> {
+        if let Some(&shadowed) = branches.get(&rest.constructor) {
+            return Err(shadowed);
+        }
+        Ok(Self {
+            scrutinee,
+            motive,
+            branches,
+            default,
+            rest,
+        })
+    }
+
+    /// The names the statement binds: its rest's.
+    #[must_use]
+    pub fn names(&self) -> u32 {
+        self.rest.count
+    }
 }
 
 /// The rest of a case being written: the constructor whose branch it is,
@@ -1156,8 +1214,7 @@ impl<'s> TermBuilder<'s> {
     ///
     /// # Panics
     ///
-    /// When the statements do not bind exactly `names`, and when two
-    /// branches of a case are of one constructor.
+    /// When the statements do not bind exactly `names`.
     pub fn sequence(
         &mut self,
         statements: &[Bound],
@@ -1177,13 +1234,24 @@ impl<'s> TermBuilder<'s> {
         let mut before = 0;
         for statement in statements {
             match *statement {
-                Bound::Case(ref case, ref rest) => {
+                Bound::Case(ref take) => {
+                    let rest = &take.rest;
+                    let at = self.store.extra.len();
+                    let scrutinee = take.scrutinee.term();
+                    range = range
+                        .max(self.under(scrutinee, before))
+                        .max(self.branch_under(take.motive, before));
                     self.store.extra.extend([
                         crate::store::head_word(rest.count, CASE),
-                        rest.constructor.0,
                         count(rest.hypotheses.len()),
+                        0,
+                        scrutinee.0.word(),
+                        take.motive.0.word(),
                     ]);
-                    range = range.max(self.case_record(case, before));
+                    let arms = (&take.branches, take.default, Some(rest.constructor));
+                    let (arms_range, pair) = self.arms_record(arms, before);
+                    range = range.max(arms_range);
+                    self.store.extra[at + 2] = count(pair.unwrap_or_default());
                     for (_, name) in &names[before..before + rest.count as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
@@ -1272,41 +1340,65 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// A `match`: a case with no rest. O(the branches).
-    ///
-    /// # Panics
-    ///
-    /// When two branches are of one constructor.
     pub fn case(&mut self, case: CaseBound) -> Inferable {
         let start = self.store.extra.len();
-        let range = self.case_record(&case, 0);
+        let scrutinee = case.scrutinee.term();
+        let mut range = self
+            .under(scrutinee, 0)
+            .max(self.branch_under(case.motive, 0));
+        let (branches, default, respects) = match case.arms {
+            ArmsBound::Constructors { branches, default } => (branches, default, None),
+            ArmsBound::Quotient { class, respects } => (
+                BTreeMap::from([(ConstructorNumber::ONLY, class)]),
+                None,
+                Some(respects),
+            ),
+        };
+        if let Some(respects) = respects {
+            range = range.max(self.branch_under(respects, 0));
+        }
+        self.store.extra.extend([
+            scrutinee.0.word(),
+            case.motive.0.word(),
+            respects.map_or(0, |branch| branch.0.word()),
+        ]);
+        range = range.max(self.arms_record((&branches, default, None), 0).0);
         Inferable::known(Term(self.large(Tag::Match, range, start), 0))
     }
 
-    /// Writes the record of a case standing under `before` names of its
-    /// sequence (`Case::read`). The answer is its free range seen from
-    /// outside the sequence.
-    fn case_record(&mut self, case: &CaseBound, before: usize) -> u32 {
-        let CaseBound {
-            scrutinee,
-            motive,
-            ref branches,
-            default,
-            respects,
-        } = *case;
-        let scrutinee = scrutinee.term();
-        let mut range = self
-            .under(scrutinee, before)
-            .max(self.branch_under(motive, before));
+    /// Writes the record of the arms of a case standing under `before`
+    /// names of its sequence (`read_arms`): its default, then each
+    /// branch with the number of its constructor, and the rest's pair
+    /// among them where it has one. The answer is their free range seen
+    /// from outside the sequence, and which pair is the rest's.
+    fn arms_record(
+        &mut self,
+        (branches, default, rest): (
+            &BTreeMap<ConstructorNumber, Branch>,
+            Option<Branch>,
+            Option<ConstructorNumber>,
+        ),
+        before: usize,
+    ) -> (u32, Option<usize>) {
+        let mut range = default.map_or(0, |branch| self.branch_under(branch, before));
         self.store.extra.extend([
-            scrutinee.0.word(),
-            motive.0.word(),
             default.map_or(0, |branch| branch.0.word()),
-            respects.map_or(0, |branch| branch.0.word()),
+            count(branches.len() + usize::from(rest.is_some())),
         ]);
-        for branch in [default, respects].into_iter().flatten() {
+        let mut pair = None;
+        for (index, (&number, &branch)) in branches.iter().enumerate() {
+            if let Some(rest) = rest.filter(|rest| pair.is_none() && *rest < number) {
+                self.store.extra.extend([rest.0, 0]);
+                pair = Some(index);
+            }
             range = range.max(self.branch_under(branch, before));
+            self.store.extra.extend([number.0, branch.0.word()]);
         }
-        range.max(self.branches(branches, before))
+        if let Some(rest) = rest.filter(|_| pair.is_none()) {
+            self.store.extra.extend([rest.0, 0]);
+            pair = Some(branches.len());
+        }
+        (range, pair)
     }
 
     fn binding(
@@ -1386,25 +1478,6 @@ impl<'s> TermBuilder<'s> {
             self.store.extra.push(type_.0.word());
         }
         Branch(self.large(Tag::Branch, range, start), 0)
-    }
-
-    /// Writes the count of some branches, then each with the number of
-    /// its constructor, in the order of the numbers. The answer is their
-    /// free range seen from outside `binders` binders.
-    fn branches(&mut self, branches: &[(ConstructorNumber, Branch)], binders: usize) -> u32 {
-        let mut sorted = branches.to_vec();
-        sorted.sort_unstable_by_key(|(number, _)| *number);
-        assert!(
-            sorted.windows(2).all(|pair| pair[0].0 != pair[1].0),
-            "a constructor has one branch"
-        );
-        self.store.extra.push(count(sorted.len()));
-        let mut range = 0;
-        for (number, branch) in sorted {
-            range = range.max(self.branch_under(branch, binders));
-            self.store.extra.extend([number.0, branch.0.word()]);
-        }
-        range
     }
 
     /// The free range of a branch seen from outside `binders` binders.

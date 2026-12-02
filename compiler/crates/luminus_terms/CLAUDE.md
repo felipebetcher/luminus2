@@ -59,24 +59,35 @@ only way to make one, and the block a finished one is frozen into.
   shell names one by a closed `Natural` (`of_natural`, `natural`). Its
   number is read and made only here and in the tables of the library's
   types (`luminus_cli/tests/structure.rs`, `RAW_CONSTRUCTOR_NUMBERS`).
-- A case (`Case`) is the one eliminator of a value of a `type`: a
-  motive, the type of the case under one name; the branch of each
-  constructor that has one, by the number of the constructor; one
-  branch for all the others; and, on a class of a quotient, the proof
-  that its branch gives one value for related values, a branch under
-  three names. The last names of a branch are its hypotheses, and the
-  branch states the type of each, under the names before it. A case
-  that is a statement of a sequence has a rest: the branch of one more
-  constructor is the rest of its sequence, whose names are names of the
-  sequence, its hypotheses stated the same way
-  (`SequenceStatement::Case`). A case with no rest is a `match`, a form
-  of its own (`Form::Match`), and a sequence ends in its result: so a
+- A case is the one eliminator of a value of a `type`: a motive, the
+  type of the case under one name; and what takes each constructor. A
+  case with no rest is a `match`, a form of its own (`Form::Match`,
+  `Case`): its arms are the branch of each constructor that has one, by
+  its number, and one branch for all the others; or, on a class of a
+  quotient, the branch of its one constructor and the proof that it
+  gives one value for related values, a branch under three names
+  (`Arms`). So a proof beside other branches or a default cannot be
+  written; whether the type is a quotient, and which constructors a
+  default stands for or need no branch since no value of them reaches
+  the case, the declaration says, and the rule of the case reads it
+  (`luminus_typing`, `matching.rs`). A case that is a statement of a
+  sequence (`SequenceStatement::Case`, `Take`) has its branches and its
+  default, and a rest: the branch of one more constructor is the rest of
+  its sequence, whose names are names of the sequence. The rest is one
+  of the pairs of its arms, a pair of no branch, so its constructor has
+  one place and no branch of it beside the rest can be written
+  (`TakeBound::new` refuses one). A sequence ends in its result: so a
   case with no rest among the statements, and a sequence with no end,
-  cannot be written. A binding by a pattern with `else` is a case with a
-  rest, whose motive is the type of its sequence under a name nothing
-  reads. So the two are one eliminator, a reader of a case at a cursor
-  takes both alike (`Form::case_at`, `CaseAt`), and a sequence of many
-  bindings is one node.
+  cannot be written. The last names of a branch, and of a rest, are its
+  hypotheses, and the branch states the type of each, under the names
+  before it. A binding by a pattern with `else` is a case with a rest,
+  whose motive is the type of its sequence under a name nothing reads.
+  So the two are one eliminator, a reader of a case at a cursor takes
+  both alike (`Form::case_at`, `CaseAt`), and asks what takes a
+  constructor in one place (`CaseAt::taker`: its own branch, the
+  default, the rest, or nothing). A map holds the branches a writer
+  gives, one for each constructor (`ArmsBound`, `TakeBound`), and a
+  sequence of many bindings is one node.
   A former states how many of its binders are parameters, and the
   width of the tag `tag(W)` fixes, one of four (`TagWidth`). A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value

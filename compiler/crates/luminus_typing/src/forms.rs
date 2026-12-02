@@ -2668,18 +2668,17 @@ impl<'s> Typing<'s> {
             .work()
             .form(term)
             .case_at(cursor.word())
-            .ok_or(Wrong::malformed())?
-            .case();
-        let motive = self.work().branch_form(case.motive);
+            .ok_or(Wrong::malformed())?;
+        let motive = self.work().branch_form(case.motive());
         if motive.names.len() != 1 {
             return Err(Wrong::BinderCount);
         }
         Ok(CaseRead {
-            scrutinee: case.scrutinee,
+            scrutinee: case.scrutinee(),
             motive: motive.body,
-            own: case.branches.iter().map(|(number, _)| number).collect(),
-            default: case.default.is_some(),
-            respects: case.respects.is_some(),
+            own: case.own().map(|(number, _)| number).collect(),
+            default: case.default().is_some(),
+            respects: case.respects().is_some(),
         })
     }
 
@@ -2832,11 +2831,15 @@ impl<'s> Typing<'s> {
             .work()
             .form(term)
             .case_at(cursor.word())
-            .ok_or(Wrong::malformed())?
-            .case();
+            .ok_or(Wrong::malformed())?;
         Ok(match arm {
-            Arm::Constructor(number) => case.branches.get(number),
-            Arm::Default => case.default,
+            Arm::Constructor(number) => match case.taker(number) {
+                luminus_terms::Taker::Own(branch) => Some(branch),
+                luminus_terms::Taker::Default(_)
+                | luminus_terms::Taker::Rest(_)
+                | luminus_terms::Taker::Unreached => None,
+            },
+            Arm::Default => case.default(),
             Arm::Motive | Arm::Respects => None,
         })
     }
@@ -2879,7 +2882,7 @@ impl<'s> Typing<'s> {
             .work()
             .form(term)
             .case_at(cursor.word())
-            .and_then(|case| case.case().respects);
+            .and_then(luminus_terms::CaseAt::respects);
         let Some(proof) = respects else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
@@ -3043,9 +3046,9 @@ impl<'s> Typing<'s> {
                                     entry: value,
                                 },
                             },
-                            SequenceStatement::Case(_, rest) => Statement::Case {
-                                constructor: rest.constructor,
-                                count: rest.names.len(),
+                            SequenceStatement::Case(take) => Statement::Case {
+                                constructor: take.rest.constructor,
+                                count: take.rest.names.len(),
                             },
                         };
                         (statement, next)

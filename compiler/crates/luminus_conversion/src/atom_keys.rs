@@ -327,9 +327,10 @@ impl<'s> Converting<'s> {
                     return Err(Wrong::malformed());
                 };
                 let closure = self.state().region()[closure];
-                let (arms, default) = self.state().case_arms(self.work(), closure, cursor)?;
+                let arms = self.state().case_arms(self.work(), closure, cursor)?;
+                let default = arms.default.is_some();
                 self.waited_key(keys, waited)?
-                    .map(|waited| keys.number(KeyPart::Cased(waited, arms, default)))
+                    .map(|waited| keys.number(KeyPart::Cased(waited, arms.named, default)))
             }
             elimination => {
                 let below = match (node.of(), node.head()) {

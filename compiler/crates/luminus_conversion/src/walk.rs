@@ -78,7 +78,6 @@ use luminus_terms::{Class, ConstructorNumber, Declaration, Polarities, Polarity}
 use luminus_work::for_rules::WorkForRules;
 
 use crate::class::TypeClass;
-use crate::evaluate::Arm;
 use crate::layer::Converting;
 use crate::mentions::{Met, Walk as MentionsWalk};
 use crate::value::{
@@ -842,10 +841,9 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let (written, default) = self.state().case_arms(self.work(), closure, cursor)?;
-        type Branch = (Arm, Vec<Value>, Option<Value>);
-        let mut arms: Vec<Branch> = Vec::new();
-        for (number, _) in written {
+        let case = self.state().case_arms(self.work(), closure, cursor)?;
+        let mut arms: Vec<(Picked, Vec<Value>)> = Vec::new();
+        for (number, _) in case.named {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, closure.environment())?;
             let bound: Vec<Value> = constructed
@@ -858,19 +856,19 @@ impl<'s> Converting<'s> {
                     .made
                     .extend(bound.iter().map(|&variable| (variable, None)));
             }
-            arms.push((Arm::Constructor(number), bound, Some(constructed.value)));
+            arms.push((Picked::Constructor(number, constructed.value), bound));
         }
-        if default {
-            arms.push((Arm::Default, Vec::new(), None));
+        if let Some(default) = case.default {
+            arms.push((Picked::Default(default), Vec::new()));
         }
         self.walking
             .inside
             .push((asked, Inside::Case(closure, cursor)));
         let mut whole: Option<P::Answer> = None;
         let mut outcome = Ok(());
-        for (arm, bound, value) in arms {
+        for (arm, bound) in arms {
             let before = self.state().region().refined();
-            if let (Some(local), Some(value)) = (variable, value) {
+            if let (Some(local), Picked::Constructor(_, value)) = (variable, arm) {
                 self.refine_local(local, value);
             }
             // The pieces of a value chosen are chosen.
@@ -878,8 +876,7 @@ impl<'s> Converting<'s> {
             if chosen {
                 self.walking.chosen.extend(bound.iter().copied());
             }
-            let taken = value.map(|value| (bound.len(), value));
-            let branch = self.branch_answer(property, (elimination, closure), arm, taken);
+            let branch = self.branch_answer(property, (elimination, closure), arm, bound.len());
             self.walking.chosen.truncate(pieces);
             self.refine_to(before);
             // An arm that is the same case again is, over a value whoever
@@ -931,17 +928,17 @@ impl<'s> Converting<'s> {
         &mut self,
         property: &mut P,
         (elimination, closure): (Elimination, ClosureNode),
-        arm: Arm,
-        taken: Option<(usize, Value)>,
+        arm: Picked,
+        fields: usize,
     ) -> Rule<Option<P::Answer>> {
         let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
-        let branch = self.evaluating(|machine, work| match (arm, taken) {
-            (Arm::Constructor(number), Some((fields, value))) => {
+        let branch = self.evaluating(|machine, work| match arm {
+            Picked::Constructor(number, value) => {
                 machine.case_taken(work, (stopped, cursor), (number, fields), value)
             }
-            _ => machine.enter_branch(work, (closure, cursor), arm, &[]),
+            Picked::Default(default) => machine.enter_branch(work, closure, default, &[]),
         })?;
         let branch = self.weak_head(branch)?;
         if let Some(neutral) = branch.neutral()
@@ -1381,4 +1378,12 @@ impl<'s> Property<'s> for HoldsChosen {
             Kept::Class(_) | Kept::Built(_) => None,
         }
     }
+}
+
+/// An arm of a case a walk reads: the case taken at the value of a
+/// constructor, or its default branch.
+#[derive(Clone, Copy)]
+enum Picked {
+    Constructor(ConstructorNumber, Value),
+    Default(luminus_terms::Branch),
 }

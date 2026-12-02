@@ -9,7 +9,7 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Block, Case, Declaration, Form, Member, OneKind, Place, Primitive, Read, SequenceStatement,
+    Block, CaseAt, Declaration, Form, Member, OneKind, Place, Primitive, Read, SequenceStatement,
     Site, Term, Variance,
 };
 
@@ -459,15 +459,19 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         SequenceStatement::Open { value, .. } => {
                             work.push((value.term(), inside, false));
                         }
-                        SequenceStatement::Case(case, _) => {
+                        SequenceStatement::Case(take) => {
                             let stated = statement.stated().map(|(type_, _)| type_);
+                            let case = CaseAt::Statement(take);
                             case_parts(block, case, stated, inside, &mut work);
                         }
                     }
                 }
                 work.push((result, inside, false));
             }
-            Form::Match(case) => case_parts(block, case, std::iter::empty(), inside, &mut work),
+            Form::Match(case) => {
+                let case = CaseAt::Match(case);
+                case_parts(block, case, std::iter::empty(), inside, &mut work);
+            }
         }
     }
     places.resize(block.sites() as usize, None);
@@ -479,16 +483,16 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
 /// proof's, then its branches.
 fn case_parts(
     block: &Block,
-    case: Case<'_>,
+    case: CaseAt<'_>,
     stated: impl Iterator<Item = Term>,
     inside: Standing,
     work: &mut Vec<(Term, Standing, bool)>,
 ) {
-    work.push((case.scrutinee.term(), inside, false));
+    work.push((case.scrutinee().term(), inside, false));
     work.extend(stated.map(|type_| (type_, Standing::Irrelevant, false)));
-    let arms = std::iter::once(case.motive)
-        .chain(case.branches.iter().map(|(_, branch)| branch))
-        .chain(case.default);
+    let arms = std::iter::once(case.motive())
+        .chain(case.own().map(|(_, branch)| branch))
+        .chain(case.default());
     for branch in arms {
         let form = block.branch_form(branch);
         work.push((form.body, inside, false));
@@ -500,7 +504,7 @@ fn case_parts(
     }
     // The branch that respects the relation is a proof whole, the types
     // of its hypotheses with its body.
-    if let Some(respects) = case.respects {
+    if let Some(respects) = case.respects() {
         work.extend(
             block
                 .branch_form(respects)

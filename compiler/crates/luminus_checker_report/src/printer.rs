@@ -805,7 +805,7 @@ impl<R: Read> Printer<'_, R> {
                 then.extend(bound.into_iter().map(Work::Bind));
                 count
             }
-            SequenceStatement::Case(case, rest) => self.case(CaseAt::Statement(case, rest), then),
+            SequenceStatement::Case(take) => self.case(CaseAt::Statement(take), then),
             SequenceStatement::Join {
                 type_,
                 name,
@@ -841,9 +841,8 @@ impl<R: Read> Printer<'_, R> {
     /// which no way of writing the type of its value changes, and its
     /// default branch with no pattern.
     fn case(&self, at: CaseAt<'_>, then: &mut Vec<Work>) -> u32 {
-        let case = at.case();
         let constructors = match at.rest() {
-            None => self.constructor_names(case.scrutinee.term()),
+            None => self.constructor_names(at.scrutinee().term()),
             Some(_) => Vec::new(),
         };
         let constructor = |number: ConstructorNumber| {
@@ -869,7 +868,7 @@ impl<R: Read> Printer<'_, R> {
         match &rest {
             None => {
                 then.push(Work::Text("match "));
-                then.push(Work::Term(case.scrutinee.term(), Around::Alone));
+                then.push(Work::Term(at.scrutinee().term(), Around::Alone));
                 then.push(Work::Text(" {"));
             }
             Some((number, bound)) => {
@@ -878,15 +877,14 @@ impl<R: Read> Printer<'_, R> {
                     constructor(*number),
                     written(bound)
                 )));
-                then.push(Work::Term(case.scrutinee.term(), Around::Given));
+                then.push(Work::Term(at.scrutinee().term(), Around::Given));
                 then.push(Work::Text(" else {"));
             }
         }
-        let branches = case
-            .branches
-            .iter()
+        let branches = at
+            .own()
             .map(|(number, branch)| (Some(number), branch))
-            .chain(case.default.map(|branch| (None, branch)));
+            .chain(at.default().map(|branch| (None, branch)));
         for (number, branch) in branches {
             let form = self.terms.branch_form(branch);
             let branch_names = names(form.names);
@@ -1335,8 +1333,8 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                 let mut before = 0;
                 let mut read = Vec::new();
                 for statement in statements.iter() {
-                    if let Some((case, _)) = statement.case() {
-                        read.push((case.scrutinee.term(), before));
+                    if let Some(take) = statement.case() {
+                        read.push((take.scrutinee.term(), before));
                     }
                     before += statement.slots();
                 }

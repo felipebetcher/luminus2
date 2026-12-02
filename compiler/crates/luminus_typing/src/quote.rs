@@ -60,17 +60,17 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
-    Binder, BinderLevel, Bound, CaseBound, ConstructorNumber, Default, Inferable, JoinEnds, Kind,
-    Primitive, Read as _, RestBound, Site, Target as Mention, Term, TermBuilder, Unknown,
-    WrittenPrimitive,
+    ArmsBound, Binder, BinderLevel, Bound, Branch, CaseBound, ConstructorNumber, Default,
+    Inferable, JoinEnds, Kind, Primitive, Read as _, RestBound, Site, TakeBound, Target as Mention,
+    Term, TermBuilder, Unknown, WrittenPrimitive,
 };
 use luminus_work::for_rules::WorkForRules;
+use std::collections::BTreeMap;
 
-use crate::evaluate::Arm;
 use crate::layer::Typing;
 use crate::shape::{
-    Arms, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
-    SequenceReader, Shape, StatementShape,
+    Arms, ArmsShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape,
+    Mentioned, SequenceReader, Shape, StatementShape,
 };
 use crate::value::{Arguments, Environment, Instance, Local, Neutral, Seen, Value};
 use luminus_structures::Set;
@@ -1009,24 +1009,54 @@ impl Quote {
                     let written = Bound::Open { value, count };
                     (written, names.into_iter().zip(bindings).collect())
                 }
-                StatementShape::Case {
+                StatementShape::Match {
                     value,
-                    rest: taken,
-                    branches,
-                    default,
-                    respects,
-                    arms,
+                    arms: shape,
+                    case,
                 } => {
                     let (scrutinee, over) = match first.take() {
                         Some(first) => first,
                         None => (self.inferring(check, value)?, None),
                     };
-                    let shape = (&branches[..], default, respects);
-                    let case = self.case_written(check, &arms, (scrutinee, over), shape)?;
-                    let Some(taken) = taken else {
-                        alone = Some(case);
-                        break;
+                    let motive = self.motive_written(check, &case)?;
+                    let arms = match shape {
+                        ArmsShape::Constructors { branches, default } => ArmsBound::Constructors {
+                            branches: self.branches_written(check, &case, over, &branches)?,
+                            default: self.default_written(check, &case, default)?,
+                        },
+                        ArmsShape::Quotient {
+                            class: (class, fields),
+                            respects,
+                        } => {
+                            let own = [(ConstructorNumber::ONLY, class, fields)];
+                            let branches = self.branches_written(check, &case, over, &own)?;
+                            ArmsBound::Quotient {
+                                class: branches[&ConstructorNumber::ONLY],
+                                respects: self.respects_written(check, &case, respects)?,
+                            }
+                        }
                     };
+                    alone = Some(CaseBound {
+                        scrutinee,
+                        motive,
+                        arms,
+                    });
+                    break;
+                }
+                StatementShape::Case {
+                    value,
+                    rest: taken,
+                    branches,
+                    default,
+                    case,
+                } => {
+                    let (scrutinee, over) = match first.take() {
+                        Some(first) => first,
+                        None => (self.inferring(check, value)?, None),
+                    };
+                    let motive = self.motive_written(check, &case)?;
+                    let branches = self.branches_written(check, &case, over, &branches)?;
+                    let default = self.default_written(check, &case, default)?;
                     // The type of a hypothesis stands under the fields:
                     // the names of the rest are bound here.
                     let fields = taken.bindings.len() - taken.hypotheses;
@@ -1044,7 +1074,11 @@ impl Quote {
                         count: taken.bindings.len() as u32,
                         hypotheses: types,
                     };
-                    statements.push(Bound::Case(case, rest));
+                    // The branches are those the case read holds, none of
+                    // its rest's constructor.
+                    let take = TakeBound::new(scrutinee, motive, branches, default, rest)
+                        .map_err(|_| Wrong::BranchCount)?;
+                    statements.push(Bound::Case(take));
                     continue;
                 }
                 StatementShape::Join {
@@ -1805,33 +1839,43 @@ impl Quote {
         Ok(Self::builder(check).bound_with_type(term, type_term).term())
     }
 
-    /// The arms of a case written back on a scrutinee written already, read
-    /// where the case stands (`Check::case_branch`): its motive, its
-    /// branches, its default branch and its proof of a quotient, which
-    /// `shape` says it holds. Where the scrutinee, the value `over`, is
-    /// the variable of a motive, each branch states what the rule binds on
-    /// a variable of its type (`probe`): the equations of the indices it
-    /// stated, and not the equation of the scrutinee against its
-    /// constructor, which a branch stated last and unification solves
-    /// there. A branch that reads that equation is not written (`Escape`).
-    fn case_written<'s>(
+    /// The motive of a case written back, read where the case stands
+    /// (`Check::case_branch`), under one name.
+    fn motive_written<'s>(
         &mut self,
         check: &mut Typing<'s>,
         arms: &Arms,
-        (scrutinee, over): (Inferable, Option<Value>),
-        (branches, default, respects): (&[(ConstructorNumber, usize)], bool, bool),
-    ) -> Result<CaseBound, Escape> {
+    ) -> Result<Branch, Escape> {
         let bound = self.bound.len();
-        let (local, bound_variable) = self.variable(check);
-        let (motive, _) = check.case_branch(arms, Arm::Motive, &[local])?;
+        let (local, variable) = self.variable(check);
+        let (motive, _) = check.case_branch(arms, arms.motive(), &[local])?;
         let motive = check.nested(|check| self.body(check, motive))?;
         self.bound.truncate(bound);
-        let motive = Self::builder(check).branch(&[(bound_variable, None)], motive);
-        let mut written = Vec::with_capacity(branches.len());
-        for &(number, fields) in branches {
+        Ok(Self::builder(check).branch(&[(variable, None)], motive))
+    }
+
+    /// The branches of a case written back on a scrutinee written
+    /// already, read where the case stands (`Check::case_branch`), each
+    /// with the number of its constructor. Where the scrutinee, the value
+    /// `over`, is the variable of a motive, each branch states what the
+    /// rule binds on a variable of its type (`probe`): the equations of
+    /// the indices it stated, and not the equation of the scrutinee
+    /// against its constructor, which a branch stated last and
+    /// unification solves there. A branch that reads that equation is not
+    /// written (`Escape`).
+    fn branches_written<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
+        arms: &Arms,
+        over: Option<Value>,
+        branches: &[(ConstructorNumber, Branch, usize)],
+    ) -> Result<BTreeMap<ConstructorNumber, Branch>, Escape> {
+        let bound = self.bound.len();
+        let mut written = BTreeMap::new();
+        for &(number, branch, fields) in branches {
             let (locals, variables): (Vec<_>, Vec<_>) =
                 (0..fields).map(|_| self.variable(check)).unzip();
-            let (body, mut stated) = check.case_branch(arms, Arm::Constructor(number), &locals)?;
+            let (body, mut stated) = check.case_branch(arms, branch, &locals)?;
             if let Some(over) = over {
                 self.occurred = true;
                 let bound = check.bound_on_a_variable(over, number, arms.inside())?;
@@ -1842,38 +1886,45 @@ impl Quote {
             let body = check.nested(|check| self.body(check, body))?;
             self.bound.truncate(bound);
             let branch = Self::builder(check).branch_with(&names, &types, body);
-            written.push((number, branch));
+            written.insert(number, branch);
         }
-        let default = match default {
-            true => {
-                let (body, stated) = check.case_branch(arms, Arm::Default, &[])?;
-                let mut names = Vec::new();
-                let types = self.hypotheses(check, &stated, &mut names)?;
-                let body = check.nested(|check| self.body(check, body))?;
-                self.bound.truncate(bound);
-                Some(Self::builder(check).branch_with(&names, &types, body))
-            }
-            false => None,
+        Ok(written)
+    }
+
+    /// The default branch of a case written back, where it has one.
+    fn default_written<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
+        arms: &Arms,
+        default: Option<Branch>,
+    ) -> Result<Option<Branch>, Escape> {
+        let Some(default) = default else {
+            return Ok(None);
         };
-        let respects = match respects {
-            true => {
-                let (locals, variables): (Vec<_>, Vec<_>) =
-                    (0..3).map(|_| self.variable(check)).unzip();
-                let (proof, _) = check.case_branch(arms, Arm::Respects, &locals)?;
-                let proof = check.nested(|check| self.body(check, proof))?;
-                self.bound.truncate(bound);
-                let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
-                Some(Self::builder(check).branch(&names, proof))
-            }
-            false => None,
-        };
-        Ok(CaseBound {
-            scrutinee,
-            motive,
-            branches: written,
-            default,
-            respects,
-        })
+        let bound = self.bound.len();
+        let (body, stated) = check.case_branch(arms, default, &[])?;
+        let mut names = Vec::new();
+        let types = self.hypotheses(check, &stated, &mut names)?;
+        let body = check.nested(|check| self.body(check, body))?;
+        self.bound.truncate(bound);
+        Ok(Some(Self::builder(check).branch_with(&names, &types, body)))
+    }
+
+    /// The proof a case on a class of a quotient holds, written back
+    /// under its three names.
+    fn respects_written<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
+        arms: &Arms,
+        respects: Branch,
+    ) -> Result<Branch, Escape> {
+        let bound = self.bound.len();
+        let (locals, variables): (Vec<_>, Vec<_>) = (0..3).map(|_| self.variable(check)).unzip();
+        let (proof, _) = check.case_branch(arms, respects, &locals)?;
+        let proof = check.nested(|check| self.body(check, proof))?;
+        self.bound.truncate(bound);
+        let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
+        Ok(Self::builder(check).branch(&names, proof))
     }
 
     /// A case that takes apart a variable that now stands for a value that
@@ -1913,7 +1964,7 @@ impl Quote {
         // The type: the motive at the variable.
         let bound = self.bound.len();
         let variable = self.bind_local(check, local);
-        let (motive, _) = check.case_branch(&arms, Arm::Motive, &[local])?;
+        let (motive, _) = check.case_branch(&arms, arms.motive(), &[local])?;
         let kind = match check.read_body(motive)? {
             BodyShape::Value(motive) => Self::kind_giving(check, motive)?,
             BodyShape::Sequence(_) => Kind::Runs,

@@ -2267,7 +2267,7 @@ impl<'t, U> Form<'t, U> {
     pub fn case_at(self, cursor: u32) -> Option<CaseAt<'t>> {
         match self {
             Self::Sequence { statements, .. } => match statements.read(statements.at(cursor))? {
-                (SequenceStatement::Case(case, rest), _) => Some(CaseAt::Statement(case, rest)),
+                (SequenceStatement::Case(take), _) => Some(CaseAt::Statement(take)),
                 (
                     SequenceStatement::Bind { .. }
                     | SequenceStatement::Open { .. }
@@ -2709,7 +2709,7 @@ impl<'t, U> Form<'t, U> {
                 }
                 part(result, before);
             }
-            Self::Match(case) => case.parts(&branch_form, part),
+            Self::Match(case) => CaseAt::Match(case).parts(&branch_form, part),
             Self::Tuple { fields } => {
                 for field in fields.iter() {
                     part(field, 0);
@@ -2991,9 +2991,9 @@ pub enum SequenceStatement<'t> {
         value: Inferable,
         names: BranchNames<'t>,
     },
-    /// Takes a value of a `type` apart by its constructor (`Case`), the
-    /// branch of one constructor being the rest of the sequence (`Rest`).
-    Case(Case<'t>, Rest<'t>),
+    /// Takes a value of a `type` apart by its constructor, the branch of
+    /// one constructor being the rest of the sequence (`Take`).
+    Case(Take<'t>),
     /// Binds one name to a join point: a function of the code around
     /// it, typed in its scope, whose name is never a value
     /// (`language/values.md`, `loop`). The function stands under one
@@ -3007,19 +3007,30 @@ pub enum SequenceStatement<'t> {
     },
 }
 
-/// A case where a term holds it, at a cursor of a sequence (`Form::case_at`):
-/// a statement, whose rest is the rest of the sequence, or a `match`.
+/// A case where a term holds it, at a cursor of a sequence
+/// (`Form::case_at`): a statement, whose rest is the rest of the
+/// sequence, or a `match`. Its readers read both alike.
 #[derive(Clone, Copy, Debug)]
 pub enum CaseAt<'t> {
-    Statement(Case<'t>, Rest<'t>),
+    Statement(Take<'t>),
     Match(Case<'t>),
 }
 
 impl<'t> CaseAt<'t> {
+    /// The value the case takes apart.
     #[must_use]
-    pub fn case(self) -> Case<'t> {
+    pub fn scrutinee(self) -> Inferable {
         match self {
-            Self::Statement(case, _) | Self::Match(case) => case,
+            Self::Statement(take) => take.scrutinee,
+            Self::Match(case) => case.scrutinee,
+        }
+    }
+
+    #[must_use]
+    pub fn motive(self) -> Branch {
+        match self {
+            Self::Statement(take) => take.motive,
+            Self::Match(case) => case.motive,
         }
     }
 
@@ -3027,20 +3038,102 @@ impl<'t> CaseAt<'t> {
     #[must_use]
     pub fn rest(self) -> Option<Rest<'t>> {
         match self {
-            Self::Statement(_, rest) => Some(rest),
+            Self::Statement(take) => Some(take.rest),
             Self::Match(_) => None,
         }
     }
 
-    /// The branch of an arm, none where the case holds none: the default
-    /// for a constructor with no branch of its own, and none for the
-    /// rest's constructor, whose branch is the rest of the sequence.
-    /// O(log branches).
+    /// Each constructor with a branch of its own, and its branch, in the
+    /// order of the numbers: the rest's is none of them.
+    pub fn own(self) -> impl Iterator<Item = (ConstructorNumber, Branch)> + use<'t> {
+        let (branches, class) = match self {
+            Self::Statement(take) => (Some(take.branches), None),
+            Self::Match(case) => case.arms.split(),
+        };
+        branches
+            .into_iter()
+            .flat_map(Branches::iter)
+            .chain(class.map(|class| (ConstructorNumber::ONLY, class)))
+    }
+
+    /// The branch of every constructor with none of its own and that is
+    /// not the rest's.
     #[must_use]
-    pub fn branch(self, arm: Arm) -> Option<Branch> {
-        match (arm, self.rest()) {
-            (Arm::Constructor(number), Some(rest)) if rest.constructor == number => None,
-            _ => self.case().branch(arm),
+    pub fn default(self) -> Option<Branch> {
+        match self {
+            Self::Statement(take) => take.default,
+            Self::Match(case) => case.arms.default(),
+        }
+    }
+
+    /// The proof a case on a class of a quotient holds.
+    #[must_use]
+    pub fn respects(self) -> Option<Branch> {
+        match self {
+            Self::Statement(_) => None,
+            Self::Match(case) => case.arms.respects(),
+        }
+    }
+
+    /// What takes the constructor of a number: its own branch, the
+    /// default, the rest of the sequence, or nothing, where the rule
+    /// found that no value of it reaches the case. O(log branches).
+    #[must_use]
+    pub fn taker(self, number: ConstructorNumber) -> Taker<'t> {
+        match self {
+            Self::Statement(take) if take.rest.constructor == number => Taker::Rest(take.rest),
+            Self::Statement(take) => Taker::of(take.branches.get(number), take.default),
+            Self::Match(case) => case.arms.taker(number),
+        }
+    }
+
+    /// The motive, each branch of a constructor, the default branch, then
+    /// the proof of a quotient: every branch the case holds, each under
+    /// the names before it.
+    pub fn branches_held(self) -> impl Iterator<Item = Branch> + use<'t> {
+        std::iter::once(self.motive())
+            .chain(self.own().map(|(_, branch)| branch))
+            .chain(self.default())
+            .chain(self.respects())
+    }
+
+    /// Each part of the case but the types of the hypotheses of its rest,
+    /// each with how many names it stands under past those around it: the
+    /// value it takes apart first, then the parts of each branch it holds.
+    pub fn parts<'b>(
+        self,
+        branch_form: &impl Fn(Branch) -> BranchForm<'b>,
+        part: &mut dyn FnMut(Term, u32),
+    ) {
+        part(self.scrutinee().term(), 0);
+        for branch in self.branches_held() {
+            for (term, under) in branch_form(branch).parts() {
+                part(term, under);
+            }
+        }
+    }
+}
+
+/// What takes a constructor in a case (`CaseAt::taker`).
+#[derive(Clone, Copy, Debug)]
+pub enum Taker<'t> {
+    /// Its own branch, which binds its fields.
+    Own(Branch),
+    /// The default branch, which binds no field.
+    Default(Branch),
+    /// The rest of the sequence, whose names the statement binds.
+    Rest(Rest<'t>),
+    /// Nothing: the rule of the case found that no value of the
+    /// constructor reaches it.
+    Unreached,
+}
+
+impl Taker<'_> {
+    fn of(own: Option<Branch>, default: Option<Branch>) -> Self {
+        match (own, default) {
+            (Some(branch), _) => Self::Own(branch),
+            (None, Some(branch)) => Self::Default(branch),
+            (None, None) => Self::Unreached,
         }
     }
 }
@@ -3056,31 +3149,97 @@ pub enum Ends<'t> {
     Rest(BranchNames<'t>),
 }
 
-/// The one eliminator of a value of a `type` by its constructor: a
-/// `match`, and a binding by a pattern with the branches after its
-/// `else`. The motive is the type of the case under one name, the value
-/// taken apart; each branch binds the fields of its constructor, then its
-/// hypotheses. A case that is a statement has a rest (`Rest`): the
-/// branch of the rest's constructor is the rest of the sequence, its
-/// names are names of the sequence, bound by the statement, and what the
-/// case learns holds to the end of the sequence. The type of the
-/// sequence where the case stands is the motive at the value taken
-/// apart, and what follows it has the motive at the rest's constructor
-/// over those names, as the branch of a `match` has. A case with no rest
-/// is a `match` (`Form::Match`).
+/// A `match`, the one eliminator of a value of a `type` by its
+/// constructor that is a form of its own: the value it takes apart, its
+/// motive, the type of the case under one name, the value taken apart,
+/// and what takes each constructor (`Arms`). Each branch binds the fields
+/// of its constructor, then its hypotheses. A binding by a pattern with
+/// the branches after its `else` is the same eliminator as a statement of
+/// a sequence (`Take`).
 #[derive(Clone, Copy, Debug)]
 pub struct Case<'t> {
     pub scrutinee: Inferable,
     pub motive: Branch,
-    /// The branch of each other constructor that has one, by its number.
+    pub arms: Arms<'t>,
+}
+
+/// What takes each constructor of the value a `match` takes apart.
+/// Which constructors are left to a default branch, and which need no
+/// branch since no value of them reaches the case, the type does not
+/// say: a `type` declares its constructors, and the rule of the case
+/// reads the declaration (`luminus_typing`, `matching.rs`).
+#[derive(Clone, Copy, Debug)]
+pub enum Arms<'t> {
+    /// The branch of each constructor that has one of its own, by its
+    /// number, and one for every other, which binds no field.
+    Constructors {
+        branches: Branches<'t>,
+        default: Option<Branch>,
+    },
+    /// A case on a class of a quotient whose type is no proposition: the
+    /// branch of its one constructor, and the proof that the branch gives
+    /// one value for related values, under three names, two values and
+    /// the proof that they are related.
+    Quotient { class: Branch, respects: Branch },
+}
+
+impl<'t> Arms<'t> {
+    /// The branches by constructor, or the class of a quotient.
+    fn split(self) -> (Option<Branches<'t>>, Option<Branch>) {
+        match self {
+            Self::Constructors { branches, .. } => (Some(branches), None),
+            Self::Quotient { class, .. } => (None, Some(class)),
+        }
+    }
+
+    #[must_use]
+    pub fn default(self) -> Option<Branch> {
+        match self {
+            Self::Constructors { default, .. } => default,
+            Self::Quotient { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub fn respects(self) -> Option<Branch> {
+        match self {
+            Self::Constructors { .. } => None,
+            Self::Quotient { respects, .. } => Some(respects),
+        }
+    }
+
+    /// What takes the constructor of a number. O(log branches).
+    #[must_use]
+    pub fn taker(self, number: ConstructorNumber) -> Taker<'t> {
+        match self {
+            Self::Constructors { branches, default } => Taker::of(branches.get(number), default),
+            Self::Quotient { class, .. } if number == ConstructorNumber::ONLY => Taker::Own(class),
+            Self::Quotient { .. } => Taker::Unreached,
+        }
+    }
+}
+
+/// A statement that takes a value of a `type` apart by its constructor:
+/// the value, the motive, the branch of each constructor that has one
+/// and the default branch, as a `match` holds them, and the rest, the
+/// branch of one more constructor that is the rest of the sequence
+/// (`Rest`). Its names are names of the sequence, bound by the
+/// statement, and what the case learns holds to the end of the sequence.
+/// The type of the sequence where the case stands is the motive at the
+/// value taken apart, and what follows it has the motive at the rest's
+/// constructor over those names, as the branch of a `match` has. A case
+/// on a class of a quotient that owes its proof is never one.
+#[derive(Clone, Copy, Debug)]
+pub struct Take<'t> {
+    pub scrutinee: Inferable,
+    pub motive: Branch,
+    /// The branch of each constructor that has one, by its number: the
+    /// rest's is none of them.
     pub branches: Branches<'t>,
     /// The branch of every constructor with no branch of its own and
     /// that is not the rest's. It binds no field.
     pub default: Option<Branch>,
-    /// For a case on a class of a quotient whose type is no proposition:
-    /// the proof that related values give one value, under three names,
-    /// two values and the proof that they are related.
-    pub respects: Option<Branch>,
+    pub rest: Rest<'t>,
 }
 
 /// The constructor whose branch is the rest of a case's sequence, and
@@ -3095,71 +3254,60 @@ pub struct Rest<'t> {
     pub hypotheses: Terms<'t>,
 }
 
+/// The record of the arms of a case that starts at `at` among `words`,
+/// each word with the offset of its place: the default branch or zero,
+/// the count of the pairs, then the number of a constructor and its
+/// branch for each, in the order of the numbers, the rest's pair holding
+/// zero for its branch. The answer is the default, the pairs and where
+/// the record ends; none where the words hold none. O(1).
+fn read_arms<'t>(
+    words: &'t [u32],
+    at: usize,
+    offsets: Offsets<'t>,
+) -> Option<(Option<Branch>, &'t [u32], usize)> {
+    let &[default, count] = words.get(at..at + 2)? else {
+        return None;
+    };
+    let end = at + 2 + 2 * count as usize;
+    Some((offsets.branch(default, at), words.get(at + 2..end)?, end))
+}
+
 impl<'t> Case<'t> {
-    /// The motive, the branch of each constructor, the default branch,
-    /// then the proof of a quotient: every branch the case holds, each
-    /// under the names before it.
-    pub fn branches_held(self) -> impl Iterator<Item = Branch> {
-        std::iter::once(self.motive)
-            .chain(self.branches.iter().map(|(_, branch)| branch))
-            .chain(self.default)
-            .chain(self.respects)
-    }
-
-    /// The branch of an arm, none where the case holds none: the default
-    /// for a constructor with no branch of its own. A rest is not the
-    /// case's to know (`CaseAt::branch`). O(log branches).
-    #[must_use]
-    pub fn branch(self, arm: Arm) -> Option<Branch> {
-        match arm {
-            Arm::Motive => Some(self.motive),
-            Arm::Constructor(number) => self.branches.get(number).or(self.default),
-            Arm::Default => self.default,
-            Arm::Respects => self.respects,
-        }
-    }
-
-    /// Each part of the case, each with how many names it stands under
-    /// past those around the case: the value it takes apart first, then
-    /// the parts of each branch it holds.
-    pub fn parts<'b>(
-        self,
-        branch_form: &impl Fn(Branch) -> BranchForm<'b>,
-        part: &mut dyn FnMut(Term, u32),
-    ) {
-        part(self.scrutinee.term(), 0);
-        for branch in self.branches_held() {
-            for (term, under) in branch_form(branch).parts() {
-                part(term, under);
-            }
-        }
-    }
-
-    /// The case whose record starts at `at` among `words`, each word
-    /// with the offset of its place, and where the record ends: the
-    /// value taken apart, the motive, the default branch or zero, the
-    /// branch of the proof a quotient asks or zero, the count of the
-    /// branches, then the number of a constructor and its branch for
-    /// each. The one decoder of the record of a case (`store.rs`); none
-    /// where the words hold none. O(1).
-    pub(crate) fn read(words: &'t [u32], at: usize, offsets: Offsets<'t>) -> Option<(Self, usize)> {
-        let &[scrutinee, motive, default, respects, count] = words.get(at..at + 5)? else {
+    /// The `match` whose record starts at `at` among `words`, each word
+    /// with the offset of its place: the value taken apart, the motive,
+    /// the proof of a quotient or zero, then the record of its arms
+    /// (`read_arms`). With a proof, the arms are the one pair of the one
+    /// constructor and no default. The one decoder of the record of a
+    /// `match` (`store.rs`); none where the words hold none. O(1).
+    pub(crate) fn read(words: &'t [u32], at: usize, offsets: Offsets<'t>) -> Option<Self> {
+        let &[scrutinee, motive, respects] = words.get(at..at + 3)? else {
             return None;
         };
-        let end = at + 5 + 2 * count as usize;
-        let pairs = words.get(at + 5..end)?;
-        let case = Case {
+        let (default, pairs, _) = read_arms(words, at + 3, offsets)?;
+        let arms = match offsets.branch(respects, at + 2) {
+            None => Arms::Constructors {
+                branches: Branches {
+                    words: pairs,
+                    offsets: offsets.from(at + 5),
+                    rest: None,
+                },
+                default,
+            },
+            Some(respects) => {
+                let (None, &[0, class]) = (default, pairs) else {
+                    return None;
+                };
+                Arms::Quotient {
+                    class: offsets.branch(class, at + 6)?,
+                    respects,
+                }
+            }
+        };
+        Some(Case {
             scrutinee: Inferable::known(offsets.term_at(scrutinee, at)?),
             motive: offsets.branch(motive, at + 1)?,
-            branches: Branches {
-                words: pairs,
-                offsets: offsets.from(at + 5),
-                stride: 2,
-            },
-            default: offsets.branch(default, at + 2),
-            respects: offsets.branch(respects, at + 3),
-        };
-        Some((case, end))
+            arms,
+        })
     }
 }
 
@@ -3205,11 +3353,11 @@ impl<'t> SequenceStatement<'t> {
         }
     }
 
-    /// A case that takes a value apart, and its rest. O(1).
+    /// A case that takes a value apart, with its rest. O(1).
     #[must_use]
-    pub fn case(self) -> Option<(Case<'t>, Rest<'t>)> {
+    pub fn case(self) -> Option<Take<'t>> {
         match self {
-            Self::Case(case, rest) => Some((case, rest)),
+            Self::Case(take) => Some(take),
             Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => None,
         }
     }
@@ -3247,12 +3395,12 @@ impl<'t> SequenceStatement<'t> {
                 part(type_, 0);
                 part(value, 1);
             }
-            Self::Case(case, _) => {
-                part(case.scrutinee.term(), 0);
+            Self::Case(take) => {
+                part(take.scrutinee.term(), 0);
                 for (type_, under) in self.stated() {
                     part(type_, under);
                 }
-                for branch in case.branches_held() {
+                for branch in CaseAt::Statement(take).branches_held() {
                     for (term, under) in branch_form(branch).parts() {
                         part(term, under);
                     }
@@ -3265,7 +3413,7 @@ impl<'t> SequenceStatement<'t> {
     /// of the names of the statement it stands under.
     pub fn stated(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
         let (names, hypotheses) = match self {
-            Self::Case(_, rest) => (rest.names.len(), rest.hypotheses),
+            Self::Case(take) => (take.rest.names.len(), take.rest.hypotheses),
             Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
                 0,
                 Terms {
@@ -3291,7 +3439,7 @@ impl<'t> SequenceStatement<'t> {
                 Ends::Order(_) | Ends::Unbounded => 1,
             },
             Self::Open { names, .. } => names.len() as u32,
-            Self::Case(_, rest) => rest.names.len() as u32,
+            Self::Case(take) => take.rest.names.len() as u32,
         }
     }
 }
@@ -3402,23 +3550,37 @@ impl<'t> Statements<'t> {
                 (statement, at + 5 + count)
             }
             StatementKind::Case => {
-                let &[_, constructor, hypotheses] = self.words.get(at..at + 3)? else {
+                let &[_, hypotheses, rest, _, motive] = self.words.get(at..at + 5)? else {
                     return None;
                 };
-                let (case, names) = Case::read(self.words, at + 3, self.offsets)?;
+                let (default, pairs, names) = read_arms(self.words, at + 5, self.offsets)?;
+                let rest = rest as usize;
+                let &[constructor, 0] = pairs.get(2 * rest..2 * rest + 2)? else {
+                    return None;
+                };
                 let types = names + count;
                 let next = types + hypotheses as usize;
-                let rest = Rest {
-                    constructor: ConstructorNumber(constructor),
-                    names: BranchNames {
-                        words: self.words.get(names..types)?,
+                let take = Take {
+                    scrutinee: Inferable::known(term(at + 3)?),
+                    motive: self.offsets.branch(motive, at + 4)?,
+                    branches: Branches {
+                        words: pairs,
+                        offsets: self.offsets.from(at + 7),
+                        rest: Some(rest),
                     },
-                    hypotheses: Terms {
-                        words: self.words.get(types..next)?,
-                        offsets: self.offsets.from(types),
+                    default,
+                    rest: Rest {
+                        constructor: ConstructorNumber(constructor),
+                        names: BranchNames {
+                            words: self.words.get(names..types)?,
+                        },
+                        hypotheses: Terms {
+                            words: self.words.get(types..next)?,
+                            offsets: self.offsets.from(types),
+                        },
                     },
                 };
-                (SequenceStatement::Case(case, rest), next)
+                (SequenceStatement::Case(take), next)
             }
         };
         Some((statement, StatementCursor(next as u32)))
@@ -3441,38 +3603,46 @@ impl<'t> Statements<'t> {
 }
 
 /// The branches of a case, each with the number of its constructor, in
-/// the order of the numbers.
+/// the order of the numbers: the pairs of the record of its arms
+/// (`read_arms`), but the rest's, which holds no branch.
 #[derive(Clone, Copy, Debug)]
 pub struct Branches<'t> {
     pub(crate) words: &'t [u32],
-    /// The offset of the branch at the pair `index` is at
-    /// `stride * index`, one more where the offsets stand beside the
-    /// words of the pairs.
+    /// The offset of the branch of the pair `index` is at `2 * index +
+    /// 1`, beside the words of the pairs.
     pub(crate) offsets: Offsets<'t>,
-    pub(crate) stride: usize,
+    /// The pair of the rest, of a statement.
+    pub(crate) rest: Option<usize>,
 }
 
 impl Branches<'_> {
+    fn pairs(self) -> usize {
+        self.words.len() / 2
+    }
+
     fn at(self, index: usize) -> Option<Branch> {
-        let ordinal = self.stride * index + usize::from(self.stride == 2);
-        self.offsets.branch(self.words[2 * index + 1], ordinal)
+        if self.rest == Some(index) {
+            return None;
+        }
+        self.offsets
+            .branch(self.words[2 * index + 1], 2 * index + 1)
     }
 
     /// How many constructors have a branch.
     #[must_use]
     pub fn len(self) -> usize {
-        self.words.len() / 2
+        self.pairs() - usize::from(self.rest.is_some())
     }
 
     #[must_use]
     pub fn is_empty(self) -> bool {
-        self.words.is_empty()
+        self.len() == 0
     }
 
     /// The branch of the constructor of a number. O(log branches).
     #[must_use]
     pub fn get(self, number: ConstructorNumber) -> Option<Branch> {
-        let (mut low, mut high) = (0, self.len());
+        let (mut low, mut high) = (0, self.pairs());
         while low < high {
             let middle = (low + high) / 2;
             match self.words[2 * middle].cmp(&number.0) {
@@ -3486,10 +3656,22 @@ impl Branches<'_> {
 
     /// Each branch with the number of its constructor, in order.
     pub fn iter(self) -> impl Iterator<Item = (ConstructorNumber, Branch)> {
-        (0..self.len()).filter_map(move |index| {
+        (0..self.pairs()).filter_map(move |index| {
             self.at(index)
                 .map(|branch| (ConstructorNumber(self.words[2 * index]), branch))
         })
+    }
+
+    /// Whether the pairs are in the order of their numbers, one for each
+    /// number, and each holds a branch but the rest's: what a block read
+    /// from bytes is refused for where it is not (`store.rs`,
+    /// `sequence_stands`). O(the pairs).
+    pub(crate) fn stand(self) -> bool {
+        let increasing =
+            (1..self.pairs()).all(|index| self.words[2 * index - 2] < self.words[2 * index]);
+        increasing
+            && (0..self.pairs())
+                .all(|index| (self.rest == Some(index)) == (self.words[2 * index + 1] == 0))
     }
 }
 

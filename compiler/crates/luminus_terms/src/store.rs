@@ -17,7 +17,7 @@
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
-//! | `match` | free range | start | the record of its case |
+//! | `match` | free range | start | the value it takes apart, its motive, the proof of a quotient or zero, then the record of its arms |
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
 //! | projection | free range | start | value, field |
@@ -33,26 +33,31 @@
 //! what it is. One that binds a name is five words: zero, its type, its
 //! name, its mark with whether it is `constant`, its value. One that opens a value is the count of its
 //! names above the two bits, the value, then the names. A case is the
-//! count of the names of its rest above the two bits, the number of the
-//! constructor of its rest, the count of the hypotheses of its rest, the
-//! record of the case, then the names of its rest and the type of each
-//! of its hypotheses. One that binds a join point is the
+//! count of the names of its rest above the two bits, the count of the
+//! hypotheses of its rest, which of its pairs is its rest's, the value
+//! it takes apart, its motive, the record of its arms, then the names of
+//! its rest and the type of each of its hypotheses. One that binds a join point is the
 //! count of the positions its order lists above the two bits, its type,
 //! its name, one if it is `unbounded` and zero otherwise, its function,
 //! then those positions. The last names of a branch, and of the rest of
 //! a case, are its hypotheses, and the type of each stands under the
-//! names before it. The record of a case is the value it takes apart,
-//! its motive, its default branch or zero, the branch of the proof a
-//! quotient asks or zero, the count of its branches, then the number of
-//! a constructor and its branch for each, in the order of the numbers
+//! names before it. The record of the arms of a case is its default
+//! branch or zero, the count of its pairs, then the number of a
+//! constructor and its branch for each, in the order of the numbers, the
+//! rest's pair holding zero: so the rest's constructor is one of the
+//! numbers, and a branch beside it of that constructor cannot be written
+//! (`read_arms`). A `match` is the value it takes apart, its motive, the
+//! proof a quotient asks or zero, then the record of its arms, which
+//! with a proof is one pair, of the one constructor, and no default
 //! (`Case::read`). A sequence of n statements is one node and O(n) words
 //! beside the branches, and its statements are read in order, each in
 //! O(1). A case with no rest is a `match`, a node of its own: so a case
 //! among the statements has a rest, and a sequence ends in its result,
 //! by the form each is written in. Reading a sequence back is
 //! `read_sequence` and `Statements::read`, and a block read from bytes
-//! whose sequence they do not read whole, or whose `match` holds no
-//! case, is refused (`sequence_stands`).
+//! whose sequence they do not read whole, whose `match` holds no case,
+//! or whose case holds two pairs of one constructor, is refused
+//! (`sequence_stands`, `match_stands`).
 //!
 //! The free range of a term is one more than its highest free variable,
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
@@ -456,16 +461,21 @@ pub(crate) fn read_sequence<'t>(
 /// Whether the record of a sequence at `start` is one: it has a result,
 /// and its statements read one after another to the end of their words,
 /// as many as it counts and binding the names it counts, each case among
-/// them with its rest. A block read from bytes is refused where one is
-/// not (`bytes.rs`), as where a `match` holds no case, so no reader of a
-/// form meets a sequence with no end or a statement that is none.
-/// O(the statements).
+/// them with its rest among its arms and one branch for every other
+/// constructor it names (`Branches::stand`). A block read from bytes is
+/// refused where one is not (`bytes.rs`), as where a `match` holds no
+/// case (`match_stands`), so no reader of a form meets a sequence with no
+/// end, a statement that is none, or two arms of one constructor.
+/// O(the statements and their branches).
 pub(crate) fn sequence_stands(extra: &[u32], start: usize) -> bool {
     let Some((statements, _)) = read_sequence(extra, start, Offsets::NONE) else {
         return false;
     };
     let (mut cursor, mut count, mut slots) = (statements.start(), 0u64, 0u64);
     while let Some((statement, next)) = statements.read(cursor) {
+        if statement.case().is_some_and(|take| !take.branches.stand()) {
+            return false;
+        }
         count += 1;
         slots += u64::from(statement.slots());
         cursor = next;
@@ -473,6 +483,24 @@ pub(crate) fn sequence_stands(extra: &[u32], start: usize) -> bool {
     count == u64::from(statements.count)
         && slots == u64::from(statements.slots)
         && cursor.0 as usize == statements.words.len()
+}
+
+/// Whether the record of a `match` at `start` is one: a case whose arms
+/// are of the constructors in their order, one branch for each
+/// (`Branches::stand`), or the class of a quotient with its proof. A
+/// block read from bytes is refused where one is not (`bytes.rs`).
+/// O(the branches).
+pub(crate) fn match_stands(extra: &[u32], start: usize) -> bool {
+    let Some(case) = extra
+        .get(start..)
+        .and_then(|words| Case::read(words, 0, Offsets::NONE))
+    else {
+        return false;
+    };
+    match case.arms {
+        crate::form::Arms::Constructors { branches, .. } => branches.stand(),
+        crate::form::Arms::Quotient { .. } => true,
+    }
 }
 
 /// The word of a kind that is not found yet: the unknown that stands
@@ -657,8 +685,7 @@ impl Store {
             }
             Tag::Match => Form::Match(
                 Case::read(&self.extra[start..], 0, offsets)
-                    .expect("a store holds the record of each case it has")
-                    .0,
+                    .expect("a store holds the record of each case it has"),
             ),
             Tag::TupleType => {
                 let count = head_count(self.extra[start]) as usize;

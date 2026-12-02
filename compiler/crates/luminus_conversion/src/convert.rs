@@ -218,7 +218,6 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
-use crate::evaluate::Arm;
 use crate::layer::Converting;
 use crate::spine::{DefinitionCalled, Spine, Stepped};
 use crate::undecided::Conversion;
@@ -575,10 +574,19 @@ struct ReadsRest<A> {
 struct ArmsRest<A> {
     left: (Closure, u32),
     right: (Closure, u32),
-    arms: Vec<(Arm, usize, Value)>,
+    arms: Vec<(Compared, Value)>,
     cursor: Cursor,
     mode: Mode,
     answer: Conversion<A>,
+}
+
+/// An arm two cases are compared at: a branch each holds, the motive,
+/// at the value, or the default, at none; or the case each takes at the
+/// value of a constructor over so many fields.
+#[derive(Clone, Copy)]
+enum Compared {
+    Branches([luminus_terms::Branch; 2], bool),
+    Constructor(luminus_terms::ConstructorNumber, usize),
 }
 
 struct CastsRest<A> {
@@ -2642,8 +2650,11 @@ impl<'s> Converting<'s> {
         if !self.matches_begin(one, other) {
             return Ok(Step::Answer(self.different()));
         }
-        let (named, default) = self.state().case_arms(self.work(), one, left.1)?;
-        if (named.clone(), default) != self.state().case_arms(self.work(), other, right.1)? {
+        let one_arms = self.state().case_arms(self.work(), one, left.1)?;
+        let other_arms = self.state().case_arms(self.work(), other, right.1)?;
+        if one_arms.named != other_arms.named
+            || one_arms.default.is_some() != other_arms.default.is_some()
+        {
             let different = self.different();
             return self.matches_end(different);
         }
@@ -2659,16 +2670,20 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), former.mention());
         let scrutinee = self.state_mut().values().local(type_);
-        let mut arms = vec![(Arm::Motive, 1, scrutinee)];
-        for (number, _) in named {
+        let mut arms = vec![(
+            Compared::Branches([one_arms.motive, other_arms.motive], true),
+            scrutinee,
+        )];
+        for &(number, _) in &one_arms.named {
             let Some(&constructor) = number.item(&constructors) else {
                 return Err(Wrong::malformed());
             };
             let built = self.constructed(former, constructor, Environment::EMPTY)?;
-            arms.push((Arm::Constructor(number), built.fields.len(), built.value));
+            let compared = Compared::Constructor(number, built.fields.len());
+            arms.push((compared, built.value));
         }
-        if default {
-            arms.push((Arm::Default, 0, scrutinee));
+        if let (Some(one), Some(other)) = (one_arms.default, other_arms.default) {
+            arms.push((Compared::Branches([one, other], false), scrutinee));
         }
         let rest = ArmsRest {
             left,
@@ -2774,23 +2789,25 @@ impl<'s> Converting<'s> {
         let Some(at) = rest.cursor.next() else {
             return self.matches_end(rest.answer);
         };
-        let (arm, fields, value) = rest.arms[at as usize];
-        let taken = |check: &mut Self, (stopped, cursor): (Closure, u32)| {
+        let (arm, value) = rest.arms[at as usize];
+        let taken = |check: &mut Self, (stopped, cursor): (Closure, u32), side: usize| {
             let closure = check.state().region()[stopped];
             check.evaluating(|machine, work| match arm {
                 // The case taken at the value of the constructor: its
                 // branch, or the rest of its sequence.
-                Arm::Constructor(number) => {
+                Compared::Constructor(number, fields) => {
                     machine.case_taken(work, (stopped, cursor), (number, fields), value)
                 }
-                Arm::Motive => machine.enter_branch(work, (closure, cursor), arm, &[value]),
-                Arm::Default | Arm::Respects => {
-                    machine.enter_branch(work, (closure, cursor), arm, &[])
+                Compared::Branches(branches, true) => {
+                    machine.enter_branch(work, closure, branches[side], &[value])
+                }
+                Compared::Branches(branches, false) => {
+                    machine.enter_branch(work, closure, branches[side], &[])
                 }
             })
         };
-        let one = taken(self, rest.left)?;
-        let other = taken(self, rest.right)?;
+        let one = taken(self, rest.left, 0)?;
+        let other = taken(self, rest.right, 1)?;
         let mode = rest.mode;
         rests.push(Rest::Arms(rest));
         Ok(Step::Ask {
@@ -4385,7 +4402,8 @@ impl<'s> Converting<'s> {
                 Some(Elimination::Case(closure, cursor)) => {
                     let node = self.state().region()[closure];
                     self.evaluating(|machine, work| {
-                        machine.enter_branch(work, (node, cursor), Arm::Motive, &[eliminated])
+                        let motive = machine.case_at(work, node, cursor)?.motive();
+                        machine.enter_branch(work, node, motive, &[eliminated])
                     })?
                 }
                 Some(Elimination::Address(type_, _)) => {

@@ -2076,8 +2076,13 @@ impl SplitKind for OfMatch {
 
 impl<'s> Split<OfMatch> {
     /// The `match` typed, of the motive at the scrutinee, its node
-    /// written with what a class of a quotient owes.
-    fn typed_match(self, check: &mut Typing<'s>, respecting: Option<Branch>) -> Rule<Typed> {
+    /// written with what a class of a quotient owes: the branch of its
+    /// class and the proof, where it owes one.
+    fn typed_match(
+        self,
+        check: &mut Typing<'s>,
+        respecting: Option<(Branch, Branch)>,
+    ) -> Rule<Typed> {
         let type_ = self
             .kind
             .branch_type(check, self.environment, self.scrutinee)?;
@@ -2091,15 +2096,20 @@ impl<'s> Split<OfMatch> {
             kind: OfMatch { motive_branch, .. },
             ..
         } = self;
+        let arms = match respecting {
+            Some((class, respects)) => luminus_terms::ArmsBound::Quotient { class, respects },
+            None => luminus_terms::ArmsBound::Constructors {
+                branches: written.into_iter().collect(),
+                default: otherwise,
+            },
+        };
         Ok(
             check.typed(node, type_, holding, |builder| match motive_branch {
                 Some(motive) => builder
                     .case(luminus_terms::CaseBound {
                         scrutinee: scrutinee_term,
                         motive,
-                        branches: written,
-                        default: otherwise,
-                        respects: respecting,
+                        arms,
                     })
                     .term(),
                 None => scrutinee_term.term(),
@@ -2279,14 +2289,17 @@ impl<'s> InAttempt<AskingRespects> {
             equation,
             opened,
         } = self.taken(check)?;
-        let split = respecting.split;
+        let Respecting { split, first, .. } = *respecting;
         let node = split.node.ok_or(Wrong::malformed())?;
         check.work_mut().stand_in(node, split.environment);
         check.take(&proof)?;
         check.states_equation(proof.type_(), &equation)?;
         let written = check.close_branch(opened, &[], &proof);
         check.leave();
-        Ok(MatchEnds::Typed((*split).typed_match(check, written)?))
+        // Where the node is written, the branch of the class was too.
+        Ok(MatchEnds::Typed(
+            (*split).typed_match(check, first.zip(written))?,
+        ))
     }
 }
 
@@ -2461,20 +2474,20 @@ impl<'s> BindingRest {
                     },
                 ..
             } = *split;
-            sequence.push_written(luminus_terms::Bound::Case(
-                luminus_terms::CaseBound {
-                    scrutinee: scrutinee_term,
-                    motive: motive_branch.ok_or(Wrong::malformed())?,
-                    branches: written,
-                    default: otherwise,
-                    respects: None,
-                },
+            // No branch of the constructor taken was walked (`next_branch`).
+            let take = luminus_terms::TakeBound::new(
+                scrutinee_term,
+                motive_branch.ok_or(Wrong::malformed())?,
+                written.into_iter().collect(),
+                otherwise,
                 luminus_terms::RestBound {
                     constructor,
                     count: bound.len() as u32,
                     hypotheses: types,
                 },
-            ));
+            )
+            .map_err(|_| Wrong::BranchCount)?;
+            sequence.push_written(luminus_terms::Bound::Case(take));
         }
         sequence.opened.push(crate::forms::Opened::Taking(Taking {
             before,

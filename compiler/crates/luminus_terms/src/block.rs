@@ -1240,8 +1240,10 @@ impl Freezer<'_> {
                             (at, before) = (at + 5 + names as usize, before + bound);
                         }
                         StatementKind::Case => {
-                            let hypotheses = extra[at + 2];
-                            let types = case_words(extra, at + 3, |part| word(part, before))
+                            let hypotheses = extra[at + 1];
+                            word(extra[at + 3], before);
+                            word(extra[at + 4], before);
+                            let types = arms_words(extra, at + 5, |part| word(part, before))
                                 + names as usize;
                             for (position, &type_) in
                                 extra[types..types + hypotheses as usize].iter().enumerate()
@@ -1255,7 +1257,10 @@ impl Freezer<'_> {
                 word(extra[1], extra[0]);
             }
             Tag::Match => {
-                case_words(extra, 0, |part| word(part, 0));
+                for &part in &extra[..3] {
+                    word(part, 0);
+                }
+                arms_words(extra, 3, |part| word(part, 0));
             }
             Tag::Tuple => {
                 for &field in &extra[1..1 + extra[0] as usize] {
@@ -1293,22 +1298,19 @@ impl Freezer<'_> {
 
     /// The word of the copy of a child under `binders` more binders, where
     /// zero stands for none.
-    /// Copies the record of a case that starts at `at` (`Case::read`),
-    /// each term or branch through `part`. The answer is where the
+    /// Copies the record of the arms of a case that starts at `at`
+    /// (`read_arms`), each branch through `part`. The answer is where the
     /// record ends.
-    fn copy_case(
+    fn copy_arms(
         &mut self,
         extra: &[u32],
         at: usize,
         part: &mut impl FnMut(&mut Self, u32) -> u32,
     ) -> usize {
-        for word in &extra[at..at + 4] {
-            let copy = part(self, *word);
-            self.to.extra.push(copy);
-        }
-        let pairs = at + 5 + 2 * extra[at + 4] as usize;
-        self.to.extra.push(extra[at + 4]);
-        for pair in extra[at + 5..pairs].chunks(2) {
+        let default = part(self, extra[at]);
+        self.to.extra.extend([default, extra[at + 1]]);
+        let pairs = at + 2 + 2 * extra[at + 1] as usize;
+        for pair in extra[at + 2..pairs].chunks(2) {
             let branch = part(self, pair[1]);
             self.to.extra.extend([pair[0], branch]);
         }
@@ -1521,8 +1523,12 @@ impl Freezer<'_> {
                         }
                         StatementKind::Case => {
                             self.to.extra.extend(&extra[at..at + 3]);
-                            let names = self.copy_case(extra, at + 3, &mut part);
-                            (names, extra[at + 2])
+                            for &word in &extra[at + 3..at + 5] {
+                                let copy = part(self, word);
+                                self.to.extra.push(copy);
+                            }
+                            let names = self.copy_arms(extra, at + 5, &mut part);
+                            (names, extra[at + 1])
                         }
                     };
                     for &name in &extra[first_name..first_name + names as usize] {
@@ -1546,12 +1552,17 @@ impl Freezer<'_> {
             }
             Tag::Match => {
                 range = 0;
-                self.copy_case(extra, 0, &mut |freezer: &mut Self, word: u32| {
+                let mut part = |freezer: &mut Self, word: u32| {
                     let copy = freezer.copied(piece, word, 0);
                     height = height.max(freezer.height(copy));
                     range = range.max(freezer.range(copy, 0));
                     copy
-                });
+                };
+                for &word in &extra[..3] {
+                    let copy = part(self, word);
+                    self.to.extra.push(copy);
+                }
+                self.copy_arms(extra, 3, &mut part);
                 Node::new(Tag::Match, range, start as u32)?
             }
             Tag::Tuple => {
@@ -1743,14 +1754,12 @@ impl Freezer<'_> {
     }
 }
 
-/// Gives each term and branch of the record of a case that starts at
-/// `at` (`Case::read`), and answers where the record ends.
-fn case_words(extra: &[u32], at: usize, mut part: impl FnMut(u32)) -> usize {
-    for &word in &extra[at..at + 4] {
-        part(word);
-    }
-    let pairs = at + 5 + 2 * extra[at + 4] as usize;
-    for pair in extra[at + 5..pairs].chunks(2) {
+/// Gives each branch of the record of the arms of a case that starts at
+/// `at` (`read_arms`), and answers where the record ends.
+fn arms_words(extra: &[u32], at: usize, mut part: impl FnMut(u32)) -> usize {
+    part(extra[at]);
+    let pairs = at + 2 + 2 * extra[at + 1] as usize;
+    for pair in extra[at + 2..pairs].chunks(2) {
         part(pair[1]);
     }
     pairs

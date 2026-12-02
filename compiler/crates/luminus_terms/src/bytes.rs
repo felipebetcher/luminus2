@@ -37,18 +37,19 @@ use luminus_structures::{Id, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Case, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction,
-    Judgment, Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities,
-    RepWord, Stated, Table as Laid, TagWidth, Target, Term, Termination, Written,
+    Acts, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction, Judgment,
+    Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities, RepWord, Stated,
+    Table as Laid, TagWidth, Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
 use crate::store::{
-    Entry, Node, Store, Tag, pack_target, read_primitive, sequence_stands, unpack_target,
+    Entry, Node, Store, Tag, match_stands, pack_target, read_primitive, sequence_stands,
+    unpack_target,
 };
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 13;
+pub const FORMAT: u32 = 14;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -168,11 +169,7 @@ impl Block {
             let stands = match node.tag() {
                 Tag::Primitive => read_primitive(&store.extra, start, Offsets::NONE).is_some(),
                 Tag::Sequence => sequence_stands(&store.extra, start),
-                Tag::Match => store
-                    .extra
-                    .get(start..)
-                    .and_then(|words| Case::read(words, 0, Offsets::NONE))
-                    .is_some(),
+                Tag::Match => match_stands(&store.extra, start),
                 Tag::Variable
                 | Tag::Mention
                 | Tag::Sort

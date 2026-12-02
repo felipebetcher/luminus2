@@ -428,8 +428,10 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
                         at += 5 + names;
                     }
                     StatementKind::Case => {
-                        let hypotheses = extra[at + 2] as usize;
-                        let types = case_children(extra, at + 3, 3, &mut child) + names;
+                        let hypotheses = extra[at + 1] as usize;
+                        child(at + 3, at, false);
+                        child(at + 4, at + 1, false);
+                        let types = arms_children(extra, at + 5, 3, &mut child) + names;
                         for hypothesis in 0..hypotheses {
                             child(types + hypothesis, types + hypothesis - 3, false);
                         }
@@ -440,7 +442,12 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             child(1, 0, false);
             1 + extra[3] as usize
         }
-        Tag::Match => case_children(extra, 0, 0, &mut child),
+        Tag::Match => {
+            for part in 0..3 {
+                child(part, part, false);
+            }
+            arms_children(extra, 3, 0, &mut child)
+        }
         Tag::Tuple => {
             let count = extra[0] as usize;
             for field in 0..count {
@@ -512,21 +519,19 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
     }
 }
 
-/// Gives each child of the record of a case that starts at `at`
-/// (`Case::read`), a word at `at` having the offset `at - shift`, and
+/// Gives each child of the record of the arms of a case that starts at
+/// `at` (`read_arms`), a word at `at` having the offset `at - shift`, and
 /// answers where the record ends.
-fn case_children(
+fn arms_children(
     extra: &[u32],
     at: usize,
     shift: usize,
     child: &mut impl FnMut(usize, usize, bool),
 ) -> usize {
-    for part in 0..4 {
-        child(at + part, at + part - shift, false);
-    }
-    let pairs = 2 * extra[at + 4] as usize;
+    child(at, at - shift, false);
+    let pairs = 2 * extra[at + 1] as usize;
     for pair in (0..pairs).step_by(2) {
-        child(at + 6 + pair, at + 6 + pair - shift, false);
+        child(at + 3 + pair, at + 3 + pair - shift, false);
     }
-    at + 5 + pairs
+    at + 2 + pairs
 }

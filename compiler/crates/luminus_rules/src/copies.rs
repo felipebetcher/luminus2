@@ -518,14 +518,14 @@ impl<'s> Check<'s> {
                             value: value.term(),
                             names: names.len() as u32,
                         },
-                        SequenceStatement::Case(case, rest) => {
-                            others_of.push((case.branches.iter().collect(), case.default));
+                        SequenceStatement::Case(take) => {
+                            others_of.push((take.branches.iter().collect(), take.default));
                             Statement::Case {
-                                scrutinee: case.scrutinee.term(),
+                                scrutinee: take.scrutinee.term(),
                                 rest: (
-                                    rest.constructor,
-                                    rest.names.len() as u32,
-                                    rest.hypotheses.len() as u32,
+                                    take.rest.constructor,
+                                    take.rest.names.len() as u32,
+                                    take.rest.hypotheses.len() as u32,
                                 ),
                             }
                         }
@@ -559,10 +559,11 @@ impl<'s> Check<'s> {
                 );
             }
             Form::Match(case) => {
-                let arms: Vec<_> = case.branches.iter().collect();
+                let case = luminus_terms::CaseAt::Match(case);
+                let arms: Vec<_> = case.own().collect();
                 let walked = self.copy_case(
                     (instance, environment),
-                    (case.scrutinee.term(), &arms, case.default),
+                    (case.scrutinee().term(), &arms, case.default()),
                     None,
                     erased,
                     parts,
@@ -1040,8 +1041,9 @@ impl<'s> Check<'s> {
                 }
                 Ok(CaseWalked::Past(names))
             }
-            // Of another constructor, the sequence is its arm;
-            // a `match` with none for it goes nowhere.
+            // Of another constructor, the sequence is its arm; a case
+            // with none for it goes nowhere: the rule found that no value
+            // of it reaches the case.
             Some((number, arguments)) => {
                 let Some(arm) = arms
                     .iter()
@@ -1049,10 +1051,7 @@ impl<'s> Check<'s> {
                     .map(|(_, branch)| *branch)
                     .or(default)
                 else {
-                    return match constructor {
-                        Some(_) => Err(Wrong::malformed().into()),
-                        None => Ok(CaseWalked::Ends(None)),
-                    };
+                    return Ok(CaseWalked::Ends(None));
                 };
                 let (environment, body) = self.evaluating(|machine, work| {
                     let form = machine.branch_form(work, instance, arm);

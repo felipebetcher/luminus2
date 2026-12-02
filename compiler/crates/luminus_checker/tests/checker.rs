@@ -455,8 +455,9 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     let Some(case) = block.form(body).case() else {
         panic!("its body is the `match`");
     };
-    assert_eq!(case.branches.len(), 2);
-    assert!(case.default.is_some());
+    let case = luminus_rules::terms::CaseAt::Match(case);
+    assert_eq!(case.own().count(), 2);
+    assert!(case.default().is_some());
 }
 
 /// A block of thousands of bindings by a pattern with `else` is one
@@ -920,9 +921,10 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                             work.extend([type_, value]);
                         }
                         SequenceStatement::Open { value, .. } => work.push(value.term()),
-                        SequenceStatement::Case(case, _) => {
-                            work.push(case.scrutinee.term());
+                        SequenceStatement::Case(take) => {
+                            work.push(take.scrutinee.term());
                             work.extend(statement.stated().map(|(term, _)| term));
+                            let case = luminus_rules::terms::CaseAt::Statement(take);
                             for branch in case.branches_held() {
                                 work.extend(
                                     block.branch_form(branch).parts().map(|(term, _)| term),
@@ -935,7 +937,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
             }
             Form::Match(case) => {
                 work.push(case.scrutinee.term());
-                for branch in case.branches_held() {
+                for branch in luminus_rules::terms::CaseAt::Match(case).branches_held() {
                     work.extend(block.branch_form(branch).parts().map(|(term, _)| term));
                 }
             }
