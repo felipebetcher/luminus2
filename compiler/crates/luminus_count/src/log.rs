@@ -2316,7 +2316,7 @@ impl<'s> Counting<'s> {
                     };
                     work.push((of, of_type));
                 }
-                _ => return Ok(false),
+                Value::Unknown(_) | Value::Suspended(_) | Value::Over(_) => return Ok(false),
             }
         }
         Ok(true)
@@ -2586,7 +2586,10 @@ impl<'s> Counting<'s> {
             Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
                 Computes::Never
             }
-            other => other,
+            other @ (Computes::Always
+            | Computes::WhereFree
+            | Computes::Never
+            | Computes::Content) => other,
         })
     }
 
@@ -2682,7 +2685,41 @@ impl<'s> Counting<'s> {
             {
                 Some((obligation, place))
             }
-            _ => None,
+            Event::Nothing
+            | Event::Holding
+            | Event::HoldsNothing
+            | Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterSubject { .. }
+            | Event::Leave
+            | Event::Bind { .. }
+            | Event::Use { .. }
+            | Event::Begins
+            | Event::MayNotEnd { .. }
+            | Event::Front { .. }
+            | Event::EndFront
+            | Event::ErasedMention { .. }
+            | Event::Copy { .. }
+            | Event::Call { .. }
+            | Event::Look { .. }
+            | Event::Reason(_)
+            | Event::Member(_)
+            | Event::EndMember
+            | Event::Leans { .. }
+            | Event::Function { .. }
+            | Event::EndFunction { .. }
+            | Event::Branches
+            | Event::Branch
+            | Event::Unreached
+            | Event::JoinEnds { .. }
+            | Event::JoinCalled { .. }
+            | Event::GivenBack { .. }
+            | Event::Refine { .. }
+            | Event::EndBranch { .. }
+            | Event::EndBranches
+            | Event::Oblige(..)
+            | Event::Part { .. } => None,
         });
         let Some((obligation, place)) = owed else {
             return Ok(None);
@@ -3642,7 +3679,40 @@ impl<'s> Counting<'s> {
             .iter()
             .filter_map(|event| match event {
                 Event::Oblige(obligation, _) => Some(*obligation),
-                _ => None,
+                Event::Nothing
+                | Event::Holding
+                | Event::HoldsNothing
+                | Event::EnterHeld { .. }
+                | Event::EnterResult { .. }
+                | Event::EnterConstant { .. }
+                | Event::EnterSubject { .. }
+                | Event::Leave
+                | Event::Bind { .. }
+                | Event::Use { .. }
+                | Event::Begins
+                | Event::MayNotEnd { .. }
+                | Event::Front { .. }
+                | Event::EndFront
+                | Event::ErasedMention { .. }
+                | Event::Copy { .. }
+                | Event::Call { .. }
+                | Event::Look { .. }
+                | Event::Reason(_)
+                | Event::Member(_)
+                | Event::EndMember
+                | Event::Leans { .. }
+                | Event::Function { .. }
+                | Event::EndFunction { .. }
+                | Event::Branches
+                | Event::Branch
+                | Event::Unreached
+                | Event::JoinEnds { .. }
+                | Event::JoinCalled { .. }
+                | Event::GivenBack { .. }
+                | Event::Refine { .. }
+                | Event::EndBranch { .. }
+                | Event::EndBranches
+                | Event::Part { .. } => None,
             })
             .chain(owed.iter().map(|(obligation, _)| *obligation))
             .collect();

@@ -227,7 +227,17 @@ impl<'s> crate::check::Check<'s> {
         }
         match self.weak_head(type_.type_())? {
             crate::value::Value::Sort(..) => Ok(()),
-            _ => Err(Wrong::malformed()),
+            crate::value::Value::FunctionType(_)
+            | crate::value::Value::Function(_)
+            | crate::value::Value::Rigid(_)
+            | crate::value::Value::TupleType(_)
+            | crate::value::Value::Tuple(_)
+            | crate::value::Value::Local(_)
+            | crate::value::Value::Unknown(_)
+            | crate::value::Value::Neutral(_)
+            | crate::value::Value::Suspended(_)
+            | crate::value::Value::Over(_)
+            | crate::value::Value::Literal(_) => Err(Wrong::malformed()),
         }
     }
 

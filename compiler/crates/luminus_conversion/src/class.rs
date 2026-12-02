@@ -240,7 +240,9 @@ impl TypeClass {
             Class::Linear if self.in_program == Answer::No => Some(FaultKind::MarkDoesNotFit),
             Class::Proposition if !self.proposition => Some(FaultKind::MarkDoesNotFit),
             Class::Tracked if known_free => Some(FaultKind::TrackedOnFree),
-            _ => None,
+            Class::Free | Class::Linear | Class::Tracked | Class::Ghost | Class::Proposition => {
+                None
+            }
         }
     }
 }
@@ -308,7 +310,7 @@ fn held_alike(left: Option<Class>, right: Option<Class>, class: TypeClass) -> bo
     }
     let either = |answer| match answer {
         Answer::Maybe => [Answer::No, Answer::Yes],
-        known => [known, known],
+        known @ (Answer::No | Answer::Yes) => [known, known],
     };
     either(class.in_program).into_iter().all(|in_program| {
         either(class.used_once).into_iter().all(|used_once| {
@@ -452,7 +454,17 @@ impl<'s> Converting<'s> {
                 let node = self.state().region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
-            other => Ok(self.class_of(other)?.proposition),
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Ok(self.class_of(other)?.proposition),
         }
     }
 
@@ -464,7 +476,17 @@ impl<'s> Converting<'s> {
         };
         match self.weak_head(sort)? {
             Value::Sort(class, _) => Ok(TypeClass::selected(class)),
-            other => Err(self.refuse(other, Wrong::NotAType)),
+            other @ (Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
 
@@ -486,7 +508,17 @@ impl<'s> Converting<'s> {
         };
         match self.weak_head(result)? {
             Value::Sort(class, _) => Ok(class),
-            other => Err(self.refuse(other, Wrong::NotAType)),
+            other @ (Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
 
@@ -754,7 +786,16 @@ impl<'s> Converting<'s> {
                 Value::Neutral(neutral) => {
                     matches!(self.state().region()[neutral].head(), Head::Local(_))
                 }
-                _ => false,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => false,
             };
             // A key is given at each call that is compiled.
             let key = self
@@ -855,7 +896,15 @@ impl<'s> Property<'s> for ClassOf {
                 proposition: true,
                 ..TypeClass::GHOST
             },
-            _ => TypeClass::GHOST,
+            Shape::Sort
+            | Shape::Function(_)
+            | Shape::Row
+            | Shape::Former(_)
+            | Shape::Declared(..)
+            | Shape::Ahead(_)
+            | Shape::Branches(_)
+            | Shape::Waiting
+            | Shape::Unknown(_) => TypeClass::GHOST,
         }
     }
 
@@ -911,7 +960,15 @@ impl<'s> Property<'s> for ClassOf {
                     // where it is declared; until then nothing is known of
                     // it. A `type` declared ahead has its class with its
                     // constructors.
-                    _ => {
+                    Shape::Sort
+                    | Shape::Function(_)
+                    | Shape::Row
+                    | Shape::Tuple(_)
+                    | Shape::Declared(..)
+                    | Shape::Ahead(_)
+                    | Shape::Branches(_)
+                    | Shape::Waiting
+                    | Shape::Unknown(_) => {
                         let own = check.state().own(node.global());
                         check.walking.unwhole |= own;
                         Ok(Some(if own && self.least {

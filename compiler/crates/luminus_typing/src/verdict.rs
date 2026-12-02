@@ -103,7 +103,17 @@ impl<'s> Typing<'s> {
                 let node = self.state().region()[neutral];
                 matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         };
         Ok((verdict, verdict == Verdict::NoTerm && named))
     }

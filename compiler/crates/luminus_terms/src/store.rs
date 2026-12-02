@@ -681,7 +681,7 @@ impl Store {
                     certificate: &self.extra[words + 1..words + 1 + self.extra[words] as usize],
                 }
             }
-            _ => unreachable!("a branch is no term"),
+            Tag::Branch => unreachable!("a branch is no term"),
         }
     }
 
@@ -707,7 +707,23 @@ impl Store {
         let node = self.nodes[node];
         match node.tag() {
             Tag::Mention | Tag::Sort => 0,
-            _ => node.field(),
+            Tag::Variable
+            | Tag::Unknown
+            | Tag::Application
+            | Tag::FunctionType
+            | Tag::Function
+            | Tag::Branch
+            | Tag::Sequence
+            | Tag::TupleType
+            | Tag::Tuple
+            | Tag::Projection
+            | Tag::Cast
+            | Tag::Ap
+            | Tag::Number
+            | Tag::List
+            | Tag::Offset
+            | Tag::Decided
+            | Tag::Primitive => node.field(),
         }
     }
 
@@ -716,7 +732,21 @@ impl Store {
     pub(crate) fn words(&self, node: Node) -> &[u32] {
         match node.tag() {
             Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => &[],
-            _ => &self.extra[node.payload as usize..],
+            Tag::Application
+            | Tag::FunctionType
+            | Tag::Function
+            | Tag::Branch
+            | Tag::Sequence
+            | Tag::TupleType
+            | Tag::Tuple
+            | Tag::Projection
+            | Tag::Cast
+            | Tag::Ap
+            | Tag::Number
+            | Tag::List
+            | Tag::Offset
+            | Tag::Decided
+            | Tag::Primitive => &self.extra[node.payload as usize..],
         }
     }
 

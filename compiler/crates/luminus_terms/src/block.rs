@@ -1144,7 +1144,24 @@ impl Freezer<'_> {
                     let shift = self.shifts.borrow_mut().substitute(arguments, head.shift);
                     return Ok(Some((self.plain(body, shift), count)));
                 }
-                _ => return Ok(None),
+                Tag::Variable
+                | Tag::Mention
+                | Tag::Sort
+                | Tag::Application
+                | Tag::FunctionType
+                | Tag::Function
+                | Tag::Branch
+                | Tag::Sequence
+                | Tag::TupleType
+                | Tag::Tuple
+                | Tag::Projection
+                | Tag::Cast
+                | Tag::Ap
+                | Tag::Number
+                | Tag::List
+                | Tag::Offset
+                | Tag::Decided
+                | Tag::Primitive => return Ok(None),
             }
         }
     }
@@ -1672,7 +1689,7 @@ impl Freezer<'_> {
     fn own(&self, member: Member) -> Result<Member, FreezeError> {
         match &self.placed[member.index()] {
             Placed::Own(own) => Ok(*own),
-            _ => Err(FreezeError::Reaches(member)),
+            Placed::Apart(..) | Placed::Outside => Err(FreezeError::Reaches(member)),
         }
     }
 

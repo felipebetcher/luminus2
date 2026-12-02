@@ -40,7 +40,17 @@ impl<'s> Converting<'s> {
                 self.state().region()[literal],
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
             ),
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => false,
         }
     }
 
@@ -60,7 +70,7 @@ impl<'s> Converting<'s> {
         };
         let lesser = match natural::compare(one.closed(), other.closed()) {
             std::cmp::Ordering::Greater => other.closed().clone(),
-            _ => one.closed().clone(),
+            std::cmp::Ordering::Less | std::cmp::Ordering::Equal => one.closed().clone(),
         };
         for form in [&mut one, &mut other] {
             let closed = natural::difference(form.closed(), &lesser).expect("the lesser");

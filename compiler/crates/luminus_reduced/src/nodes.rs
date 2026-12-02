@@ -253,7 +253,52 @@ impl Operator {
             TokenKind::GreaterEqual => Self::GreaterEqual,
             TokenKind::EqualEqual => Self::EqualEqual,
             TokenKind::NotEqual => Self::NotEqual,
-            _ => return None,
+            TokenKind::LeftParenthesis
+            | TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Name
+            | TokenKind::Number
+            | TokenKind::Float
+            | TokenKind::String
+            | TokenKind::UnclosedString
+            | TokenKind::Unknown
+            | TokenKind::End => return None,
         })
     }
 }
@@ -393,7 +438,30 @@ impl Nodes {
                 {
                     Some((body, Some(node)))
                 }
-                _ => None,
+                syntax::Expression::Name(_)
+                | syntax::Expression::Number(_)
+                | syntax::Expression::Float(_)
+                | syntax::Expression::String(_)
+                | syntax::Expression::Hole
+                | syntax::Expression::Sort
+                | syntax::Expression::SelfValue
+                | syntax::Expression::SelfType
+                | syntax::Expression::Constructor { .. }
+                | syntax::Expression::Marked { .. }
+                | syntax::Expression::Operand { .. }
+                | syntax::Expression::UnnamedConstructor { .. }
+                | syntax::Expression::TupleType { .. }
+                | syntax::Expression::Tuple { .. }
+                | syntax::Expression::List { .. }
+                | syntax::Expression::Array { .. }
+                | syntax::Expression::Block { .. }
+                | syntax::Expression::Type { .. }
+                | syntax::Expression::Function { .. }
+                | syntax::Expression::Lambda { .. }
+                | syntax::Expression::Match { .. }
+                | syntax::Expression::Loop { .. }
+                | syntax::Expression::Operation { .. }
+                | syntax::Expression::Error => None,
             };
             let crossed = matches!(
                 statement.kind(node),
@@ -485,7 +553,30 @@ impl Reduction<'_> {
             {
                 children.len().saturating_sub(usize::from(has_value))
             }
-            _ => 0,
+            syntax::Expression::Name(_)
+            | syntax::Expression::Number(_)
+            | syntax::Expression::Float(_)
+            | syntax::Expression::String(_)
+            | syntax::Expression::Hole
+            | syntax::Expression::Sort
+            | syntax::Expression::SelfValue
+            | syntax::Expression::SelfType
+            | syntax::Expression::Constructor { .. }
+            | syntax::Expression::Marked { .. }
+            | syntax::Expression::Operand { .. }
+            | syntax::Expression::UnnamedConstructor { .. }
+            | syntax::Expression::TupleType { .. }
+            | syntax::Expression::Tuple { .. }
+            | syntax::Expression::List { .. }
+            | syntax::Expression::Array { .. }
+            | syntax::Expression::Block { .. }
+            | syntax::Expression::Type { .. }
+            | syntax::Expression::Function { .. }
+            | syntax::Expression::Lambda { .. }
+            | syntax::Expression::Match { .. }
+            | syntax::Expression::Loop { .. }
+            | syntax::Expression::Operation { .. }
+            | syntax::Expression::Error => 0,
         };
         for (position, child) in children.into_iter().enumerate().rev() {
             self.tasks
@@ -537,7 +628,30 @@ impl Reduction<'_> {
                 (Some(value), None) => Some(value),
                 _ => None,
             },
-            _ => None,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         };
         let mut value = value_of(block)?;
         while let Some(inner) = value_of(value) {
@@ -546,7 +660,29 @@ impl Reduction<'_> {
         let parent = self.parents[block.index()]?;
         let under = match statement.expression(value) {
             Expression::Marked { operand, .. } => operand,
-            _ => value,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => value,
         };
         if statement.kind(under) == Written::Type {
             return None;
@@ -568,7 +704,40 @@ impl Reduction<'_> {
             Written::Call | Written::Tuple | Written::UnnamedConstructor => {
                 statement.kind(value) != Written::Name
             }
-            _ => false,
+            Written::Error
+            | Written::Definition
+            | Written::Declaration
+            | Written::External
+            | Written::Binding
+            | Written::Write
+            | Written::Path
+            | Written::Attributes
+            | Written::Attribute
+            | Written::Name
+            | Written::Number
+            | Written::Float
+            | Written::String
+            | Written::Hole
+            | Written::Sort
+            | Written::SelfValue
+            | Written::SelfType
+            | Written::Constructor
+            | Written::Marked
+            | Written::Operand
+            | Written::Field
+            | Written::Dereference
+            | Written::Pointer
+            | Written::Break
+            | Written::Binders
+            | Written::Variadic
+            | Written::Type
+            | Written::ConstructorDeclaration
+            | Written::Function
+            | Written::Lambda
+            | Written::Branch
+            | Written::Loop
+            | Written::Alternatives
+            | Written::As => false,
         };
         fits.then_some(value)
     }
@@ -620,7 +789,28 @@ impl Reduction<'_> {
                 }
                 true
             }
-            _ => true,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => true,
         }
     }
 
@@ -785,7 +975,10 @@ impl Reduction<'_> {
                         }
                         true
                     }
-                    _ => false,
+                    StatementForm::Binding { .. }
+                    | StatementForm::Write { .. }
+                    | StatementForm::Expression(_)
+                    | StatementForm::Error => false,
                 }
             }
             Written::Binding => match statement.statement(node) {
@@ -793,7 +986,12 @@ impl Reduction<'_> {
                     self.set(index, bit::EXITS, exits.is_some());
                     true
                 }
-                _ => false,
+                StatementForm::Definition { .. }
+                | StatementForm::Declaration { .. }
+                | StatementForm::External { .. }
+                | StatementForm::Write { .. }
+                | StatementForm::Expression(_)
+                | StatementForm::Error => false,
             },
             Written::Write => matches!(statement.statement(node), StatementForm::Write { .. }),
             // The name of a write is its path's, its first token.
@@ -822,7 +1020,52 @@ impl Reduction<'_> {
                     self.nodes.bits[index] |= match statement.kind(node) {
                         Written::Float => LiteralKind::Float,
                         Written::String => LiteralKind::String,
-                        _ => LiteralKind::Number,
+                        Written::Error
+                        | Written::Definition
+                        | Written::Declaration
+                        | Written::External
+                        | Written::Binding
+                        | Written::Write
+                        | Written::Path
+                        | Written::Attributes
+                        | Written::Attribute
+                        | Written::Name
+                        | Written::Number
+                        | Written::Hole
+                        | Written::Sort
+                        | Written::SelfValue
+                        | Written::SelfType
+                        | Written::Constructor
+                        | Written::Marked
+                        | Written::Operand
+                        | Written::Call
+                        | Written::Field
+                        | Written::Dereference
+                        | Written::Pointer
+                        | Written::Break
+                        | Written::Index
+                        | Written::UnnamedConstructor
+                        | Written::Entry
+                        | Written::Binders
+                        | Written::Binder
+                        | Written::Given
+                        | Written::Variadic
+                        | Written::Tuple
+                        | Written::List
+                        | Written::Array
+                        | Written::Block
+                        | Written::Type
+                        | Written::ConstructorDeclaration
+                        | Written::Function
+                        | Written::Lambda
+                        | Written::Match
+                        | Written::Branch
+                        | Written::Loop
+                        | Written::Product
+                        | Written::Sum
+                        | Written::Comparison
+                        | Written::Alternatives
+                        | Written::As => LiteralKind::Number,
                     } as u8;
                     true
                 }
@@ -831,7 +1074,25 @@ impl Reduction<'_> {
                     self.name(index, name);
                     true
                 }
-                _ => false,
+                Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Hole
             | Written::Sort
@@ -853,7 +1114,29 @@ impl Reduction<'_> {
                     self.set(index, bit::CONSTANT, constant);
                     true
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Operand => !matches!(statement.expression(node), Expression::Error),
             Written::Array => !matches!(statement.expression(node), Expression::Error),
@@ -862,7 +1145,29 @@ impl Reduction<'_> {
                     self.set(index, bit::VALUE, has_value);
                     true
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Type => match statement.expression(node) {
                 Expression::Type {
@@ -875,7 +1180,29 @@ impl Reduction<'_> {
                     }
                     true
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Function => match statement.expression(node) {
                 // With no body it is a function type, which has no label
@@ -900,7 +1227,29 @@ impl Reduction<'_> {
                     }
                     true
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Loop => match statement.expression(node) {
                 Expression::Loop {
@@ -914,7 +1263,29 @@ impl Reduction<'_> {
                     self.name(index, name);
                     true
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             },
             Written::Product | Written::Sum | Written::Comparison => {
                 match statement.expression(node) {
@@ -929,7 +1300,29 @@ impl Reduction<'_> {
                         }
                         fits
                     }
-                    _ => false,
+                    Expression::Name(_)
+                    | Expression::Number(_)
+                    | Expression::Float(_)
+                    | Expression::String(_)
+                    | Expression::Hole
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Marked { .. }
+                    | Expression::Operand { .. }
+                    | Expression::UnnamedConstructor { .. }
+                    | Expression::TupleType { .. }
+                    | Expression::Tuple { .. }
+                    | Expression::List { .. }
+                    | Expression::Array { .. }
+                    | Expression::Block { .. }
+                    | Expression::Type { .. }
+                    | Expression::Function { .. }
+                    | Expression::Lambda { .. }
+                    | Expression::Match { .. }
+                    | Expression::Loop { .. }
+                    | Expression::Error => false,
                 }
             }
             Written::Call
@@ -942,7 +1335,13 @@ impl Reduction<'_> {
                     self.name(index, name);
                     true
                 }
-                _ => false,
+                Postfix::Call(_)
+                | Postfix::Dereference
+                | Postfix::Pointer
+                | Postfix::Break
+                | Postfix::Index(_)
+                | Postfix::UnnamedConstructor(_)
+                | Postfix::Error => false,
             },
             Written::Entry => {
                 let entry = statement.entry(node);
@@ -978,7 +1377,13 @@ impl Reduction<'_> {
                     self.name(index, name);
                     true
                 }
-                _ => false,
+                Pattern::Name(_)
+                | Pattern::Hole
+                | Pattern::Constructor { .. }
+                | Pattern::UnnamedConstructor { .. }
+                | Pattern::Tuple { .. }
+                | Pattern::Alternatives(_)
+                | Pattern::Error => false,
             },
         };
         if fits {

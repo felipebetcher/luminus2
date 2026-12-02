@@ -219,7 +219,36 @@ impl<'s> Analysis<'s> for Runs {
                     check.lean(member, place);
                 }
             }
-            _ => {}
+            Event::Nothing
+            | Event::Holding
+            | Event::HoldsNothing
+            | Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterSubject { .. }
+            | Event::Leave
+            | Event::Bind { .. }
+            | Event::Use { .. }
+            | Event::Begins
+            | Event::Front { .. }
+            | Event::EndFront
+            | Event::Copy { .. }
+            | Event::Call { .. }
+            | Event::Look { .. }
+            | Event::Leans { .. }
+            | Event::Function { .. }
+            | Event::EndFunction { .. }
+            | Event::Branches
+            | Event::Branch
+            | Event::Unreached
+            | Event::JoinEnds { .. }
+            | Event::JoinCalled { .. }
+            | Event::GivenBack { .. }
+            | Event::Refine { .. }
+            | Event::EndBranch { .. }
+            | Event::EndBranches
+            | Event::Oblige(..)
+            | Event::Part { .. } => {}
         }
         Ok(())
     }
@@ -249,7 +278,10 @@ impl Runs {
                 ..
             } => (type_, constructors, environment),
             SubjectKind::Opened { type_ } => (type_, 1, None),
-            _ => return Err(Wrong::malformed().into()),
+            SubjectKind::Callee { .. }
+            | SubjectKind::Project { .. }
+            | SubjectKind::Held { .. }
+            | SubjectKind::Computed { .. } => return Err(Wrong::malformed().into()),
         };
         // How the engine found it held (`Check::subject_held`).
         let &(own, held) = paths.subjects.get(&event).ok_or(Wrong::malformed())?;

@@ -825,12 +825,22 @@ impl<'s> Typing<'s> {
                 rigid.arguments().is_none()
                     && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         };
         match answer {
             Conversion::Equal if empty => Ok(()),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
-            _ => Err(Wrong::HypothesisType.into()),
+            Conversion::Equal | Conversion::Apart(_) => Err(Wrong::HypothesisType.into()),
         }
     }
 
@@ -1025,7 +1035,17 @@ impl<'s> Typing<'s> {
     ) -> Result<(RigidNode, Vec<Mention>), E> {
         let former = match self.weak_head(type_).map_err(refusal)? {
             Value::Rigid(rigid) => self.state().region()[rigid],
-            other => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
         let Some(Declaration::Former { parameters, .. }) =
             self.state().declaration(self.work(), former.global())
@@ -1442,7 +1462,17 @@ impl<'s> Typing<'s> {
                 .map(|level| (local, level))
                 .into_iter()
                 .collect(),
-            _ => Vec::new(),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Vec::new(),
         };
         self.write_back(expected.type_(), Value::sort(None), &naming)
     }

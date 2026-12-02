@@ -150,7 +150,17 @@ impl<'s> State<'s> {
                     Some(forced) => shapes.of[&forced],
                     None => shapes.number(Shape::Itself(at)),
                 },
-                _ => {
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {
                     let shape = self.shape_of(shapes, at);
                     shapes.number(shape)
                 }
@@ -171,7 +181,9 @@ impl<'s> State<'s> {
         Ok(match value {
             Value::Literal(literal) => match region.literals[literal.0] {
                 LiteralNode::Offset { rest, .. } => vec![rest],
-                _ => Vec::new(),
+                LiteralNode::Natural { .. }
+                | LiteralNode::Word { .. }
+                | LiteralNode::List { .. } => Vec::new(),
             },
             Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
                 Some(arguments) => self.run(arguments),
@@ -200,7 +212,14 @@ impl<'s> State<'s> {
             Value::Suspended(suspended) => {
                 region.suspensions[suspended.0].forced.into_iter().collect()
             }
-            _ => Vec::new(),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Over(_) => Vec::new(),
         })
     }
 
@@ -306,7 +325,15 @@ impl<'s> State<'s> {
                     _ => Shape::Itself(value),
                 }
             }
-            _ => Shape::Itself(value),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => Shape::Itself(value),
         }
     }
 

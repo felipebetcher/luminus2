@@ -1453,7 +1453,7 @@ impl<'s> Typing<'s> {
                 single: false,
                 ..
             } => Some((field, value)),
-            _ => None,
+            Piece::Cell { .. } | Piece::Token { .. } => None,
         });
         let mut names = named.iter().map(|&(_, token)| token);
         let mut known: Vec<(u32, Named)> = Vec::new();
@@ -1987,7 +1987,17 @@ impl<'s> Typing<'s> {
         }
         let rigid = match head {
             Value::Rigid(rigid) => self.state().region()[rigid],
-            other => return Err(self.refuse(other, Wrong::ListUnexpected)),
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => return Err(self.refuse(other, Wrong::ListUnexpected)),
         };
         let (Some(Known::List), Some(parameters)) =
             (self.known_name(rigid.global()), rigid.arguments())
@@ -2180,7 +2190,23 @@ impl<'s> Items {
             ItemsEnd::List { type_, head } => {
                 let stated = check.stated(node, head, sort, |form| match form {
                     Form::List { type_, .. } => Some(type_),
-                    _ => None,
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::Unknown { .. } => None,
                 })?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
                 check.typed(node, type_, None, |builder| {
@@ -2197,7 +2223,24 @@ impl<'s> Items {
                         type_,
                         primitive: Primitive::Array { .. } | Primitive::RepeatedArray { .. },
                     } => Some(type_),
-                    _ => None,
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => None,
                 })?;
                 // A repeated item is taken as many times as the count of
                 // the type says, which evaluation reads off the term: a
@@ -2218,7 +2261,24 @@ impl<'s> Items {
                             | Primitive::RepeatedArray { cells_type, .. },
                         ..
                     } => Some(cells_type),
-                    _ => None,
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => None,
                 })?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
                 let primitive = match (repeated, &items[..]) {

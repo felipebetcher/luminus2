@@ -285,7 +285,41 @@ impl<'s> Counting<'s> {
                 place,
                 ..
             } => (type_, value, place, content),
-            _ => return Ok(()),
+            Event::Nothing
+            | Event::Holding
+            | Event::HoldsNothing
+            | Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterSubject { .. }
+            | Event::Leave
+            | Event::Bind { .. }
+            | Event::Use { .. }
+            | Event::Begins
+            | Event::MayNotEnd { .. }
+            | Event::Front { .. }
+            | Event::EndFront
+            | Event::ErasedMention { .. }
+            | Event::Copy { .. }
+            | Event::Call { .. }
+            | Event::Look { .. }
+            | Event::Reason(_)
+            | Event::Member(_)
+            | Event::EndMember
+            | Event::Leans { .. }
+            | Event::Function { .. }
+            | Event::EndFunction { .. }
+            | Event::Branches
+            | Event::Branch
+            | Event::Unreached
+            | Event::JoinEnds { .. }
+            | Event::JoinCalled { .. }
+            | Event::GivenBack { .. }
+            | Event::Refine { .. }
+            | Event::EndBranch { .. }
+            | Event::EndBranches
+            | Event::Oblige(..)
+            | Event::Part { .. } => return Ok(()),
         };
         // The content a cell of static memory starts with is judged by its
         // form alone: the cell holds it once, and nothing copies it.

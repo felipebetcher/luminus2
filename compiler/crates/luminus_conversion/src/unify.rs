@@ -182,7 +182,18 @@ impl<'s> Converting<'s> {
         }
         let variable = |check: &Self, value| match value {
             Value::Local(local) if check.state().region()[local].value().is_none() => Some(local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         // Of two variables the one bound later is defined: a variable is
         // made after those its type mentions.
@@ -253,7 +264,17 @@ impl<'s> Converting<'s> {
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
                 let telescope = match self.weak_head(declared)? {
                     Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
-                    _ => None,
+                    Value::Sort(..)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => None,
                 };
                 let (one, other) = (
                     one.arguments().unwrap_or(Arguments::NONE),

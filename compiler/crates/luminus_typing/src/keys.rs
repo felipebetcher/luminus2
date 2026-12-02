@@ -25,7 +25,17 @@ impl<'s> Typing<'s> {
                 Err(Refusal::Stuck(_)) => Ok(false),
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
             },
-            _ => Ok(false),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(false),
         }
     }
 

@@ -83,7 +83,14 @@ impl<'s> Converting<'s> {
                         None => return Ok(GoalRead::Result(reading.result)),
                     }
                 }
-                _ => return Ok(GoalRead::Result(reading.result)),
+                Value::Sort(..)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(GoalRead::Result(reading.result)),
             }
         }
     }

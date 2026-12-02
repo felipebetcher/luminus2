@@ -301,7 +301,13 @@ impl<'s> Converting<'s> {
             Value::Literal(_) => KeyPart::Constructed,
             Value::Neutral(neutral) => return self.spine_key(keys, neutral),
             Value::Unknown(_) => return Ok(None),
-            _ => KeyPart::Other,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => KeyPart::Other,
         };
         Ok(Some(keys.number(part)))
     }
@@ -525,7 +531,16 @@ impl<'s> Converting<'s> {
                 None => Position::Read,
             },
             Value::Sort(..) => Position::Read,
-            _ => Position::Unread,
+            Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Position::Unread,
         })
     }
 }

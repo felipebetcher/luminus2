@@ -146,7 +146,63 @@ impl<'s> Converting<'s> {
                     },
                 )))
             }
-            _ => Ok(None),
+            Known::Unit
+            | Known::Empty
+            | Known::Equal { .. }
+            | Known::Equivalent
+            | Known::Quotient { .. }
+            | Known::Judged(_)
+            | Known::Fractional
+            | Known::Divisible
+            | Known::Shelled
+            | Known::Instance { .. }
+            | Known::Depth { .. }
+            | Known::Nodes { .. }
+            | Known::Former { .. }
+            | Known::Allocates
+            | Known::StaticAddress
+            | Known::Outer
+            | Known::Packing { .. }
+            | Known::FromBits { .. }
+            | Known::Lane
+            | Known::VectorLiteral
+            | Known::Layout
+            | Known::Rep { .. }
+            | Known::RepWord { .. }
+            | Known::Computes { .. }
+            | Known::Gives
+            | Known::Natural
+            | Known::Integer { .. }
+            | Known::List
+            | Known::Content
+            | Known::Effects
+            | Known::Event
+            | Known::Exited
+            | Known::Result
+            | Known::Replicate
+            | Known::ArrayLength
+            | Known::Obligations { .. }
+            | Known::Waited { .. }
+            | Known::Progressed
+            | Known::StaticCell
+            | Known::Frame
+            | Known::EndCell
+            | Known::Held
+            | Known::Sign
+            | Known::Width
+            | Known::FixedInteger { .. }
+            | Known::Part
+            | Known::Rational
+            | Known::Fraction { .. }
+            | Known::FractionLaw { .. }
+            | Known::Operation { .. }
+            | Known::NumberOf { .. }
+            | Known::View
+            | Known::ViewOf { .. }
+            | Known::Opened
+            | Known::Mask { .. }
+            | Known::Device
+            | Known::Instruction(_) => Ok(None),
         }
     }
 
@@ -249,7 +305,17 @@ impl<'s> Converting<'s> {
                 node.arguments().is_none()
                     && self.known_name(node.global()) == Some(Known::StaticCell)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         })
     }
 

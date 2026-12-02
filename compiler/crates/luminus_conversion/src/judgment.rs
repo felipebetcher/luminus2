@@ -283,7 +283,16 @@ impl<'s> Converting<'s> {
                 }
                 Ok(None)
             }
-            _ => Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(None),
         }
     }
 
@@ -887,7 +896,14 @@ impl<'s> Property<'s> for Judging<'_, '_> {
             Judgment::NoSize if erased => Ok(None),
             Judgment::Plain if erased => Ok(Some(part.type_)),
             Judgment::NoMask if part.mark == Some(Class::Ghost) => Ok(None),
-            _ => check.walk(self, part.type_),
+            Judgment::Objective
+            | Judgment::Splits
+            | Judgment::Capturable
+            | Judgment::NoSize
+            | Judgment::Plain
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => check.walk(self, part.type_),
         }
     }
 
@@ -920,7 +936,12 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                         .collect(),
                 ))
             }
-            _ => Ok(None),
+            Judgment::Objective
+            | Judgment::Splits
+            | Judgment::Capturable
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => Ok(None),
         }
     }
 
@@ -941,7 +962,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     fn unkept(&self, kept: Kept, type_: Value) -> Option<Judged> {
         match kept {
             Kept::Holds(holds) if self.keeps => Some((!holds).then_some(type_)),
-            _ => None,
+            Kept::Holds(_) | Kept::Class(_) | Kept::Built(_) => None,
         }
     }
 
@@ -975,7 +996,17 @@ impl<'s> Judging<'_, '_> {
         let class = match sort {
             Some(sort) => match check.weak_head(sort)? {
                 Value::Sort(class, _) => class,
-                other => return Err(check.refuse(other, Wrong::NotAType)),
+                other @ (Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_)) => return Err(check.refuse(other, Wrong::NotAType)),
             },
             None => return Err(check.refuse(type_, Wrong::NotAType)),
         };
@@ -1113,7 +1144,11 @@ impl<'s> Judging<'_, '_> {
             _ if check.stated_class(node)? == Some(Class::Proposition) => holds,
             // Of one value by eta where it is a record, by its fields.
             Judgment::OneValue if check.record(type_)?.is_none() => fails,
-            _ => Ok(None),
+            Judgment::Objective
+            | Judgment::Capturable
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => Ok(None),
         }
     }
 

@@ -2877,7 +2877,15 @@ impl Region {
         let node = self.neutrals[neutral.0];
         match node.head {
             Head::Local(local) if node.plain && node.elimination.is_some() => Some(local),
-            _ => None,
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Definition(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Member(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => None,
         }
     }
 
@@ -2888,7 +2896,16 @@ impl Region {
         let mut at = match value {
             Value::Local(local) => return Some(local),
             Value::Neutral(neutral) => neutral,
-            _ => return None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return None,
         };
         loop {
             let node = self.neutrals[at.0];

@@ -192,7 +192,23 @@ impl<'s> State<'s> {
                                 found.push((index, field));
                             }
                         }
-                        _ => pending.push((value.term(), inside)),
+                        Form::Mention(..)
+                        | Form::Sort(..)
+                        | Form::FunctionType { .. }
+                        | Form::Function { .. }
+                        | Form::Application { .. }
+                        | Form::Sequence { .. }
+                        | Form::TupleType { .. }
+                        | Form::Tuple { .. }
+                        | Form::Projection { .. }
+                        | Form::Primitive { .. }
+                        | Form::Cast { .. }
+                        | Form::Decided { .. }
+                        | Form::Ap { .. }
+                        | Form::Number { .. }
+                        | Form::Offset { .. }
+                        | Form::List { .. }
+                        | Form::Unknown { .. } => pending.push((value.term(), inside)),
                     }
                 }
                 Form::Unknown { unknown, under } => {
@@ -202,7 +218,21 @@ impl<'s> State<'s> {
                         None => return Ok(None),
                     }
                 }
-                _ => push_parts(self, &mut pending, term, inside),
+                Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. } => push_parts(self, &mut pending, term, inside),
             }
         }
         found.sort_unstable();

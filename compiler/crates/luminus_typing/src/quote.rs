@@ -1378,7 +1378,7 @@ impl Quote {
                 {
                     Ok(Self::builder(check).unknown_mention(unknown))
                 }
-                _ => Err(Escape::Waits(unknown)),
+                Target::Here | Target::ScopeOf(_) => Err(Escape::Waits(unknown)),
             };
         }
         if self.read.is_some() {
@@ -1612,7 +1612,26 @@ impl Quote {
                                     | Primitive::Mend { .. }
                                     | Primitive::MendThrough { .. }),
                             } => (type_, primitive.owned()),
-                            _ => return Err(Wrong::malformed().into()),
+                            luminus_terms::Form::Variable(_)
+                            | luminus_terms::Form::Mention(..)
+                            | luminus_terms::Form::Sort(..)
+                            | luminus_terms::Form::FunctionType { .. }
+                            | luminus_terms::Form::Function { .. }
+                            | luminus_terms::Form::Application { .. }
+                            | luminus_terms::Form::Sequence { .. }
+                            | luminus_terms::Form::TupleType { .. }
+                            | luminus_terms::Form::Tuple { .. }
+                            | luminus_terms::Form::Projection { .. }
+                            | luminus_terms::Form::Primitive { .. }
+                            | luminus_terms::Form::Cast { .. }
+                            | luminus_terms::Form::Decided { .. }
+                            | luminus_terms::Form::Ap { .. }
+                            | luminus_terms::Form::Number { .. }
+                            | luminus_terms::Form::Offset { .. }
+                            | luminus_terms::Form::List { .. }
+                            | luminus_terms::Form::Unknown { .. } => {
+                                return Err(Wrong::malformed().into());
+                            }
                         };
                     let mut written = |check: &mut Typing<'s>, part: Term| {
                         let value = check.evaluating(|machine, work| {
@@ -1660,7 +1679,13 @@ impl Quote {
                                 pieces: &pieces,
                             }
                         }
-                        _ => return Err(Wrong::malformed().into()),
+                        Primitive::FieldAddress { .. }
+                        | Primitive::Array { .. }
+                        | Primitive::RepeatedArray { .. }
+                        | Primitive::Sized { .. }
+                        | Primitive::View { .. }
+                        | Primitive::Viewed { .. }
+                        | Primitive::Tag { .. } => return Err(Wrong::malformed().into()),
                     };
                     Self::builder(check).primitive(type_, primitive).term()
                 }

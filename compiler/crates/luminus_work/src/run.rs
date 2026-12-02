@@ -303,7 +303,7 @@ impl Refusal {
         match self {
             Self::Wrong(Wrong::Mismatch) => Self::Wrong(Wrong::Unfitted),
             Self::Differs(Wrong::Mismatch, differ) => Self::Differs(Wrong::Unfitted, differ),
-            refusal => refusal,
+            refusal @ (Self::Stuck(_) | Self::Wrong(_) | Self::Differs(..)) => refusal,
         }
     }
 
@@ -314,7 +314,7 @@ impl Refusal {
     pub fn bare(self) -> Self {
         match self {
             Self::Differs(wrong, _) => Self::Wrong(wrong),
-            refusal => refusal,
+            refusal @ (Self::Stuck(_) | Self::Wrong(_)) => refusal,
         }
     }
 

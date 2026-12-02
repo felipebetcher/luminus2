@@ -368,6 +368,18 @@ const DECIDERS: &[Decider] = &[
                 "luminus_terms/src/bytes.rs method known",
                 "the role read back from the bytes of a block",
             ),
+            (
+                "luminus_conversion/src/addresses.rs method address_step",
+                "a match that names every role, asking which is a step of an address",
+            ),
+            (
+                "luminus_terms/src/form.rs method of",
+                "a match that names every role, asking which judgment one is",
+            ),
+            (
+                "luminus_values/src/numbers.rs method computed_call",
+                "a match that names every role, asking which a call computes",
+            ),
         ],
     ),
     // A step of a rule that compares reads the bottom of a spine through
@@ -692,6 +704,22 @@ const DECIDERS: &[Decider] = &[
                 "luminus_conversion/src/judgment.rs method former",
                 "the walk at a `type`, one value only where it is a record",
             ),
+            (
+                "luminus_conversion/src/judgment.rs method part",
+                "a match that names every judgment: each walks the type of a part, but where the part is erased",
+            ),
+            (
+                "luminus_conversion/src/judgment.rs method constructors_read",
+                "a match that names every judgment: which read the constructors of a `type`",
+            ),
+            (
+                "luminus_conversion/src/known.rs method instance_premises",
+                "a match that names every judgment: which an instance states premises for",
+            ),
+            (
+                "luminus_rules/src/known.rs method is_instance",
+                "a match that names every judgment: which an instance leaves a part out of",
+            ),
         ],
     ),
     (
@@ -882,6 +910,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_typing/src/holds.rs method fields_never_called",
                 "a field of a record read as its constructor declares it, not as a value",
+            ),
+            (
+                "luminus_work/src/rules_in_force.rs method head_stated",
+                "a match that names every declaration, asking which states a type",
             ),
         ],
     ),
@@ -1137,6 +1169,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_count/src/constant.rs method is_constant",
                 "the one answer",
+            ),
+            (
+                "luminus_count/src/logged.rs method logged",
+                "a match that names every origin, asking which a field was bound from",
             ),
             (
                 "luminus_count/src/log.rs method bound_constant",

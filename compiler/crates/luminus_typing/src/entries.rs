@@ -280,7 +280,17 @@ impl<'s> Typing<'s> {
         let environment = self.entry_environment(unknown)?;
         match self.state().region().at_level(environment, level)? {
             Value::Local(local) => Some(local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 

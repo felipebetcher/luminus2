@@ -374,9 +374,37 @@ impl Shapes<'_> {
                 arguments,
             } => match block.form(function.term()) {
                 Form::Mention(target, _) => (target, Some(arguments)),
-                _ => return Ok(None),
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Ok(None),
             },
-            _ => return Ok(None),
+            Form::Variable(_)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Offset { .. }
+            | Form::Unknown { .. } => return Ok(None),
         };
         let (of, member) = named(block, target);
         let rank = matches!(
@@ -733,7 +761,7 @@ fn unify(
             | (Key::Applied { symbol, arity, .. }, Key::Number) => {
                 let (number, applied) = match rules[one.0].keys[one.1] {
                     Key::Number => (one, other),
-                    _ => (other, one),
+                    Key::Parameter(_) | Key::Applied { .. } | Key::Any => (other, one),
                 };
                 // A number of the `Natural` is the constructor it
                 // stands for; a number of any other type is none.
@@ -902,7 +930,23 @@ impl<'s> Writing<'s> {
                 };
                 let callee = match rule.lemma.form(term) {
                     Form::Application { function, .. } => function.term(),
-                    _ => term,
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => term,
                 };
                 self.evaluating(|machine, work| {
                     machine.evaluate(work, instance, callee, environment)
@@ -1072,7 +1116,9 @@ impl<'s> Writing<'s> {
             } else {
                 match self.left_side(host, &sides[0], Some((position, by_inner)), None)? {
                     Computed::Value(value) => value,
-                    _ => return Err(Wrong::malformed().into()),
+                    Computed::Unchanged | Computed::Splits(_) => {
+                        return Err(Wrong::malformed().into());
+                    }
                 }
             };
             let right = host.right()?;

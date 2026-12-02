@@ -502,7 +502,17 @@ impl<'s> Converting<'s> {
                 let type_ = self.parameter(&telescope)?;
                 return Ok(match self.weak_head(type_)? {
                     Value::Rigid(rigid) => Some(rigid),
-                    _ => None,
+                    Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => None,
                 });
             }
             self.bind(&mut telescope)?;
@@ -652,7 +662,15 @@ impl<'s> Converting<'s> {
                 self.laid_record(words, telescope, None, laying)
             }
             Value::Rigid(rigid) => self.laid_former(words, type_, rigid, laying),
-            _ => Ok(Self::stuck_on(laying, type_)),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(Self::stuck_on(laying, type_)),
         }
     }
 
@@ -1236,7 +1254,16 @@ impl<'s> Converting<'s> {
                             .map(|(type_, _)| type_),
                     );
                 }
-                _ => {}
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {}
             }
         }
         Ok(false)
@@ -1361,7 +1388,17 @@ impl<'s> Converting<'s> {
                 self.open_binders(&mut telescope)?;
                 Some(self.given(&telescope))
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         Ok(RigidNode::new(mention, arguments))
     }
@@ -1604,7 +1641,17 @@ impl<'s> Converting<'s> {
             Value::Rigid(rigid) => {
                 Some(RigidNode::new(self.state().region()[rigid].mention(), None))
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 }

@@ -197,10 +197,27 @@ impl<'s> Writing<'s> {
             Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
                 return match self.weak_head(binder)? {
                     Value::Sort(..) => Ok(()),
-                    other => self.unfitted(forced, other),
+                    other @ (Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_)) => self.unfitted(forced, other),
                 };
             }
-            _ => {}
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_) => {}
         }
         match self.type_of_value(forced)? {
             Some(found) => self.type_fitted(value, found, binder, waits),

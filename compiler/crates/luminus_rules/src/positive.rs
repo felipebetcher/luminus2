@@ -688,7 +688,17 @@ impl<'s> Check<'s> {
         let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
                 Value::Rigid(former) => Some(self.state().region()[former]),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             },
             None => None,
         };
@@ -894,7 +904,17 @@ impl<'s> Check<'s> {
         while telescope.given() < telescope.count() {
             variables.push(match self.bind(&mut telescope)? {
                 Value::Local(local) => Some(local),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             });
         }
         Ok(Some((self.result(&telescope)?, variables)))

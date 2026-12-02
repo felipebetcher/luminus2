@@ -271,7 +271,7 @@ impl<'s> Typing<'s> {
                 let asked = Comparison::exact(self, found, expected);
                 match self.conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
-                    answer => {
+                    answer @ (Conversion::Equal | Conversion::Apart(_)) => {
                         let refused = self.levels_refused_since(levels);
                         self.fitted_after(asked, answer, refused)?;
                         Compared::Holds
