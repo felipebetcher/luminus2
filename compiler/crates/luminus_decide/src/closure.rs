@@ -868,7 +868,7 @@ impl Closure {
                 Position::Cast { reads } => reads
                     .iter()
                     .any(|&at| one[at as usize] != other[at as usize]),
-                _ => false,
+                Position::Compared { .. } | Position::Skipped | Position::Fixed => false,
             })
     }
 

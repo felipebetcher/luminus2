@@ -214,7 +214,7 @@ impl Stated {
         let rename = |fact: FactRef| match fact {
             FactRef::Problem(index) if index >= before => FactRef::Derived(index - before),
             FactRef::Derived(index) => FactRef::Derived(index + made),
-            other => other,
+            other @ (FactRef::Problem(_) | FactRef::NonNegative(_)) => other,
         };
         let mut steps: Vec<Step> = self
             .named

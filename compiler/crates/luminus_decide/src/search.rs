@@ -134,7 +134,7 @@ pub fn decide(problem: &Problem, budget: &mut u64) -> Answer {
                 Answer::Stopped => Answer::Stopped,
             }
         }
-        answer => answer,
+        answer @ (Answer::Refuted(_) | Answer::Holds(_) | Answer::Stopped) => answer,
     }
 }
 
@@ -672,7 +672,13 @@ fn unsplit(
                         return at + 1;
                     }
                 }
-                _ => {}
+                Step::Add { .. }
+                | Step::Divide { .. }
+                | Step::Split { .. }
+                | Step::Use { .. }
+                | Step::Differ { .. }
+                | Step::Multiply { .. }
+                | Step::Product { .. } => {}
             }
             at += 1;
         }
@@ -688,7 +694,7 @@ fn unsplit(
     let renamed = |facts: &[Option<u32>], fact: FactRef| -> Option<FactRef> {
         Some(match fact {
             FactRef::Derived(index) => FactRef::Derived((*facts.get(index as usize)?)?),
-            other => other,
+            other @ (FactRef::Problem(_) | FactRef::NonNegative(_)) => other,
         })
     };
     let mut at = 0;
@@ -720,7 +726,7 @@ fn unsplit(
                 }
             }
             Step::Product { .. } => kept.push(step.clone()),
-            _ => {
+            Step::Add { .. } | Step::Divide { .. } | Step::Use { .. } | Step::Multiply { .. } => {
                 let rename = |fact: &FactRef| renamed(&facts, *fact);
                 let read = match step {
                     Step::Add { parts } => parts
@@ -744,7 +750,10 @@ fn unsplit(
                         (Some(left), Some(right)) => Some(Step::Multiply { left, right }),
                         _ => None,
                     },
-                    other => Some(other.clone()),
+                    other @ (Step::Split { .. }
+                    | Step::Differ { .. }
+                    | Step::End { .. }
+                    | Step::Product { .. }) => Some(other.clone()),
                 };
                 let made = derives(problem, step);
                 match read {
@@ -774,7 +783,11 @@ fn ends(steps: &[Step]) -> Vec<usize> {
                 let first = end.get(at + 1).copied().unwrap_or(steps.len());
                 end.get(first).copied().unwrap_or(steps.len())
             }
-            _ => end.get(at + 1).copied().unwrap_or(steps.len()),
+            Step::Add { .. }
+            | Step::Divide { .. }
+            | Step::Use { .. }
+            | Step::Multiply { .. }
+            | Step::Product { .. } => end.get(at + 1).copied().unwrap_or(steps.len()),
         };
     }
     end
@@ -912,7 +925,7 @@ fn cut_once(problem: &Problem, steps: &[Step], reach: &luminus_rules::Reach) -> 
                 at += 1;
                 continue;
             }
-            _ => {}
+            Step::Add { .. } | Step::Divide { .. } | Step::Use { .. } | Step::Multiply { .. } => {}
         }
         let made = derives(problem, step);
         if reach.steps[at] {
@@ -936,7 +949,10 @@ fn cut_once(problem: &Problem, steps: &[Step], reach: &luminus_rules::Reach) -> 
                     left: rename(left)?,
                     right: rename(right)?,
                 },
-                other => other.clone(),
+                other @ (Step::Split { .. }
+                | Step::Differ { .. }
+                | Step::End { .. }
+                | Step::Product { .. }) => other.clone(),
             });
             for _ in 0..made {
                 renamed.facts.push(Some(count));

@@ -5,6 +5,13 @@
 //! congruence closure of decided equality, over nodes the checker
 //! interns, with the explanation a proof is written from (`closure.rs`).
 
+// A `match` over an enum names every variant, so a variant added does not
+// compile until each reader says what it gives for it.
+#![warn(
+    clippy::wildcard_enum_match_arm,
+    clippy::match_wildcard_for_single_variants
+)]
+
 mod bounded;
 pub mod closure;
 mod products;
