@@ -119,6 +119,7 @@ impl<'s> Typing<'s> {
                     | Value::FunctionType(_)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -176,8 +177,10 @@ impl<'s> Typing<'s> {
                 None,
                 self.state_mut().values().raised(level, 1)?,
             )),
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(node) = forced.application(self.state().region()) else {
+                    return Ok(None);
+                };
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
                 match node.arguments() {
@@ -195,7 +198,7 @@ impl<'s> Typing<'s> {
                                 .ok_or(Wrong::malformed())?;
                             self.give(&mut telescope, argument)?;
                         }
-                        Some(self.call_result(Value::Rigid(rigid), &telescope)?)
+                        Some(self.call_result(forced, &telescope)?)
                     }
                 }
             }

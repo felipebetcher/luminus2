@@ -202,8 +202,21 @@ why nothing can.
   that names each, says why (`#[expect]` on the smallest item around
   it: the lint is read at the `match`, not at the arm). An arm that
   spells out variants names those a line of `DECIDERS` looks for, and
-  is listed there. What a review still refuses: `if let`, `let ... else`
-  and `matches!`, which the lints do not read; a `match` over an
+  is listed there. A value headed by a member is read through a
+  question written once that names every variant (`luminus_values`,
+  `Value::member_applied`, `constructor_applied`, `application`), so a
+  `let` or `matches!` on `Value::Rigid` is left only where a former's
+  handle is kept. A constructor applied is a value of its own
+  (`luminus_values`, `ConstructedNode`), which only the maker that reads
+  the declaration makes (`State::member_at`, `constructed`): the rules
+  have no maker of a rigid value, and who asks a declaration whether a
+  member is a constructor is listed (`DECIDERS`,
+  `Declaration::Constructor`), so a reader reads the node's number,
+  parameters and fields. What a review still refuses there: a rigid
+  value of a constructor's mention made by `bare` or `rigid_member`, and
+  a reader of every member applied alike (`Value::application`) that
+  reads what kind it found. What a review still refuses: `if let`,
+  `let ... else` and `matches!`, which the lints do not read; a `match` over an
   `Option` or a `Result` of an enum, or over a tuple; a variant whose
   fields an arm refutes, the rest of which a `Variant { .. }` takes; and
   the other crates of the checker, where the lints are not on. Otherwise a

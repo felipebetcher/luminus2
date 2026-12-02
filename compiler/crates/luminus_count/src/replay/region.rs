@@ -384,19 +384,13 @@ impl<'s> Counting<'s> {
     /// fields; none where it is no constructor applied.
     fn applied_constructor(&mut self, value: Value) -> Rule<Option<Applied>> {
         let head = self.weak_head(value)?;
-        let Some((rigid, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, head))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, head))?
         else {
             return Ok(None);
         };
-        let Some(former) = self.evaluating(|machine, work| machine.former_of(work, rigid.global()))
-        else {
-            return Ok(None);
-        };
-        let parameters = self.state().parameters(self.work(), former)?;
-        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let (number, given) = (node.number(), node.fields());
         let mut fields = Vec::new();
-        for position in parameters..given.count() {
+        for position in 0..given.count() {
             fields.push(
                 self.state()
                     .region()

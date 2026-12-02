@@ -284,6 +284,7 @@ impl<'s> Converting<'s> {
                 Ok(None)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -597,10 +598,13 @@ impl<'s> Converting<'s> {
                 };
             }
             let target = check.weak_head(target)?;
-            match (pattern, target) {
-                (Value::Rigid(one), Value::Rigid(other)) => {
-                    let (one, other) = (check.state().region()[one], check.state().region()[other]);
-                    if check.state().same_global(one.global(), other.global()) {
+            match pattern {
+                Value::Rigid(_) | Value::Constructed(_) => {
+                    let region = check.state().region();
+                    if let (Some(one), Some(other)) =
+                        (pattern.application(region), target.application(region))
+                        && check.state().same_global(one.global(), other.global())
+                    {
                         let none = Arguments::NONE;
                         let (one, other) = (
                             one.arguments().unwrap_or(none),
@@ -609,12 +613,23 @@ impl<'s> Converting<'s> {
                         return check.arguments_matched(one, other, binders, found);
                     }
                 }
-                (Value::Neutral(one), Value::Neutral(other)) => {
-                    if let Some(answer) = check.spine_matched(one, other, binders, found)? {
+                Value::Neutral(one) => {
+                    if let Value::Neutral(other) = target
+                        && let Some(answer) = check.spine_matched(one, other, binders, found)?
+                    {
                         return Ok(answer);
                     }
                 }
-                _ => {}
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {}
             }
             Ok(check.converts_as_it_stands(pattern, target)?)
         })
@@ -924,7 +939,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .collect(),
             )),
             Judgment::Plain => {
-                let type_ = check.state_mut().values().rigid(node);
+                let type_ = check.evaluating(|machine, work| machine.member_at(work, node));
                 let alone = check.alone(type_)?;
                 let count = check
                     .state()
@@ -969,7 +984,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Judged {
-        (self.judgment == Judgment::OneValue).then(|| check.state_mut().values().rigid(node))
+        (self.judgment == Judgment::OneValue)
+            .then(|| check.evaluating(|machine, work| machine.member_at(work, node)))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -999,6 +1015,7 @@ impl<'s> Judging<'_, '_> {
                 other @ (Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -1203,7 +1220,7 @@ impl<'s> Judging<'_, '_> {
                     }
                     Some(_) => return Err(Wrong::malformed().into()),
                     None => {
-                        let whole = check.state_mut().values().rigid(node);
+                        let whole = check.evaluating(|machine, work| machine.member_at(work, node));
                         self.bounds.push(Bound::Part(whole));
                     }
                 }

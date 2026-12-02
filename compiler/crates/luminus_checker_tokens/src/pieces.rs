@@ -813,6 +813,7 @@ fn record_of_cell(
         | Value::Function(_)
         | Value::Rigid(_)
         | Value::Tuple(_)
+        | Value::Constructed(_)
         | Value::Local(_)
         | Value::Unknown(_)
         | Value::Neutral(_)

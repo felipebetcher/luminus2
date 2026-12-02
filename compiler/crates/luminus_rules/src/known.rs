@@ -61,6 +61,7 @@ impl<'s> Check<'s> {
                 Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -105,6 +106,7 @@ impl<'s> Check<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -202,10 +204,12 @@ impl<'s> Check<'s> {
                 at_former
             }
         };
-        let Value::Rigid(head) = self.weak_head(at_former)? else {
+        let Some(node) = self
+            .weak_head(at_former)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
-        let node = self.state().region()[head];
         let head = node.global();
         let same_block = match (self.state().block_of(head), self.state().block_of(former)) {
             (Some(one), Some(other)) => Arc::ptr_eq(one, other),
@@ -235,10 +239,9 @@ impl<'s> Check<'s> {
     /// The family of a type `Fractional(family)`, where its head is stated
     /// `Known::Fractional`. O(1) past its weak head.
     fn fractional_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Fractional) {
             return Ok(None);
         }
@@ -377,6 +380,7 @@ impl<'s> Check<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -403,19 +407,17 @@ impl<'s> Check<'s> {
         if parameters.len() != arity as usize {
             return Ok(false);
         }
-        let Value::Rigid(trait_) = self.weak_head(type_)? else {
+        let Some(trait_) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let trait_ = self.state().region()[trait_];
         let given = trait_.arguments().unwrap_or(crate::value::Arguments::NONE);
         if !self.state().same_global(trait_.global(), view) || given.count() != 2 {
             return Ok(false);
         }
         let of = self.argument_at(given, 0)?;
-        let Value::Rigid(head) = self.weak_head(of)? else {
+        let Some(node) = self.weak_head(of)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let node = self.state().region()[head];
         if !self.state().same_global(node.global(), former) {
             return Ok(false);
         }
@@ -664,6 +666,7 @@ impl<'s> Check<'s> {
                     Value::Sort(..)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -777,14 +780,10 @@ impl<'s> Check<'s> {
                     else {
                         return Ok(false);
                     };
-                    let unsigned = self
-                        .state_mut()
-                        .values()
-                        .rigid(RigidNode::new(unsigned, None));
-                    let Value::Rigid(unsigned) = unsigned else {
-                        return Err(Wrong::malformed().into());
-                    };
-                    [Value::Rigid(unsigned), variables[0]]
+                    let unsigned = self.evaluating(|machine, work| {
+                        machine.member_at(work, RigidNode::new(unsigned, None))
+                    });
+                    [unsigned, variables[0]]
                 }
             };
             let last = types[types.len() - 1];
@@ -837,6 +836,7 @@ impl<'s> Check<'s> {
         };
         let of = self.state_mut().bare(natural)?;
         let type_ = Value::Rigid(of);
+        let of = self.state().region()[of];
         let function = self.state_mut().defined(global)?;
         let zero = self.evaluating(|machine, work| {
             machine.constructed(work, of, NaturalForm::Zero.number(), Arguments::NONE)
@@ -982,6 +982,7 @@ impl<'s> Check<'s> {
                     return Ok(false);
                 }
                 let integer = self.state_mut().bare(integer)?;
+                let integer = self.state().region()[integer];
                 let signed = |check: &mut Self, constructor, value| {
                     let arguments = check.state_mut().run_of(&[value]);
                     check.evaluating(|machine, work| {
@@ -1275,8 +1276,10 @@ impl<'s> Check<'s> {
         {
             return Ok(false);
         }
-        let (Value::Rigid(natural), Value::Rigid(list)) =
-            (self.weak_head(types[1])?, self.weak_head(result)?)
+        let (natural, list) = (self.weak_head(types[1])?, self.weak_head(result)?);
+        let region = self.state().region();
+        let (Some(natural), Some(list)) =
+            (natural.member_applied(region), list.member_applied(region))
         else {
             return Ok(false);
         };
@@ -1380,6 +1383,7 @@ impl<'s> Check<'s> {
                 self.state().same_global(node.global(), list)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1467,10 +1471,13 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let Value::Rigid(rigid) = self.weak_head(types[1])? else {
+        let Some(rigid) = self
+            .weak_head(types[1])?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
-        let kind = self.state().region()[rigid].global();
+        let kind = rigid.global();
         let Some((_, 0)) = self.former_type(kind)? else {
             return Ok(false);
         };
@@ -1710,6 +1717,7 @@ impl<'s> Check<'s> {
                 self.state().same_global(node.global(), former)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1808,7 +1816,10 @@ impl<'s> Check<'s> {
         let [constructor] = self.constructor_types(global)?[..] else {
             return Ok(false);
         };
-        Ok(matches!(self.weak_head(constructor)?, Value::Rigid(_)))
+        Ok(self
+            .weak_head(constructor)?
+            .member_applied(self.state().region())
+            .is_some())
     }
 
     fn is_empty(&mut self, global: Global) -> Rule<bool> {
@@ -1910,10 +1921,9 @@ impl<'s> Check<'s> {
 
     /// Whether a type is `former` at exactly these arguments.
     fn is_at(&mut self, type_: Value, former: Global, arguments: &[Value]) -> Result<bool, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
         if !self.state().same_global(rigid.global(), former)
             || given.count() as usize != arguments.len()
@@ -2186,6 +2196,7 @@ impl<'s> Check<'s> {
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2221,6 +2232,7 @@ impl<'s> Check<'s> {
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2279,6 +2291,7 @@ impl<'s> Check<'s> {
                     self.has_fields(former, &[0, 0])?
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -2445,10 +2458,12 @@ impl<'s> Check<'s> {
         if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
             return Ok(false);
         }
-        let Value::Rigid(rigid) = self.weak_head(result)? else {
+        let Some(layout) = self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
-        let layout = self.state().region()[rigid];
         if layout.arguments().is_some() {
             return Ok(false);
         }
@@ -2493,10 +2508,9 @@ impl<'s> Check<'s> {
     /// a number by a flag of two constructors of no field, a byte, an
     /// address and code.
     fn is_scalar_kind(&mut self, type_: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let node = self.state().region()[rigid];
         if node.arguments().is_some() {
             return Ok(false);
         }
@@ -2521,6 +2535,7 @@ impl<'s> Check<'s> {
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2697,10 +2712,12 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let pointer = |check: &mut Self, type_| -> Rule<bool> {
-            let Value::Rigid(rigid) = check.weak_head(type_)? else {
+            let Some(node) = check
+                .weak_head(type_)?
+                .member_applied(check.state().region())
+            else {
                 return Ok(false);
             };
-            let node = check.state().region()[rigid];
             let Some(arguments) = node.arguments().filter(|arguments| arguments.count() == 1)
             else {
                 return Ok(false);
@@ -2740,10 +2757,12 @@ impl<'s> Check<'s> {
         } else {
             (result, types[1])
         };
-        let Value::Rigid(rigid) = self.weak_head(aligned_one)? else {
+        let Some(node) = self
+            .weak_head(aligned_one)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
-        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments().filter(|arguments| arguments.count() == 1) else {
             return Ok(false);
         };
@@ -2781,10 +2800,10 @@ impl<'s> Check<'s> {
             self.bind(&mut telescope)?;
         }
         let made = self.parameter(&telescope)?;
-        let Value::Rigid(rigid) = self.weak_head(made)? else {
+        let Some(rigid) = self.weak_head(made)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let former = self.state().region()[rigid].global();
+        let former = rigid.global();
         let Some((_, 1)) = self.former_type(former)? else {
             return Ok(false);
         };

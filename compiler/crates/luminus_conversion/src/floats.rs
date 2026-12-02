@@ -111,10 +111,8 @@ impl<'s> Converting<'s> {
             negative: false,
             magnitude,
         });
-        let function = self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(mention, None));
+        let function =
+            self.evaluating(|machine, work| machine.member_at(work, RigidNode::new(mention, None)));
         let arguments = self.state_mut().run_of(&[precision, word]);
         let call = self.evaluating(|machine, work| {
             machine.eliminate_value(work, function, Elimination::Apply(arguments))

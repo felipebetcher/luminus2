@@ -1,0 +1,34 @@
+//~ RULE theory.md#conversion-and-equality/lemmas
+// Two proofs of one proposition convert where each is a constructor: two
+// constructors of no field are one value, so an equality of two of them
+// holds by `.Reflexivity`, a `match` on it has its branch, and nothing
+// tells them apart.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Either = proposition type { First, Second };
+Shown = proposition type (T: Type) { Left, Right };
+
+external Any: function (T: Type, value: T) -> ghost Type;
+
+alone = function (any: Any(Either, Either.First)) -> Any(Either, Either.Second) { any };
+
+same = function () -> Equal(Either.First, Either.Second) { .Reflexivity };
+same_at_a_parameter = function () -> Equal(Shown(Natural).Left, Shown(Natural).Right) { .Reflexivity };
+
+taken = function (same: Equal(Either.First, Either.Second)) -> Natural {
+    match same { .Reflexivity { .Zero } }
+};
+not_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {
+    match same { } //~ ERROR LUS2014
+};
+
+// The hole of a contradiction is refused. The search proposes a `match`
+// with no branch, and the rule of `match` refuses it with its own code
+// (`scratchpad/specification/failing.md`, `equality/decided_errors.lus`).
+told_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {
+    _ //~ ERROR LUS2014
+};

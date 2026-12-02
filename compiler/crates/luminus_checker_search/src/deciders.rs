@@ -1791,6 +1791,7 @@ fn one_constructor_built<'s>(
         | Value::Rigid(_)
         | Value::TupleType(_)
         | Value::Tuple(_)
+        | Value::Constructed(_)
         | Value::Local(_)
         | Value::Unknown(_)
         | Value::Neutral(_)

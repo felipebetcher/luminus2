@@ -590,7 +590,6 @@ struct CastsRest<A> {
 
 struct EtaRest<A> {
     fields: Arguments,
-    skipped: u32,
     /// The fields compared before the last, which is a pair of the turn.
     cursor: Cursor,
     waiting: Value,
@@ -750,6 +749,7 @@ impl<'s> Converting<'s> {
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1659,6 +1659,7 @@ impl<'s> Converting<'s> {
         let equality = |check: &Self, value| match value {
             Value::Rigid(rigid) => check.equality_of(check.state().region()[rigid]),
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2238,7 +2239,7 @@ impl<'s> Converting<'s> {
                 keeps: true,
             });
         }
-        let (fields, skipped) = match other {
+        let fields = match other {
             Value::Function(function) => {
                 return self.compare_with_function(waiting, function, mode);
             }
@@ -2250,7 +2251,7 @@ impl<'s> Converting<'s> {
                 if record.constructor.is_some() || record.fields() != fields.count() {
                     return Ok(Step::Answer(self.different()));
                 }
-                (fields, 0)
+                fields
             }
             Value::Rigid(rigid) => {
                 let rigid = self.state().region()[rigid];
@@ -2275,18 +2276,22 @@ impl<'s> Converting<'s> {
                         _ => Step::Answer(self.different()),
                     });
                 }
+                // A member applied that is no constructor is no record.
+                return Ok(Step::Answer(self.different()));
+            }
+            Value::Constructed(constructed) => {
+                let node = self.state().region()[constructed];
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let same = record.constructor.is_some_and(|constructor| {
                     self.state()
-                        .same_global(constructor.global(), rigid.global())
+                        .same_global(constructor.global(), node.global())
                 });
-                let fields = rigid.arguments().unwrap_or(Arguments::NONE);
-                if !same || fields.count() != record.parameters + record.fields() {
+                if !same || node.fields().count() != record.fields() {
                     return Ok(Step::Answer(self.different()));
                 }
-                (fields, record.parameters)
+                node.fields()
             }
             Value::Sort(..)
             | Value::FunctionType(_)
@@ -2300,13 +2305,12 @@ impl<'s> Converting<'s> {
         };
         // Each field against that field of the value that waits; the last
         // pair is the next pair of the turn.
-        let count = fields.count() - skipped;
+        let count = fields.count();
         let Some(before_last) = count.checked_sub(1) else {
             return Ok(Step::Answer(Conversion::Equal));
         };
         let rest = EtaRest {
             fields,
-            skipped,
             cursor: Cursor::new(before_last),
             waiting,
             mode,
@@ -2324,7 +2328,7 @@ impl<'s> Converting<'s> {
             let written = check
                 .state()
                 .region()
-                .argument(rest.fields, rest.skipped + field)
+                .argument(rest.fields, field)
                 .ok_or(Wrong::malformed())?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
@@ -2651,11 +2655,10 @@ impl<'s> Converting<'s> {
             let different = self.different();
             return self.matches_end(different);
         };
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             let different = self.different();
             return self.matches_end(different);
         };
-        let former = self.state().region()[former];
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
@@ -2925,8 +2928,21 @@ impl<'s> Converting<'s> {
         {
             return Ok(step);
         }
-        let answer = match (left, right) {
-            (Value::Sort(left, left_level), Value::Sort(right, right_level)) => {
+        // A row type against a function type, or another row type: binder
+        // by binder, then the two results.
+        if matches!(left, Value::Over(_)) || matches!(right, Value::Over(_)) {
+            return Ok(match (self.binders_of(left)?, self.binders_of(right)?) {
+                (Some(one), Some(other)) => self.telescopes_begin(rests, one, other, true, mode)?,
+                _ => Step::Answer(self.different()),
+            });
+        }
+        // Two values of two kinds differ: each kind of the left reads the
+        // right as its own kind or answers that.
+        let answer = match left {
+            Value::Sort(left, left_level) => {
+                let Value::Sort(right, right_level) = right else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 let levels = if fit {
                     self.levels_at_most(left_level, 0, right_level)?
                 } else {
@@ -2934,27 +2950,38 @@ impl<'s> Converting<'s> {
                 };
                 self.equal_if(left == right && levels)
             }
-            (Value::FunctionType(left), Value::FunctionType(right)) => {
+            Value::FunctionType(left) => {
+                let Value::FunctionType(right) = right else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 return self.binders_begin(rests, left, right, mode, fit);
             }
-            // A row type against a function type, or another row type:
-            // binder by binder, then the two results.
-            (Value::Over(_), _) | (_, Value::Over(_)) => {
-                match (self.binders_of(left)?, self.binders_of(right)?) {
-                    (Some(one), Some(other)) => {
-                        return self.telescopes_begin(rests, one, other, true, mode);
-                    }
-                    _ => self.different(),
-                }
-            }
-            (Value::TupleType(left), Value::TupleType(right)) => {
+            Value::TupleType(left) => {
+                let Value::TupleType(right) = right else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 return self.binders_begin(rests, left, right, mode, false);
             }
-            (Value::Function(left), Value::Function(right)) => {
+            Value::Function(left) => {
+                let Value::Function(right) = right else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 return self.compare_functions(left, right, mode);
             }
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let region = self.state().region();
+                let (Some(left), Some(right)) =
+                    (left.application(region), right.application(region))
+                else {
+                    return Ok(Step::Answer(self.different()));
+                };
+                // Two proofs are one, with or without the shortcut that
+                // asks it before either is opened (`single`).
+                if self.state().gives_proof(self.work(), left.global())
+                    && self.state().gives_proof(self.work(), right.global())
+                {
+                    return Ok(Step::Answer(Conversion::Equal));
+                }
                 if !self.state().same_global(left.global(), right.global()) {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
@@ -2998,14 +3025,23 @@ impl<'s> Converting<'s> {
                     then,
                 );
             }
-            (Value::Tuple(left), Value::Tuple(right)) => {
+            Value::Tuple(left) => {
+                let Value::Tuple(right) = right else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 let (left, right) = (
                     self.state().region()[left].fields(),
                     self.state().region()[right].fields(),
                 );
                 return self.compare_calls(rests, left, right, mode, None);
             }
-            _ => self.different(),
+            // Read before: a value that waits, a number or a list.
+            Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => self.different(),
         };
         Ok(Step::Answer(answer))
     }
@@ -3032,6 +3068,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3106,13 +3143,17 @@ impl<'s> Converting<'s> {
                     self.evaluating(|machine, work| machine.constructor_form(work, left))?,
                     self.evaluating(|machine, work| machine.constructor_form(work, right))?,
                 )),
-                (Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_)) => {
+                (Some(LiteralNode::List { .. }), None)
+                    if right.constructor_applied(self.state().region()).is_some() =>
+                {
                     Some(pair(
                         self.evaluating(|machine, work| machine.constructor_form(work, left))?,
                         right,
                     ))
                 }
-                (None, Some(LiteralNode::List { .. })) if matches!(left, Value::Rigid(_)) => {
+                (None, Some(LiteralNode::List { .. }))
+                    if left.constructor_applied(self.state().region()).is_some() =>
+                {
                     Some(pair(
                         left,
                         self.evaluating(|machine, work| machine.constructor_form(work, right))?,
@@ -3439,6 +3480,10 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 return Ok(self.state().gives_proof(self.work(), global));
             }
+            Value::Constructed(constructed) => {
+                let global = self.state().region()[constructed].global();
+                return Ok(self.state().gives_proof(self.work(), global));
+            }
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -3556,6 +3601,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3604,7 +3650,7 @@ impl<'s> Converting<'s> {
     /// What a member with no body gives at its arguments, read by a
     /// rule of computation on the member. O(1) where it has none.
     fn declared_call_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = value else {
+        let Some(member) = value.member_applied(self.state().region()) else {
             return Ok(None);
         };
         if let crate::computation::Reading::Read(read) = self.rule_step(value)? {
@@ -3612,7 +3658,7 @@ impl<'s> Converting<'s> {
         }
         // A call used whole whose result names its value, or is one side
         // of a decision (`equation.rs`).
-        self.nested(|check| check.declared_value(rigid))
+        self.nested(|check| check.declared_value(value, member))
     }
 
     /// The unknown not solved yet that an argument of the held call at the
@@ -3821,6 +3867,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3872,6 +3919,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -3889,6 +3937,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -3914,6 +3963,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3956,6 +4006,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -4070,10 +4121,9 @@ impl<'s> Converting<'s> {
         let Some(type_) = self.type_of_waiting(waiting)? else {
             return Ok(None);
         };
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(Some(type_));
         };
-        let node = self.state().region()[rigid];
         let (
             Some(Known::Former {
                 cells: Some([list, content]),
@@ -4218,6 +4268,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)

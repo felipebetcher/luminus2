@@ -89,17 +89,19 @@ impl<'s> Converting<'s> {
             Ok::<_, Wrong>(check.state_mut().run_of(&parts))
         };
         Ok(match value {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(node) = value.application(self.state().region()) else {
+                    return Ok(value);
+                };
                 match node.arguments() {
                     Some(given) => {
                         let arguments = parts(self, given)?;
-                        self.state_mut()
-                            .values()
-                            .rigid(crate::value::RigidNode::new(
-                                node.mention(),
-                                Some(arguments),
-                            ))
+                        self.evaluating(|machine, work| {
+                            machine.member_at(
+                                work,
+                                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+                            )
+                        })
                     }
                     None => value,
                 }
@@ -141,6 +143,7 @@ impl<'s> Converting<'s> {
             }
             Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)

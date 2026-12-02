@@ -52,10 +52,9 @@ impl<'s> Typing<'s> {
         number: ConstructorNumber,
         environment: Environment,
     ) -> Result<Option<Probe>, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state().region()[rigid];
         let Some(constructor) =
             self.state()
                 .constructor_mention(self.work(), former.mention(), number)

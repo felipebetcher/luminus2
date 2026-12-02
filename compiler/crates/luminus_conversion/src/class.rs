@@ -455,6 +455,7 @@ impl<'s> Converting<'s> {
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -479,6 +480,7 @@ impl<'s> Converting<'s> {
             other @ (Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -511,6 +513,7 @@ impl<'s> Converting<'s> {
             other @ (Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -573,14 +576,12 @@ impl<'s> Converting<'s> {
     /// by its fields there, which may hold a token.
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
-        if let Value::Rigid(rigid) = weak {
-            let node = self.state().region()[rigid];
-            if self.stated_class(node)? == Some(Class::Ghost)
-                && let Some(Declaration::Former { .. }) =
-                    self.state().declaration(self.work(), node.global())
-            {
-                return self.nested(|check| check.class_by_fields(node));
-            }
+        if let Some(node) = weak.member_applied(self.state().region())
+            && self.stated_class(node)? == Some(Class::Ghost)
+            && let Some(Declaration::Former { .. }) =
+                self.state().declaration(self.work(), node.global())
+        {
+            return self.nested(|check| check.class_by_fields(node));
         }
         self.class_of(weak)
     }
@@ -666,15 +667,15 @@ impl<'s> Converting<'s> {
     /// What `class_of` refuses.
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let mut type_ = self.weak_head(type_)?;
-        if let Value::Rigid(rigid) = type_ {
-            let former = self.state().region()[rigid];
+        if let Some(former) = type_.member_applied(self.state().region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
-                type_ = self.state_mut().values().rigid(former.at(arguments));
+                type_ =
+                    self.evaluating(|machine, work| machine.member_at(work, former.at(arguments)));
             }
         }
         match self.class_of(type_) {
@@ -790,6 +791,7 @@ impl<'s> Converting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Unknown(_)

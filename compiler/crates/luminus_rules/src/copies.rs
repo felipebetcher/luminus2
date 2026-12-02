@@ -201,7 +201,8 @@ impl<'s> Check<'s> {
             });
         }
         let layout = self.layout_member()?;
-        let layout = layout.map(|node| self.state_mut().values().rigid(node));
+        let layout =
+            layout.map(|node| self.evaluating(|machine, work| machine.member_at(work, node)));
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
@@ -234,6 +235,7 @@ impl<'s> Check<'s> {
                     Some(RigidNode::new(self.state().region()[rigid].mention(), None))
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -639,6 +641,9 @@ impl<'s> Check<'s> {
             .definition_named(head)?
             .or(match self.weak_head(head)? {
                 Value::Rigid(rigid) => Some(self.state().region()[rigid].mention()),
+                Value::Constructed(constructed) => {
+                    Some(self.state().region()[constructed].mention())
+                }
                 Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
@@ -656,6 +661,7 @@ impl<'s> Check<'s> {
             other @ (Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -777,7 +783,7 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.state_mut().values().rigid(call);
+        let layout = self.evaluating(|machine, work| machine.member_at(work, call));
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
@@ -807,9 +813,8 @@ impl<'s> Check<'s> {
         }
         let mut types = Vec::with_capacity(names);
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
-            && let Value::Rigid(rigid) = self.weak_head(type_)?
+            && let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
         {
-            let former = self.state().region()[rigid];
             let mentions = self
                 .state()
                 .constructor_mentions(self.work(), former.mention());
@@ -925,7 +930,7 @@ impl<'s> Check<'s> {
                     let fields = names - hypotheses;
                     match self.evaluating(|machine, work| machine.taken(work, taken))? {
                         Some((number, arguments)) if Some(number) == constructor => {
-                            let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+                            let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                             for field in 0..fields {
                                 let value = self
                                     .state()
@@ -965,7 +970,7 @@ impl<'s> Check<'s> {
                             let (environment, body) = self.evaluating(|machine, work| {
                                 let form = machine.branch_form(work, instance, arm);
                                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                                let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+                                let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                                 let body = form.body;
                                 Ok::<_, Wrong>((
                                     machine.under_names(work, instance, inside, of_fields, form)?,

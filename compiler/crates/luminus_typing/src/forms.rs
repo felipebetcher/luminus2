@@ -1032,6 +1032,7 @@ impl<'s> Typing<'s> {
             other @ (Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1599,6 +1600,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1648,13 +1650,12 @@ impl<'s> Typing<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self
-                    .state_mut()
-                    .values()
-                    .rigid(crate::value::RigidNode::new(
-                        constructor.mention(),
-                        Some(given),
-                    )),
+                Some(constructor) => self.evaluating(|machine, work| {
+                    machine.member_at(
+                        work,
+                        crate::value::RigidNode::new(constructor.mention(), Some(given)),
+                    )
+                }),
                 None => self.state_mut().values().tuple(given),
             };
             let before = self.state().region().refined();
@@ -2317,6 +2318,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)

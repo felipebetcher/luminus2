@@ -11,7 +11,7 @@
 //! Space: the closed parts.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Known};
+use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
@@ -44,6 +44,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -158,25 +159,18 @@ impl<'s> Converting<'s> {
         &mut self,
         value: Value,
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
-        let Value::Rigid(rigid) = value else {
-            return None;
-        };
-        let node = self.state().region()[rigid];
-        let Declaration::Constructor { number, .. } =
-            self.state().declaration(self.work(), node.global())?
-        else {
-            return None;
-        };
+        let node = value.constructor_applied(self.state().region())?;
         let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }
-        let arguments = node
-            .arguments()
-            .filter(|arguments| arguments.count() == 1)?;
+        let fields = node.fields();
+        if fields.count() != 1 {
+            return None;
+        }
         Some((
-            crate::enumerations::IntegerForm::of_number(number)?,
-            self.state().region().argument(arguments, 0)?,
+            crate::enumerations::IntegerForm::of_number(node.number())?,
+            self.state().region().argument(fields, 0)?,
         ))
     }
 }

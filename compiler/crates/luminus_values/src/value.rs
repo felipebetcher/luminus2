@@ -123,6 +123,9 @@ pub enum Value {
     Rigid(Rigid),
     TupleType(Closure),
     Tuple(Tuple),
+    /// A constructor at its arguments: the parameters of its type, then
+    /// its fields (`ConstructedNode`).
+    Constructed(Constructed),
     Local(Local),
     Unknown(Flexible),
     Neutral(Neutral),
@@ -140,17 +143,91 @@ impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
     pub fn has_node(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::FunctionType(_)
-                | Self::Function(_)
-                | Self::Rigid(_)
-                | Self::TupleType(_)
-                | Self::Tuple(_)
-                | Self::Neutral(_)
-                | Self::Over(_)
-                | Self::Literal(_)
-        )
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::Constructed(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Neutral(_)
+            | Self::Over(_)
+            | Self::Literal(_) => true,
+            Self::Sort(..) | Self::Local(_) | Self::Unknown(_) | Self::Suspended(_) => false,
+        }
+    }
+
+    /// The member a value applies, with its arguments, where the value is
+    /// a member at its arguments or alone that is no constructor applied:
+    /// a former, a member declared with no body, or a constructor that
+    /// takes binders alone. None for any other value. The head of a type
+    /// and a call of a member with no body are read here; a reader of a
+    /// constructor asks `State::constructor_applied`, `constructor_of` or
+    /// `taken`. O(1).
+    #[must_use]
+    pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
+        match self {
+            Self::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Self::Constructed(_)
+            | Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The constructor a value is written with as it stands: none for a
+    /// number or a list, which a reader that takes them for their
+    /// constructor asks of `State::constructor_of`, and none for any value
+    /// of no constructor. O(1).
+    #[must_use]
+    pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
+        match self {
+            Self::Constructed(constructed) => Some(region.constructeds[constructed.0]),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The member a value applies, with its arguments, of every kind of
+    /// member: a former, a member declared with no body, or a
+    /// constructor. None for any other value. For a reader that reads
+    /// every member applied alike, as one that writes the value again or
+    /// walks its parts; a reader of one kind asks its own question. O(1).
+    #[must_use]
+    pub fn application(self, region: &Region) -> Option<RigidNode> {
+        match self {
+            Self::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Self::Constructed(constructed) => Some(region.constructeds[constructed.0].as_member()),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
     }
 }
 
@@ -176,6 +253,11 @@ handle!(
     /// A value of a tuple type.
     Tuple,
     TupleNode
+);
+handle!(
+    /// A constructor at its arguments.
+    Constructed,
+    ConstructedNode
 );
 handle!(
     /// A variable of the check.
@@ -654,6 +736,80 @@ impl RigidNode {
     #[inline]
     pub fn global(&self) -> Global {
         self.mention.global()
+    }
+}
+
+/// A constructor at its arguments: one run, the parameters of its type
+/// and then its fields, and where the fields begin, which the maker
+/// reads off the type and no reader adds. A constructor of no binder is
+/// one at an empty run; one that takes binders is a function until it is
+/// given them all, a member alone (`RigidNode`).
+#[derive(Clone, Copy, Debug)]
+pub struct ConstructedNode {
+    pub(crate) mention: Mention,
+    pub(crate) number: ConstructorNumber,
+    pub(crate) arguments: Arguments,
+    pub(crate) parameters: u32,
+}
+
+impl ConstructedNode {
+    #[inline]
+    #[must_use]
+    pub fn mention(&self) -> Mention {
+        self.mention
+    }
+
+    /// The constructor.
+    #[inline]
+    #[must_use]
+    pub fn global(&self) -> Global {
+        self.mention.global()
+    }
+
+    /// The number of the constructor in its type.
+    #[inline]
+    #[must_use]
+    pub fn number(&self) -> ConstructorNumber {
+        self.number
+    }
+
+    /// The parameters of its type.
+    #[inline]
+    #[must_use]
+    pub fn parameters(&self) -> Arguments {
+        Arguments {
+            start: self.arguments.start,
+            count: self.parameters,
+        }
+    }
+
+    /// Its fields, which a tuple's fields are to a tuple.
+    #[inline]
+    #[must_use]
+    pub fn fields(&self) -> Arguments {
+        Arguments {
+            start: self.arguments.start + self.parameters,
+            count: self.arguments.count - self.parameters,
+        }
+    }
+
+    /// The parameters and then the fields, as a term writes the call: for
+    /// a reader of every member applied, which reads no field by place.
+    #[inline]
+    #[must_use]
+    pub fn arguments(&self) -> Arguments {
+        self.arguments
+    }
+
+    /// The constructor as a member at its arguments, none where it has
+    /// no binder: for a reader of every member applied alike.
+    #[inline]
+    #[must_use]
+    pub fn as_member(&self) -> RigidNode {
+        RigidNode {
+            mention: self.mention,
+            arguments: (self.arguments.count > 0).then_some(self.arguments),
+        }
     }
 }
 
@@ -1339,6 +1495,7 @@ pub struct Region {
     pub(crate) closures: Table<ClosureNode>,
     pub(crate) rigids: Table<RigidNode>,
     pub(crate) tuples: Table<TupleNode>,
+    pub(crate) constructeds: Table<ConstructedNode>,
     pub(crate) literals: Table<LiteralNode>,
     /// The words of the magnitudes too long for their node.
     pub(crate) words: Vec<u32>,
@@ -1477,6 +1634,7 @@ read_by_handle!(
     Closure => ClosureNode in closures,
     Rigid => RigidNode in rigids,
     Tuple => TupleNode in tuples,
+    Constructed => ConstructedNode in constructeds,
     Local => LocalNode in locals,
     Neutral => NeutralNode in neutrals,
     Suspended => SuspensionNode in suspensions,
@@ -1517,7 +1675,7 @@ pub struct MetMark(usize);
 /// into the one `rollback` or `commit` that ends it.
 #[must_use]
 pub struct RegionMark {
-    lengths: [usize; 20],
+    lengths: [usize; 21],
     answers: [AnswersMark; 2],
     refined_reads: usize,
     trail: usize,
@@ -1553,11 +1711,6 @@ impl Values<'_> {
     #[inline]
     pub fn local(&mut self, type_: Value) -> Value {
         self.0.local(type_)
-    }
-
-    #[inline]
-    pub fn rigid(&mut self, rigid: RigidNode) -> Value {
-        self.0.rigid(rigid)
     }
 
     /// A run of `count` values, each to be given once. The values are a
@@ -1813,6 +1966,7 @@ impl Region {
             closures: Table::new(),
             rigids: Table::new(),
             tuples: Table::new(),
+            constructeds: Table::new(),
             literals: Table::new(),
             words: Vec::new(),
             locals: Table::new(),
@@ -1855,7 +2009,7 @@ impl Region {
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
-        self.release(&[0; 20]);
+        self.release(&[0; 21]);
         self.through.clear();
         self.stuck.clear();
         self.maxes.clear();
@@ -1876,7 +2030,7 @@ impl Region {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 20] {
+    fn lengths(&self) -> [usize; 21] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1898,10 +2052,11 @@ impl Region {
             self.literals.len(),
             self.words.len(),
             self.suspended.len(),
+            self.constructeds.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 20]) {
+    fn release(&mut self, lengths: &[usize; 21]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1922,6 +2077,7 @@ impl Region {
         self.literals.truncate(lengths[17]);
         self.words.truncate(lengths[18]);
         self.suspended.truncate(lengths[19]);
+        self.constructeds.truncate(lengths[20]);
     }
 
     fn answers_marks(&self) -> [AnswersMark; 2] {
@@ -1950,6 +2106,7 @@ impl Region {
             closures: _,
             rigids: _,
             tuples: _,
+            constructeds: _,
             literals: _,
             words: _,
             locals: _,
@@ -2900,6 +3057,7 @@ impl Region {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -2918,6 +3076,13 @@ impl Region {
                 (None, _) => return None,
             }
         }
+    }
+
+    /// A constructor at its arguments, which `State::member_at` and
+    /// `State::constructed` alone make.
+    #[inline]
+    pub(crate) fn constructed(&mut self, node: ConstructedNode) -> Value {
+        Value::Constructed(Constructed(self.constructeds.push(node)))
     }
 
     #[inline]

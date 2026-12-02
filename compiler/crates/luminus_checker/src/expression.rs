@@ -2130,6 +2130,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
         | Value::Rigid(_)
         | Value::TupleType(_)
         | Value::Tuple(_)
+        | Value::Constructed(_)
         | Value::Unknown(_)
         | Value::Neutral(_)
         | Value::Suspended(_)

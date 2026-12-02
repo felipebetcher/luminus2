@@ -230,6 +230,7 @@ impl<'s> crate::check::Check<'s> {
             crate::value::Value::FunctionType(_)
             | crate::value::Value::Function(_)
             | crate::value::Value::Rigid(_)
+            | crate::value::Value::Constructed(_)
             | crate::value::Value::TupleType(_)
             | crate::value::Value::Tuple(_)
             | crate::value::Value::Local(_)

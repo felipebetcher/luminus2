@@ -333,6 +333,10 @@ impl<'s> Typing<'s> {
                         .is_none()
                         .then(|| self.mentioned(node.mention()))
                 }
+                Value::Constructed(constructed) => {
+                    let node = self.state().region()[constructed];
+                    (node.arguments().count() == 0).then(|| self.mentioned(node.mention()))
+                }
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
                     match (node.head(), node.of(), node.elimination()) {
@@ -373,6 +377,10 @@ impl<'s> Typing<'s> {
             Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
             Value::Rigid(rigid) => {
                 let node = self.state().region()[rigid];
+                Shape::Rigid(self.mentioned(node.mention()), node.arguments())
+            }
+            Value::Constructed(constructed) => {
+                let node = self.state().region()[constructed].as_member();
                 Shape::Rigid(self.mentioned(node.mention()), node.arguments())
             }
             Value::Local(local) => Shape::Local(local),
@@ -548,18 +556,34 @@ impl<'s> Typing<'s> {
         value: Value,
         arguments: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.force(value)? else {
-            return Ok(None);
+        // A value of each kind: a member applied of every kind is called
+        // again, so a kind added is read here too.
+        let node = match self.force(value)? {
+            Value::Rigid(rigid) => self.state().region()[rigid],
+            Value::Constructed(constructed) => self.state().region()[constructed].as_member(),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
-        let node = self.state().region()[rigid];
         match node.arguments() {
             Some(held) if held.count() as usize == arguments.len() => {}
             _ => return Ok(None),
         }
         let arguments = self.values(arguments);
-        Ok(Some(self.state_mut().values().rigid(
-            crate::value::RigidNode::new(node.mention(), Some(arguments)),
-        )))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.member_at(
+                work,
+                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+            )
+        })))
     }
 
     /// The mention the reading of a block stands under; none for the
@@ -602,6 +626,7 @@ impl<'s> Typing<'s> {
             Value::Over(over) => Ok(self.over_telescope(over)?),
             other @ (Value::Sort(..)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -747,13 +772,16 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
-        let (function, arguments) = match self.force(value)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+        let forced = self.force(value)?;
+        let (function, arguments) = match forced {
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(node) = forced.application(self.state().region()) else {
+                    return Ok(None);
+                };
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
-                let alone = self.state_mut().values().rigid(node.at(None));
+                let alone = self.evaluating(|machine, work| machine.member_at(work, node.at(None)));
                 (alone, arguments)
             }
             Value::Neutral(neutral) => {
@@ -1013,6 +1041,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -1381,10 +1410,7 @@ impl<'s> Typing<'s> {
                             .state()
                             .branch_form(self.work(), closure.instance(), branch)
                             .fields();
-                        let fields = (given.count() as usize)
-                            .checked_sub(branch_fields)
-                            .ok_or(Wrong::malformed())?;
-                        let values: Vec<_> = (fields as u32..given.count())
+                        let values: Vec<_> = (0..branch_fields as u32)
                             .map(|at| self.state().region().argument(given, at))
                             .collect::<Option<_>>()
                             .ok_or(Wrong::malformed())?;
@@ -1392,10 +1418,10 @@ impl<'s> Typing<'s> {
                             self.case_branch(&arms, arm, &values)?.0,
                         )));
                     };
-                    let parameters = (given.count() as usize)
-                        .checked_sub(names.len() - hypotheses.len())
-                        .ok_or(Wrong::malformed())?;
-                    for field in parameters as u32..given.count() {
+                    if given.count() as usize != names.len() - hypotheses.len() {
+                        return Err(Wrong::malformed());
+                    }
+                    for field in 0..given.count() {
                         let field = self.state().region().argument(given, field);
                         self.give_value(&mut reader.sequence, field.ok_or(Wrong::malformed())?)?;
                     }
@@ -1422,6 +1448,7 @@ impl<'s> Typing<'s> {
                                     }
                                 }
                                 Value::Sort(..)
+                                | Value::Constructed(_)
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
                                 | Value::TupleType(_)

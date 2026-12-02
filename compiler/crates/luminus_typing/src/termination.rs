@@ -1075,6 +1075,7 @@ impl<'s> Typing<'s> {
                     };
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -1097,10 +1098,10 @@ impl<'s> Typing<'s> {
         else {
             return Ok(Passed::Other);
         };
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(Passed::Other);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(Passed::Other);
@@ -1194,6 +1195,7 @@ impl<'s> Typing<'s> {
                     };
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)

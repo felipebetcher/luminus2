@@ -245,12 +245,13 @@ impl<'s> Check<'s> {
                 Some(telescope) => self.result(telescope)?,
                 None => declared,
             };
-            let Value::Rigid(result) = self.weak_head(result)? else {
+            let Some(result) = self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            else {
                 return Err(Wrong::ConstructorResult.into());
             };
-            let given = self.state().region()[result]
-                .arguments()
-                .unwrap_or(Arguments::NONE);
+            let given = result.arguments().unwrap_or(Arguments::NONE);
             for index in parameters..given.count() {
                 let index = self.state().region().argument(given, index);
                 if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {
@@ -344,6 +345,10 @@ impl<'s> Check<'s> {
             }
             Value::Rigid(rigid) => {
                 let node = check.state().region()[rigid];
+                check.strictly_applied(reading, type_, node)
+            }
+            Value::Constructed(constructed) => {
+                let node = check.state().region()[constructed].as_member();
                 check.strictly_applied(reading, type_, node)
             }
             // A tuple is read field by field: what a definition gives may
@@ -689,6 +694,7 @@ impl<'s> Check<'s> {
             Some(type_) => match self.weak_head(type_)? {
                 Value::Rigid(former) => Some(self.state().region()[former]),
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -908,6 +914,7 @@ impl<'s> Check<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Unknown(_)

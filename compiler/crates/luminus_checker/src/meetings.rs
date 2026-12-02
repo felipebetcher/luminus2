@@ -770,6 +770,7 @@ fn named_value(
         | Value::Rigid(_)
         | Value::TupleType(_)
         | Value::Tuple(_)
+        | Value::Constructed(_)
         | Value::Unknown(_)
         | Value::Neutral(_)
         | Value::Suspended(_)

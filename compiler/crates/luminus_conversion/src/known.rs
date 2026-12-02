@@ -48,6 +48,7 @@ impl<'s> Converting<'s> {
                 self.known_name(node.global())
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -124,6 +125,7 @@ impl<'s> Converting<'s> {
                 | Head::Join(..) => return Err(Wrong::malformed().into()),
             },
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -230,6 +232,7 @@ impl<'s> Converting<'s> {
         // A member alone: a definition waits as its head until opened.
         let found = match value {
             Value::Rigid(rigid) => self.state().region()[rigid].global(),
+            Value::Constructed(constructed) => self.state().region()[constructed].global(),
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
                 match (node.head(), node.elimination(), node.of()) {
@@ -368,12 +371,7 @@ impl<'s> Converting<'s> {
             .work_mut()
             .import_at(block, global.member(), Some(site));
         let root = self.state().root();
-        let Value::Rigid(rigid) =
-            self.evaluating(|machine, work| machine.mention(work, root, target, Some(site)))?
-        else {
-            return Err(Wrong::malformed());
-        };
-        Ok(self.state().region()[rigid].mention())
+        Ok(self.evaluating(|machine, work| machine.mention_of(work, root, target, Some(site)))?)
     }
 
     /// A known former alone, as a value: the mention of it by a rule,
@@ -386,10 +384,9 @@ impl<'s> Converting<'s> {
     /// The known name at the weak head of a value, with its arguments;
     /// none for a value that is no known name applied.
     pub fn known_applied(&mut self, value: Value) -> Result<Option<KnownApplied>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let rigid = self.state().region()[rigid];
         let Some(known) = self.known_name(rigid.global()) else {
             return Ok(None);
         };
@@ -417,7 +414,7 @@ impl<'s> Converting<'s> {
         // A value is read at its weak head: an argument of a type is
         // suspended until then.
         let value = self.weak_head(value)?;
-        let Some((constructor, number)) =
+        let Some(constructor) =
             self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
@@ -425,7 +422,9 @@ impl<'s> Converting<'s> {
         let former = self
             .evaluating(|machine, work| machine.former_of(work, constructor.global()))
             .ok_or(Wrong::malformed())?;
-        Ok(self.known_name(former).map(|known| (known, number)))
+        Ok(self
+            .known_name(former)
+            .map(|known| (known, constructor.number())))
     }
 
     /// Whether a value is the empty list of the known `List`. O(1)
@@ -438,10 +437,9 @@ impl<'s> Converting<'s> {
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
     pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let node = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), node.global()),
             Some(Declaration::Former { .. })

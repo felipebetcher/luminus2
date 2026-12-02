@@ -113,11 +113,10 @@ type Answer<T> = Result<T, Wrong>;
 /// A side of an equality at a record, read by its fields.
 #[derive(Clone, Copy, Debug)]
 enum Side {
-    /// Written with the constructor: its arguments, the first so many
-    /// being the parameters of the type.
-    Written(Arguments, u32),
-    /// Read by its fields, from that one on.
-    Fields(Value, u32),
+    /// Written with the constructor: its fields.
+    Written(Arguments),
+    /// Read by its fields.
+    Fields(Value),
 }
 
 /// The head of a type that is no proposition.
@@ -366,7 +365,7 @@ impl<'s> Converting<'s> {
             }
             Value::TupleType(fields) => {
                 let count = self.telescope_of(fields)?.count();
-                let sides = [equality.left, equality.right].map(|side| Side::Fields(side, 0));
+                let sides = [equality.left, equality.right].map(Side::Fields);
                 let telescopes = |check: &mut Self| check.telescope_of(fields);
                 let tuple = ByConstructors::of_a_tuple();
                 self.fields_row(tuple, equality.former, telescopes, 0, count, sides)
@@ -404,6 +403,7 @@ impl<'s> Converting<'s> {
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
                                 | Value::Rigid(_)
+                                | Value::Constructed(_)
                                 | Value::TupleType(_)
                                 | Value::Tuple(_)
                                 | Value::Local(_)
@@ -437,6 +437,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Function(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -510,14 +511,18 @@ impl<'s> Converting<'s> {
                     })
                     .collect()
             }
-            (Value::Rigid(rigid), Value::Rigid(_)) => {
-                let node = self.state().region()[rigid];
+            _ => {
+                let region = self.state().region();
+                let (Some(node), Some(_)) =
+                    (left.member_applied(region), right.member_applied(region))
+                else {
+                    return Ok(None);
+                };
                 match self.row_of_one_former(node)? {
                     Some(parts) => parts,
                     None => return Ok(None),
                 }
             }
-            _ => return Ok(None),
         };
         let types = self.state_mut().values().reserve(parts.len());
         for (position, part) in parts.iter().enumerate() {
@@ -731,10 +736,9 @@ impl<'s> Converting<'s> {
             }
             Part::Index { constructor } => self.side_binders(left, Some(constructor))?,
             Part::Related => {
-                let Value::Rigid(rigid) = self.weak_head(left)? else {
+                let Some(node) = self.weak_head(left)?.member_applied(self.state().region()) else {
                     return Err(Wrong::malformed());
                 };
-                let node = self.state().region()[rigid];
                 let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
                     return Err(Wrong::malformed());
                 };
@@ -786,10 +790,9 @@ impl<'s> Converting<'s> {
     /// The type a constructor with no binder gives, read at a side's
     /// former.
     fn constructor_declared(&mut self, type_: Value, number: ConstructorNumber) -> Answer<Value> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Err(Wrong::malformed());
         };
-        let node = self.state().region()[rigid];
         let constructor = self
             .state()
             .constructor_mention(self.work(), node.mention(), number)
@@ -805,15 +808,13 @@ impl<'s> Converting<'s> {
     /// the tuple of their equations, each cast under the indices before
     /// it, which is their conjunction. O(the indices).
     fn index_equation(&mut self, former: RigidNode, type_: Value, result: Value) -> Answer<Value> {
-        let (Value::Rigid(of_type), Value::Rigid(of_result)) =
-            (self.weak_head(type_)?, self.weak_head(result)?)
+        let (type_, result) = (self.weak_head(type_)?, self.weak_head(result)?);
+        let region = self.state().region();
+        let (Some(of_type), Some(of_result)) =
+            (type_.member_applied(region), result.member_applied(region))
         else {
             return Err(Wrong::malformed());
         };
-        let (of_type, of_result) = (
-            self.state().region()[of_type],
-            self.state().region()[of_result],
-        );
         let parameters = self.state().parameters(self.work(), of_type.global())?;
         let (Some(at), Some(given)) = (of_type.arguments(), of_result.arguments()) else {
             return Err(Wrong::malformed());
@@ -861,10 +862,12 @@ impl<'s> Converting<'s> {
         values: [Value; 2],
         cast_from: Option<Value>,
     ) -> Answer<Value> {
-        let Value::Rigid(rigid) = self.weak_head(quotient)? else {
+        let Some(node) = self
+            .weak_head(quotient)?
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::malformed());
         };
-        let node = self.state().region()[rigid];
         let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
             return Err(Wrong::malformed());
         };
@@ -872,12 +875,10 @@ impl<'s> Converting<'s> {
         let of = self.argument_at(given, 0)?;
         let values = match cast_from {
             Some(from) => {
-                let Value::Rigid(from) = self.weak_head(from)? else {
+                let Some(from) = self.weak_head(from)?.member_applied(self.state().region()) else {
                     return Err(Wrong::malformed());
                 };
-                let from = self.state().region()[from]
-                    .arguments()
-                    .ok_or(Wrong::malformed())?;
+                let from = from.arguments().ok_or(Wrong::malformed())?;
                 let from = self.argument_at(from, 0)?;
                 if self.one_shape_as_written(from, of)? {
                     values
@@ -897,10 +898,9 @@ impl<'s> Converting<'s> {
         let equivalent = self.companion(node.global(), related.equivalent)?;
         let arguments = self.values(&arguments);
         let mention = self.mentioned_here(equivalent, node.mention().reading())?;
-        Ok(self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(mention, Some(arguments))))
+        Ok(self.evaluating(|machine, work| {
+            machine.member_at(work, RigidNode::new(mention, Some(arguments)))
+        }))
     }
 
     /// The tuple type of propositions with no names: their conjunction.
@@ -932,7 +932,7 @@ impl<'s> Converting<'s> {
             let side = check.weak_head(side)?;
             Ok(check
                 .evaluating(|machine, work| machine.constructor_of(work, side))?
-                .map(|(node, number)| (number, node.arguments().unwrap_or(Arguments::NONE))))
+                .map(|node| (node.number(), node.fields())))
         };
         let (left, right) = (
             written(self, equality.left)?,
@@ -948,15 +948,15 @@ impl<'s> Converting<'s> {
                 let (Some((_, left)), Some((_, right))) = (left, right) else {
                     return Ok(None);
                 };
-                let value = |check: &Self, arguments: Arguments| {
+                let value = |check: &Self, fields: Arguments| {
                     check
                         .state()
                         .region()
-                        .argument(arguments, parameters)
+                        .argument(fields, 0)
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
-                let of = self.state_mut().values().rigid(type_);
+                let of = self.evaluating(|machine, work| machine.member_at(work, type_));
                 let row = self.classes_one(of, values, None)?;
                 return Ok(Some(Row::Type(row)));
             }
@@ -981,8 +981,8 @@ impl<'s> Converting<'s> {
             }
         };
         let side = |written: Option<(ConstructorNumber, Arguments)>, value| match written {
-            Some((_, arguments)) => Side::Written(arguments, parameters),
-            None => Side::Fields(value, 0),
+            Some((_, fields)) => Side::Written(fields),
+            None => Side::Fields(value),
         };
         let sides = [side(left, equality.left), side(right, equality.right)];
         let Some(count) = self.fields_of(type_, constructor)?.0.map(|all| all.count()) else {
@@ -1055,13 +1055,13 @@ impl<'s> Converting<'s> {
 
     fn field_of_side(&mut self, side: Side, field: u32) -> Answer<Value> {
         match side {
-            Side::Written(arguments, skipped) => self
+            Side::Written(fields) => self
                 .state()
                 .region()
-                .argument(arguments, skipped + field)
+                .argument(fields, field)
                 .ok_or(Wrong::malformed()),
-            Side::Fields(value, skipped) => {
-                Ok(self.evaluating(|machine, work| machine.project(work, value, skipped + field))?)
+            Side::Fields(value) => {
+                Ok(self.evaluating(|machine, work| machine.project(work, value, field))?)
             }
         }
     }
@@ -1108,6 +1108,7 @@ impl<'s> Converting<'s> {
                 Some(TypeHead::Former(block, global.member()))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1128,10 +1129,9 @@ impl<'s> Converting<'s> {
     /// block was admitted with that shape (`known.rs`). None where the
     /// block states none.
     fn row_of_numbers(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Value::Rigid(rigid) = of else {
+        let Some(node) = of.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let Some(fixed) = self.state().block_of(node.global()) else {
             return Ok(None);
         };
@@ -1194,10 +1194,9 @@ impl<'s> Converting<'s> {
     /// instance, and where the number system waits, as on a sign not
     /// known.
     fn row_of_view(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Value::Rigid(rigid) = of else {
+        let Some(node) = of.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), node.global()),
             Some(Declaration::External { .. })
@@ -1232,6 +1231,7 @@ impl<'s> Converting<'s> {
                 | Head::Join(..) => return Err(Wrong::malformed()),
             },
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1257,10 +1257,10 @@ impl<'s> Converting<'s> {
         } else {
             instance
         };
-        let Value::Rigid(trait_) = self.weak_head(type_)? else {
+        let Some(trait_) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let Some(arguments) = self.state().region()[trait_].arguments() else {
+        let Some(arguments) = trait_.arguments() else {
             return Ok(None);
         };
         let system = self.argument_at(arguments, 1)?;
@@ -1370,6 +1370,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -1393,10 +1394,9 @@ impl<'s> Converting<'s> {
     /// The unknown the type waits on, and the bound of the check.
     pub fn is_fact(&mut self, type_: Value) -> Rule<bool> {
         let type_ = self.weak_head(type_)?;
-        let Value::Rigid(rigid) = type_ else {
+        let Some(former) = type_.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let former = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), former.global()),
             Some(Declaration::External { .. })
@@ -1453,6 +1453,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1521,10 +1522,10 @@ impl<'s> Converting<'s> {
     /// A type as an `Equal` at all its arguments; none for any other.
     /// O(1) beside bringing the type to its head.
     pub(crate) fn equality(&mut self, type_: Value) -> Answer<Option<Equality>> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        Ok(self.equality_of(self.state().region()[rigid]))
+        Ok(self.equality_of(rigid))
     }
 
     /// A former at its arguments as an `Equal`.
@@ -1551,7 +1552,7 @@ impl<'s> Converting<'s> {
         right: Value,
     ) -> Value {
         let arguments = self.values(&[of, left, right]);
-        self.state_mut().values().rigid(former.at(Some(arguments)))
+        self.evaluating(|machine, work| machine.member_at(work, former.at(Some(arguments))))
     }
 
     /// A run of values of the region.

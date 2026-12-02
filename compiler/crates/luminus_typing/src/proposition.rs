@@ -118,6 +118,7 @@ impl<'s> Typing<'s> {
                 .arguments()
                 .unwrap_or(Arguments::NONE),
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

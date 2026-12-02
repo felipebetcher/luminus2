@@ -215,6 +215,7 @@ pub(crate) fn label<'s>(
                                 | Value::Rigid(_)
                                 | Value::TupleType(_)
                                 | Value::Tuple(_)
+                                | Value::Constructed(_)
                                 | Value::Unknown(_)
                                 | Value::Neutral(_)
                                 | Value::Suspended(_)

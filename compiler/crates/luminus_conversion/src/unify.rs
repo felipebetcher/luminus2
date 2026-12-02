@@ -57,7 +57,6 @@
 //! variables defined and the constructors taken apart. Space: the
 //! equations.
 
-use luminus_terms::Declaration;
 use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
@@ -186,6 +185,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -231,23 +231,21 @@ impl<'s> Converting<'s> {
         // A list is the constructor it stands for.
         let left = self.evaluating(|machine, work| machine.constructor_form(work, left))?;
         let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
-        match (left, right) {
-            (Value::Rigid(one), Value::Rigid(other)) => {
-                let (one, other) = (self.state().region()[one], self.state().region()[other]);
-                let constructor = |check: &mut Self, global| match check
-                    .state()
-                    .declaration(check.work(), global)
-                {
-                    Some(Declaration::Constructor { .. }) => {
-                        check.evaluating(|machine, work| machine.former_of(work, global))
-                    }
-                    _ => None,
-                };
-                let (Some(former), Some(_)) = (
-                    constructor(self, one.global()),
-                    constructor(self, other.global()),
+        match left {
+            // Two constructors: injectivity and conflict. Anything else,
+            // as a call of a member with no body, waits.
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let region = self.state().region();
+                let (Some(one), Some(other)) = (
+                    left.constructor_applied(region),
+                    right.constructor_applied(region),
                 ) else {
                     return Ok(Step::Waits);
+                };
+                let Some(former) =
+                    self.evaluating(|machine, work| machine.former_of(work, one.global()))
+                else {
+                    return Err(Wrong::malformed().into());
                 };
                 // Two values one by a relation, as two classes of a
                 // quotient, say nothing of their fields, which may be two
@@ -259,7 +257,7 @@ impl<'s> Converting<'s> {
                 if !self.state().same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
                 }
-                let parameters = self.state().parameters(self.work(), former)?;
+                let parameters = one.parameters().count();
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
                 let telescope = match self.weak_head(declared)? {
@@ -267,6 +265,7 @@ impl<'s> Converting<'s> {
                     Value::Sort(..)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -276,10 +275,7 @@ impl<'s> Converting<'s> {
                     | Value::Over(_)
                     | Value::Literal(_) => None,
                 };
-                let (one, other) = (
-                    one.arguments().unwrap_or(Arguments::NONE),
-                    other.arguments().unwrap_or(Arguments::NONE),
-                );
+                let (one, other) = (one.arguments(), other.arguments());
                 Ok(Step::Split(self.pairs(
                     by_constructors,
                     telescope,
@@ -288,7 +284,10 @@ impl<'s> Converting<'s> {
                     other,
                 )?))
             }
-            (Value::Tuple(one), Value::Tuple(other)) => {
+            Value::Tuple(one) => {
+                let Value::Tuple(other) = right else {
+                    return Ok(Step::Waits);
+                };
                 let Value::TupleType(closure) = self.weak_head(equation.left_type)? else {
                     return Ok(Step::Waits);
                 };
@@ -306,7 +305,16 @@ impl<'s> Converting<'s> {
                     other,
                 )?))
             }
-            _ => Ok(Step::Waits),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(Step::Waits),
         }
     }
 

@@ -156,13 +156,12 @@ impl<'s> Converting<'s> {
     /// At the bound of the check.
     pub(crate) fn declared_value(
         &mut self,
-        rigid: crate::value::Rigid,
+        call: Value,
+        member: crate::value::RigidNode,
     ) -> Result<Option<Value>, Wrong> {
-        let member = self.state().region()[rigid];
         let Some(arguments) = member.arguments() else {
             return Ok(None);
         };
-        let call = Value::Rigid(rigid);
         let computed = self.called_value(member, &[arguments], Some(call))?;
         // Used whole, a call with a field left to it stays as it is.
         Ok(computed.filter(|computed| !self.leaves_to_call(*computed, call)))
@@ -235,10 +234,10 @@ impl<'s> Converting<'s> {
                     .region()
                     .argument(*run, 1)
                     .ok_or(Wrong::malformed())?;
-                let Value::Rigid(rigid) = self.weak_head(item)? else {
+                let Some(inner) = self.weak_head(item)?.member_applied(self.state().region())
+                else {
                     return Ok(None);
                 };
-                let inner = self.state().region()[rigid];
                 let Some(given) = inner.arguments().filter(|given| given.count() == 2) else {
                     return Ok(None);
                 };
@@ -420,6 +419,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -467,6 +467,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -636,12 +637,10 @@ impl<'s> Converting<'s> {
             values.push(token);
         }
         let made = self.parameter(&fields)?;
-        let Value::Rigid(of) = self.weak_head(made)? else {
+        let Some(of) = self.weak_head(made)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let parameters = self.state().region()[of]
-            .arguments()
-            .unwrap_or(crate::value::Arguments::NONE);
+        let parameters = of.arguments().unwrap_or(crate::value::Arguments::NONE);
         if parameters.count() != 1 {
             return Ok(None);
         }
@@ -667,6 +666,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -784,12 +784,14 @@ impl<'s> Converting<'s> {
                 return Ok(None);
             }
             let head = check.weak_head(value)?;
-            let Some((rigid, _)) =
+            let Some(rigid) =
                 check.evaluating(|machine, work| machine.constructor_of(work, head))?
             else {
                 return Ok(None);
             };
-            let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+            // The parameters too: two values of one constructor at one
+            // type, compared argument by argument as the call is written.
+            let given = rigid.arguments();
             let mut fields = Vec::with_capacity(given.count() as usize);
             for position in 0..given.count() {
                 fields.push(
@@ -844,12 +846,13 @@ impl<'s> Converting<'s> {
         let Some((false, magnitude)) = self.closed_integer(number)? else {
             return Ok(None);
         };
-        let Value::Rigid(float) = self.weak_head(float_type)? else {
+        let Some(float) = self
+            .weak_head(float_type)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let given = self.state().region()[float]
-            .arguments()
-            .unwrap_or(crate::value::Arguments::NONE);
+        let given = float.arguments().unwrap_or(crate::value::Arguments::NONE);
         let precision = self
             .state()
             .region()
@@ -875,10 +878,12 @@ impl<'s> Converting<'s> {
     /// proved where `P` is refuted, so a decision on literals is one side
     /// or the other. O(the fields, each a reading with no hypothesis).
     fn one_side(&mut self, result: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(of) = self.weak_head(result)? else {
+        let Some(former) = self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let former = self.state().region()[of];
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
@@ -916,7 +921,7 @@ impl<'s> Converting<'s> {
             arguments.push(value);
             let arguments = self.state_mut().run_of(&arguments);
             return Ok(Some(self.evaluating(|machine, work| {
-                machine.constructed(work, of, number, arguments)
+                machine.constructed(work, former, number, arguments)
             })?));
         }
         Ok(None)
@@ -942,6 +947,7 @@ impl<'s> Converting<'s> {
                         check.known_name(node.global()) == Some(wanted)
                     }
                     Value::Sort(..)
+                    | Value::Constructed(_)
                     | Value::FunctionType(_)
                     | Value::Function(_)
                     | Value::TupleType(_)
@@ -992,6 +998,7 @@ impl<'s> Converting<'s> {
                             self.known_name(node.global()) == Some(Known::Empty)
                         }
                         Value::Sort(..)
+                        | Value::Constructed(_)
                         | Value::FunctionType(_)
                         | Value::Function(_)
                         | Value::TupleType(_)
@@ -1009,6 +1016,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1042,12 +1050,10 @@ impl<'s> Converting<'s> {
                 }
                 if let Some(equal) = self.equality(proposition)?
                     && let Some(crate::equality::Row::Type(type_)) = self.row(equal)?
-                    && let Value::Rigid(row) = self.weak_head(type_)?
+                    && let Some(row) = self.weak_head(type_)?.member_applied(self.state().region())
+                    && self.known_name(row.global()) == Some(Known::Empty)
                 {
-                    let row = self.state().region()[row];
-                    if self.known_name(row.global()) == Some(Known::Empty) {
-                        return Ok(true);
-                    }
+                    return Ok(true);
                 }
             }
             Value::TupleType(closure) => {
@@ -1069,15 +1075,17 @@ impl<'s> Converting<'s> {
                     let negated = self.parameter(&telescope)?;
                     self.bind(&mut telescope)?;
                     let result = self.result(&telescope)?;
-                    if let Value::Rigid(rigid) = self.weak_head(result)? {
-                        let node = self.state().region()[rigid];
-                        if self.known_name(node.global()) == Some(Known::Empty) {
-                            return self.proved_closed(negated);
-                        }
+                    if let Some(node) = self
+                        .weak_head(result)?
+                        .member_applied(self.state().region())
+                        && self.known_name(node.global()) == Some(Known::Empty)
+                    {
+                        return self.proved_closed(negated);
                     }
                 }
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1220,7 +1228,7 @@ fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
 }
 
 /// A value written with a constructor, and its arguments.
-type Written = (crate::value::RigidNode, Vec<Value>);
+type Written = (crate::value::ConstructedNode, Vec<Value>);
 
 /// How an equation reads the number of the value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]

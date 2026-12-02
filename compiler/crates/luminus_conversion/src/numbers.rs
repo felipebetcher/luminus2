@@ -5,7 +5,6 @@
 use crate::layer::Converting;
 use crate::value::Arguments;
 use crate::value::Value;
-use luminus_terms::Declaration;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
@@ -24,10 +23,9 @@ impl<'s> Converting<'s> {
         if let Some(unknown) = self.state().flexible(head) {
             return Err(Refusal::Stuck(unknown));
         }
-        let Value::Rigid(rigid) = head else {
+        let Some(node) = head.member_applied(self.state().region()) else {
             return Ok(Numeric::Other);
         };
-        let node = self.state().region()[rigid];
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(match self.known_name(node.global()) {
             Some(Known::Natural) => Numeric::Natural,
@@ -44,17 +42,12 @@ impl<'s> Converting<'s> {
                         .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
                     let argument = self.weak_head(argument)?;
-                    if let Value::Rigid(written) = argument {
-                        let written = self.state().region()[written];
-                        if let Some(Declaration::Constructor { number, .. }) =
-                            self.state().declaration(self.work(), written.global())
-                            && let Some(former) = self.evaluating(|machine, work| {
-                                machine.former_of(work, written.global())
-                            })
-                            && self.state().same_global(former, of)
-                        {
-                            numbers[position as usize] = Some(number);
-                        }
+                    if let Some(written) = argument.constructor_applied(self.state().region())
+                        && let Some(former) = self
+                            .evaluating(|machine, work| machine.former_of(work, written.global()))
+                        && self.state().same_global(former, of)
+                    {
+                        numbers[position as usize] = Some(written.number());
                     }
                 }
                 Numeric::Fixed {
@@ -79,7 +72,7 @@ impl<'s> Converting<'s> {
                 Numeric::Float {
                     double: self
                         .evaluating(|machine, work| machine.constructor_of(work, precision))?
-                        .and_then(|(_, number)| crate::enumerations::Precision::of_number(number))
+                        .and_then(|node| crate::enumerations::Precision::of_number(node.number()))
                         .map(|precision| precision == crate::enumerations::Precision::Double),
                 }
             }

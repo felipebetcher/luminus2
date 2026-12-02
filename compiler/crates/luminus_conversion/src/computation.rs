@@ -200,6 +200,7 @@ impl<'s> Converting<'s> {
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -213,20 +214,20 @@ impl<'s> Converting<'s> {
 
     /// The call at the head of a value, where the head has a rule.
     fn head_call(&mut self, value: Value, conditional: bool) -> Option<(Call, &'s Node)> {
-        let rigid_call = |check: &mut Self, rigid: crate::value::Rigid, eliminations| {
-            let node = check.state().region()[rigid];
+        let rigid_call = |check: &mut Self, call: Value, eliminations| {
+            let node = call.application(check.state().region())?;
             let tree = check.tree_of(node.global(), conditional)?;
             Some((
                 Call {
                     arguments: node.arguments()?,
-                    call: Value::Rigid(rigid),
+                    call,
                     eliminations,
                 },
                 tree,
             ))
         };
         let mut neutral = match value {
-            Value::Rigid(rigid) => return rigid_call(self, rigid, Vec::new()),
+            Value::Rigid(_) | Value::Constructed(_) => return rigid_call(self, value, Vec::new()),
             Value::Neutral(neutral) => neutral,
             Value::Sort(..)
             | Value::FunctionType(_)
@@ -276,7 +277,7 @@ impl<'s> Converting<'s> {
                     }
                     eliminations.push(elimination);
                     eliminations.reverse();
-                    return rigid_call(self, rigid, eliminations);
+                    return rigid_call(self, Value::Rigid(rigid), eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.state().region()[of];
@@ -319,8 +320,10 @@ impl<'s> Converting<'s> {
             return Written::Other;
         };
         match value {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(node) = value.application(self.state().region()) else {
+                    return Written::Other;
+                };
                 Written::Applied(
                     self.symbol(node.global()),
                     node.arguments().unwrap_or(Arguments::NONE),
@@ -667,10 +670,20 @@ impl<'s> Converting<'s> {
     fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
-        match (left, right) {
-            (Value::Neutral(_), Value::Neutral(_)) => self.written_compared(left, right),
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
+        match left {
+            Value::Neutral(_) => {
+                if !matches!(right, Value::Neutral(_)) {
+                    return Ok(different(self));
+                }
+                self.written_compared(left, right)
+            }
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let region = self.state().region();
+                let (Some(left), Some(right)) =
+                    (left.application(region), right.application(region))
+                else {
+                    return Ok(different(self));
+                };
                 let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
                 else {
                     return Ok(different(self));
@@ -684,7 +697,16 @@ impl<'s> Converting<'s> {
                 }
                 Ok(answer)
             }
-            _ => Ok(different(self)),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(different(self)),
         }
     }
 
@@ -763,6 +785,7 @@ impl<'s> Converting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -781,6 +804,7 @@ impl<'s> Converting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -835,6 +859,7 @@ impl<'s> Converting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Unknown(_)
@@ -861,10 +886,12 @@ impl<'s> Converting<'s> {
     pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         match self.evaluating(|machine, work| machine.force(work, value))? {
             Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
-            rigid @ Value::Rigid(_) => Ok(match self.rule_step(rigid)? {
-                Reading::Read(read) => Some(read),
-                Reading::None | Reading::Waits(_) => None,
-            }),
+            rigid @ (Value::Rigid(_) | Value::Constructed(_)) => {
+                Ok(match self.rule_step(rigid)? {
+                    Reading::Read(read) => Some(read),
+                    Reading::None | Reading::Waits(_) => None,
+                })
+            }
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)

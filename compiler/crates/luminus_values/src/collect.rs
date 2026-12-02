@@ -67,10 +67,10 @@
 use luminus_structures::{Id, Marks};
 
 use crate::value::{
-    Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Elimination, Environment,
-    Flexible, FlexibleNode, Frame, FrameNode, Head, Literal, LiteralNode, Local, LocalNode,
-    Magnitude, Neutral, NeutralNode, Origin, Region, Rigid, RigidNode, Suspended, SuspensionNode,
-    TupleNode, Value,
+    Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Constructed,
+    ConstructedNode, Elimination, Environment, Flexible, FlexibleNode, Frame, FrameNode, Head,
+    Literal, LiteralNode, Local, LocalNode, Magnitude, Neutral, NeutralNode, Origin, Region, Rigid,
+    RigidNode, Suspended, SuspensionNode, TupleNode, Value,
 };
 use luminus_structures::Set;
 
@@ -80,6 +80,7 @@ pub struct Young {
     closures: usize,
     rigids: usize,
     tuples: usize,
+    constructeds: usize,
     literals: usize,
     words: usize,
     locals: usize,
@@ -160,6 +161,12 @@ impl RigidNode {
 impl TupleNode {
     fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.arguments(&mut self.fields);
+    }
+}
+
+impl ConstructedNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
+        visitor.arguments(&mut self.arguments);
     }
 }
 
@@ -278,6 +285,7 @@ struct Marked {
     closures: Marks,
     rigids: Marks,
     tuples: Marks,
+    constructeds: Marks,
     literals: Marks,
     locals: Marks,
     neutrals: Marks,
@@ -296,6 +304,7 @@ impl Default for Marked {
             closures: none(),
             rigids: none(),
             tuples: none(),
+            constructeds: none(),
             literals: none(),
             locals: none(),
             neutrals: none(),
@@ -347,6 +356,7 @@ impl Marked {
             &mut self.closures,
             &mut self.rigids,
             &mut self.tuples,
+            &mut self.constructeds,
             &mut self.literals,
             &mut self.locals,
             &mut self.neutrals,
@@ -367,6 +377,7 @@ enum Work {
     Closure(Closure),
     Rigid(Rigid),
     Tuple(crate::value::Tuple),
+    Constructed(Constructed),
     Literal(Literal),
     Local(Local),
     Neutral(Neutral),
@@ -471,6 +482,7 @@ impl Marker<'_> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -512,6 +524,11 @@ impl Marker<'_> {
                     let mut node = self.region.tuples[tuple.0];
                     node.each(self);
                     self.region.tuples[tuple.0] = node;
+                }
+                Work::Constructed(constructed) => {
+                    let mut node = self.region.constructeds[constructed.0];
+                    node.each(self);
+                    self.region.constructeds[constructed.0] = node;
                 }
                 Work::Literal(literal) => {
                     let mut node = self.region.literals[literal.0];
@@ -603,6 +620,9 @@ impl Visitor for Marker<'_> {
             }
             Value::Rigid(rigid) => keep!(self, rigids, Rigid, rigid),
             Value::Tuple(tuple) => keep!(self, tuples, Tuple, tuple),
+            Value::Constructed(constructed) => {
+                keep!(self, constructeds, Constructed, constructed)
+            }
             Value::Literal(literal) => keep!(self, literals, Literal, literal),
             Value::Local(local) => keep!(self, locals, Local, local),
             Value::Unknown(flexible) => keep!(self, flexibles, Flexible, flexible),
@@ -682,6 +702,7 @@ impl Visitor for Kept<'_> {
             }
             Value::Rigid(rigid) => Self::holds(&self.0.rigids, rigid.0),
             Value::Tuple(tuple) => Self::holds(&self.0.tuples, tuple.0),
+            Value::Constructed(constructed) => Self::holds(&self.0.constructeds, constructed.0),
             Value::Literal(literal) => Self::holds(&self.0.literals, literal.0),
             Value::Local(local) => Self::holds(&self.0.locals, local.0),
             Value::Unknown(flexible) => Self::holds(&self.0.flexibles, flexible.0),
@@ -759,6 +780,7 @@ impl Visitor for Mover<'_> {
             }
             Value::Rigid(rigid) => moved(&self.0.rigids, &mut rigid.0),
             Value::Tuple(tuple) => moved(&self.0.tuples, &mut tuple.0),
+            Value::Constructed(constructed) => moved(&self.0.constructeds, &mut constructed.0),
             Value::Literal(literal) => moved(&self.0.literals, &mut literal.0),
             Value::Local(local) => moved(&self.0.locals, &mut local.0),
             Value::Unknown(flexible) => moved(&self.0.flexibles, &mut flexible.0),
@@ -825,6 +847,7 @@ impl Region {
             closures: self.closures.len(),
             rigids: self.rigids.len(),
             tuples: self.tuples.len(),
+            constructeds: self.constructeds.len(),
             literals: self.literals.len(),
             words: self.words.len(),
             locals: self.locals.len(),
@@ -859,6 +882,7 @@ impl Region {
         (self.closures.len() - young.closures)
             + (self.rigids.len() - young.rigids)
             + (self.tuples.len() - young.tuples)
+            + (self.constructeds.len() - young.constructeds)
             + (self.literals.len() - young.literals)
             + (self.locals.len() - young.locals)
             + (self.neutrals.len() - young.neutrals)
@@ -876,6 +900,7 @@ impl Region {
         self.closures.len() * size_of::<ClosureNode>()
             + self.rigids.len() * size_of::<RigidNode>()
             + self.tuples.len() * size_of::<TupleNode>()
+            + self.constructeds.len() * size_of::<ConstructedNode>()
             + self.literals.len() * size_of::<LiteralNode>()
             + self.words.len() * size_of::<u32>()
             + self.locals.len() * size_of::<LocalNode>()
@@ -922,6 +947,7 @@ impl Region {
         table!(closures);
         table!(rigids);
         table!(tuples);
+        table!(constructeds);
         macro_rules! of_unknowns {
             ($table:ident) => {
                 for index in marked.$table.base()..self.$table.len() {
@@ -978,6 +1004,9 @@ impl Region {
         marked.closures.reset(young.closures, self.closures.len());
         marked.rigids.reset(young.rigids, self.rigids.len());
         marked.tuples.reset(young.tuples, self.tuples.len());
+        marked
+            .constructeds
+            .reset(young.constructeds, self.constructeds.len());
         marked.literals.reset(young.literals, self.literals.len());
         marked.locals.reset(young.locals, self.locals.len());
         marked.neutrals.reset(young.neutrals, self.neutrals.len());
@@ -1137,6 +1166,8 @@ impl Region {
             .keep(&marked.closures, |node| node.each(mover));
         self.rigids.keep(&marked.rigids, |node| node.each(mover));
         self.tuples.keep(&marked.tuples, |node| node.each(mover));
+        self.constructeds
+            .keep(&marked.constructeds, |node| node.each(mover));
         // The words of a young number follow its node: no two nodes
         // share words and each wrote its own after those before it, so
         // the kept ones slide down in the order of their nodes.

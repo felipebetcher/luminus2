@@ -2269,33 +2269,37 @@ impl<'s> Counting<'s> {
                     let fields = self.state().region()[tuple].fields();
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
-                Value::Rigid(rigid) => {
+                Value::Rigid(_) | Value::Constructed(_) => {
                     // A former applied is a type. A constructor holds the
                     // parameters of its former, then its fields. A call of
                     // a member with no body, as a `ghost` external, is none
                     // of these: what it gives names no value the program
                     // holds.
-                    let Some((node, _)) =
+                    let Some(node) =
                         self.evaluating(|machine, work| machine.constructor_of(work, value))?
                     else {
-                        let global = self.state().region()[rigid].global();
-                        if matches!(
-                            self.state().declaration(self.work(), global),
-                            Some(luminus_terms::Declaration::Former { .. })
-                        ) {
+                        let former =
+                            value
+                                .member_applied(self.state().region())
+                                .is_some_and(|member| {
+                                    matches!(
+                                        self.state().declaration(self.work(), member.global()),
+                                        Some(luminus_terms::Declaration::Former { .. })
+                                    )
+                                });
+                        if former {
                             continue;
                         }
                         return Ok(false);
                     };
-                    let Value::Rigid(former) = self.weak_head(type_)? else {
+                    let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
+                    else {
                         return Ok(false);
                     };
-                    let former = self.state().region()[former];
                     let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
                         continue;
                     };
-                    let given = node.arguments().ok_or(Wrong::malformed())?;
-                    self.fields_in_hand(telescope, given, &mut work)?;
+                    self.fields_in_hand(telescope, node.fields(), &mut work)?;
                 }
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
@@ -2332,12 +2336,15 @@ impl<'s> Counting<'s> {
         work: &mut ValuesTyped,
     ) -> Result<(), Refusal> {
         let closure = self.closure_of(&telescope);
+        // The binders given before the first field, a constructor's
+        // parameters, are no field.
+        let first = telescope.given();
         while telescope.given() < telescope.count() {
             let position = telescope.given();
             let field = self
                 .state()
                 .region()
-                .argument(values, position)
+                .argument(values, position - first)
                 .ok_or(Wrong::malformed())?;
             let type_ = self.parameter(&telescope)?;
             let mark = self

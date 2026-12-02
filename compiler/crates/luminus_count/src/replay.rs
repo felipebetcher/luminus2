@@ -1399,23 +1399,13 @@ impl<'s> Counting<'s> {
             let (true, Some(value)) = (node.refined(), node.value()) else {
                 break;
             };
-            let Some((rigid, _)) =
+            let Some(node) =
                 self.evaluating(|machine, work| machine.constructor_of(work, value))?
             else {
                 break;
             };
-            let Some(former) =
-                self.evaluating(|machine, work| machine.former_of(work, rigid.global()))
+            let Some(Value::Local(inner)) = self.state().region().argument(node.fields(), field)
             else {
-                break;
-            };
-            let parameters = self.state().parameters(self.work(), former)?;
-            let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
-            let position = parameters.checked_add(field).ok_or(Wrong::malformed())?;
-            if position >= given.count() {
-                break;
-            }
-            let Some(Value::Local(inner)) = self.state().region().argument(given, position) else {
                 break;
             };
             local = inner;

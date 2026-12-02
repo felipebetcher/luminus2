@@ -320,6 +320,9 @@ What fails now: the class order).
   (`luminus_checker_search/src/equality.rs`, injectivity and disjointness
   of constructors), which must read first whether the type is a
   proposition, as `values_of.rs` is read for a quotient.
+  `propositions/two_constructors.lus` marks today's code, LUS2014, at its
+  `told_apart`, so that a contradiction accepted is seen; whoever closes
+  this entry changes that mark too.
 
 - No program of the suite: a hole for a field of the row of an equality
   at a constructor, where the field's type reads a field before it:

@@ -412,10 +412,9 @@ impl<'s> Typing<'s> {
     /// The former `Unaligned` and the type of a cell type that is
     /// `Unaligned(R)`, a packed cell; none for any other type.
     fn packed(&mut self, of: Value) -> Result<Option<Packed>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(of)? else {
+        let Some(node) = self.weak_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let Some(Known::Former {
             table: Some(luminus_terms::Table::Unaligned),
             ..
@@ -484,10 +483,9 @@ impl<'s> Typing<'s> {
                 continue;
             }
             let given = self.state_mut().run_of(&[binder.type_]);
-            let type_ = self
-                .state_mut()
-                .values()
-                .rigid(RigidNode::new(former.mention(), Some(given)));
+            let type_ = self.evaluating(|machine, work| {
+                machine.member_at(work, RigidNode::new(former.mention(), Some(given)))
+            });
             let local = match valued {
                 true => match self.packing(former, true, binder.type_, binder.local)? {
                     Some(packed) => packed,
@@ -829,7 +827,7 @@ impl<'s> Typing<'s> {
     /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
     /// `v`; nothing where it is no constructor.
     pub fn content_value(&mut self, content: Value) -> Result<Option<Option<Value>>, Wrong> {
-        let constructed = self.constructor_arguments(content)?;
+        let constructed = self.number_and_fields(content)?;
         Ok(
             match constructed.map(|(number, fields)| (ContentForm::of_number(number), fields)) {
                 Some((Some(ContentForm::Uninitialized), _)) => Some(None),
@@ -839,27 +837,25 @@ impl<'s> Typing<'s> {
         )
     }
 
-    /// The number of the constructor a value is of, and its arguments,
-    /// parameters first; none where it is no constructor.
-    fn constructor_arguments(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
+    /// The number of the constructor a value is of, and its fields; none
+    /// where it is no constructor.
+    fn number_and_fields(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((rigid, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
-        let mut fields = Vec::new();
-        if let Some(arguments) = rigid.arguments() {
-            for at in 0..arguments.count() {
-                fields.push(
-                    self.state()
-                        .region()
-                        .argument(arguments, at)
-                        .ok_or(Wrong::malformed())?,
-                );
-            }
+        let given = node.fields();
+        let mut fields = Vec::with_capacity(given.count() as usize);
+        for at in 0..given.count() {
+            fields.push(
+                self.state()
+                    .region()
+                    .argument(given, at)
+                    .ok_or(Wrong::malformed())?,
+            );
         }
-        Ok(Some((number, fields)))
+        Ok(Some((node.number(), fields)))
     }
 
     /// Whether a part of a token is the whole: the default the former of
@@ -872,10 +868,9 @@ impl<'s> Typing<'s> {
     ///
     /// The bound of the check, and the unknown the comparison waits on.
     pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(token)? else {
+        let Some(rigid) = self.weak_head(token)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
@@ -1033,12 +1028,13 @@ impl<'s> Typing<'s> {
                 scaled: Some(position),
                 ..
             } => {
-                let (Value::Rigid(own), Value::Rigid(given)) =
-                    (self.weak_head(type_)?, self.weak_head(stated)?)
+                let (type_, stated) = (self.weak_head(type_)?, self.weak_head(stated)?);
+                let region = self.state().region();
+                let (Some(own), Some(given)) =
+                    (type_.member_applied(region), stated.member_applied(region))
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                let (own, given) = (self.state().region()[own], self.state().region()[given]);
                 let (Some(own_arguments), Some(given_arguments)) =
                     (own.arguments(), given.arguments())
                 else {
@@ -1081,10 +1077,9 @@ impl<'s> Typing<'s> {
     /// comes out of a cut below the whole (`language/memory.md`, The cut).
     /// O(the binders of the former) past the lookup of its instance.
     pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let declared =
             self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
         let Some((position, _)) = self.part_binder(declared)? else {
@@ -1165,14 +1160,13 @@ impl<'s> Typing<'s> {
         let mut items = Vec::new();
         let mut at = list;
         loop {
-            let constructed = self.constructor_arguments(at)?;
+            let constructed = self.number_and_fields(at)?;
             match constructed.map(|(number, fields)| (ListForm::of_number(number), fields)) {
                 Some((Some(ListForm::Nil), _)) => return Ok(Some(items)),
                 Some((Some(ListForm::Prepend), fields)) if fields.len() >= 2 => {
                     let (item, rest) = (fields[fields.len() - 2], fields[fields.len() - 1]);
                     // A `Piece` is a type of one constructor (`roles.rs`).
-                    let Some((ConstructorNumber::ONLY, piece)) =
-                        self.constructor_arguments(item)?
+                    let Some((ConstructorNumber::ONLY, piece)) = self.number_and_fields(item)?
                     else {
                         return Ok(None);
                     };
@@ -1314,7 +1308,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Cut`, and the bound of the check.
     pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<ConstructorNumber>> {
-        let constructed = self.constructor_arguments(kept)?;
+        let constructed = self.number_and_fields(kept)?;
         match constructed.map(|(number, fields)| (OptionForm::of_number(number), fields)) {
             Some((Some(OptionForm::None), _)) => Ok(None),
             Some((Some(OptionForm::Some), fields)) => {
@@ -1988,6 +1982,7 @@ impl<'s> Typing<'s> {
         let rigid = match head {
             Value::Rigid(rigid) => self.state().region()[rigid],
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2392,10 +2387,12 @@ impl Parts for Sized {
                     return Err(Wrong::malformed().into());
                 };
                 let known = check.value(&part)?;
-                let Value::Rigid(rigid) = check.weak_head(known)? else {
+                let Some(rigid) = check
+                    .weak_head(known)?
+                    .member_applied(check.state().region())
+                else {
                     return Err(Wrong::KnownShape.into());
                 };
-                let rigid = check.state().region()[rigid];
                 if rigid.arguments().is_some()
                     || check.known_name(rigid.global()) != Some(Known::ArrayLength)
                 {

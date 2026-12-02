@@ -13,7 +13,7 @@
 //! Space: the fields.
 
 use crate::layer::Converting;
-use crate::value::{Arguments, Rigid, Value};
+use crate::value::{Rigid, Value};
 use luminus_terms::ConstructorNumber;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
@@ -167,6 +167,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state_mut().run_of(&fields);
+        let layout = self.state().region()[layout];
         Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
     }
 
@@ -178,6 +179,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state_mut().run_of(&fields);
+        let kind = self.state().region()[kind];
         Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
     }
 
@@ -185,12 +187,11 @@ impl<'s> Converting<'s> {
     /// is at its weak head, and its fields.
     fn constructor_and_fields(&mut self, value: Value) -> Result<Option<Numbered>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
-        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let (number, given) = (node.number(), node.fields());
         let fields = (0..given.count())
             .map(|position| {
                 self.state()

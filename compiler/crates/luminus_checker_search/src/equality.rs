@@ -2004,6 +2004,7 @@ fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value;
         | Value::Function(_)
         | Value::Rigid(_)
         | Value::Tuple(_)
+        | Value::Constructed(_)
         | Value::Local(_)
         | Value::Unknown(_)
         | Value::Neutral(_)
@@ -2434,7 +2435,7 @@ pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Valu
             }
             // A call of a declared member is read by a rule of
             // computation on its head, as conversion reads it.
-            Value::Rigid(_) => {
+            Value::Rigid(_) | Value::Constructed(_) => {
                 let weak = check.weak_head(at)?;
                 if weak == at {
                     break;
@@ -2740,6 +2741,7 @@ fn tuple_head(
                 | Value::Rigid(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
+                | Value::Constructed(_)
                 | Value::Unknown(_)
                 | Value::Neutral(_)
                 | Value::Suspended(_)
@@ -3033,6 +3035,7 @@ fn read_head<'s>(
                 | Value::Rigid(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
+                | Value::Constructed(_)
                 | Value::Unknown(_)
                 | Value::Neutral(_)
                 | Value::Suspended(_)

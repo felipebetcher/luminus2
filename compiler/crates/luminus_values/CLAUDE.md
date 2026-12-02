@@ -98,6 +98,23 @@ one another.
   holds fewer. Where a run or a frame starts among the values is the
   region's alone, so no reader adds a position to a start, and none
   reads past the end of a run into the next.
+- A value headed by a member is read by the question its reader asks,
+  each one `match` that names every kind of value, so a kind added is
+  read in each: the head of a type or a call of a member with no body
+  (`Value::member_applied`); the constructor a value is written with as
+  it stands, its node (`Value::constructor_applied`), or with a number or
+  a list read as its constructor (`State::constructor_of`, and `taken`,
+  its number and its fields); and every member applied alike, for a
+  reader that writes the value again or walks its parts
+  (`Value::application`). A reader of a constructor reads its number,
+  its parameters and its fields off the node, and asks no declaration.
+- A constructor at its arguments has a node of its own
+  (`ConstructedNode`): one run, the parameters of its type and then its
+  fields, and where the fields begin, which its maker reads off the type.
+  Every value a member heads is made by `State::member_at`, which reads
+  the declaration, or by `constructed`, so a constructor at its
+  arguments, or one of no binder alone, is never a rigid value; a
+  constructor that takes binders is one alone, a function.
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.

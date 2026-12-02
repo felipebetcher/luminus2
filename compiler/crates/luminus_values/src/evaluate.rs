@@ -781,6 +781,10 @@ impl<'s> State<'s> {
                 Value::Tuple(tuple) => {
                     push(&self.region, &mut stack, self.region.tuples[tuple.0].fields)?;
                 }
+                Value::Constructed(constructed) => {
+                    let node = self.region.constructeds[constructed.0];
+                    push(&self.region, &mut stack, node.arguments)?;
+                }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(bound) => stack.push(bound),
                     None => return Ok(false),
@@ -1990,6 +1994,7 @@ impl<'s> State<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -2116,6 +2121,7 @@ impl<'s> State<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Unknown(_)
@@ -2302,7 +2308,7 @@ impl<'s> State<'s> {
                     given += fields;
                 }
                 SequenceStatement::Case(case) => {
-                    let (number, arguments) = match self.taken(work, value)? {
+                    let (number, fields_given) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
                             let stopped = self.region.closure(ClosureNode {
@@ -2319,14 +2325,16 @@ impl<'s> State<'s> {
                             .branch(Arm::Constructor(number))
                             .ok_or(Wrong::malformed())?;
                         let form = self.branch_form(work, instance, branch);
-                        return Ok(Control::Enter(
-                            self.under_fields(work, instance, form, inside, arguments)?,
-                        ));
+                        return Ok(Control::Enter(self.under_fields(
+                            work,
+                            instance,
+                            form,
+                            inside,
+                            fields_given,
+                        )?));
                     };
                     let fields = (rest.names.len() - rest.hypotheses.len()) as u32;
-                    // The fields are the last arguments: the parameters
-                    // of the type come before them.
-                    let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+                    let of_fields = fields_given.first(fields).ok_or(Wrong::malformed())?;
                     for field in 0..fields {
                         let value = self.region.argument(of_fields, field);
                         self.region
@@ -2513,18 +2521,17 @@ impl<'s> State<'s> {
     }
 
     /// The body of a branch of a case on a value written with a
-    /// constructor: its fields are the last arguments, the parameters of
-    /// the type coming before them.
+    /// constructor, at its fields.
     fn under_fields(
         &mut self,
         work: &TermBuilder<'s>,
         instance: Instance,
         form: luminus_terms::BranchForm<'_>,
         environment: Environment,
-        arguments: Arguments,
+        fields: Arguments,
     ) -> Result<ClosureNode, Wrong> {
-        let fields = (form.names.len() - form.hypotheses.len()) as u32;
-        let fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+        let count = (form.names.len() - form.hypotheses.len()) as u32;
+        let fields = fields.first(count).ok_or(Wrong::malformed())?;
         Ok(ClosureNode {
             instance,
             term: form.body,
@@ -2564,12 +2571,10 @@ impl<'s> State<'s> {
             self.region.give(parameters.start + position as u32, value);
         }
         let mention = self.mention_of(work, instance, target, site)?;
-        let Value::Rigid(of) = self.region.rigid(RigidNode {
+        let of = Rigid(self.region.rigids.push(RigidNode {
             mention,
             arguments: Some(parameters),
-        }) else {
-            return Err(Wrong::malformed());
-        };
+        }));
         Ok((of, terms))
     }
 
@@ -2668,10 +2673,7 @@ impl<'s> State<'s> {
             let fields = self.region.reserve(2);
             self.region.give(fields.start, held);
             self.region.give(fields.start + 1, value);
-            let cell = self.region.rigid(RigidNode {
-                mention: initialized,
-                arguments: Some(fields),
-            });
+            let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)));
             self.region.give(given.start + position as u32, cell);
         }
         let list = match repeated {
@@ -2834,7 +2836,20 @@ impl<'s> State<'s> {
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
         if !unfolds {
-            return Ok(Value::Rigid(self.rigid_member(mention)));
+            let key = mention.key();
+            let shared = self.takes(Shortcut::Mentions);
+            if shared
+                && let Some(value) = self.region.mentions.get(key)
+                && value.application(&self.region).is_some()
+            {
+                return Ok(value);
+            }
+            let value = self.member_at(work, RigidNode::new(mention, None));
+            if shared {
+                // Over a neutral kept before the member was written.
+                self.region.mentions.insert_since(key, value, usize::MAX);
+            }
+            return Ok(value);
         }
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
@@ -2847,6 +2862,51 @@ impl<'s> State<'s> {
             self.region.mentions.insert_since(key, value, usize::MAX);
         }
         Ok(value)
+    }
+
+    /// The value of a member at its arguments, or alone: a constructor at
+    /// a run of arguments, or one of no binder alone, is that constructor
+    /// applied (`ConstructedNode`), its parameters apart from its fields;
+    /// any other member, and a constructor that takes binders alone, as a
+    /// function is, is a member applied (`RigidNode`). Every value a member
+    /// heads is made here or by `constructed`, so no constructor applied is
+    /// a rigid value. A constructor at fewer arguments than its type has
+    /// parameters, which no rule writes, stays the member applied as
+    /// written. O(1).
+    pub fn member_at(&mut self, work: &TermBuilder<'s>, member: RigidNode) -> Value {
+        let global = member.global();
+        let Some(Declaration::Constructor { type_, number, .. }) = self.declaration(work, global)
+        else {
+            return self.region.rigid(member);
+        };
+        let Some(former) = self.former_of(work, global) else {
+            return self.region.rigid(member);
+        };
+        let Ok(parameters) = self.parameters(work, former) else {
+            return self.region.rigid(member);
+        };
+        let arguments = match member.arguments {
+            Some(arguments) => arguments,
+            // A constructor that takes binders is a function alone.
+            None if parameters > 0
+                || matches!(
+                    self.form(work, member.mention.reading(), type_),
+                    Form::FunctionType { .. }
+                ) =>
+            {
+                return self.region.rigid(member);
+            }
+            None => Arguments::NONE,
+        };
+        if arguments.count < parameters {
+            return self.region.rigid(member);
+        }
+        self.region.constructed(crate::value::ConstructedNode {
+            mention: member.mention,
+            number,
+            arguments,
+            parameters,
+        })
     }
 
     /// The one value of a member that never unfolds as a mention reads
@@ -2880,7 +2940,8 @@ impl<'s> State<'s> {
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
             Value::Rigid(rigid) => (Head::Member(rigid), None),
-            Value::Sort(..)
+            Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2935,15 +2996,19 @@ impl<'s> State<'s> {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
-                Ok(Control::Return(self.region.rigid(RigidNode {
-                    arguments: Some(arguments),
-                    ..node
-                })))
+                Ok(Control::Return(self.member_at(
+                    work,
+                    RigidNode {
+                        arguments: Some(arguments),
+                        ..node
+                    },
+                )))
             }
             stuck @ (Value::Sort(..)
             | Value::FunctionType(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
+            | Value::Constructed(_)
             | Value::Local(_)
             | Value::Unknown(_)
             | Value::Neutral(_)
@@ -2991,19 +3056,15 @@ impl<'s> State<'s> {
 
     /// The field of that number of a value that is forced.
     fn field(&mut self, work: &TermBuilder<'s>, value: Value, field: u32) -> Result<Value, Wrong> {
-        let (fields, skipped) = match value {
-            Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
+        let fields = match value {
+            Value::Tuple(tuple) => self.region.tuples[tuple.0].fields,
+            Value::Constructed(constructed) => self.region.constructeds[constructed.0].fields(),
+            // A field of what a declared function gives waits.
             Value::Rigid(handle) => {
-                let rigid = self.region.rigids[handle.0];
-                let Some(former) = self.former_of(work, rigid.global()) else {
-                    // A field of what a declared function gives waits.
-                    if !self.has_no_body(work, rigid.global()) {
-                        return Err(Wrong::malformed());
-                    }
-                    return self.eliminated(value, Elimination::Project(field));
-                };
-                let parameters = self.parameters(work, former)?;
-                (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
+                if !self.has_no_body(work, self.region.rigids[handle.0].global()) {
+                    return Err(Wrong::malformed());
+                }
+                return self.eliminated(value, Elimination::Project(field));
             }
             stuck @ (Value::Sort(..)
             | Value::FunctionType(_)
@@ -3016,12 +3077,8 @@ impl<'s> State<'s> {
             | Value::Over(_)
             | Value::Literal(_)) => return self.eliminated(stuck, Elimination::Project(field)),
         };
-        let position = skipped.checked_add(field).ok_or(Wrong::malformed())?;
-        if position >= fields.count {
-            return Err(Wrong::malformed());
-        }
         self.region
-            .value(fields.start + position)
+            .argument(fields, field)
             .ok_or(Wrong::malformed())
     }
 
@@ -3037,7 +3094,7 @@ impl<'s> State<'s> {
 
     /// Which constructor a forced value is of, for whoever takes it
     /// apart, a `match`, a statement and whoever writes one back: its
-    /// number and its arguments, whose fields are the last. A number and
+    /// number and its fields. A number and
     /// a list are the constructor they stand for (`constructor_parts`).
     /// None where the value waits, as what a declared member gives does.
     /// O(1), and for a literal the values of its fields.
@@ -3050,16 +3107,29 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
-        let Value::Rigid(handle) = value else {
-            return self.constructor_parts(value);
-        };
-        let rigid = self.region.rigids[handle.0];
-        match self.declaration(work, rigid.global()) {
-            Some(Declaration::Constructor { number, .. }) => {
-                Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
+        let rigid = match value {
+            Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Constructed(constructed) => {
+                let node = self.region.constructeds[constructed.0];
+                return Ok(Some((node.number, node.fields())));
             }
-            _ if self.has_no_body(work, rigid.global()) => Ok(None),
-            _ => Err(Wrong::malformed()),
+            Value::Literal(_) => return self.constructor_parts(value),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => return Ok(None),
+        };
+        // What a member with no body gives waits.
+        if self.has_no_body(work, rigid.global()) {
+            Ok(None)
+        } else {
+            Err(Wrong::malformed())
         }
     }
 
@@ -3094,8 +3164,7 @@ impl<'s> State<'s> {
             self.region
                 .give(arguments.start + parameters + position as u32, *field);
         }
-        let arguments = (count > 0).then_some(arguments);
-        Ok(self.region.rigid(RigidNode::new(constructor, arguments)))
+        Ok(self.member_at(work, RigidNode::new(constructor, Some(arguments))))
     }
 
     /// The value of a constructor a value is written with, with its
@@ -3107,15 +3176,9 @@ impl<'s> State<'s> {
         &mut self,
         work: &TermBuilder<'s>,
         value: Value,
-    ) -> Result<Option<(RigidNode, ConstructorNumber)>, Wrong> {
-        let Value::Rigid(handle) = self.constructor_form(work, value)? else {
-            return Ok(None);
-        };
-        let rigid = self.region.rigids[handle.0];
-        Ok(match self.declaration(work, rigid.global()) {
-            Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
-            _ => None,
-        })
+    ) -> Result<Option<crate::value::ConstructedNode>, Wrong> {
+        let formed = self.constructor_form(work, value)?;
+        Ok(formed.constructor_applied(&self.region))
     }
 
     /// The value with what is suspended computed and a solved unknown at
@@ -3142,6 +3205,7 @@ impl<'s> State<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -3690,6 +3754,7 @@ impl<'s> State<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)

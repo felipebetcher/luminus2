@@ -387,6 +387,7 @@ impl<'s> Converting<'s> {
                     Some(_) => return Err(self.refuse(type_, Wrong::NotAType)),
                 }
             }
+            Value::Constructed(_) => return Err(self.refuse(type_, Wrong::NotAType)),
             Value::Neutral(neutral)
                 if matches!(
                     self.state().region()[neutral].elimination(),
@@ -800,6 +801,7 @@ impl<'s> Converting<'s> {
                 Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
                     Value::Rigid(former) => Some((scrutinee, self.state().region()[former])),
                     Value::Sort(..)
+                    | Value::Constructed(_)
                     | Value::FunctionType(_)
                     | Value::Function(_)
                     | Value::TupleType(_)
@@ -827,6 +829,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1146,10 +1149,12 @@ impl<'s> Converting<'s> {
             if self.conversion(part, at)?.is_equal() {
                 return Ok(true);
             }
-            match self.weak_head(at)? {
-                Value::Rigid(rigid) => {
-                    let given = self.state().region()[rigid]
-                        .arguments()
+            let at = self.weak_head(at)?;
+            match at {
+                Value::Rigid(_) | Value::Constructed(_) => {
+                    let given = at
+                        .application(self.state().region())
+                        .and_then(|node| node.arguments())
                         .unwrap_or(Arguments::NONE);
                     for position in 0..given.count() {
                         let argument = self.state().region().argument(given, position);

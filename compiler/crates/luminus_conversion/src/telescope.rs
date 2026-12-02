@@ -63,6 +63,7 @@ impl<'s> Converting<'s> {
             other @ (Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -93,6 +94,7 @@ impl<'s> Converting<'s> {
             }
             Value::Rigid(rigid) => self.state().region()[rigid],
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Tuple(_)
@@ -183,10 +185,9 @@ impl<'s> Converting<'s> {
                 Told::Value(_) | Told::Constructor(_) => Some((record, ConstructorNumber::ONLY)),
             });
         }
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[rigid];
         // A class of a quotient has no field: only a `match` reads it.
         if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
@@ -201,7 +202,7 @@ impl<'s> Converting<'s> {
             Told::Value(Some(value)) => {
                 let weak = self.weak_head(value)?;
                 self.evaluating(|machine, work| machine.constructor_of(work, weak))?
-                    .map(|(_, number)| number)
+                    .map(|node| node.number())
             }
             Told::Value(None) => None,
             Told::Constructor(number) => Some(number),
@@ -455,10 +456,12 @@ impl<'s> Converting<'s> {
         }
         let given = record.telescope.map(|telescope| self.given(&telescope));
         Ok(Some(match record.constructor {
-            Some(constructor) => self
-                .state_mut()
-                .values()
-                .rigid(constructor.at(given.filter(|given| given.count() > 0))),
+            Some(constructor) => self.evaluating(|machine, work| {
+                machine.member_at(
+                    work,
+                    constructor.at(given.filter(|given| given.count() > 0)),
+                )
+            }),
             None => self.state_mut().values().tuple(match given {
                 Some(given) => given.skipping(before).ok_or(Wrong::malformed())?,
                 None => Arguments::NONE,

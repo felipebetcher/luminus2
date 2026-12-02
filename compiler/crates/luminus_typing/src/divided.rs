@@ -106,10 +106,9 @@ impl Typing<'_> {
         let Some((locals, body)) = self.opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
-        let Value::Rigid(rigid) = self.weak_head(body)? else {
+        let Some(node) = self.weak_head(body)?.member_applied(self.state().region()) else {
             return Err(Wrong::Cut.into());
         };
-        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments() else {
             return Err(Wrong::Cut.into());
         };
@@ -172,10 +171,10 @@ impl Typing<'_> {
         family: Family<N>,
         token: Value,
     ) -> Rule<[Value; N]> {
-        let Value::Rigid(rigid) = self.weak_head(token)? else {
+        let Some(rigid) = self.weak_head(token)?.member_applied(self.state().region()) else {
             return Err(Wrong::Cut.into());
         };
-        let Some(arguments) = self.state().region()[rigid].arguments() else {
+        let Some(arguments) = rigid.arguments() else {
             return Err(Wrong::Cut.into());
         };
         let mut read = Vec::with_capacity(N);

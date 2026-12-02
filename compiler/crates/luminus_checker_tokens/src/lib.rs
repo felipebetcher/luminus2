@@ -1477,6 +1477,7 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
             | Value::Rigid(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
+            | Value::Constructed(_)
             | Value::Unknown(_)
             | Value::Neutral(_)
             | Value::Suspended(_)

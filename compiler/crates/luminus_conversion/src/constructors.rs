@@ -37,10 +37,9 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type, an index or a field waits on.
     pub fn alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })
@@ -143,12 +142,13 @@ impl<'s> Converting<'s> {
         if given.count() == parameters {
             return Ok(Vec::new());
         }
-        let Value::Rigid(other) = self.weak_head(constructed_type)? else {
+        let Some(other) = self
+            .weak_head(constructed_type)?
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::ConstructorResult);
         };
-        let other = self.state().region()[other]
-            .arguments()
-            .unwrap_or(Arguments::NONE);
+        let other = other.arguments().unwrap_or(Arguments::NONE);
         if other.count() != given.count() {
             return Err(Wrong::ConstructorResult);
         }
@@ -217,6 +217,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -238,10 +239,13 @@ impl<'s> Converting<'s> {
                 let before = self.state().region().refined();
                 let one = self.constructed(node, one, crate::value::Environment::EMPTY)?;
                 let other = self.constructed(node, other, crate::value::Environment::EMPTY)?;
-                let Value::Rigid(left) = self.weak_head(one.type_)? else {
+                let Some(left) = self
+                    .weak_head(one.type_)?
+                    .member_applied(self.state().region())
+                else {
                     return Err(Wrong::ConstructorResult.into());
                 };
-                let left = node.at(self.state().region()[left].arguments());
+                let left = node.at(left.arguments());
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
                 self.refine_to(before);
@@ -283,6 +287,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -338,10 +343,12 @@ impl<'s> Converting<'s> {
             Some(telescope) => self.result(telescope)?,
             None => declared,
         };
-        let value = self.state_mut().values().rigid(RigidNode::new(
-            constructor,
-            (given.count() > 0).then_some(given),
-        ));
+        let value = self.evaluating(|machine, work| {
+            machine.member_at(
+                work,
+                RigidNode::new(constructor, (given.count() > 0).then_some(given)),
+            )
+        });
         Ok(Constructed {
             value,
             type_,

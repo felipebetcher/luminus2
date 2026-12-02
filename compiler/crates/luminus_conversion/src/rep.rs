@@ -87,10 +87,9 @@ impl<'s> Converting<'s> {
         let [type_, value] = given[..] else {
             return Ok(None);
         };
-        let rep = self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(member.mention(), None));
+        let rep = self.evaluating(|machine, work| {
+            machine.member_at(work, RigidNode::new(member.mention(), None))
+        });
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
         };
@@ -127,10 +126,9 @@ impl<'s> Converting<'s> {
 
     /// The former and the arguments of a type at its weak head.
     fn former_of(&mut self, type_: Value) -> Result<Applied, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
@@ -206,26 +204,13 @@ impl<'s> Converting<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state_mut().values().rigid(list) else {
-                            return Err(Wrong::malformed());
-                        };
                         let parameters = self.state_mut().run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
-                            machine.constructed(
-                                work,
-                                list_rigid,
-                                ListForm::Nil.number(),
-                                parameters,
-                            )
+                            machine.constructed(work, list, ListForm::Nil.number(), parameters)
                         })?;
                         let fields = self.state_mut().run_of(&[byte, value, nil]);
                         Ok(Some(self.evaluating(|machine, work| {
-                            machine.constructed(
-                                work,
-                                list_rigid,
-                                ListForm::Prepend.number(),
-                                fields,
-                            )
+                            machine.constructed(work, list, ListForm::Prepend.number(), fields)
                         })?))
                     }
                     (ScalarKind::Address {}, Some(Table::Address)) => {
@@ -247,7 +232,7 @@ impl<'s> Converting<'s> {
                 let fields = match self.record(type_)? {
                     Some(_) => Fields::Projected(value),
                     // The one constructor built of several.
-                    None => match self.constructed_fields(former, value)? {
+                    None => match self.constructed_fields(value)? {
                         Some((given, _)) => given,
                         None => return Ok(None),
                     },
@@ -271,7 +256,7 @@ impl<'s> Converting<'s> {
             LayoutNode::Tagged { constructors, .. }
             | LayoutNode::Untagged { constructors, .. }
             | LayoutNode::Niche { constructors, .. } => {
-                let Some((fields, constructor)) = self.constructed_fields(former, value)? else {
+                let Some((fields, constructor)) = self.constructed_fields(value)? else {
                     return Ok(None);
                 };
                 let count = self
@@ -289,28 +274,20 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// The fields of a value that is a constructor of `former`, with its
-    /// number; none where it is no constructor.
-    fn constructed_fields(
-        &mut self,
-        former: RigidNode,
-        value: Value,
-    ) -> Result<ConstructedFields, Wrong> {
+    /// The fields of a value that is a constructor, with its number;
+    /// none where it is no constructor.
+    fn constructed_fields(&mut self, value: Value) -> Result<ConstructedFields, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
-        let parameters = self.state().parameters(self.work(), former.global())?;
-        let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(Some((
             Fields::Given {
                 constructor: node.mention(),
-                // Where it holds fewer than the parameters, no field.
-                fields: arguments.skipping(parameters).unwrap_or(Arguments::NONE),
+                fields: node.fields(),
             },
-            number,
+            node.number(),
         )))
     }
 
@@ -390,9 +367,6 @@ impl<'s> Converting<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state_mut().values().rigid(sides) else {
-            return Err(Wrong::malformed());
-        };
         let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
             machine.constructed(work, sides, side.number(), arguments)
@@ -449,9 +423,6 @@ impl<'s> Converting<'s> {
                 Some(LayoutNode::End {}) => {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
-                    };
-                    let Value::Rigid(unit) = self.state_mut().values().rigid(unit) else {
-                        return Err(Wrong::malformed());
                     };
                     break self.evaluating(|machine, work| {
                         machine.constructed(work, unit, ConstructorNumber::ONLY, Arguments::NONE)

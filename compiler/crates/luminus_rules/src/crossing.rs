@@ -141,10 +141,13 @@ impl<'s> Check<'s> {
         variadic: Option<u32>,
         given: Option<&[Option<Value>]>,
     ) -> Result<Option<Crossing>, Wrong> {
-        let Value::Rigid(layout) = self.weak_head(layout)? else {
+        let Some(layout) = self
+            .weak_head(layout)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let call = RigidNode::new(self.state().region()[layout].mention(), None);
+        let call = RigidNode::new(layout.mention(), None);
         let Some(mut words) = self.layout_words(call)? else {
             return Ok(None);
         };

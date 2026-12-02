@@ -688,6 +688,7 @@ fn in_hand_read(
             | Value::Rigid(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
+            | Value::Constructed(_)
             | Value::Unknown(_)
             | Value::Suspended(_)
             | Value::Over(_)

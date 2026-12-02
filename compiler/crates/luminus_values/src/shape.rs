@@ -154,6 +154,7 @@ impl<'s> State<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -189,6 +190,9 @@ impl<'s> State<'s> {
                 Some(arguments) => self.run(arguments),
                 None => Vec::new(),
             },
+            Value::Constructed(constructed) => {
+                self.run(region.constructeds[constructed.0].arguments)
+            }
             Value::Neutral(neutral) => {
                 let node = region.neutrals[neutral.0];
                 let mut parts = Vec::new();
@@ -276,8 +280,24 @@ impl<'s> State<'s> {
                 }
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => Shape::Itself(value),
             },
-            Value::Rigid(rigid) => {
-                let node = region.rigids[rigid.0];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = match value {
+                    Value::Rigid(rigid) => region.rigids[rigid.0],
+                    Value::Constructed(constructed) => {
+                        region.constructeds[constructed.0].as_member()
+                    }
+                    Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => unreachable!("read in their own arms"),
+                };
                 let arguments = node.arguments.map(|arguments| {
                     self.run(arguments)
                         .iter()

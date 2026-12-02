@@ -184,6 +184,7 @@ impl<'s> Typing<'s> {
             Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -251,6 +252,7 @@ impl<'s> Typing<'s> {
             Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -345,6 +347,7 @@ impl<'s> Typing<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -469,10 +472,9 @@ impl<'s> Typing<'s> {
             (Value::FunctionType(_), _) | (_, Value::FunctionType(_)) => return Err(differ()),
             (found, expected) => (found, expected, None),
         };
-        let value = self
-            .state_mut()
-            .values()
-            .rigid(crate::value::RigidNode::new(mention, arguments));
+        let value = self.evaluating(|machine, work| {
+            machine.member_at(work, crate::value::RigidNode::new(mention, arguments))
+        });
         match self
             .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
             .map_err(whole)?
@@ -499,6 +501,7 @@ impl<'s> Typing<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -518,6 +521,7 @@ impl<'s> Typing<'s> {
             other @ (Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -553,6 +557,7 @@ impl<'s> Typing<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -588,6 +593,7 @@ impl<'s> Typing<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -624,10 +630,9 @@ impl<'s> Typing<'s> {
         parameters: &[Value],
         binders: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
         let count = given.count();
         if !self.state().same_global(rigid.global(), former) || count != binders {
