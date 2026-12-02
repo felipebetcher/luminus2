@@ -440,12 +440,9 @@ fn less(
     statement: luminus_reduced::Statement<'_>,
     node: luminus_reduced::Node,
 ) -> Option<(luminus_reduced::Node, luminus_reduced::Node)> {
-    let luminus_reduced::Expression::Operation {
-        level: luminus_reduced::Level::Comparison,
-        operands,
-    } = statement.expression(node)
-    else {
-        return None;
+    let operands = match statement.expression(node).operation()? {
+        luminus_reduced::OperationForm::Comparison(operands) => operands,
+        luminus_reduced::OperationForm::Arithmetic(_) => return None,
     };
     let operands: Vec<_> = operands.collect();
     match operands[..] {

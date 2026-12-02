@@ -75,7 +75,9 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
-use luminus_reduced::{Children, Expression, Name, Naming, Node, Postfix};
+use luminus_reduced::{
+    Children, Expression, Name, Naming, Node, OperationForm, Postfix, TypeSource,
+};
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Subject, Typed, Value,
@@ -197,8 +199,9 @@ pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Type
 
 /// An expression where a type is written, with the type of its term.
 pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
+    let statement = check.state.statement();
     // A tuple of values is no type (`language/syntax.md`, Tuple types).
-    if let Expression::Tuple { .. } = check.state.statement().expression(node) {
+    if statement.expression(node).tuple().is_some() {
         return Err(check.state.error_found_by(
             Code::TupleValueWhereTypeIsExpected,
             "syntax.md#tuple-types",
@@ -207,26 +210,23 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
         ));
     }
     // A comparison where a type is written is its proposition.
-    if let Expression::Operation {
-        level: luminus_reduced::Level::Comparison,
-        operands,
-    } = check.state.statement().expression(node)
-    {
-        stand_at(check, at_node(node));
-        let written = check
-            .nested(|check| {
-                crate::operators::operation(
-                    check,
-                    node,
-                    operands,
-                    None,
-                    crate::operators::Read::Type,
-                )
-            })
-            .map_err(|stop| blame(check, stop, at_node(node)));
-        return written;
+    match statement.expression(node).operation() {
+        Some(OperationForm::Comparison(operands)) => {
+            stand_at(check, at_node(node));
+            check
+                .nested(|check| {
+                    crate::operators::operation(
+                        check,
+                        node,
+                        operands,
+                        None,
+                        crate::operators::Read::Type,
+                    )
+                })
+                .map_err(|stop| blame(check, stop, at_node(node)))
+        }
+        Some(OperationForm::Arithmetic(_)) | None => infer(check, node),
     }
-    infer(check, node)
 }
 
 fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
@@ -550,34 +550,20 @@ pub(crate) fn own_body<'s>(
 
 fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> Stopping<Typed> {
     let statement = check.state.statement();
-    // A lambda, a constructor and a tuple read the type expected of them:
-    // where it waits on an unknown, so does their walk.
-    let takes_its_type = match statement.expression(node) {
-        Expression::Lambda { .. }
-        | Expression::Constructor { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. } => true,
-        Expression::Operand { primary, .. } => matches!(
-            statement.expression(primary),
-            Expression::Constructor { .. }
-        ),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => false,
+    // A lambda, a constructor, a tuple and a list read the type expected
+    // of them: where it waits on an unknown, so does their walk.
+    let (takes_its_type, lambda) = match statement.type_source(node) {
+        TypeSource::Lambda { .. } => (true, true),
+        TypeSource::Constructor { .. } | TypeSource::Tuple { .. } | TypeSource::List { .. } => {
+            (true, false)
+        }
+        TypeSource::Named
+        | TypeSource::Own
+        | TypeSource::Hole
+        | TypeSource::Literal { .. }
+        | TypeSource::Array { .. }
+        | TypeSource::EndsIn
+        | TypeSource::Arithmetic(_) => (false, false),
     };
     if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
@@ -586,9 +572,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
     // A lambda whose binder is of a type not known yet waits for what its
     // statement fixes, and is walked at its end whatever is left open
     // (`functions.rs`, The environment of a lambda).
-    if let Expression::Lambda { .. } = statement.expression(node)
-        && let Some(on) = crate::functions::open_binder(check, expected)?
-    {
+    if lambda && let Some(on) = crate::functions::open_binder(check, expected)? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
@@ -649,13 +633,10 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         Expression::Constructor { name } => {
             construct(check, node, expected, Which::Name(name), None)
         }
-        Expression::Operand { primary, .. }
-            if matches!(
-                statement.expression(primary),
-                Expression::Constructor { .. }
-            ) =>
+        Expression::Operand { primary, postfixes }
+            if statement.expression(primary).constructor().is_some() =>
         {
-            construct_called(check, node, expected)
+            construct_called(check, node, (primary, postfixes), expected)
         }
         Expression::Match {
             scrutinee,
@@ -706,7 +687,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 Message::new("a value of the type expected is asked here"),
             ))
         }
-        Expression::Literal { kind, literal } if crate::literals::takes_the_type_expected(kind) => {
+        Expression::Literal { kind, literal } if kind.takes_the_type_expected() => {
             crate::literals::literal(check, node, (kind, literal), Some(expected))
         }
         Expression::List { items } => {
@@ -1086,70 +1067,28 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
         return Ok(None);
     }
     let statement = check.state.statement();
-    let constructor = match statement.expression(node) {
-        Expression::Constructor { name } => Some(name),
-        Expression::Operand { primary, .. } => match statement.expression(primary) {
-            Expression::Constructor { name } => Some(name),
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
-        },
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
-    };
-    let takes_its_type = match constructor {
+    // A name and a call have a type of their own: a value of the
+    // `Content` expected stands as it is. Any other form, as a `match`
+    // or a block, is checked against the `Content`, and what gives its
+    // value meets it there.
+    let takes_its_type = match statement.type_source(node) {
         // `.Uninitialized` and `.Initialized(v)` are of `Content`.
-        Some(Some(name))
-            if luminus_rules::enumerations::ContentForm::NAMES.contains(&statement.text(name)) =>
-        {
+        TypeSource::Constructor {
+            name: Some(name), ..
+        } if luminus_rules::enumerations::ContentForm::NAMES.contains(&statement.text(name)) => {
             return Ok(None);
         }
-        Some(_) => true,
-        None => {
-            matches!(
-                statement.expression(node),
-                Expression::Literal { kind, .. } if crate::literals::takes_the_type_expected(kind)
-            ) || matches!(
-                statement.expression(node),
-                Expression::List { .. } | Expression::Array { .. } | Expression::Tuple { .. }
-            )
-        }
+        TypeSource::Constructor { .. }
+        | TypeSource::Literal { .. }
+        | TypeSource::Tuple { .. }
+        | TypeSource::List { .. }
+        | TypeSource::Array { .. } => true,
+        TypeSource::Named => false,
+        TypeSource::Own
+        | TypeSource::Lambda { .. }
+        | TypeSource::Hole
+        | TypeSource::EndsIn
+        | TypeSource::Arithmetic(_) => return Ok(None),
     };
     let initialized = luminus_rules::enumerations::ContentForm::Initialized.number();
     if takes_its_type {
@@ -1157,16 +1096,6 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
             check_against(check, node, asked)
         })
         .map(Some);
-    }
-    // A name and a call have a type of their own: a value of the
-    // `Content` expected stands as it is. Any other form, as a `match`
-    // or a block, is checked against the `Content`, and what gives its
-    // value meets it there.
-    if !matches!(
-        statement.expression(node),
-        Expression::Name(_) | Expression::Operand { .. }
-    ) {
-        return Ok(None);
     }
     let part = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
     if let Some((of, _)) = luminus_checker_asking::shapes::called(
@@ -1188,25 +1117,25 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     .map(Some)
 }
 
-/// A constructor called on its entries, against the type expected.
+/// A constructor called on its entries, against the type expected: an
+/// operand whose primary is the constructor.
 #[inline(never)]
-fn construct_called(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
+fn construct_called<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (primary, mut postfixes): (Node, Children<'s>),
+    expected: Expected,
+) -> Stopping<Typed> {
     let statement = check.state.statement();
-    let Expression::Operand {
-        primary,
-        mut postfixes,
-    } = statement.expression(node)
-    else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let Expression::Constructor { name } = statement.expression(primary) else {
-        unreachable!("the guard saw a constructor");
-    };
+    let name = statement
+        .expression(primary)
+        .constructor()
+        .ok_or(luminus_rules::Wrong::malformed())?;
     match (
-        postfixes.next().map(|node| statement.postfix(node)),
+        postfixes.next().map(|node| statement.postfix(node).call()),
         postfixes.next(),
     ) {
-        (Some(Postfix::Call(entries)), None) => {
+        (Some(Some(entries)), None) => {
             construct(check, node, expected, Which::Name(name), Some(entries))
         }
         // What follows reads the constructor's value, which takes its type
@@ -1483,7 +1412,7 @@ pub(crate) fn operand<'s>(
     read: crate::operators::Read,
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
-    if let Expression::Constructor { .. } = statement.expression(primary) {
+    if statement.expression(primary).constructor().is_some() {
         return Err(check.state.error(
             Code::ConstructorWithoutType,
             at_node(node),

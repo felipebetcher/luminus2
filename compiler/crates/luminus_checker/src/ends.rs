@@ -99,7 +99,7 @@ use luminus_checker_tokens::stages::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
-use luminus_reduced::Expression;
+use luminus_reduced::TypeSource;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
 
@@ -347,117 +347,58 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     if let (Some(part_type), At::Node(node)) = (part, written.at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = written.statement;
-        let constructs =
-            |node| matches!(statement.expression(node), Expression::Constructor { .. });
-        let constructed = match statement.expression(node) {
-            Expression::Operand { primary, .. } if constructs(primary) => Some(primary),
-            _ if constructs(node) => Some(node),
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
-        };
-        // A constructor whose type expected waited to the end: where a
-        // type is expected and is no `type` known, the fault is that of a
-        // constructor the type has not (LUS2024), as where the type is
-        // written in place; with no type expected, nothing gives it one.
-        if let Some(constructed) = constructed {
-            let expected = Some(part_type);
-            // A type expected that is an unknown at its head gives none.
-            let typed = match expected {
-                Some(expected) => {
-                    let weak = check.weak_head(expected)?;
-                    (!matches!(weak, Value::Unknown(_))).then_some(expected)
-                }
-                None => None,
-            };
-            let run = &mut check.below.state;
-            let Some(expected) = typed else {
-                return Err(run.error(
-                    Code::ConstructorWithoutType,
-                    at,
-                    Message::new(
-                        "nothing gives this constructor its type: write the type before the dot",
-                    ),
-                ));
-            };
-            let name = match statement.expression(constructed) {
-                Expression::Constructor { name } => name.map(|name| statement.text(name)),
-                Expression::Name(_)
-                | Expression::Literal { .. }
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::FunctionType { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => None,
-            };
-            let type_text = luminus_checker_report::printer::printed_in(check, expected, unknown);
-            return Err(luminus_checker_tokens::called::unknown_constructor_of(
-                check,
-                Place::new(at.statement(), At::Node(constructed)),
+        let (code, message) = match statement.type_source(node) {
+            // A constructor whose type expected waited to the end: where a
+            // type is expected and is no `type` known, the fault is that of a
+            // constructor the type has not (LUS2024), as where the type is
+            // written in place; with no type expected, nothing gives it one.
+            TypeSource::Constructor {
+                node: constructed,
                 name,
-                &[],
-                type_text,
-            ));
-        }
-        let (code, message) = match statement.expression(node) {
-            Expression::Lambda { .. } => (
+            } => {
+                let expected = Some(part_type);
+                // A type expected that is an unknown at its head gives none.
+                let typed = match expected {
+                    Some(expected) => {
+                        let weak = check.weak_head(expected)?;
+                        (!matches!(weak, Value::Unknown(_))).then_some(expected)
+                    }
+                    None => None,
+                };
+                let run = &mut check.below.state;
+                let Some(expected) = typed else {
+                    return Err(run.error(
+                        Code::ConstructorWithoutType,
+                        at,
+                        Message::new(
+                            "nothing gives this constructor its type: write the type before the dot",
+                        ),
+                    ));
+                };
+                let name = name.map(|name| statement.text(name));
+                let type_text =
+                    luminus_checker_report::printer::printed_in(check, expected, unknown);
+                return Err(luminus_checker_tokens::called::unknown_constructor_of(
+                    check,
+                    Place::new(at.statement(), At::Node(constructed)),
+                    name,
+                    &[],
+                    type_text,
+                ));
+            }
+            TypeSource::Lambda { .. } => (
                 Code::CannotInfer,
                 "nothing gives the type of this function: write the types of its binders",
             ),
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => (
+            TypeSource::Named
+            | TypeSource::Own
+            | TypeSource::Hole
+            | TypeSource::Literal { .. }
+            | TypeSource::Tuple { .. }
+            | TypeSource::List { .. }
+            | TypeSource::Array { .. }
+            | TypeSource::EndsIn
+            | TypeSource::Arithmetic(_) => (
                 Code::CannotInfer,
                 "nothing gives the type this reads: write it",
             ),

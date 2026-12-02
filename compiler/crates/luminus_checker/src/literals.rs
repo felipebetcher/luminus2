@@ -196,14 +196,6 @@ fn word_type(
     Ok(built)
 }
 
-/// Whether a literal of a kind takes the type expected of it: a number
-/// and a float do, "a literal is typed by the type expected of it", and
-/// a string has its own, "a string literal is a `Pointer(Text)`", a `Text`
-/// in an erased position (`language/values.md`, Literals, Strings).
-pub(crate) fn takes_the_type_expected(kind: LiteralKind) -> bool {
-    !matches!(kind, LiteralKind::String)
-}
-
 /// A literal, against the type expected of it where one is and the
 /// literal takes it.
 pub(crate) fn literal(

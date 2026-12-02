@@ -26,7 +26,9 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, Statement, StatementForm};
+use luminus_reduced::{
+    Children, Expression, Head, Name, Node, Pattern, Statement, StatementForm, TypeSource,
+};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
@@ -281,37 +283,18 @@ fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
 pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
-    let statement = check.state.statement();
-    match statement.expression(value) {
-        Expression::Constructor { .. }
-        | Expression::Hole
-        | Expression::Block { .. }
-        | Expression::Match { .. } => true,
+    match check.state.statement().type_source(value) {
         // A constructor takes its type from where it stands, with its
         // entries or not (`language/syntax.md`, Application, Constructors).
-        Expression::Operand { primary, .. } => {
-            matches!(
-                statement.expression(primary),
-                Expression::Constructor { .. }
-            )
-        }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => false,
+        TypeSource::Constructor { .. } | TypeSource::Hole | TypeSource::EndsIn => true,
+        TypeSource::Named
+        | TypeSource::Own
+        | TypeSource::Lambda { .. }
+        | TypeSource::Literal { .. }
+        | TypeSource::Tuple { .. }
+        | TypeSource::List { .. }
+        | TypeSource::Array { .. }
+        | TypeSource::Arithmetic(_) => false,
     }
 }
 
@@ -334,10 +317,8 @@ pub(crate) fn block_value(
 ) -> Stopping<Typed> {
     match (value, expected) {
         (Some(value), Some(expected))
-            if matches!(
-                check.state.statement().expression(value),
-                Expression::Tuple { .. }
-            ) && check.waits_on(expected.type_())?.is_some() =>
+            if check.state.statement().expression(value).tuple().is_some()
+                && check.waits_on(expected.type_())?.is_some() =>
         {
             let typed = infer(check, value)?;
             checked(check, value, typed, expected)

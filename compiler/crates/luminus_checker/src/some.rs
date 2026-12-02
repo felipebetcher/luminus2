@@ -14,7 +14,7 @@
 //! going through cost the fields of the tuple.
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
-use luminus_reduced::{Children, Expression, Node, Postfix};
+use luminus_reduced::{Children, Node};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
@@ -60,41 +60,13 @@ pub(crate) fn formed<'s>(
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
     let statement = check.state.statement();
-    let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
-        Expression::Name(_) => (node, None),
-        Expression::Operand {
-            primary,
-            mut postfixes,
-        } if statement.expression(primary).name().is_some() => {
-            match (
-                postfixes.next().map(|first| statement.postfix(first)),
-                postfixes.next(),
-            ) {
-                (Some(Postfix::Call(entries)), None) => (primary, Some(entries)),
-                _ => return Ok(None),
-            }
+    let (primary, entries): (Node, Option<Children<'s>>) = match statement.called_once(node) {
+        Some((primary, entries)) if statement.expression(primary).name().is_some() => {
+            (primary, Some(entries))
         }
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => return Ok(None),
+        Some(_) => return Ok(None),
+        None if statement.expression(node).name().is_some() => (node, None),
+        None => return Ok(None),
     };
     // Only a name that is in scope is asked what it is: any other is
     // said by the walk that reads the expression as written.

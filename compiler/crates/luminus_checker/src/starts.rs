@@ -34,7 +34,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
-use luminus_reduced::{Expression, Name, Node, Postfix, Statement};
+use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
 
@@ -170,101 +170,18 @@ pub(crate) fn binding(
 /// The constructor a value written is, by its name or none for `.(...)`,
 /// and its entries; none where it is no constructor called.
 fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<Name>, Vec<Node>)> {
-    match statement.expression(value) {
-        Expression::Operand { primary, postfixes } => {
-            let Expression::Constructor { name } = statement.expression(primary) else {
-                return None;
-            };
-            let postfixes: Vec<Node> = postfixes.collect();
-            let [call] = postfixes[..] else {
-                return None;
-            };
-            match statement.postfix(call) {
-                Postfix::Call(entries) => Some((name, entries.collect())),
-                Postfix::Field(_)
-                | Postfix::Dereference
-                | Postfix::Pointer
-                | Postfix::Break
-                | Postfix::Index(_)
-                | Postfix::Constructor
-                | Postfix::Error => None,
-            }
-        }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
-    }
+    let (primary, entries) = statement.called_once(value)?;
+    let name = statement.expression(primary).constructor()?;
+    Some((name, entries.collect()))
 }
 
 /// Whether an entry is written `.Uninitialized`.
 fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
-    let named = |node: Node| match statement.expression(node) {
-        Expression::Constructor { name: Some(name) } => statement.text(name) == "Uninitialized",
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => false,
-    };
-    match statement.expression(value) {
-        Expression::Operand { primary, postfixes } => postfixes.count() == 0 && named(primary),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => named(value),
-    }
+    statement
+        .expression(value)
+        .constructor()
+        .flatten()
+        .is_some_and(|name| statement.text(name) == "Uninitialized")
 }
 
 /// The number of the constructor of the cell type `of` the write names:

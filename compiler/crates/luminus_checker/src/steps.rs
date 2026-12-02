@@ -66,7 +66,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Expression, LiteralKind, Name, Node};
+use luminus_reduced::{Children, Expression, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Refusal, Subject, Typed};
@@ -451,9 +451,10 @@ impl<'s> Step<'s> {
         let statement = check.state.statement();
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
-                let Expression::Tuple { entries } = statement.expression(node) else {
-                    return Err(luminus_rules::Wrong::malformed().into());
-                };
+                let entries = statement
+                    .expression(node)
+                    .tuple()
+                    .ok_or(luminus_rules::Wrong::malformed())?;
                 let typed = tuple_of_its_fields(check, node, entries)?;
                 checked(check, node, typed, expected)
             }
@@ -464,13 +465,16 @@ impl<'s> Step<'s> {
                 crate::expression::walked_lambda(check, node, parameters, body, expected)
             }
             (Self::Check { node, expected }, Choice::Number) => {
-                let Expression::Literal {
-                    kind: LiteralKind::Number,
-                    literal: token,
-                } = statement.expression(node)
-                else {
-                    return Err(luminus_rules::Wrong::malformed().into());
-                };
+                let (kind, token) = statement
+                    .expression(node)
+                    .literal()
+                    .ok_or(luminus_rules::Wrong::malformed())?;
+                match kind {
+                    LiteralKind::Number => {}
+                    LiteralKind::Float | LiteralKind::String => {
+                        return Err(luminus_rules::Wrong::malformed().into());
+                    }
+                }
                 crate::literals::number(check, node, token, Some(expected), true)
             }
             (
@@ -597,31 +601,20 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         return Ok(None);
     };
     let waits = check.waits_on(expected.type_())?.is_some();
-    let choice = match check.state.statement().expression(node) {
-        Expression::Tuple { .. } if waits => Choice::OwnTuple,
-        Expression::Lambda { .. } if !waits => Choice::Lambda,
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => return Ok(None),
+    let choice = match check.state.statement().type_source(node) {
+        TypeSource::Tuple { .. } if waits => Choice::OwnTuple,
+        TypeSource::Lambda { .. } if !waits => Choice::Lambda,
+        TypeSource::Named
+        | TypeSource::Own
+        | TypeSource::Constructor { .. }
+        | TypeSource::Lambda { .. }
+        | TypeSource::Hole
+        | TypeSource::Literal { .. }
+        | TypeSource::Tuple { .. }
+        | TypeSource::List { .. }
+        | TypeSource::Array { .. }
+        | TypeSource::EndsIn
+        | TypeSource::Arithmetic(_) => return Ok(None),
     };
     Ok(Some(Chosen { kept, choice }))
 }
@@ -635,33 +628,21 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         return None;
     };
     let choice = match &check.walk_kept(index)?.step {
-        Step::Check { node, .. } => match check.state.statement().expression(*node) {
-            Expression::Literal {
-                kind: LiteralKind::Number,
-                ..
-            } => Choice::Number,
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => return None,
+        Step::Check { node, .. } => match check.state.statement().type_source(*node) {
+            TypeSource::Literal { kind, .. } => match kind {
+                LiteralKind::Number => Choice::Number,
+                LiteralKind::Float | LiteralKind::String => return None,
+            },
+            TypeSource::Named
+            | TypeSource::Own
+            | TypeSource::Constructor { .. }
+            | TypeSource::Lambda { .. }
+            | TypeSource::Hole
+            | TypeSource::Tuple { .. }
+            | TypeSource::List { .. }
+            | TypeSource::Array { .. }
+            | TypeSource::EndsIn
+            | TypeSource::Arithmetic(_) => return None,
         },
         Step::Compare { .. } => Choice::Compare,
         Step::Project { .. }

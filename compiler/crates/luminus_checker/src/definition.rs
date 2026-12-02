@@ -66,9 +66,7 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{
-    BinderForm, Expression, Name, Naming, Node, Postfix, Statement, StatementForm,
-};
+use luminus_reduced::{BinderForm, Expression, Name, Naming, Node, Statement, StatementForm};
 use luminus_rules::terms::{
     Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
 };
@@ -2176,39 +2174,9 @@ fn stated_parameters(
             continue;
         };
         let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
-        let entries: Vec<Node> = match statement.expression(result) {
-            Expression::Operand { primary, postfixes } if names_the_type(primary, &fields) => {
-                let mut postfixes = postfixes.into_iter();
-                match (
-                    postfixes.next().map(|first| statement.postfix(first)),
-                    postfixes.next(),
-                ) {
-                    (Some(Postfix::Call(entries)), None) => entries.into_iter().collect(),
-                    _ => Vec::new(),
-                }
-            }
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => Vec::new(),
+        let entries: Vec<Node> = match statement.called_once(result) {
+            Some((primary, entries)) if names_the_type(primary, &fields) => entries.collect(),
+            Some(_) | None => Vec::new(),
         };
         // A positional entry goes to the next parameter that writes no
         // default, and a named one to the parameter of its name; a

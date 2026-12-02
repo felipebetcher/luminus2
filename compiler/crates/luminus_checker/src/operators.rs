@@ -66,7 +66,7 @@
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Expression, Node, Operands, Operator};
+use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
 use luminus_rules::Nesting;
 use luminus_rules::{Expected, Numeric, Typed, Value};
 
@@ -262,49 +262,27 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
         return None;
     };
     let statement = check.state.statement();
-    match statement.expression(*node) {
-        Expression::Literal { kind, literal } if crate::literals::takes_the_type_expected(kind) => {
-            Some(statement.digits(literal).starts_with('-'))
-        }
-        Expression::Constructor { .. } => Some(false),
-        Expression::Operand { primary, .. }
-            if matches!(
-                statement.expression(primary),
-                Expression::Constructor { .. }
-            ) =>
-        {
-            Some(false)
-        }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+    match statement.type_source(*node) {
+        TypeSource::Literal { literal, .. } => Some(statement.digits(literal).starts_with('-')),
+        TypeSource::Constructor { .. } => Some(false),
+        TypeSource::Named
+        | TypeSource::Own
+        | TypeSource::Lambda { .. }
+        | TypeSource::Hole
+        | TypeSource::Tuple { .. }
+        | TypeSource::List { .. }
+        | TypeSource::Array { .. }
+        | TypeSource::EndsIn
+        | TypeSource::Arithmetic(_) => None,
     }
 }
 
 /// Whether a part is an operator of arithmetic.
 fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
-    matches!(
-        check.state.statement().expression(node),
-        Expression::Operation { level, .. } if level != luminus_reduced::Level::Comparison
-    )
+    match check.state.statement().expression(node).operation() {
+        Some(OperationForm::Arithmetic(_)) => true,
+        Some(OperationForm::Comparison(_)) | None => false,
+    }
 }
 
 /// An operand walked, where it has a type of its own. One that takes its
@@ -321,44 +299,26 @@ pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Opera
 }
 
 /// Whether a part has no type of its own but the one where it stands: a
-/// number or a constructor written as it stands, and an operator of
-/// arithmetic over such parts; a block that only groups is its value
-/// (`luminus_reduced`). A loop over a stack of its own.
+/// number, a constructor or a `_` written as it stands, and an operator of
+/// arithmetic over such parts (`language/values.md`, Operators: "an
+/// operand with no type of its own takes the type of the other"; a `_` is
+/// found as a binder left out is, `language/syntax.md`, Holes); a block
+/// that only groups is its value (`luminus_reduced`). A loop over a stack
+/// of its own.
 pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![node];
     while let Some(node) = work.pop() {
-        if is_literal(check, &Operand::Node(node)).is_some() {
-            continue;
-        }
-        match statement.expression(node) {
-            Expression::Operation { operands, level }
-                if level != luminus_reduced::Level::Comparison =>
-            {
-                work.extend(operands.map(|(_, part)| part));
-            }
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => return false,
+        match statement.type_source(node) {
+            TypeSource::Literal { .. } | TypeSource::Constructor { .. } | TypeSource::Hole => {}
+            TypeSource::Arithmetic(operands) => work.extend(operands.map(|(_, part)| part)),
+            TypeSource::Named
+            | TypeSource::Own
+            | TypeSource::Lambda { .. }
+            | TypeSource::Tuple { .. }
+            | TypeSource::List { .. }
+            | TypeSource::Array { .. }
+            | TypeSource::EndsIn => return false,
         }
     }
     true
@@ -649,38 +609,17 @@ enum Sum {
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
     let statement = check.state.statement();
-    match statement.expression(node) {
-        Expression::Operation { operands, level }
-            if level != luminus_reduced::Level::Comparison =>
-        {
+    match statement.expression(node).operation() {
+        Some(OperationForm::Arithmetic(operands)) => {
             let mut parts = Vec::new();
             for (operator, part) in operands {
                 parts.push((operator, check.nested(|check| leaves(check, part))?));
             }
             Ok(Sum::Chain(node, parts))
         }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => Ok(Sum::Leaf(typed(check, Operand::Node(node))?)),
+        Some(OperationForm::Comparison(_)) | None => {
+            Ok(Sum::Leaf(typed(check, Operand::Node(node))?))
+        }
     }
 }
 

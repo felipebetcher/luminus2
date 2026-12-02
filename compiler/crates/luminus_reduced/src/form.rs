@@ -87,6 +87,21 @@ pub enum LiteralKind {
     String,
 }
 
+impl LiteralKind {
+    /// Whether a literal of this kind takes the type expected of it: a
+    /// number and a float do, "a literal is typed by the type expected of
+    /// it", and a string has its own, "a string literal is a
+    /// `Pointer(Text)`", a `Text` in an erased position
+    /// (`language/values.md`, Literals, Strings).
+    #[must_use]
+    pub fn takes_the_type_expected(self) -> bool {
+        match self {
+            Self::Number | Self::Float => true,
+            Self::String => false,
+        }
+    }
+}
+
 /// An expression.
 #[derive(Clone, Copy)]
 pub enum Expression<'file> {
@@ -224,6 +239,126 @@ impl<'file> Expression<'file> {
         }
     }
 
+    /// The constructor an expression names, by its name or none for the
+    /// one with no name, where it is a constructor.
+    #[must_use]
+    pub fn constructor(self) -> Option<Option<Name>> {
+        match self {
+            Self::Constructor { name } => Some(name),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The entries of a tuple value, where the expression is one.
+    #[must_use]
+    pub fn tuple(self) -> Option<Children<'file>> {
+        match self {
+            Self::Tuple { entries } => Some(entries),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The literal an expression is, with its kind, where it is one.
+    #[must_use]
+    pub fn literal(self) -> Option<(LiteralKind, Literal)> {
+        match self {
+            Self::Literal { kind, literal } => Some((kind, literal)),
+            Self::Name(_)
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The operation an expression is, by what its operators are.
+    #[must_use]
+    pub fn operation(self) -> Option<OperationForm<'file>> {
+        match self {
+            Self::Operation { level, operands } => Some(match level {
+                Level::Product | Level::Sum => OperationForm::Arithmetic(operands),
+                Level::Comparison => OperationForm::Comparison(operands),
+            }),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Error => None,
+        }
+    }
+
     /// The primary of an operand and the postfixes after it, where the
     /// expression is an operand.
     #[must_use]
@@ -253,6 +388,52 @@ impl<'file> Expression<'file> {
             | Self::Error => None,
         }
     }
+}
+
+/// What gives an expression its type, as written: itself, or the type
+/// expected of it, which the walk of each form reads its own way
+/// (`language/syntax.md`, Application; `language/values.md`, Literals).
+#[derive(Clone, Copy)]
+pub enum TypeSource<'file> {
+    /// A name, or an operand that no constructor starts: what it names
+    /// or calls.
+    Named,
+    /// Any other form with a type of its own: a string, `Type`, `self`,
+    /// `Self`, a type, a function, a comparison, a mark, a `loop`.
+    Own,
+    /// A constructor, bare or at the head of its operand, by its node and
+    /// its name: the type expected, which it cannot do without.
+    Constructor { node: Node, name: Option<Name> },
+    /// A lambda: the type expected gives its binders theirs.
+    Lambda {
+        parameters: Children<'file>,
+        body: Node,
+    },
+    /// `_`: found as a binder left out is.
+    Hole,
+    /// A number or a float: the type expected, or else the number the
+    /// literal is.
+    Literal { kind: LiteralKind, literal: Literal },
+    /// A tuple: the type expected, or that of its fields.
+    Tuple { entries: Children<'file> },
+    /// A list: the type expected, and none of its own.
+    List { items: Children<'file> },
+    /// An array of one item repeated: the type expected, or its item's.
+    Array { item: Node, count: Node },
+    /// A block or a `match`: the type expected, handed on to what it ends
+    /// in.
+    EndsIn,
+    /// An operator of arithmetic: what its operands take.
+    Arithmetic(Operands<'file>),
+}
+
+/// An operation, by what its operators are.
+#[derive(Clone, Copy)]
+pub enum OperationForm<'file> {
+    /// Operators of arithmetic, of products or of sums.
+    Arithmetic(Operands<'file>),
+    /// A comparison.
+    Comparison(Operands<'file>),
 }
 
 /// What follows a primary in an operand, or a name in a write.
@@ -617,6 +798,57 @@ impl<'file> Statement<'file> {
         form.unwrap_or(StatementForm::Error)
     }
 
+    /// What gives an expression its type (`TypeSource`).
+    #[must_use]
+    pub fn type_source(self, node: Node) -> TypeSource<'file> {
+        match self.expression(node) {
+            Expression::Name(_) => TypeSource::Named,
+            Expression::Operand { primary, .. } => match self.expression(primary).constructor() {
+                Some(name) => TypeSource::Constructor {
+                    node: primary,
+                    name,
+                },
+                None => TypeSource::Named,
+            },
+            Expression::Constructor { name } => TypeSource::Constructor { node, name },
+            Expression::Lambda { parameters, body } => TypeSource::Lambda { parameters, body },
+            Expression::Hole => TypeSource::Hole,
+            Expression::Literal { kind, literal } => match kind.takes_the_type_expected() {
+                true => TypeSource::Literal { kind, literal },
+                false => TypeSource::Own,
+            },
+            Expression::Tuple { entries } => TypeSource::Tuple { entries },
+            Expression::List { items } => TypeSource::List { items },
+            Expression::Array { item, count } => TypeSource::Array { item, count },
+            Expression::Block { .. } | Expression::Match { .. } => TypeSource::EndsIn,
+            Expression::Operation { .. } => match self.expression(node).operation() {
+                Some(OperationForm::Arithmetic(operands)) => TypeSource::Arithmetic(operands),
+                Some(OperationForm::Comparison(_)) | None => TypeSource::Own,
+            },
+            Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Marked { .. }
+            | Expression::TupleType { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Loop { .. }
+            | Expression::Error => TypeSource::Own,
+        }
+    }
+
+    /// The primary of an operand called once and the entries of the call,
+    /// where nothing else follows the primary: `f(a)`, `.Some(x)`.
+    #[must_use]
+    pub fn called_once(self, node: Node) -> Option<(Node, Children<'file>)> {
+        let (primary, mut postfixes) = self.expression(node).operand()?;
+        let (Some(call), None) = (postfixes.next(), postfixes.next()) else {
+            return None;
+        };
+        self.postfix(call).call().map(|entries| (primary, entries))
+    }
+
     /// The name and the fields of an expression that is nothing but a
     /// path, `name` or `name.field.field`; none for any other.
     #[must_use]
@@ -865,52 +1097,28 @@ impl<'file> Statement<'file> {
             }),
             NodeKind::Hole => Some(Pattern::Binder { name: None, alias }),
             // A constructor with nothing written after it.
-            NodeKind::Constructor => match self.expression(node) {
-                Expression::Constructor { name: Some(name) } => Some(Pattern::Apart {
+            NodeKind::Constructor => match self.expression(node).constructor() {
+                Some(Some(name)) => Some(Pattern::Apart {
                     head: Head::Constructor(Some(name)),
                     fields: self.children(node),
                     alias,
                 }),
-                Expression::Name(_)
-                | Expression::Literal { .. }
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::FunctionType { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => None,
+                Some(None) | None => None,
             },
             // A constructor and the `Call` of its fields.
             NodeKind::Operand => {
                 children
                     .next()
                     .zip(children.next())
-                    .and_then(
-                        |(primary, call)| match (self.expression(primary), self.kind(call)) {
-                            (Expression::Constructor { name }, NodeKind::Call) => {
-                                Some(Pattern::Apart {
-                                    head: Head::Constructor(name),
-                                    fields: self.children(call),
-                                    alias,
-                                })
-                            }
-                            _ => None,
-                        },
-                    )
+                    .and_then(|(primary, call)| {
+                        let name = self.expression(primary).constructor()?;
+                        let fields = self.postfix(call).call()?;
+                        Some(Pattern::Apart {
+                            head: Head::Constructor(name),
+                            fields,
+                            alias,
+                        })
+                    })
             }
             NodeKind::Tuple => Some(Pattern::Apart {
                 head: Head::Tuple,

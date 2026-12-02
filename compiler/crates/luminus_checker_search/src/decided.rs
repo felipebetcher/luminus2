@@ -798,10 +798,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
     // The place of a hole is read in its own statement.
     let written = check.state.written(entry.place);
     let operator = match written.at {
-        At::Node(node) => matches!(
-            written.statement.expression(node),
-            luminus_reduced::Expression::Operation { .. }
-        ),
+        At::Node(node) => written.statement.expression(node).operation().is_some(),
         At::Text(_) | At::First(_) | At::Before(_) => false,
     };
     match &entry.role {
