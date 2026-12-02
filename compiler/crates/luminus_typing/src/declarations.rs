@@ -538,10 +538,10 @@ impl<'s> Typing<'s> {
                 let mut own = self.telescope(type_)?;
                 takes = own.count();
                 if own.count() < stated {
-                    return Err(Wrong::ConstructorResult.into());
+                    return Err(Wrong::malformed().into());
                 }
                 for _ in 0..stated {
-                    let of_former = of_former.as_mut().ok_or(Wrong::ConstructorResult)?;
+                    let of_former = of_former.as_mut().ok_or(Wrong::malformed())?;
                     let expected = self.parameter(of_former)?;
                     let found = self.parameter(&own)?;
                     // Of the same type, at the same levels: a field that
@@ -568,11 +568,27 @@ impl<'s> Typing<'s> {
             | Value::Neutral(_)
             | Value::Suspended(_)
             | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::ConstructorResult.into()),
+            | Value::Literal(_) => return Err(Wrong::malformed().into()),
         };
         let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
         if !self.is_former_at(result, former, &parameters, binders)? {
-            return Err(Wrong::ConstructorResult.into());
+            // The result written is not the `type` at its parameters: the
+            // two, the former at the parameters expected.
+            let mention = self.state_mut().by_rule(former)?;
+            let given = of_former
+                .as_ref()
+                .filter(|_| stated > 0)
+                .map(|of_former| self.given(of_former));
+            let expected = self.evaluating(|machine, work| {
+                machine.member_at(work, crate::value::RigidNode::new(mention, given))
+            })?;
+            return Err(Refusal::Differs(
+                Wrong::ConstructorResult,
+                luminus_work::run::Differ {
+                    found: result,
+                    expected,
+                },
+            ));
         }
         let constructor =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(constructor)));
@@ -580,7 +596,7 @@ impl<'s> Typing<'s> {
         match self.evaluating(|machine, work| machine.constructor_shape(work, mention)) {
             Ok(Some(shape)) if shape.parameters() + shape.fields() == takes => {}
             Ok(_) | Err(luminus_values::limits::Wrong::Malformed(_)) => {
-                return Err(Wrong::ConstructorResult.into());
+                return Err(Wrong::malformed().into());
             }
             Err(wrong) => return Err(wrong.into()),
         }

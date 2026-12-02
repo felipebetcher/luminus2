@@ -210,8 +210,9 @@ pub enum Wrong {
     RecordMatched,
     /// The type of a former does not end in a sort.
     FormerType,
-    /// The type of a constructor does not end in its former at the
-    /// constructor's own leading binders.
+    /// The result a constructor writes is not its `type` at the
+    /// constructor's own leading binders (`language/syntax.md`, Inductive
+    /// types), with the two where the rule has them.
     ConstructorResult,
     /// A member is stated to give a proof, and the result of its type is
     /// not known to be a proposition.

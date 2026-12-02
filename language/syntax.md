@@ -654,6 +654,17 @@ and writes its result type: one that does not is the former at its
 parameters alone, short of the indices, as a call with too few arguments
 is ([Application](#application)).
 
+**The result of a constructor.** The result type a constructor writes is
+its `type`, `Self` or the name a forward declaration gives it, at the
+parameters as written and at an index for each binder after them; any
+other is LUS2001, with the `type` at its parameters expected. It is
+compared as conversion compares it in the statement of the `type`, where
+a definition of the cycle of the `type` does not unfold
+([Termination](#termination), When a definition unfolds): after
+`Tree: Type;` and `Again = Tree;`, the constructor
+`Node(left: Tree): Again` of `Tree = type { ... }` writes no result of
+`Tree`.
+
 **The class of a `type`** is read from its fields
 ([Classes](theory.md#classes)). A mark before `type` states the class
 instead:

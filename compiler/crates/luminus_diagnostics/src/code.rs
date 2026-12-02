@@ -78,7 +78,7 @@ codes! {
     RootsClash = 1013, Error, "a root that is not a directory, two roots with one name, one directory under two names, or a name that is a file and a folder", ["syntax.md#modules-and-visibility", "errors.md#what-a-run-reports"];
     UnknownAttribute = 1014, Error, "an unknown attribute", ["syntax.md#definitions"];
     AttributeDoesNotFit = 1015, Error, "an attribute that does not fit where it stands", ["syntax.md#definitions", "library.md#roles", "tokens.md#traits-and-instances"];
-    TypeMismatch = 2001, Error, "type mismatch", ["theory.md#conversion-and-equality", "proofs.md#equal-types", "memory.md#vectors", "syntax.md#definitions", "syntax.md#application", "syntax.md#blocks", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "values.md#literals", "values.md#operators", "values.md#loop", "tokens.md#traits-and-instances", "errors.md#messages"];
+    TypeMismatch = 2001, Error, "type mismatch", ["theory.md#conversion-and-equality", "proofs.md#equal-types", "memory.md#vectors", "syntax.md#definitions", "syntax.md#application", "syntax.md#inductive-types", "syntax.md#blocks", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "values.md#literals", "values.md#operators", "values.md#loop", "tokens.md#traits-and-instances", "errors.md#messages"];
     CannotInfer = 2002, Error, "cannot infer", ["syntax.md#application", "syntax.md#tuple-types", "tokens.md#the-search-for-tokens", "values.md#literals", "values.md#operators"];
     UniverseCycle = 2006, Error, "universe levels form a cycle", ["theory.md#universes"];
     WrongNumberOfArguments = 2008, Error, "wrong number of arguments", ["syntax.md#application"];

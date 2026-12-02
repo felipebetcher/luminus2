@@ -114,6 +114,15 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 at,
             );
         }
+        Refusal::Differs(Wrong::ConstructorResult, differ) => {
+            return crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                "syntax.md#inductive-types",
+                at,
+            );
+        }
         Refusal::Differs(Wrong::Unfitted, differ) => {
             let found = crate::printer::printed(check, differ.found);
             let expected = crate::printer::printed(check, differ.expected);
@@ -134,6 +143,11 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 );
             }
             Wrong::Mismatch => (Code::TypeMismatch, "theory.md#conversion-and-equality", ""),
+            Wrong::ConstructorResult => (
+                Code::TypeMismatch,
+                "syntax.md#inductive-types",
+                "the result of a constructor is not its `type` at its parameters",
+            ),
             Wrong::Unfitted => {
                 return check.state.error(
                     Code::CompilerFault,
@@ -317,8 +331,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             | Wrong::Cut
             | Wrong::View
             | Wrong::Mend
-            | Wrong::Tag
-            | Wrong::ConstructorResult => {
+            | Wrong::Tag => {
                 // What refused is the data of the message: no test reads
                 // it, and whoever meets the fault starts from it.
                 return check.state.error_found_by(

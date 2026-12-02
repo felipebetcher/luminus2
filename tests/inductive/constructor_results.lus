@@ -1,0 +1,17 @@
+// The result a constructor writes is its `type` at its parameters and
+// indices (`language/syntax.md`, The result of a constructor).
+
+Flag = type (on: Bool) { On: Self(.Yes), Off: Self(.No) }; //~ RULE syntax.md#inductive-types/the-result-of-a-constructor
+Branching: Type;
+Branching = type { Leaf, Node(left: Branching): Branching };
+
+// Another `type`, or a definition that names one, is no result of it.
+Other = type { Thing };
+Forest = type { Empty, Grove(left: Self): Other }; //~ ERROR LUS2001 expected="Forest" found="Other"
+Alias = Other;
+Wood = type { Bare, Stand(left: Self): Alias }; //~ ERROR LUS2001
+// A definition of the cycle of the `type` does not unfold in its
+// statement, so it names no result of it there.
+Tree: Type;
+Again = Tree;
+Tree = type { Leaf, Node(left: Tree): Again }; //~ ERROR LUS2001 expected="Tree" found="Again"
