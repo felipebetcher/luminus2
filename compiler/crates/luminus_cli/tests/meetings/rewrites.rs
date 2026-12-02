@@ -194,7 +194,29 @@ impl Equality {
         // A mark before the `type`, as `proposition type`, is read through.
         let value = match statement.expression(value) {
             Expression::Marked { operand, .. } => operand,
-            _ => value,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => value,
         };
         let Expression::Type { constructors, .. } = statement.expression(value) else {
             return None;
@@ -301,7 +323,39 @@ impl Rewrite {
     pub fn expects(self) -> Expectation {
         match self {
             Self::TypeNamed => Expectation::SameCodes,
-            _ => Expectation::Same,
+            Self::UnderMatch
+            | Self::UnderWaitingMatch
+            | Self::UnderDefault
+            | Self::UnderOrPattern
+            | Self::UnderProof
+            | Self::BindingWithElse
+            | Self::RowsBehindName
+            | Self::BoundLocal
+            | Self::TypeBoundLocal
+            | Self::CalledFunction
+            | Self::TupleField
+            | Self::TuplePattern
+            | Self::ThroughLoop
+            | Self::DeclaredAhead
+            | Self::DeclaredTogether
+            | Self::AnotherModule
+            | Self::NumeralAsSuccessors
+            | Self::SuccessorsAsNumeral
+            | Self::AsConstant
+            | Self::OrderAsFunction
+            | Self::ReduceBindingPattern
+            | Self::ReduceBindingElse
+            | Self::ReduceBindingName
+            | Self::ReduceSelfValue
+            | Self::ReduceSelfType
+            | Self::ReduceAlternatives
+            | Self::ReduceNestedPattern
+            | Self::ReduceAsPattern
+            | Self::ReduceHolePattern
+            | Self::ReduceDereferenceStep
+            | Self::ReduceWrite
+            | Self::ReduceTypedConstructor
+            | Self::ReduceList => Expectation::Same,
         }
     }
 
@@ -318,7 +372,34 @@ impl Rewrite {
             | Self::UnderOrPattern
             | Self::BindingWithElse => vec![MEETING, WAITING],
             Self::UnderProof => [MEETING].into_iter().chain(proof).collect(),
-            _ => Vec::new(),
+            Self::RowsBehindName
+            | Self::BoundLocal
+            | Self::TypeBoundLocal
+            | Self::TypeNamed
+            | Self::CalledFunction
+            | Self::TupleField
+            | Self::TuplePattern
+            | Self::ThroughLoop
+            | Self::DeclaredAhead
+            | Self::DeclaredTogether
+            | Self::AnotherModule
+            | Self::NumeralAsSuccessors
+            | Self::SuccessorsAsNumeral
+            | Self::AsConstant
+            | Self::OrderAsFunction
+            | Self::ReduceBindingPattern
+            | Self::ReduceBindingElse
+            | Self::ReduceBindingName
+            | Self::ReduceSelfValue
+            | Self::ReduceSelfType
+            | Self::ReduceAlternatives
+            | Self::ReduceNestedPattern
+            | Self::ReduceAsPattern
+            | Self::ReduceHolePattern
+            | Self::ReduceDereferenceStep
+            | Self::ReduceWrite
+            | Self::ReduceTypedConstructor
+            | Self::ReduceList => Vec::new(),
         };
         let declared: String = declarations
             .iter()
@@ -427,7 +508,52 @@ fn written_again(statement: Statement<'_>, stated: luminus_syntax::Node) -> bool
         NodeKind::Binders => statement
             .children(stated)
             .all(|binder| matches!(statement.binder(binder), BinderForm::Binder { .. })),
-        _ => true,
+        NodeKind::Error
+        | NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::External
+        | NodeKind::Binding
+        | NodeKind::Write
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Attribute
+        | NodeKind::Name
+        | NodeKind::Number
+        | NodeKind::Float
+        | NodeKind::String
+        | NodeKind::Hole
+        | NodeKind::Sort
+        | NodeKind::SelfValue
+        | NodeKind::SelfType
+        | NodeKind::Constructor
+        | NodeKind::Operand
+        | NodeKind::Call
+        | NodeKind::Field
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index
+        | NodeKind::UnnamedConstructor
+        | NodeKind::Entry
+        | NodeKind::Binder
+        | NodeKind::Given
+        | NodeKind::Variadic
+        | NodeKind::Tuple
+        | NodeKind::List
+        | NodeKind::Array
+        | NodeKind::Block
+        | NodeKind::Type
+        | NodeKind::ConstructorDeclaration
+        | NodeKind::Function
+        | NodeKind::Lambda
+        | NodeKind::Match
+        | NodeKind::Branch
+        | NodeKind::Loop
+        | NodeKind::Product
+        | NodeKind::Sum
+        | NodeKind::Comparison
+        | NodeKind::Alternatives
+        | NodeKind::As => true,
     }
 }
 
@@ -462,7 +588,12 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
         let tracked = tracked_bodies(statement);
         let top_value = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => Some(value),
-            _ => None,
+            StatementForm::Declaration { .. }
+            | StatementForm::External { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         };
         let leaf = name_of(statement).is_some_and(|name| {
             !named_elsewhere(name)
@@ -478,7 +609,13 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                         value,
                         ..
                     } => (stated, value, false),
-                    _ => continue,
+                    StatementForm::Definition { .. }
+                    | StatementForm::Declaration { .. }
+                    | StatementForm::External { .. }
+                    | StatementForm::Binding { .. }
+                    | StatementForm::Write { .. }
+                    | StatementForm::Expression(_)
+                    | StatementForm::Error => continue,
                 },
                 NodeKind::Function => match statement.expression(node) {
                     Expression::Function {
@@ -486,9 +623,77 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                         body: Some(body),
                         ..
                     } => (result, body, true),
-                    _ => continue,
+                    Expression::Name(_)
+                    | Expression::Number(_)
+                    | Expression::Float(_)
+                    | Expression::String(_)
+                    | Expression::Hole
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Marked { .. }
+                    | Expression::Operand { .. }
+                    | Expression::UnnamedConstructor { .. }
+                    | Expression::TupleType { .. }
+                    | Expression::Tuple { .. }
+                    | Expression::List { .. }
+                    | Expression::Array { .. }
+                    | Expression::Block { .. }
+                    | Expression::Type { .. }
+                    | Expression::Function { .. }
+                    | Expression::Lambda { .. }
+                    | Expression::Match { .. }
+                    | Expression::Loop { .. }
+                    | Expression::Operation { .. }
+                    | Expression::Error => continue,
                 },
-                _ => continue,
+                NodeKind::Error
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Operand
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => continue,
             };
             // A `type`, marked or not, is named only as the whole value
             // of a definition: under a wrapper it is one that nothing
@@ -558,7 +763,28 @@ fn holds_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool
         .any(|node| match statement.expression(node) {
             Expression::Function { body, .. } => body.is_some(),
             Expression::Lambda { .. } => true,
-            _ => false,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => false,
         })
 }
 
@@ -567,7 +793,29 @@ fn holds_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool
 fn is_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
     let form = match statement.expression(value) {
         Expression::Marked { operand, .. } => operand,
-        _ => value,
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Operand { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => value,
     };
     matches!(
         statement.expression(form),
@@ -587,7 +835,29 @@ fn function_type(
     let form =
         |statement: Statement<'_>, node: luminus_syntax::Node| match statement.expression(node) {
             Expression::Marked { operand, .. } => operand,
-            _ => node,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => node,
         };
     let (mut statement, mut node) = (statement, form(statement, stated));
     for _ in 0..=tree.statements().count() {
@@ -620,15 +890,65 @@ fn function_type(
                                 {
                                     Some(value)
                                 }
-                                _ => None,
+                                StatementForm::Definition { .. }
+                                | StatementForm::Declaration { .. }
+                                | StatementForm::External { .. }
+                                | StatementForm::Binding { .. }
+                                | StatementForm::Write { .. }
+                                | StatementForm::Expression(_)
+                                | StatementForm::Error => None,
                             })
                     }
-                    _ => None,
+                    Expression::Number(_)
+                    | Expression::Float(_)
+                    | Expression::String(_)
+                    | Expression::Hole
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Marked { .. }
+                    | Expression::Operand { .. }
+                    | Expression::UnnamedConstructor { .. }
+                    | Expression::TupleType { .. }
+                    | Expression::Tuple { .. }
+                    | Expression::List { .. }
+                    | Expression::Array { .. }
+                    | Expression::Block { .. }
+                    | Expression::Type { .. }
+                    | Expression::Function { .. }
+                    | Expression::Lambda { .. }
+                    | Expression::Match { .. }
+                    | Expression::Loop { .. }
+                    | Expression::Operation { .. }
+                    | Expression::Error => None,
                 };
                 node = form(statement, bound.unwrap_or(value));
                 continue;
             }
-            _ => return false,
+            Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => return false,
         };
         let Some((other, value)) =
             tree.statements()
@@ -636,7 +956,13 @@ fn function_type(
                     StatementForm::Definition { value, .. } if name_of(other) == Some(name) => {
                         Some((other, value))
                     }
-                    _ => None,
+                    StatementForm::Definition { .. }
+                    | StatementForm::Declaration { .. }
+                    | StatementForm::External { .. }
+                    | StatementForm::Binding { .. }
+                    | StatementForm::Write { .. }
+                    | StatementForm::Expression(_)
+                    | StatementForm::Error => None,
                 })
         else {
             return false;
@@ -658,7 +984,30 @@ fn tracked_bodies(statement: Statement<'_>) -> Vec<Range<u32>> {
             } if statement.kind(operand) == NodeKind::Function => {
                 Some(statement.node_bytes(operand))
             }
-            _ => None,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         })
         .collect()
 }
@@ -671,7 +1020,11 @@ fn in_program(tree: &SyntaxTree) -> Vec<&str> {
         let marked = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => value,
             StatementForm::External { declared_type, .. } => declared_type,
-            _ => continue,
+            StatementForm::Declaration { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => continue,
         };
         if let Expression::Marked {
             mark: Some(Mark::Free | Mark::Linear | Mark::Tracked),
@@ -970,7 +1323,52 @@ pub fn sites(
                         luminus_syntax::Postfix::Call(_) | luminus_syntax::Postfix::Field(_)
                     )
                 }),
-                _ => false,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Function
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => false,
             };
             stated_form.then_some(())?;
             let (statement, value) = node_at(tree, place.statement, &place.value)?;
@@ -981,7 +1379,27 @@ pub fn sites(
                         && postfixes.into_iter().count() == 1
                         && statement.kind(value) == NodeKind::Operand
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Marked { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             };
             constructor.then_some(())?;
             Some(place.site(vec![
@@ -1018,7 +1436,28 @@ pub fn sites(
                         Piece::Source(statement.node_bytes(item)),
                         text(")"),
                     ],
-                    _ => return None,
+                    Expression::Name(_)
+                    | Expression::Number(_)
+                    | Expression::Float(_)
+                    | Expression::String(_)
+                    | Expression::Hole
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Marked { .. }
+                    | Expression::Operand { .. }
+                    | Expression::UnnamedConstructor { .. }
+                    | Expression::TupleType { .. }
+                    | Expression::Tuple { .. }
+                    | Expression::Block { .. }
+                    | Expression::Type { .. }
+                    | Expression::Function { .. }
+                    | Expression::Lambda { .. }
+                    | Expression::Match { .. }
+                    | Expression::Loop { .. }
+                    | Expression::Operation { .. }
+                    | Expression::Error => return None,
                 };
                 Some(place.site(pieces))
             })
@@ -1055,7 +1494,59 @@ fn orders_as_functions(tree: &SyntaxTree) -> Vec<Site> {
                 luminus_syntax::TokenKind::LessEqual => ("LessOrEqual", left, right),
                 luminus_syntax::TokenKind::Greater => ("Less", right, left),
                 luminus_syntax::TokenKind::GreaterEqual => ("LessOrEqual", right, left),
-                _ => continue,
+                luminus_syntax::TokenKind::LeftParenthesis
+                | luminus_syntax::TokenKind::RightParenthesis
+                | luminus_syntax::TokenKind::LeftBrace
+                | luminus_syntax::TokenKind::RightBrace
+                | luminus_syntax::TokenKind::LeftBracket
+                | luminus_syntax::TokenKind::RightBracket
+                | luminus_syntax::TokenKind::Comma
+                | luminus_syntax::TokenKind::Colon
+                | luminus_syntax::TokenKind::Semicolon
+                | luminus_syntax::TokenKind::Dot
+                | luminus_syntax::TokenKind::Ellipsis
+                | luminus_syntax::TokenKind::Equal
+                | luminus_syntax::TokenKind::EqualEqual
+                | luminus_syntax::TokenKind::NotEqual
+                | luminus_syntax::TokenKind::Arrow
+                | luminus_syntax::TokenKind::FatArrow
+                | luminus_syntax::TokenKind::Star
+                | luminus_syntax::TokenKind::Slash
+                | luminus_syntax::TokenKind::Percent
+                | luminus_syntax::TokenKind::Plus
+                | luminus_syntax::TokenKind::Minus
+                | luminus_syntax::TokenKind::Bar
+                | luminus_syntax::TokenKind::Hash
+                | luminus_syntax::TokenKind::Underscore
+                | luminus_syntax::TokenKind::Sort
+                | luminus_syntax::TokenKind::Type
+                | luminus_syntax::TokenKind::Function
+                | luminus_syntax::TokenKind::Match
+                | luminus_syntax::TokenKind::As
+                | luminus_syntax::TokenKind::Else
+                | luminus_syntax::TokenKind::Loop
+                | luminus_syntax::TokenKind::Break
+                | luminus_syntax::TokenKind::Unbounded
+                | luminus_syntax::TokenKind::Public
+                | luminus_syntax::TokenKind::External
+                | luminus_syntax::TokenKind::SelfValue
+                | luminus_syntax::TokenKind::SelfType
+                | luminus_syntax::TokenKind::Constant
+                | luminus_syntax::TokenKind::Free
+                | luminus_syntax::TokenKind::Linear
+                | luminus_syntax::TokenKind::Ghost
+                | luminus_syntax::TokenKind::Tracked
+                | luminus_syntax::TokenKind::Proposition
+                | luminus_syntax::TokenKind::Pointer
+                | luminus_syntax::TokenKind::Mutable
+                | luminus_syntax::TokenKind::Dereference
+                | luminus_syntax::TokenKind::Name
+                | luminus_syntax::TokenKind::Number
+                | luminus_syntax::TokenKind::Float
+                | luminus_syntax::TokenKind::String
+                | luminus_syntax::TokenKind::UnclosedString
+                | luminus_syntax::TokenKind::Unknown
+                | luminus_syntax::TokenKind::End => continue,
             };
             sites.push(Site {
                 statement: index,
@@ -1099,7 +1590,10 @@ pub fn name_of<'tree>(statement: Statement<'tree>) -> Option<&'tree str> {
         StatementForm::Definition { name, .. }
         | StatementForm::Declaration { name, .. }
         | StatementForm::External { name, .. } => Some(statement.token_text(name)),
-        _ => None,
+        StatementForm::Binding { .. }
+        | StatementForm::Write { .. }
+        | StatementForm::Expression(_)
+        | StatementForm::Error => None,
     }
 }
 
@@ -1180,14 +1674,59 @@ fn reads_what_is_expected(
             };
             let value = match former.expression(value) {
                 Expression::Marked { operand, .. } => operand,
-                _ => value,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => value,
             };
             match former.expression(value) {
                 Expression::Type {
                     parameters: Some(parameters),
                     ..
                 } if name_of(former) == Some(name) => Some(parameters.count()),
-                _ => None,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => None,
             }
         })
     };
@@ -1217,7 +1756,29 @@ fn reads_what_is_expected(
             };
             parameters(statement.token_text(name)).is_some_and(|count| entries < count)
         }
-        _ => false,
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     })
 }
 
@@ -1264,7 +1825,11 @@ fn stated_types(
                 declared_type: stated,
                 ..
             } => (name, stated),
-            _ => continue,
+            StatementForm::Definition { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => continue,
         };
         if !written_again(statement, stated)
             || reads_what_is_expected(tree, statement, stated)
@@ -1401,7 +1966,30 @@ fn declarable<'tree>(
                 body: Some(_),
                 ..
             } => (result, None),
-            _ => return None,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => return None,
         },
     };
     let header = statement.node_bytes(value).start..statement.node_bytes(stated).end;
@@ -1526,7 +2114,11 @@ fn has_attribute(statement: Statement<'_>, name: &str) -> bool {
     let attributes = match statement.statement(statement.root()) {
         StatementForm::Definition { attributes, .. }
         | StatementForm::External { attributes, .. } => attributes,
-        _ => None,
+        StatementForm::Declaration { .. }
+        | StatementForm::Binding { .. }
+        | StatementForm::Write { .. }
+        | StatementForm::Expression(_)
+        | StatementForm::Error => None,
     };
     attributes
         .into_iter()
@@ -1582,7 +2174,10 @@ fn another_module(tree: &SyntaxTree) -> Vec<Site> {
                 let external = luminus_syntax::Token::from_index(name.index() - 1);
                 (public, external)
             }
-            _ => continue,
+            StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => continue,
         };
         let written = name_of(*statement).unwrap_or_default();
         if !already && !said.contains(&written) {
@@ -1594,11 +2189,38 @@ fn another_module(tree: &SyntaxTree) -> Vec<Site> {
         // LUS0005.
         let value = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => Some(value),
-            _ => None,
+            StatementForm::Declaration { .. }
+            | StatementForm::External { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         };
         let value = value.map(|value| match statement.expression(value) {
             Expression::Marked { operand, .. } => operand,
-            _ => value,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => value,
         });
         if let Some(value) = value
             && let Expression::Type { constructors, .. } = statement.expression(value)

@@ -57,7 +57,28 @@ fn module_path(statement: Statement<'_>, value: Node, modules: &[String]) -> boo
                 .all(|postfix| matches!(statement.postfix(postfix), Postfix::Field(_)));
             (name, fields)
         }
-        _ => return false,
+        Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => return false,
     };
     steps
         && modules
@@ -90,7 +111,29 @@ fn modules(tree: &SyntaxTree, roots: &[&str]) -> Vec<String> {
 fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
     let form = match statement.expression(value) {
         Expression::Marked { operand, mark, .. } => (operand, mark),
-        _ => (value, None),
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Operand { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => (value, None),
     };
     match statement.expression(form.0) {
         // "A local function that runs, that a block binds by name, may
@@ -127,7 +170,28 @@ fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
             matches!(statement.postfix(*call), Postfix::Call(_))
                 && statement.token_text(last) == "alloca"
         }
-        _ => false,
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     }
 }
 
@@ -170,10 +234,23 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
                             {
                                 Some(statement.token_text(name).to_owned())
                             }
-                            _ => None,
+                            Pattern::Name(_)
+                            | Pattern::Hole
+                            | Pattern::Constructor { .. }
+                            | Pattern::UnnamedConstructor { .. }
+                            | Pattern::Tuple { .. }
+                            | Pattern::Alternatives(_)
+                            | Pattern::As { .. }
+                            | Pattern::Error => None,
                         }
                     }
-                    _ => None,
+                    StatementForm::Definition { .. }
+                    | StatementForm::Declaration { .. }
+                    | StatementForm::External { .. }
+                    | StatementForm::Binding { .. }
+                    | StatementForm::Write { .. }
+                    | StatementForm::Expression(_)
+                    | StatementForm::Error => None,
                 })
                 .collect();
             if found.is_empty() {
@@ -215,7 +292,29 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
             // body: it is written in a block.
             let operand = match statement.expression(value) {
                 Expression::Marked { operand, .. } => operand,
-                _ => value,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Operand { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => value,
             };
             let header = matches!(
                 statement.expression(operand),
@@ -311,7 +410,30 @@ fn labels(tree: &SyntaxTree, kind: NodeKind, prefix: &str) -> Vec<Site> {
                             );
                             (scope, name)
                         }
-                        _ => (None, None),
+                        Expression::Name(_)
+                        | Expression::Number(_)
+                        | Expression::Float(_)
+                        | Expression::String(_)
+                        | Expression::Hole
+                        | Expression::Sort
+                        | Expression::SelfValue
+                        | Expression::SelfType
+                        | Expression::Constructor { .. }
+                        | Expression::Marked { .. }
+                        | Expression::Operand { .. }
+                        | Expression::UnnamedConstructor { .. }
+                        | Expression::TupleType { .. }
+                        | Expression::Tuple { .. }
+                        | Expression::List { .. }
+                        | Expression::Array { .. }
+                        | Expression::Block { .. }
+                        | Expression::Type { .. }
+                        | Expression::Function { .. }
+                        | Expression::Lambda { .. }
+                        | Expression::Match { .. }
+                        | Expression::Loop { .. }
+                        | Expression::Operation { .. }
+                        | Expression::Error => (None, None),
                     };
                 if let Some(scope) = scope
                     && inside(&bytes, &scope)
@@ -417,7 +539,12 @@ fn pattern_entries(statement: Statement<'_>, pattern: Node) -> Vec<Node> {
         }
         | Pattern::UnnamedConstructor { fields }
         | Pattern::Tuple { fields } => fields,
-        _ => return Vec::new(),
+        Pattern::Name(_)
+        | Pattern::Hole
+        | Pattern::Constructor { .. }
+        | Pattern::Alternatives(_)
+        | Pattern::As { .. }
+        | Pattern::Error => return Vec::new(),
     };
     fields.map(|field| statement.entry(field).value).collect()
 }
@@ -437,7 +564,13 @@ fn alone(statement: Statement<'_>, rows: &[Node], row: Node) -> bool {
             .branch(node)
             .and_then(|branch| match statement.pattern(branch.pattern) {
                 Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
-                _ => None,
+                Pattern::Name(_)
+                | Pattern::Hole
+                | Pattern::UnnamedConstructor { .. }
+                | Pattern::Tuple { .. }
+                | Pattern::Alternatives(_)
+                | Pattern::As { .. }
+                | Pattern::Error => None,
             })
     };
     let Some(own) = name(row) else {
@@ -473,7 +606,13 @@ pub fn nested(tree: &SyntaxTree) -> Vec<Site> {
                         rows.push(node);
                         let own = match statement.pattern(pattern) {
                             Pattern::Constructor { name, .. } => statement.token_text(name),
-                            _ => continue,
+                            Pattern::Name(_)
+                            | Pattern::Hole
+                            | Pattern::UnnamedConstructor { .. }
+                            | Pattern::Tuple { .. }
+                            | Pattern::Alternatives(_)
+                            | Pattern::As { .. }
+                            | Pattern::Error => continue,
                         };
                         let others_differ = rows.iter().filter(|row| **row != node).all(|row| {
                             statement.branch(*row).is_some_and(|branch| {
@@ -508,7 +647,54 @@ pub fn nested(tree: &SyntaxTree) -> Vec<Site> {
                     }
                     (branch.pattern, statement.node_bytes(branch.body).start + 1)
                 }
-                _ => continue,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Operand
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Function
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => continue,
             };
             if !takes_apart(statement, pattern) {
                 continue;
@@ -591,7 +777,54 @@ pub fn as_patterns(tree: &SyntaxTree) -> Vec<Site> {
                         Some(statement.token_text(scrutinee)),
                     )
                 }
-                _ => continue,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Operand
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Function
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => continue,
             };
             let Pattern::As {
                 pattern: inner,
@@ -661,7 +894,53 @@ fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<(Node, bo
                     roots.extend(parameters.map(|entry| statement.entry(entry).value));
                 }
             }
-            _ => {}
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Number
+            | NodeKind::Float
+            | NodeKind::String
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::UnnamedConstructor
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => {}
         }
     }
     let mut roots: Vec<(Node, bool)> = roots.into_iter().map(|root| (root, false)).collect();
@@ -671,7 +950,12 @@ fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<(Node, bo
         match statement.pattern(pattern) {
             Pattern::Alternatives(choices) => roots.extend(choices.map(|choice| (choice, true))),
             Pattern::As { pattern, .. } => roots.push((pattern, side)),
-            _ => roots.extend(
+            Pattern::Name(_)
+            | Pattern::Hole
+            | Pattern::Constructor { .. }
+            | Pattern::UnnamedConstructor { .. }
+            | Pattern::Tuple { .. }
+            | Pattern::Error => roots.extend(
                 pattern_entries(statement, pattern)
                     .into_iter()
                     .map(|entry| (entry, side)),
@@ -722,7 +1006,52 @@ pub fn dereferences(tree: &SyntaxTree) -> Vec<Site> {
             let steps: Vec<Node> = match statement.kind(node) {
                 NodeKind::Operand => statement.children(node).skip(1).collect(),
                 NodeKind::Path => statement.children(node).collect(),
-                _ => continue,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Function
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => continue,
             };
             for pair in steps.windows(2) {
                 let [step, next] = pair else { continue };
@@ -785,7 +1114,11 @@ pub fn writes(tree: &SyntaxTree) -> Vec<Site> {
                 StatementForm::Binding { pattern, .. } => {
                     super::rewrites::mentions(statement, &statement.node_bytes(pattern), name)
                 }
-                _ => false,
+                StatementForm::Declaration { .. }
+                | StatementForm::External { .. }
+                | StatementForm::Write { .. }
+                | StatementForm::Expression(_)
+                | StatementForm::Error => false,
             };
             let Some(binding) = before.iter().rev().find(|item| binds(**item)) else {
                 continue;

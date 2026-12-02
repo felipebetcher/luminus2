@@ -303,13 +303,57 @@ impl<'tree> Declared<'tree> {
                             mark: Some(Mark::Linear | Mark::Tracked),
                             ..
                         } => declared.once.extend(name),
-                        _ => {}
+                        Expression::Name(_)
+                        | Expression::Number(_)
+                        | Expression::Float(_)
+                        | Expression::String(_)
+                        | Expression::Hole
+                        | Expression::Sort
+                        | Expression::SelfValue
+                        | Expression::SelfType
+                        | Expression::Constructor { .. }
+                        | Expression::Marked { .. }
+                        | Expression::Operand { .. }
+                        | Expression::UnnamedConstructor { .. }
+                        | Expression::TupleType { .. }
+                        | Expression::Tuple { .. }
+                        | Expression::List { .. }
+                        | Expression::Array { .. }
+                        | Expression::Block { .. }
+                        | Expression::Type { .. }
+                        | Expression::Lambda { .. }
+                        | Expression::Match { .. }
+                        | Expression::Loop { .. }
+                        | Expression::Operation { .. }
+                        | Expression::Error => {}
                     }
                 }
                 StatementForm::Definition { value, .. } => {
                     let (mark, value) = match statement.expression(value) {
                         Expression::Marked { mark, operand, .. } => (mark, operand),
-                        _ => (None, value),
+                        Expression::Name(_)
+                        | Expression::Number(_)
+                        | Expression::Float(_)
+                        | Expression::String(_)
+                        | Expression::Hole
+                        | Expression::Sort
+                        | Expression::SelfValue
+                        | Expression::SelfType
+                        | Expression::Constructor { .. }
+                        | Expression::Operand { .. }
+                        | Expression::UnnamedConstructor { .. }
+                        | Expression::TupleType { .. }
+                        | Expression::Tuple { .. }
+                        | Expression::List { .. }
+                        | Expression::Array { .. }
+                        | Expression::Block { .. }
+                        | Expression::Type { .. }
+                        | Expression::Function { .. }
+                        | Expression::Lambda { .. }
+                        | Expression::Match { .. }
+                        | Expression::Loop { .. }
+                        | Expression::Operation { .. }
+                        | Expression::Error => (None, value),
                     };
                     let Expression::Type {
                         parameters,
@@ -348,7 +392,9 @@ impl<'tree> Declared<'tree> {
                         }
                     }
                 }
-                _ => {}
+                StatementForm::Write { .. }
+                | StatementForm::Expression(_)
+                | StatementForm::Error => {}
             }
         }
         declared
@@ -367,7 +413,12 @@ impl<'tree> Declared<'tree> {
         let own = name_of(statement);
         let top_value = match statement.statement(root) {
             StatementForm::Definition { value, .. } => Some(value),
-            _ => None,
+            StatementForm::Declaration { .. }
+            | StatementForm::External { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         };
         let ahead = own.is_some_and(|own| self.ahead.contains(&own));
         if ahead {
@@ -456,7 +507,11 @@ impl<'tree> Declared<'tree> {
                             "Class" => features.add(Feature::Quotient),
                             _ => {}
                         },
-                        _ => {}
+                        Pattern::UnnamedConstructor { .. }
+                        | Pattern::Tuple { .. }
+                        | Pattern::Alternatives(_)
+                        | Pattern::As { .. }
+                        | Pattern::Error => {}
                     }
                 }
                 // A function that is the value of a definition is the
@@ -507,7 +562,50 @@ impl<'tree> Declared<'tree> {
                         features.add(Feature::SomeType);
                     }
                 }
-                _ => {}
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Block
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Lambda
+                | NodeKind::Match
+                | NodeKind::Loop
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison
+                | NodeKind::Alternatives
+                | NodeKind::As => {}
             }
         }
         features
@@ -526,12 +624,38 @@ fn has_key(statement: Statement<'_>) -> bool {
             ..
         } => vec![declared_type, Some(value)],
         StatementForm::External { declared_type, .. } => vec![Some(declared_type)],
-        _ => Vec::new(),
+        StatementForm::Declaration { .. }
+        | StatementForm::Binding { .. }
+        | StatementForm::Write { .. }
+        | StatementForm::Expression(_)
+        | StatementForm::Error => Vec::new(),
     };
     functions.into_iter().flatten().any(|node| {
         let node = match statement.expression(node) {
             Expression::Marked { operand, .. } => operand,
-            _ => node,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => node,
         };
         match statement.expression(node) {
             Expression::Function { binders, .. } => binders.into_iter().any(|binder| {
@@ -539,7 +663,29 @@ fn has_key(statement: Statement<'_>) -> bool {
                     .tokens(binder)
                     .any(|token| statement.token_kind(token) == TokenKind::Constant)
             }),
-            _ => false,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => false,
         }
     })
 }

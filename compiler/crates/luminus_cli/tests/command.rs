@@ -5,6 +5,13 @@
 //! run is for its target, which `std.target` names (`language/
 //! library.md`, The target), and has no root `--root` does not give.
 
+// A `match` over an enum names every variant, so a variant added does not
+// compile until each reader says what it gives for it.
+#![warn(
+    clippy::wildcard_enum_match_arm,
+    clippy::match_wildcard_for_single_variants
+)]
+
 use std::path::{Path, PathBuf};
 
 /// Runs `luminus check` over a program of `tests/` with the root `std`

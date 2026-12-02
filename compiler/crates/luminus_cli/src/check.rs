@@ -949,7 +949,7 @@ fn check_file(
                     (vec![Arc::as_ptr(block) as usize], Vec::new())
                 }
                 Gives::Alias(Stands::Failed(failure)) => (Vec::new(), vec![failure.clone()]),
-                _ => continue,
+                Gives::Own(_) | Gives::Alias(_) => continue,
             };
             let (_, at) = named(export.statement);
             found.failed.push(Failed {
