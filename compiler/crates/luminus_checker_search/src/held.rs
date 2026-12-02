@@ -424,7 +424,7 @@ impl Held {
                 &mut crate::deciders::budget(check, goal)?.operations,
             ) {
                 Searched::Holds(values) if !products_broken(reading, &values) => Some(values),
-                _ => None,
+                Searched::Refuted(_) | Searched::Holds(_) | Searched::Stopped => None,
             };
             self.solution = Some((size, found));
         }
@@ -461,7 +461,11 @@ pub(crate) fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
                 }
                 product != values[unknown]
             }
-            _ => false,
+            StandsFor::Natural(_)
+            | StandsFor::Above(_)
+            | StandsFor::Below(_)
+            | StandsFor::Made
+            | StandsFor::Fraction(_) => false,
         })
 }
 

@@ -309,7 +309,9 @@ pub(crate) fn of_atoms(
                     }
                 }
             }
-            _ => {}
+            luminus_rules::StandsFor::Below(_)
+            | luminus_rules::StandsFor::Made
+            | luminus_rules::StandsFor::Product(_) => {}
         }
     }
     Ok(made)

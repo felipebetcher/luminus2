@@ -362,7 +362,7 @@ fn by_bounds(
             let result = proof.placed(&mut steps);
             Some(Answer::Proved(Proof { steps, result }))
         }
-        _ => None,
+        Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => None,
     })
 }
 
@@ -421,7 +421,7 @@ fn below(left: &[u32], right: &[u32]) -> bool {
     let (left, right) = (&left[..length(left)], &right[..length(right)]);
     match left.len().cmp(&right.len()) {
         std::cmp::Ordering::Equal => left.iter().rev().lt(right.iter().rev()),
-        ordering => ordering.is_lt(),
+        ordering @ (std::cmp::Ordering::Less | std::cmp::Ordering::Greater) => ordering.is_lt(),
     }
 }
 
@@ -525,7 +525,14 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                     next.push(check.argument_at(arguments, position)?);
                 }
             }
-            _ => {}
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Rigid(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => {}
         }
         work.extend(next.into_iter().rev());
     }
@@ -632,7 +639,7 @@ fn split_variable(
                 let asked = luminus_checker_report::printer::printed(check, motive);
                 return Ok(in_case(check, refutation, (name, case), asked));
             }
-            other => return Ok(other),
+            other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(other),
         }
     }
     Ok(Answer::Proved(Proof {
@@ -844,7 +851,9 @@ fn split_decision(
                 };
                 return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
             }
-            other => return Ok(Some(other)),
+            other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+                return Ok(Some(other));
+            }
         }
     }
     let cases = ProofPart::Cases {
@@ -980,7 +989,7 @@ fn generalized(
     };
     let cases = match split_variable(check, goal, when, motive, within, split)? {
         Answer::Proved(proof) => proof,
-        other => return Ok(Some(other)),
+        other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => return Ok(Some(other)),
     };
     let reflexive = luminus_checker_asking::unify::applied(
         check,

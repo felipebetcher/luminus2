@@ -447,7 +447,7 @@ fn failed(answer: Answer) -> Answer {
         Answer::Fails(failure @ Failure::Stopped(_)) => Answer::Fails(failure),
         Answer::Fails(Failure::Refuted(part)) => match not_full() {
             Answer::Fails(said) => Answer::Fails(part.restated(said)),
-            other => other,
+            other @ (Answer::Proved(_) | Answer::NotMine | Answer::Waits(_)) => other,
         },
         Answer::Proved(_) | Answer::NotMine => not_full(),
     }

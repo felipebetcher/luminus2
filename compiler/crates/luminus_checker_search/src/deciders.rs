@@ -425,7 +425,9 @@ impl Answer {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
             }
-            other => other,
+            other @ (Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+                other
+            }
         }
     }
 
@@ -444,7 +446,9 @@ impl Answer {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
             }
             Answer::Fails(Failure::Refuted(_)) => Answer::NotMine,
-            other => other,
+            other @ (Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+                other
+            }
         }
     }
 }
@@ -634,7 +638,7 @@ fn named(
             });
             Ok(Value::Local(named))
         }
-        other => Err(other),
+        other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => Err(other),
     }
 }
 
@@ -812,7 +816,7 @@ impl Goal<'_> {
                     }),
                 },
             }),
-            other => other,
+            other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => other,
         })
     }
 
@@ -1083,7 +1087,7 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
     fn left(self) -> Self {
         match self {
             Self::Refuted(refuted) => Self::Refuted(refuted.left()),
-            other => other,
+            other @ (Self::Stopped(_) | Self::NoAnswer) => other,
         }
     }
 }
@@ -1338,7 +1342,7 @@ fn asked_and_written(
                 Written::Occurs | Written::Refused => of_head.unwrap_or(Answer::NotMine),
                 Written::Waits(on) => Answer::Waits(on),
             },
-            other => other,
+            other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => other,
         };
         return match answer {
             Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open),
@@ -1385,7 +1389,7 @@ pub(crate) fn proved(
                 None => asked,
             }
         }
-        _ => asked,
+        Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => asked,
     })
 }
 
@@ -1433,13 +1437,17 @@ fn proved_from(
         Answer::Fails(Failure::Refuted(Refutation { read, splits, .. })) => {
             (read.clone(), splits.clone())
         }
-        _ => (Vec::new(), Vec::new()),
+        Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => {
+            (Vec::new(), Vec::new())
+        }
     };
     // The head's refutation, which a split says in the case that fails
     // where a branch there answers nothing of its own (`cases.rs`).
     let (mut head, other) = match answer {
         Answer::Fails(Failure::Refuted(refutation)) => (Some(refutation), None),
-        other => (None, Some(other)),
+        other @ (Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+            (None, Some(other))
+        }
     };
     let split = crate::cases::split(check, goal, when, &read, &splits, &mut head)?;
     let answer = match (head, other) {
@@ -1621,9 +1629,9 @@ fn asked(
         None => match crate::decided::arithmetic(check, goal)? {
             Answer::NotMine => match one_constructor(check, goal)? {
                 Answer::NotMine => crate::disjunction::disjunction(check, goal)?,
-                answer => answer,
+                answer @ (Answer::Proved(_) | Answer::Fails(_) | Answer::Waits(_)) => answer,
             },
-            answer => answer,
+            answer @ (Answer::Proved(_) | Answer::Fails(_) | Answer::Waits(_)) => answer,
         },
     };
     if !matches!(answer, Answer::Fails(Failure::Refuted(_)) | Answer::NotMine) {
@@ -1641,7 +1649,10 @@ fn asked(
                     refutation.splits.extend(splits);
                     Answer::Fails(Failure::Refuted(refutation))
                 }
-                other => other,
+                other @ (Answer::Proved(_)
+                | Answer::Fails(_)
+                | Answer::NotMine
+                | Answer::Waits(_)) => other,
             }
         }
     })
@@ -1716,7 +1727,7 @@ fn one_constructor_built<'s>(
 ) -> Stopping<Result<Proof, Answer>> {
     let not_proved = |answer: Answer| match answer {
         Answer::Proved(_) | Answer::NotMine => Answer::NotMine,
-        other => other,
+        other @ (Answer::Fails(_) | Answer::Waits(_)) => other,
     };
     // Each part's proof is a step, named by a local the value is built
     // over.
@@ -1775,7 +1786,17 @@ fn one_constructor_built<'s>(
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let binders = match check.weak_head(declared)? {
         Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
-        _ => 0,
+        Value::Sort(..)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => 0,
     };
     let Some(parameters) = binders.checked_sub(fields.len()) else {
         return Ok(Err(Answer::NotMine));
@@ -1909,6 +1930,10 @@ enum Written {
 /// A proof that names a value which holds the hole would hold itself, and
 /// one that names a value which may come to hold it waits on what it
 /// holds, where `when` waits. O(the proof).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a wait is handed to `blame`, which names each"
+)]
 fn written(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -2120,7 +2145,7 @@ fn reported(
                 written.statement,
                 node,
             )),
-            _ => None,
+            At::Text(_) | At::Node(_) | At::First(_) | At::Before(_) => None,
         };
         let diagnostic = luminus_checker_report::usage::stuck(
             check,

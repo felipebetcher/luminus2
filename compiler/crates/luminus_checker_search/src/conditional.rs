@@ -590,7 +590,7 @@ fn decided(
     };
     Ok(match refuted {
         Answer::Proved(_) => None,
-        _ => Some(None),
+        Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => Some(None),
     })
 }
 

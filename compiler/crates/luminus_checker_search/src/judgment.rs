@@ -133,6 +133,10 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a wait is handed to `blame`, which names each"
+)]
 fn refused(check: &mut Searching<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match stop {
         Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
@@ -325,6 +329,10 @@ fn depth_of(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Value>> 
 /// A fact of function type at new unknowns for its binders, where its
 /// result bounds `depth(P)` on the left and `P` compared with `part`
 /// fixes every binder: the instance and its type.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a wait passes up as the refusal it was"
+)]
 fn bound_at(
     check: &mut Searching<'_>,
     value: Value,

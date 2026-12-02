@@ -194,7 +194,7 @@ why nothing can.
   structure test (`CHAIN`). A reader that answers for some variants of
   an enum and gives the rest one default, which a variant added later
   takes with no word: in the crates of the rules, in `luminus_reduced`,
-  `luminus_checker` and `luminus_checker_tokens`, a `match` names every variant, and an arm `_` or a
+  `luminus_checker`, `luminus_checker_tokens` and `luminus_checker_search`, a `match` names every variant, and an arm `_` or a
   bare binding fails `clippy` (`wildcard_enum_match_arm` and
   `match_wildcard_for_single_variants`, turned on at each root, the
   second for a default that stands for one variant). A default meant

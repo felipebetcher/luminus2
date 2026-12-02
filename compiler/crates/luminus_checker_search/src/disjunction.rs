@@ -187,7 +187,9 @@ fn fields_proved(
                 for &(_, field) in &case.fields {
                     match goal.part(check, field, more)? {
                         Answer::Proved(proof) => proofs.push(proof.placed(&mut steps)),
-                        other => return Ok(Err(other)),
+                        other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+                            return Ok(Err(other));
+                        }
                     }
                 }
                 let given: Vec<Value> = case

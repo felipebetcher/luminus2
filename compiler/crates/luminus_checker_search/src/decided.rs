@@ -153,7 +153,10 @@ fn from_hypotheses(
             .filter_map(|stands| match stands {
                 StandsFor::Natural(atom) => Some((*atom, false)),
                 StandsFor::Above(atom) => Some((*atom, true)),
-                _ => None,
+                StandsFor::Below(_)
+                | StandsFor::Made
+                | StandsFor::Fraction(_)
+                | StandsFor::Product(_) => None,
             })
             .collect();
         let fractions: Vec<Value> = reading
@@ -161,7 +164,11 @@ fn from_hypotheses(
             .iter()
             .filter_map(|stands| match stands {
                 StandsFor::Fraction(atom) => Some(*atom),
-                _ => None,
+                StandsFor::Natural(_)
+                | StandsFor::Above(_)
+                | StandsFor::Below(_)
+                | StandsFor::Made
+                | StandsFor::Product(_) => None,
             })
             .collect();
         let calls = reading.calls.clone();
@@ -289,7 +296,7 @@ fn atoms_of(unknowns: &[StandsFor]) -> Vec<Value> {
             | StandsFor::Above(atom)
             | StandsFor::Below(atom)
             | StandsFor::Fraction(atom) => Some(*atom),
-            _ => None,
+            StandsFor::Made | StandsFor::Product(_) => None,
         })
         .collect()
 }
@@ -308,7 +315,7 @@ pub(crate) fn typed_atoms(
                 (*atom, Some(luminus_names::role_table::Role::Integer))
             }
             StandsFor::Fraction(atom) => (*atom, None),
-            _ => continue,
+            StandsFor::Made | StandsFor::Product(_) => continue,
         };
         let type_ = match (check.type_of_waiting(atom)?, role) {
             (Some(type_), _) => Some(type_),
@@ -484,7 +491,17 @@ pub(crate) fn read_locals(
         .iter()
         .filter_map(|entry| match entry.local {
             Value::Local(local) => Some(local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
         .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
@@ -494,7 +511,17 @@ pub(crate) fn read_locals(
             .iter()
             .filter_map(|&(proof, _)| match proof {
                 Value::Local(local) => Some(local),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             })
             .chain(within.made.iter().map(|&(local, _)| local));
         for local in branch {
@@ -787,7 +814,14 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
         } => {
             format!("`{name}`, a binder the call leaves out")
         }
-        _ => "the checker".to_owned(),
+        luminus_checker_state::unknowns::Purpose::Late
+        | luminus_checker_state::unknowns::Purpose::Binder { .. }
+        | luminus_checker_state::unknowns::Purpose::Token { .. }
+        | luminus_checker_state::unknowns::Purpose::Made
+        | luminus_checker_state::unknowns::Purpose::Part
+        | luminus_checker_state::unknowns::Purpose::Place { .. }
+        | luminus_checker_state::unknowns::Purpose::Left
+        | luminus_checker_state::unknowns::Purpose::Kind => "the checker".to_owned(),
     }
 }
 

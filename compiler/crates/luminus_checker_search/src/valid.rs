@@ -146,7 +146,7 @@ impl Unread {
                 Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
                 Answer::Fails(Failure::Refuted(part)) => match fails(asked, reason) {
                     Answer::Fails(said) => Answer::Fails(part.restated(said)),
-                    other => other,
+                    other @ (Answer::Proved(_) | Answer::NotMine | Answer::Waits(_)) => other,
                 },
                 Answer::Proved(_) | Answer::NotMine => fails(asked, reason),
             },
@@ -463,9 +463,22 @@ fn kept_of(
     let valid = match goal.part(check, asked, &[])? {
         Answer::Proved(proof) => match proof.placed(&mut steps) {
             luminus_rules::ProofPart::Value(valid) => valid,
-            _ => return Ok(fails("Kept", NOT_READ)),
+            luminus_rules::ProofPart::Step(_)
+            | luminus_rules::ProofPart::Apply(..)
+            | luminus_rules::ProofPart::Field(..)
+            | luminus_rules::ProofPart::Function { .. }
+            | luminus_rules::ProofPart::FunctionType { .. }
+            | luminus_rules::ProofPart::Tuple(_)
+            | luminus_rules::ProofPart::TupleType { .. }
+            | luminus_rules::ProofPart::NoBranch { .. }
+            | luminus_rules::ProofPart::Decided(_)
+            | luminus_rules::ProofPart::Cast { .. }
+            | luminus_rules::ProofPart::Sequence { .. }
+            | luminus_rules::ProofPart::Cases { .. } => return Ok(fails("Kept", NOT_READ)),
         },
-        other => return Ok(Unread::Part(other, NOT_READ).answer("Kept")),
+        other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+            return Ok(Unread::Part(other, NOT_READ).answer("Kept"));
+        }
     };
     let value = check.field_of(valid, 0)?;
     Ok(
@@ -582,7 +595,9 @@ pub(crate) fn bounded(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<An
     }
     match goal.part(check, opened, &hypotheses)? {
         Answer::Proved(proof) => Ok(Answer::Proved(proof)),
-        answer => not_bounded(check, answer, (held, value)),
+        answer @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => {
+            not_bounded(check, answer, (held, value))
+        }
     }
 }
 
@@ -667,7 +682,16 @@ fn in_hand_read(
                     }
                 }
             }
-            _ => {
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {
                 if let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
                     check,
                     luminus_checker_asking::shapes::Stands::AsItStands,
@@ -899,7 +923,9 @@ fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64
                         words,
                         ..
                     } => words,
-                    _ => return Ok(None),
+                    LiteralShape::Offset { .. }
+                    | LiteralShape::Word { .. }
+                    | LiteralShape::List { .. } => return Ok(None),
                 };
                 let number = match words[..] {
                     [] => 0,
@@ -918,7 +944,15 @@ fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64
                 };
                 value = check.argument_at(arguments, 0)?;
             }
-            _ => return Ok(None),
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Rigid(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Neutral(_) => return Ok(None),
         }
     }
 }
@@ -980,7 +1014,7 @@ fn value_here(
                 },
                 ScalarKind::Byte {} => byte(check, &window)?,
                 ScalarKind::Address {} => address(check, held, &window)?,
-                _ => None,
+                ScalarKind::Code { .. } => None,
             };
             Ok(value.ok_or(Unread::Because(NOT_READ)))
         }
@@ -1063,7 +1097,13 @@ fn value_here(
             };
             record(check, reading, held, chain, start, Some(chosen))
         }
-        _ => not_read,
+        LayoutNode::Unaligned { .. }
+        | LayoutNode::Field { .. }
+        | LayoutNode::Erased { .. }
+        | LayoutNode::End { .. }
+        | LayoutNode::Untagged { .. }
+        | LayoutNode::Choice { .. }
+        | LayoutNode::Last { .. } => not_read,
     }
 }
 
@@ -1151,7 +1191,7 @@ fn stretch_scalar(
             };
             (number_at, Role::NumberAtReadsAsByte, vec![values, at])
         }
-        _ => return Ok(None),
+        ScalarKind::Address { .. } | ScalarKind::Code { .. } => return Ok(None),
     };
     let Some(lemma) = bytes_member(check, lemma) else {
         return Ok(None);

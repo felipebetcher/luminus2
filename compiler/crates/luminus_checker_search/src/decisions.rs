@@ -241,9 +241,23 @@ pub(crate) fn head_member<'s>(
                     }
                     luminus_rules::HeadShape::Member(member) => match check.shape(member)?.0 {
                         Shape::Rigid(mentioned, _) => Some((mentioned.block, mentioned.member)),
-                        _ => None,
+                        Shape::Sort(..)
+                        | Shape::FunctionType
+                        | Shape::Function
+                        | Shape::TupleType
+                        | Shape::Tuple(_)
+                        | Shape::Local(_)
+                        | Shape::Unknown { .. }
+                        | Shape::Neutral(_)
+                        | Shape::Literal(_) => None,
                     },
-                    _ => None,
+                    HeadShape::Local(_)
+                    | HeadShape::Unknown { .. }
+                    | HeadShape::Cast { .. }
+                    | HeadShape::Unopened(_)
+                    | HeadShape::Ap { .. }
+                    | HeadShape::Join { .. }
+                    | HeadShape::Decided(_) => None,
                 };
                 match found {
                     Some((block, _)) if is_own(block) => match check.unfold(neutral)? {
@@ -260,7 +274,13 @@ pub(crate) fn head_member<'s>(
                 }
                 value = check.result(&telescope)?;
             }
-            _ => return Ok(None),
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => return Ok(None),
         }
     }
 }
@@ -398,7 +418,7 @@ pub fn decision_at<'s>(
     }
     let (relation, negated) = match relation {
         Relation::NotEqual => (Relation::Equal, true),
-        other => (other, false),
+        other @ (Relation::Less | Relation::LessOrEqual | Relation::Equal) => (other, false),
     };
     Ok(decides(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
 }
@@ -520,7 +540,14 @@ pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<O
                 _ => (None, None),
             }
         }
-        _ => (None, None),
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Local(_)
+        | Shape::Unknown { .. }
+        | Shape::Literal(_) => (None, None),
     };
     let Some((block, member)) = head else {
         return Ok(None);
@@ -617,7 +644,15 @@ pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Opt
             } => (mentioned, arguments),
             _ => return Ok(None),
         },
-        _ => return Ok(None),
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Rigid(..)
+        | Shape::Local(_)
+        | Shape::Unknown { .. }
+        | Shape::Literal(_) => return Ok(None),
     };
     let values = (0..arguments.count())
         .map(|position| check.argument_at(arguments, position))
