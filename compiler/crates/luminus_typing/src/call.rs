@@ -1222,11 +1222,13 @@ impl<'s> Typing<'s> {
     /// application is no call.
     /// What a callee builds a value with, where it does.
     fn builds_a_value(&mut self, function: Value) -> Result<Option<Builds>, Wrong> {
-        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(rigid) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         Ok(match self.state().declaration(self.work(), global) {
             Some(Declaration::Constructor { .. }) => {
                 let former = self
@@ -1245,11 +1247,13 @@ impl<'s> Typing<'s> {
     /// (`Check::in_hand_value`): only of such a value does it hold.
     /// O(the nodes of the value).
     fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
-        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(rigid) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .member_applied(self.state().region())
         else {
             return Ok(());
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         if self.known_name(global) != Some(Known::Held) {
             return Ok(());
         }
@@ -1281,11 +1285,13 @@ impl<'s> Typing<'s> {
         function: Value,
         telescope: &Telescope,
     ) -> Result<Option<usize>, Wrong> {
-        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(rigid) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         if self.known_name(global) != Some(Known::EndCell) {
             return Ok(None);
         }

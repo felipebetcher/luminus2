@@ -16,10 +16,9 @@ impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
     pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Divisible) {
             return Ok(None);
         }
@@ -37,10 +36,9 @@ impl<'s> Typing<'s> {
     ///
     /// The bound of the check.
     pub fn shelled_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Shelled) {
             return Ok(None);
         }
@@ -61,11 +59,13 @@ impl<'s> Typing<'s> {
         function: Value,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Option<Instructed>, Wrong> {
-        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(rigid) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         if let Some(luminus_terms::Declaration::External {
             on_values: true, ..
         }) = self.state().declaration(self.work(), global)

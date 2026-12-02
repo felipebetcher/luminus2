@@ -412,10 +412,9 @@ impl<'s> Typing<'s> {
     /// The former `Unaligned` and the type of a cell type that is
     /// `Unaligned(R)`, a packed cell; none for any other type.
     fn packed(&mut self, of: Value) -> Result<Option<Packed>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(of)? else {
+        let Some(node) = self.weak_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let Some(Known::Former {
             table: Some(luminus_terms::Table::Unaligned),
             ..
@@ -872,10 +871,9 @@ impl<'s> Typing<'s> {
     ///
     /// The bound of the check, and the unknown the comparison waits on.
     pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(token)? else {
+        let Some(rigid) = self.weak_head(token)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
@@ -1033,12 +1031,13 @@ impl<'s> Typing<'s> {
                 scaled: Some(position),
                 ..
             } => {
-                let (Value::Rigid(own), Value::Rigid(given)) =
-                    (self.weak_head(type_)?, self.weak_head(stated)?)
+                let (type_, stated) = (self.weak_head(type_)?, self.weak_head(stated)?);
+                let region = self.state().region();
+                let (Some(own), Some(given)) =
+                    (type_.member_applied(region), stated.member_applied(region))
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                let (own, given) = (self.state().region()[own], self.state().region()[given]);
                 let (Some(own_arguments), Some(given_arguments)) =
                     (own.arguments(), given.arguments())
                 else {
@@ -1081,10 +1080,9 @@ impl<'s> Typing<'s> {
     /// comes out of a cut below the whole (`language/memory.md`, The cut).
     /// O(the binders of the former) past the lookup of its instance.
     pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let declared =
             self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
         let Some((position, _)) = self.part_binder(declared)? else {
@@ -2392,10 +2390,12 @@ impl Parts for Sized {
                     return Err(Wrong::malformed().into());
                 };
                 let known = check.value(&part)?;
-                let Value::Rigid(rigid) = check.weak_head(known)? else {
+                let Some(rigid) = check
+                    .weak_head(known)?
+                    .member_applied(check.state().region())
+                else {
                     return Err(Wrong::KnownShape.into());
                 };
-                let rigid = check.state().region()[rigid];
                 if rigid.arguments().is_some()
                     || check.known_name(rigid.global()) != Some(Known::ArrayLength)
                 {

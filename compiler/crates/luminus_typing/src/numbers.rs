@@ -27,10 +27,9 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn numeric_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if !matches!(
             self.known_name(node.global()),
             Some(Known::FixedInteger { .. })

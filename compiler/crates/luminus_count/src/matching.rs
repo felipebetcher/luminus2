@@ -23,10 +23,9 @@ impl<'s> Counting<'s> {
         type_: Value,
         environment: Environment,
     ) -> Result<u32, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state().region()[rigid];
         let built = self.constructors_built(former)?;
         let mut fitting = 0;
         let constructors = self
@@ -50,10 +49,9 @@ impl<'s> Counting<'s> {
     /// alone has none either, and a `match` on it has one constructor that
     /// fits and can be built (`fitting`).
     pub(crate) fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let former = self.state().region()[rigid];
         self.needs_tag(former.global())
     }
 }

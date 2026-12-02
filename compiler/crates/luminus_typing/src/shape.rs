@@ -548,10 +548,22 @@ impl<'s> Typing<'s> {
         value: Value,
         arguments: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.force(value)? else {
-            return Ok(None);
+        // A value of each kind: a member applied of every kind is called
+        // again, so a kind added is read here too.
+        let node = match self.force(value)? {
+            Value::Rigid(rigid) => self.state().region()[rigid],
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
-        let node = self.state().region()[rigid];
         match node.arguments() {
             Some(held) if held.count() as usize == arguments.len() => {}
             _ => return Ok(None),

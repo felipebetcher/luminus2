@@ -183,10 +183,9 @@ impl<'s> Converting<'s> {
                 Told::Value(_) | Told::Constructor(_) => Some((record, ConstructorNumber::ONLY)),
             });
         }
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[rigid];
         // A class of a quotient has no field: only a `match` reads it.
         if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);

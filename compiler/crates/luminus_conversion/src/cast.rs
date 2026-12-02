@@ -130,10 +130,11 @@ impl<'s> Converting<'s> {
     fn cast_projected(&mut self, cast: Cast, field: u32) -> Answer<Option<Value>> {
         let node = self.state().region()[cast];
         let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
-        let (Value::Rigid(left), Value::Rigid(right)) = (from, to) else {
+        let region = self.state().region();
+        let (Some(left), Some(right)) = (from.member_applied(region), to.member_applied(region))
+        else {
             return Ok(None);
         };
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
         Ok(
             match self.cast_constructor(left, right, (from, to), node.value())? {
                 Some(Constructed::AtAnotherIndex(fields)) => {
@@ -159,14 +160,18 @@ impl<'s> Converting<'s> {
             (Value::TupleType(left), Value::TupleType(right)) => {
                 self.cast_fields(left, right, node.value())?
             }
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
-                match self.cast_constructor(left, right, (from, to), node.value())? {
-                    Some(Constructed::Whole(value)) => Some(value),
-                    Some(Constructed::AtAnotherIndex(_)) | None => None,
+            _ => {
+                let region = self.state().region();
+                match (from.member_applied(region), to.member_applied(region)) {
+                    (Some(left), Some(right)) => {
+                        match self.cast_constructor(left, right, (from, to), node.value())? {
+                            Some(Constructed::Whole(value)) => Some(value),
+                            Some(Constructed::AtAnotherIndex(_)) | None => None,
+                        }
+                    }
+                    _ => None,
                 }
             }
-            _ => None,
         };
         if by_heads.is_some() {
             return Ok(by_heads);

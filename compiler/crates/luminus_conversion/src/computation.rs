@@ -667,10 +667,18 @@ impl<'s> Converting<'s> {
     fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
-        match (left, right) {
-            (Value::Neutral(_), Value::Neutral(_)) => self.written_compared(left, right),
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
+        match left {
+            Value::Neutral(_) => {
+                if !matches!(right, Value::Neutral(_)) {
+                    return Ok(different(self));
+                }
+                self.written_compared(left, right)
+            }
+            Value::Rigid(left) => {
+                let left = self.state().region()[left];
+                let Some(right) = right.member_applied(self.state().region()) else {
+                    return Ok(different(self));
+                };
                 let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
                 else {
                     return Ok(different(self));
@@ -684,7 +692,16 @@ impl<'s> Converting<'s> {
                 }
                 Ok(answer)
             }
-            _ => Ok(different(self)),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(different(self)),
         }
     }
 

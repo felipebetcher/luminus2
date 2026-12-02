@@ -967,12 +967,13 @@ impl<'s> Typing<'s> {
             }
             None => declared,
         };
-        let Value::Rigid(rigid) = self.weak_head(result)? else {
+        let Some(rigid) = self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::malformed());
         };
-        let given = self.state().region()[rigid]
-            .arguments()
-            .unwrap_or(Arguments::NONE);
+        let given = rigid.arguments().unwrap_or(Arguments::NONE);
         (parameters..given.count())
             .map(|position| {
                 self.state()
@@ -1076,10 +1077,9 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn reads_motive(&mut self, type_: Value) -> Result<bool, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(self.is_proposition(type_)?);
         };
-        let former = self.state().region()[rigid];
         Ok(self.motive_matters(former, type_)?.is_some())
     }
 
@@ -1103,10 +1103,9 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and for a type no typed term has.
     pub fn has_constructors(&mut self, type_: Value) -> Result<bool, Wrong> {
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let former = self.state().region()[former];
         Ok(matches!(
             self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })
@@ -1123,10 +1122,9 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn constructors_split(&mut self, type_: Value) -> Result<Option<usize>, Wrong> {
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[former];
         let Some(Declaration::Former { parameters, .. }) =
             self.state().declaration(self.work(), former.global())
         else {
@@ -1157,10 +1155,9 @@ impl<'s> Typing<'s> {
         type_: Value,
         number: ConstructorNumber,
     ) -> Result<Option<Telescope>, Wrong> {
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[former];
         let Some(Declaration::Former { .. }) =
             self.state().declaration(self.work(), former.global())
         else {

@@ -287,16 +287,15 @@ impl<'s> State<'s> {
         Ok(self.region.neutral(head, None, None))
     }
 
-    /// The constructor of that number of the type a rigid value is,
+    /// The constructor of that number of the type a former applied is,
     /// over a run of arguments.
     pub fn constructed(
         &mut self,
         work: &TermBuilder<'s>,
-        of: Rigid,
+        former: RigidNode,
         number: ConstructorNumber,
         arguments: Arguments,
     ) -> Result<Value, Wrong> {
-        let former = self.region.rigids[of.0];
         let mention = self
             .constructor_mention(work, former.mention, number)
             .ok_or(Wrong::malformed())?;
@@ -611,7 +610,7 @@ impl<'s> State<'s> {
             }
             self.run_of(&values)
         };
-        self.constructed(work, of, number, arguments)
+        self.constructed(work, self.region.rigids[of.0], number, arguments)
     }
 
     /// Whether a neutral is a call, with every argument, of a function
@@ -1123,7 +1122,12 @@ impl<'s> State<'s> {
         let integer = self.companion(work, call.global, integer)?;
         let of = self.bare(integer)?;
         let arguments = self.run_of(&[value]);
-        self.constructed(work, of, constructor.number(), arguments)
+        self.constructed(
+            work,
+            self.region.rigids[of.0],
+            constructor.number(),
+            arguments,
+        )
     }
 
     /// The number of a literal of a fixed type: its magnitude, and for

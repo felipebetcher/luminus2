@@ -245,12 +245,13 @@ impl<'s> Check<'s> {
                 Some(telescope) => self.result(telescope)?,
                 None => declared,
             };
-            let Value::Rigid(result) = self.weak_head(result)? else {
+            let Some(result) = self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            else {
                 return Err(Wrong::ConstructorResult.into());
             };
-            let given = self.state().region()[result]
-                .arguments()
-                .unwrap_or(Arguments::NONE);
+            let given = result.arguments().unwrap_or(Arguments::NONE);
             for index in parameters..given.count() {
                 let index = self.state().region().argument(given, index);
                 if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {

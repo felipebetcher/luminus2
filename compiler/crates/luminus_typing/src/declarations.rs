@@ -624,10 +624,9 @@ impl<'s> Typing<'s> {
         parameters: &[Value],
         binders: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
         let count = given.count();
         if !self.state().same_global(rigid.global(), former) || count != binders {

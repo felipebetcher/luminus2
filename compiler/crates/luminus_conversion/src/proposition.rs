@@ -7,7 +7,6 @@ use crate::layer::Converting;
 use crate::spine::Spine;
 use crate::spine::Stepped;
 use crate::value::Elimination;
-use crate::value::Value;
 use luminus_terms::Declaration;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
@@ -49,10 +48,9 @@ impl<'s> Converting<'s> {
         let Some(type_) = self.matched_type(scrutinee)? else {
             return Ok(None);
         };
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[former];
         if !matches!(
             self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })

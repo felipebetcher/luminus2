@@ -807,9 +807,8 @@ impl<'s> Check<'s> {
         }
         let mut types = Vec::with_capacity(names);
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
-            && let Value::Rigid(rigid) = self.weak_head(type_)?
+            && let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
         {
-            let former = self.state().region()[rigid];
             let mentions = self
                 .state()
                 .constructor_mentions(self.work(), former.mention());

@@ -11,7 +11,7 @@
 //! Space: the closed parts.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Known};
+use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
@@ -158,15 +158,7 @@ impl<'s> Converting<'s> {
         &mut self,
         value: Value,
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
-        let Value::Rigid(rigid) = value else {
-            return None;
-        };
-        let node = self.state().region()[rigid];
-        let Declaration::Constructor { number, .. } =
-            self.state().declaration(self.work(), node.global())?
-        else {
-            return None;
-        };
+        let (node, number) = self.state().constructor_applied(self.work(), value)?;
         let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;

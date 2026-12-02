@@ -48,7 +48,10 @@ impl<'s> Converting<'s> {
                 Value::Neutral(neutral) => neutral,
                 // A call of a declared function used whole is a rigid
                 // value, opened by the same rule.
-                Value::Rigid(rigid) => match self.nested(|check| check.declared_value(rigid))? {
+                Value::Rigid(rigid) => match self.nested(|check| {
+                    let member = check.state().region()[rigid];
+                    check.declared_value(value, member)
+                })? {
                     Some(computed) => {
                         from = computed;
                         continue;

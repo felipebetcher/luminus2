@@ -126,10 +126,7 @@ impl<'s> Counting<'s> {
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
     pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
-        let Value::Rigid(rigid) = value else {
-            return None;
-        };
-        let node = &self.state().region()[rigid];
+        let node = value.member_applied(self.state().region())?;
         (self.known_name(node.global()) == Some(Known::StaticCell))
             .then(|| node.arguments().is_some())
     }

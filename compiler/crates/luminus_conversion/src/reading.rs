@@ -1624,10 +1624,12 @@ impl<'s> Converting<'s> {
         let binder = self.parameter(&telescope)?;
         self.bind(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let Value::Rigid(rigid) = self.weak_head(result)? else {
+        let Some(node) = self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
     }
 
@@ -1672,8 +1674,7 @@ impl<'s> Converting<'s> {
                 Computed::Operation(Operation::LessOrEqual { .. })
             ));
         }
-        if let Value::Rigid(rigid) = value {
-            let node = self.state().region()[rigid];
+        if let Some(node) = value.member_applied(self.state().region()) {
             return Ok(matches!(
                 self.known_name(node.global()),
                 Some(Known::Equal { .. } | Known::Empty)
@@ -1769,7 +1770,8 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => {}
         }
-        if matches!(value, Value::TupleType(_) | Value::Rigid(_))
+        if (matches!(value, Value::TupleType(_))
+            || value.member_applied(self.state().region()).is_some())
             && let Some(record) = self.record(value)?
             && let Some(mut telescope) = record.telescope
         {
@@ -2001,10 +2003,9 @@ impl<'s> Converting<'s> {
     /// with the laws the block in work states its holes read of it
     /// (`Check::stated_mention`). None for another type. O(the fractions met).
     fn fraction_sort(&mut self, reader: &mut Reader, type_: Value) -> Result<Option<u32>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         self.fraction_sort_of(reader, node.global())
     }
 
@@ -2253,9 +2254,9 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(met)?;
 
         if fraction.bottom_positive
-            && matches!(weak, Value::Rigid(_))
             && self
-                .evaluating(|machine, work| machine.constructor_of(work, weak))?
+                .state()
+                .constructor_applied(self.work(), weak)
                 .is_some()
         {
             let number = if fraction.signed {
@@ -2488,6 +2489,7 @@ impl<'s> Converting<'s> {
                 } else {
                     self.state_mut().run_of(&[])
                 };
+                let former = self.state().region()[former];
                 let value = self.evaluating(|machine, work| {
                     machine.constructed(work, former, constructor, arguments)
                 })?;
@@ -3212,10 +3214,10 @@ impl<'s> Converting<'s> {
             // The fraction type of the field, by the inverse the result
             // names.
             let inverted = self.member_called(global, &[value])?;
-            let Value::Rigid(result) = self.weak_head(inverted)? else {
+            let inverted = self.weak_head(inverted)?;
+            let Some((result, _)) = self.state().constructor_applied(self.work(), inverted) else {
                 return Ok(false);
             };
-            let result = self.state().region()[result];
             if !self
                 .state()
                 .same_global(result.global(), constructor.global())
@@ -3331,10 +3333,9 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn counts_nodes(&mut self, type_: Value) -> Result<bool, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let node = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), node.global()),
             Some(luminus_terms::Declaration::Former { .. })
@@ -3360,10 +3361,9 @@ impl<'s> Converting<'s> {
         reader: &mut Reader,
         value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
-        let Value::Rigid(rigid) = value else {
+        let Some(node) = value.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let (Some(Known::Nodes { .. }), Some(arguments)) =
             (self.known_name(node.global()), node.arguments())
         else {
@@ -3413,10 +3413,9 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let Value::Rigid(former) = self.weak_head(of)? else {
+        let Some(former) = self.weak_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[former];
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
@@ -3452,10 +3451,9 @@ impl<'s> Converting<'s> {
         reader: &mut Reader,
         value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
-        let Value::Rigid(rigid) = value else {
+        let Some(node) = value.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let (Some(Known::Depth { .. }), Some(arguments)) =
             (self.known_name(node.global()), node.arguments())
         else {

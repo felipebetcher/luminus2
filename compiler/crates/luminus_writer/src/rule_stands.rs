@@ -864,10 +864,10 @@ impl<'s> Writing<'s> {
     ) -> Asked<'s, Value> {
         let former =
             self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
-        let Value::Rigid(former) = former else {
+        let Some(former) = former.member_applied(self.state().region()) else {
             return Err(Wrong::malformed().into());
         };
-        let mention = self.state().region()[former].mention();
+        let mention = former.mention();
         let constructor = self
             .state()
             .constructor_mention(self.work(), mention, number)
@@ -1164,10 +1164,9 @@ impl<'s> Writing<'s> {
             .position(|variable| *variable == Value::Local(local))
             .ok_or(Wrong::malformed())?;
         let type_ = self.state().region()[local].type_();
-        let Value::Rigid(former) = self.weak_head(type_)? else {
+        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let former = self.state().region()[former];
         if !matches!(
             self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })

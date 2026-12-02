@@ -864,8 +864,9 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
             ),
             (
-                "luminus_values/src/evaluate.rs method constructor_of",
-                "the one answer: whether a value is written with a constructor, for a cast and a row of Equal",
+                "luminus_values/src/evaluate.rs method constructor_applied",
+                "the one answer: whether a value is written with a constructor as it stands, which \
+                 `constructor_of` asks after reading a number or a list as one",
             ),
             (
                 "luminus_values/src/evaluate.rs method former_of",
@@ -876,20 +877,12 @@ const DECIDERS: &[Decider] = &[
                 "injectivity and conflict: the former of two constructors, whose parameters the equations skip",
             ),
             (
-                "luminus_conversion/src/arithmetic.rs method integer_constructor",
-                "a value of the Integer the rules know, by its former",
-            ),
-            (
                 "luminus_values/src/numbers.rs method natural_constructor",
                 "a value of the Natural the rules know, by its former",
             ),
             (
                 "luminus_values/src/value.rs method former_mention",
                 "the former of a constructor as a mention, read where the constructor is",
-            ),
-            (
-                "luminus_conversion/src/numbers.rs method numeric",
-                "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
                 "luminus_typing/src/call.rs method builds_a_value",

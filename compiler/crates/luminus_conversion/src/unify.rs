@@ -231,9 +231,12 @@ impl<'s> Converting<'s> {
         // A list is the constructor it stands for.
         let left = self.evaluating(|machine, work| machine.constructor_form(work, left))?;
         let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
-        match (left, right) {
-            (Value::Rigid(one), Value::Rigid(other)) => {
-                let (one, other) = (self.state().region()[one], self.state().region()[other]);
+        match left {
+            Value::Rigid(one) => {
+                let one = self.state().region()[one];
+                let Some(other) = right.member_applied(self.state().region()) else {
+                    return Ok(Step::Waits);
+                };
                 let constructor = |check: &mut Self, global| match check
                     .state()
                     .declaration(check.work(), global)
@@ -288,7 +291,10 @@ impl<'s> Converting<'s> {
                     other,
                 )?))
             }
-            (Value::Tuple(one), Value::Tuple(other)) => {
+            Value::Tuple(one) => {
+                let Value::Tuple(other) = right else {
+                    return Ok(Step::Waits);
+                };
                 let Value::TupleType(closure) = self.weak_head(equation.left_type)? else {
                     return Ok(Step::Waits);
                 };
@@ -306,7 +312,16 @@ impl<'s> Converting<'s> {
                     other,
                 )?))
             }
-            _ => Ok(Step::Waits),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(Step::Waits),
         }
     }
 

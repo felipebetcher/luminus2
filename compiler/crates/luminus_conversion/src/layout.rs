@@ -313,10 +313,9 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn lays_out(&mut self, call: Value) -> Result<Option<bool>, Wrong> {
-        let Value::Rigid(rigid) = self.force(call)? else {
+        let Some(node) = self.force(call)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let Some(given) = node.arguments() else {
             return Ok(None);
         };
@@ -360,8 +359,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         // An array and `Unaligned` hold the call at what they hold.
-        if let Value::Rigid(rigid) = self.weak_head(type_)? {
-            let node = self.state().region()[rigid];
+        if let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) {
             let given = node.arguments().unwrap_or(Arguments::NONE);
             let table = match self.known_name(node.global()) {
                 Some(Known::Former { table, .. }) => table,
@@ -552,8 +550,9 @@ impl<'s> Converting<'s> {
     ) -> Result<Laid, Wrong> {
         let kind = match kind {
             ScalarKind::Number { signed } => {
+                let flag_former = self.state().region()[words.flag];
                 let signed = self.evaluating(|machine, work| {
-                    machine.constructed(work, words.flag, flag(signed), Arguments::NONE)
+                    machine.constructed(work, flag_former, flag(signed), Arguments::NONE)
                 })?;
                 ScalarKind::Number { signed }
             }
@@ -709,10 +708,13 @@ impl<'s> Converting<'s> {
         };
         let telescope = self.telescope_of(closure)?;
         let lanes_type = self.parameter(&telescope)?;
-        let Value::Rigid(lanes) = self.weak_head(lanes_type)? else {
+        let Some(lanes) = self
+            .weak_head(lanes_type)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let mention = self.state().region()[lanes].mention();
+        let mention = lanes.mention();
         let constructors = self
             .state()
             .constructor_mentions(self.work(), mention)
@@ -734,10 +736,9 @@ impl<'s> Converting<'s> {
         &mut self,
         type_: Value,
     ) -> Result<Option<(RigidNode, luminus_terms::Target)>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         Ok(match self.known_name(node.global()) {
             Some(Known::Former {
                 table: Some(Table::Vector { count }),

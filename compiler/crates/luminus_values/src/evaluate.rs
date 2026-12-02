@@ -2564,12 +2564,10 @@ impl<'s> State<'s> {
             self.region.give(parameters.start + position as u32, value);
         }
         let mention = self.mention_of(work, instance, target, site)?;
-        let Value::Rigid(of) = self.region.rigid(RigidNode {
+        let of = Rigid(self.region.rigids.push(RigidNode {
             mention,
             arguments: Some(parameters),
-        }) else {
-            return Err(Wrong::malformed());
-        };
+        }));
         Ok((of, terms))
     }
 
@@ -3050,10 +3048,20 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
-        let Value::Rigid(handle) = value else {
-            return self.constructor_parts(value);
+        let rigid = match value {
+            Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Literal(_) => return self.constructor_parts(value),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => return Ok(None),
         };
-        let rigid = self.region.rigids[handle.0];
         match self.declaration(work, rigid.global()) {
             Some(Declaration::Constructor { number, .. }) => {
                 Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
@@ -3108,14 +3116,37 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(RigidNode, ConstructorNumber)>, Wrong> {
-        let Value::Rigid(handle) = self.constructor_form(work, value)? else {
-            return Ok(None);
+        let formed = self.constructor_form(work, value)?;
+        Ok(self.constructor_applied(work, formed))
+    }
+
+    /// The constructor a value is written with as it stands, with its
+    /// number: none for a number or a list, which a reader that takes
+    /// them for their constructor asks of `constructor_of`, and none for
+    /// any value of no constructor. O(1).
+    pub fn constructor_applied(
+        &self,
+        work: &TermBuilder<'s>,
+        value: Value,
+    ) -> Option<(RigidNode, ConstructorNumber)> {
+        let rigid = match value {
+            Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return None,
         };
-        let rigid = self.region.rigids[handle.0];
-        Ok(match self.declaration(work, rigid.global()) {
+        match self.declaration(work, rigid.global()) {
             Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
             _ => None,
-        })
+        }
     }
 
     /// The value with what is suspended computed and a solved unknown at

@@ -2287,10 +2287,10 @@ impl<'s> Counting<'s> {
                         }
                         return Ok(false);
                     };
-                    let Value::Rigid(former) = self.weak_head(type_)? else {
+                    let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
+                    else {
                         return Ok(false);
                     };
-                    let former = self.state().region()[former];
                     let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
                         continue;
                     };

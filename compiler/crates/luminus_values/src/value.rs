@@ -140,17 +140,42 @@ impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
     pub fn has_node(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::FunctionType(_)
-                | Self::Function(_)
-                | Self::Rigid(_)
-                | Self::TupleType(_)
-                | Self::Tuple(_)
-                | Self::Neutral(_)
-                | Self::Over(_)
-                | Self::Literal(_)
-        )
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Neutral(_)
+            | Self::Over(_)
+            | Self::Literal(_) => true,
+            Self::Sort(..) | Self::Local(_) | Self::Unknown(_) | Self::Suspended(_) => false,
+        }
+    }
+
+    /// The member a value applies, with its arguments, where the value is
+    /// a member at its arguments or alone: a former, a member declared
+    /// with no body, or a constructor. None for any other value. The head
+    /// of a type and a call of a member with no body are read here; a
+    /// reader of a constructor asks `State::constructor_of` or `taken`,
+    /// which read a number and a list as the constructor they stand for.
+    /// O(1).
+    #[must_use]
+    pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
+        match self {
+            Self::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
     }
 }
 

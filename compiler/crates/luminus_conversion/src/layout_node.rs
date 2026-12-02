@@ -167,6 +167,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state_mut().run_of(&fields);
+        let layout = self.state().region()[layout];
         Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
     }
 
@@ -178,6 +179,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state_mut().run_of(&fields);
+        let kind = self.state().region()[kind];
         Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
     }
 

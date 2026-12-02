@@ -347,10 +347,9 @@ impl<'s> Writing<'s> {
         fields: &[Value],
         waits: &mut luminus_typing::writes::Waits,
     ) -> Result<Option<ConstructorAt>, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(of)? else {
+        let Some(former) = self.weak_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let former = self.state().region()[rigid];
         let Some(constructor) =
             self.state()
                 .constructor_mention(self.work(), former.mention(), number)
@@ -398,7 +397,7 @@ impl<'s> Writing<'s> {
                 arguments.extend_from_slice(fields);
                 let arguments = self.state_mut().run_of(&arguments);
                 Some(self.evaluating(|machine, work| {
-                    machine.constructed(work, rigid, number, arguments)
+                    machine.constructed(work, former, number, arguments)
                 })?)
             } else {
                 None

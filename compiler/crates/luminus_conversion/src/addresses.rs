@@ -221,8 +221,7 @@ impl<'s> Converting<'s> {
             at = of;
         }
         let root = self.read_through(at)?;
-        if let Value::Rigid(rigid) = self.weak_head(root)? {
-            let node = self.state().region()[rigid];
+        if let Some(node) = self.weak_head(root)?.member_applied(self.state().region()) {
             if self.known_name(node.global()) == Some(Known::StaticAddress) {
                 return Ok(Some(Allocation::ReadOnly));
             }
@@ -254,8 +253,10 @@ impl<'s> Converting<'s> {
         for field in 0..telescope.count() {
             let field_type = self.parameter(&telescope)?;
             if self.known_head(field_type)? == Some(Known::Frame)
-                && let Value::Rigid(rigid) = self.weak_head(field_type)?
-                && let Some(arguments) = self.state().region()[rigid].arguments()
+                && let Some(rigid) = self
+                    .weak_head(field_type)?
+                    .member_applied(self.state().region())
+                && let Some(arguments) = rigid.arguments()
                 && let Some(marked) = arguments
                     .count()
                     .checked_sub(1)
@@ -332,10 +333,12 @@ impl<'s> Converting<'s> {
         &mut self,
         address: Value,
     ) -> Result<Option<(Value, Value)>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(address)? else {
+        let Some(node) = self
+            .weak_head(address)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if node.arguments().is_some_and(|given| given.count() > 0) {
             return Ok(None);
         }
@@ -369,10 +372,9 @@ impl<'s> Converting<'s> {
     /// At the bound of the check.
     pub fn static_called(&mut self, value: Value) -> Result<Option<(Value, Value)>, Wrong> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        let Value::Rigid(rigid) = value else {
+        let Some(node) = value.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::StaticCell) {
             return Ok(None);
         }
@@ -391,10 +393,9 @@ impl<'s> Converting<'s> {
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
-        let Value::Rigid(rigid) = at else {
+        let Some(node) = at.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments() else {
             return Ok(None);
         };

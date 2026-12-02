@@ -208,10 +208,10 @@ impl Typing<'_> {
                 let Some((_, starts)) = self.cell_of_static_memory(*at)? else {
                     return Ok(None);
                 };
-                let Value::Rigid(cell) = self.weak_head(*at)? else {
+                let Some(cell) = self.weak_head(*at)?.member_applied(self.state().region()) else {
                     return Ok(None);
                 };
-                let cell = self.state().region()[cell].global();
+                let cell = cell.global();
                 let started = match self.content_value(*content)? {
                     Some(Some(value)) => self.converts_as_it_stands(value, starts)?,
                     _ => false,
@@ -263,10 +263,9 @@ impl Typing<'_> {
     /// type the `Device` holds is the rule of the `Device`'s own binders,
     /// which typed it.
     fn declared_address(&mut self, value: Value) -> Rule<Option<Global>> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let rigid = self.state().region()[rigid];
         if rigid.arguments().is_some_and(|given| given.count() > 0) {
             return Ok(None);
         }
@@ -292,10 +291,9 @@ impl Typing<'_> {
 
     /// Whether a value is the mention of a member with no argument.
     fn is_mention_of(&mut self, value: Value, global: Global) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let rigid = self.state().region()[rigid];
         Ok(self.state().same_global(rigid.global(), global)
             && rigid.arguments().is_none_or(|given| given.count() == 0))
     }
@@ -357,10 +355,10 @@ impl Typing<'_> {
     /// The known name of the head of a value, its member and its
     /// arguments.
     fn known_with_global(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         Ok(self
             .known_applied(value)?
             .map(|(known, given)| (known, global, given)))

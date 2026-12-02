@@ -38,11 +38,13 @@ impl<'s> Converting<'s> {
     ///
     /// `NotAFieldAddress` where `field` is no address of a field.
     fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
-        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(rigid) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .member_applied(self.state().region())
         else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = rigid.global();
         if self.known_name(global) != Some(Known::Outer) {
             return Ok(None);
         }

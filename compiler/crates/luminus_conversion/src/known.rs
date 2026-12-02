@@ -368,12 +368,7 @@ impl<'s> Converting<'s> {
             .work_mut()
             .import_at(block, global.member(), Some(site));
         let root = self.state().root();
-        let Value::Rigid(rigid) =
-            self.evaluating(|machine, work| machine.mention(work, root, target, Some(site)))?
-        else {
-            return Err(Wrong::malformed());
-        };
-        Ok(self.state().region()[rigid].mention())
+        Ok(self.evaluating(|machine, work| machine.mention_of(work, root, target, Some(site)))?)
     }
 
     /// A known former alone, as a value: the mention of it by a rule,
@@ -386,10 +381,9 @@ impl<'s> Converting<'s> {
     /// The known name at the weak head of a value, with its arguments;
     /// none for a value that is no known name applied.
     pub fn known_applied(&mut self, value: Value) -> Result<Option<KnownApplied>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
+        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let rigid = self.state().region()[rigid];
         let Some(known) = self.known_name(rigid.global()) else {
             return Ok(None);
         };
@@ -438,10 +432,9 @@ impl<'s> Converting<'s> {
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
     pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        let node = self.state().region()[rigid];
         if !matches!(
             self.state().declaration(self.work(), node.global()),
             Some(Declaration::Former { .. })

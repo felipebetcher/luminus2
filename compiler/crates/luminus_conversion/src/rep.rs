@@ -127,10 +127,9 @@ impl<'s> Converting<'s> {
 
     /// The former and the arguments of a type at its weak head.
     fn former_of(&mut self, type_: Value) -> Result<Applied, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
@@ -206,26 +205,13 @@ impl<'s> Converting<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state_mut().values().rigid(list) else {
-                            return Err(Wrong::malformed());
-                        };
                         let parameters = self.state_mut().run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
-                            machine.constructed(
-                                work,
-                                list_rigid,
-                                ListForm::Nil.number(),
-                                parameters,
-                            )
+                            machine.constructed(work, list, ListForm::Nil.number(), parameters)
                         })?;
                         let fields = self.state_mut().run_of(&[byte, value, nil]);
                         Ok(Some(self.evaluating(|machine, work| {
-                            machine.constructed(
-                                work,
-                                list_rigid,
-                                ListForm::Prepend.number(),
-                                fields,
-                            )
+                            machine.constructed(work, list, ListForm::Prepend.number(), fields)
                         })?))
                     }
                     (ScalarKind::Address {}, Some(Table::Address)) => {
@@ -390,9 +376,6 @@ impl<'s> Converting<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state_mut().values().rigid(sides) else {
-            return Err(Wrong::malformed());
-        };
         let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
             machine.constructed(work, sides, side.number(), arguments)
@@ -449,9 +432,6 @@ impl<'s> Converting<'s> {
                 Some(LayoutNode::End {}) => {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
-                    };
-                    let Value::Rigid(unit) = self.state_mut().values().rigid(unit) else {
-                        return Err(Wrong::malformed());
                     };
                     break self.evaluating(|machine, work| {
                         machine.constructed(work, unit, ConstructorNumber::ONLY, Arguments::NONE)

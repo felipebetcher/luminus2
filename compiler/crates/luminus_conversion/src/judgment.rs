@@ -597,10 +597,12 @@ impl<'s> Converting<'s> {
                 };
             }
             let target = check.weak_head(target)?;
-            match (pattern, target) {
-                (Value::Rigid(one), Value::Rigid(other)) => {
-                    let (one, other) = (check.state().region()[one], check.state().region()[other]);
-                    if check.state().same_global(one.global(), other.global()) {
+            match pattern {
+                Value::Rigid(one) => {
+                    let one = check.state().region()[one];
+                    if let Some(other) = target.member_applied(check.state().region())
+                        && check.state().same_global(one.global(), other.global())
+                    {
                         let none = Arguments::NONE;
                         let (one, other) = (
                             one.arguments().unwrap_or(none),
@@ -609,12 +611,23 @@ impl<'s> Converting<'s> {
                         return check.arguments_matched(one, other, binders, found);
                     }
                 }
-                (Value::Neutral(one), Value::Neutral(other)) => {
-                    if let Some(answer) = check.spine_matched(one, other, binders, found)? {
+                Value::Neutral(one) => {
+                    if let Value::Neutral(other) = target
+                        && let Some(answer) = check.spine_matched(one, other, binders, found)?
+                    {
                         return Ok(answer);
                     }
                 }
-                _ => {}
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {}
             }
             Ok(check.converts_as_it_stands(pattern, target)?)
         })
