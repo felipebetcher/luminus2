@@ -622,10 +622,6 @@ pub(crate) fn walks_again(
 /// through the solutions of the unknowns it holds: a type is no body,
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other form is walked through its parts, which `parts` names for each"
-)]
 pub(crate) fn type_names_any(
     writer: &luminus_rules::Writer<'_>,
     member: Member,
@@ -634,10 +630,20 @@ pub(crate) fn type_names_any(
     use luminus_rules::terms::{Declaration, Form, Read, Target};
     let type_ = match writer.declaration(member) {
         Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
-        _ => return false,
+        Some(
+            Declaration::External { .. }
+            | Declaration::StaticCell { .. }
+            | Declaration::Former { .. }
+            | Declaration::Constructor { .. },
+        )
+        | None => return false,
     };
     let mut work = vec![type_];
     while let Some(term) = work.pop() {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every other form is walked through its parts, which `parts` names for each"
+        )]
         match writer.form(term) {
             Form::Mention(Target::Own(named), _) if members.contains(&named) => return true,
             Form::Unknown { unknown, .. } => work.extend(writer.solution(unknown)),

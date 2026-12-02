@@ -200,8 +200,10 @@ why nothing can.
   every target, the tests among them, the second for a default that
   stands for one variant). A default meant
   for every variant to come, as a reader that hands the rest to one
-  that names each, says why (`#[expect]` on the smallest item around
-  it: the lint is read at the `match`, not at the arm). An arm that
+  that names each, says why by an `#[expect]` that covers that `match`
+  alone: on the statement or the arm that holds it, or on a function
+  that is that `match` (the lint is read at the `match`, not at its
+  arm, and an attribute on an item covers every `match` in it). An arm that
   spells out variants names those a line of `DECIDERS` looks for, and
   is listed there. A value headed by a member is read through a
   question written once that names every variant (`luminus_values`,

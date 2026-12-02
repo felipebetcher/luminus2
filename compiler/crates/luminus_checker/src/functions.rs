@@ -580,10 +580,6 @@ fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> S
 /// binders its type writes, and binds an implicit one by name; a binder it
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other refusal of the telescope, a wait among them, passes up whole"
-)]
 pub(crate) fn lambda<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -592,6 +588,10 @@ pub(crate) fn lambda<'s>(
     awaited: Option<AwaitedBody>,
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other refusal of the telescope, a wait among them, passes up whole"
+    )]
     let telescope = check
         .telescope(expected.type_())
         .map_err(|refusal| match refusal {

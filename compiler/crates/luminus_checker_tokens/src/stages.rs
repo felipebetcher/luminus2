@@ -165,10 +165,6 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
 }
 
 /// A stage asked of an unknown that is open.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every stop but a wait is handed to `blame`, which names each"
-)]
 pub(crate) fn staged(
     check: &mut Tokens<'_>,
     stage: Stage,
@@ -221,6 +217,10 @@ pub(crate) fn staged(
             Some(open) => from_table(check, &by, open)?.into(),
             None => Staged::NotMine,
         },
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every stop but a wait is handed to `blame`, which names each"
+        )]
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
             hypothesis(check, &by, own, open.type_, open.place)
         })
@@ -261,10 +261,6 @@ pub(crate) fn staged(
 /// that waited on its type, as a lambda's environment, is answered by
 /// that part (`luminus_checker`, `environment.rs`), and what is left is said where the
 /// definition ends.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every stop but a wait is handed to `blame`, which names each"
-)]
 pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(Staged::NotMine);
@@ -387,14 +383,20 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         drop(used?);
         Ok(Staged::Solved)
     });
+    let stop = match found.map_err(Stop::from).and_then(|found| found) {
+        Ok(staged) => return Ok(staged),
+        Err(stop) => stop,
+    };
     // A wait passes the blame of the stage, to the driver that keeps it.
-    found
-        .map_err(Stop::from)
-        .and_then(|found| found)
-        .map_err(|stop| match stop {
-            Stop::Waits(on) => luminus_checker_state::checker::waits(on),
-            stop => blame(check, stop, at),
-        })
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every stop but a wait is handed to `blame`, which names each"
+    )]
+    let blamed = match stop {
+        Stop::Waits(on) => luminus_checker_state::checker::waits(on),
+        stop => blame(check, stop, at),
+    };
+    Err(blamed)
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one

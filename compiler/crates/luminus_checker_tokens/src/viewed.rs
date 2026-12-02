@@ -66,10 +66,6 @@ pub(super) fn into_view(
 /// The access at the cell of a some-type `target` taken back from a
 /// token at a view of it, where one is in scope: its content the values
 /// of the view packed with the value, or empty. None where none is.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the search names no role but those `TOKEN_ROLES` lists (`luminus_cli`, `structure.rs`): every other role is read by its shell"
-)]
 pub(super) fn viewed_back(
     check: &mut Tokens<'_>,
     node: Node,
@@ -85,6 +81,10 @@ pub(super) fn viewed_back(
         };
         let (live, _) = at_class(check, (&head, None), target.root)?;
         for held in live {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "the search names no role but those `TOKEN_ROLES` lists (`luminus_cli`, `structure.rs`): every other role is read by its shell"
+            )]
             let at = match role {
                 Role::Access => check.access_parts(held.type_)?.map(|[_, at, ..]| at),
                 _ => check.shell_parts(held.type_)?.map(|[_, at, ..]| at),

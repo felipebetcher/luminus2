@@ -534,10 +534,6 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
 /// reached its bound, a defect of the compiler at the member refused
 /// otherwise, and nothing where the block mentions a block refused
 /// before it.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other refusal is said by the name the rules give it"
-)]
 pub(crate) fn admission_refused(
     refused: Refused,
     blamed: Option<Site>,
@@ -586,7 +582,9 @@ pub(crate) fn admission_refused(
                  turn would need a copy of its own",
             ),
         ),
-        reason => Diagnostic::new(
+        // Every other refusal is a defect of the compiler, said by the name
+        // the rules give it.
+        reason @ (Wrong::Malformed(_) | Wrong::Undeclared | Wrong::Misplaced | Wrong::PartDropped | Wrong::LeftOpen | Wrong::ConstantNotClosed | Wrong::Failed | Wrong::Recursion | Wrong::MayNotEnd | Wrong::Position | Wrong::Mismatch | Wrong::Unfitted | Wrong::NotRefuted | Wrong::Unread | Wrong::NotAType | Wrong::NotAFunction | Wrong::ArgumentCount | Wrong::FunctionUnexpected | Wrong::BinderCount | Wrong::Kind | Wrong::Mark | Wrong::KeyOutOfPlace | Wrong::CopyFails(_) | Wrong::NotAnInductive | Wrong::UnnamedInCell | Wrong::BranchCount | Wrong::MissingBranch(_) | Wrong::HypothesisType | Wrong::NeverFits | Wrong::SequenceUnexpected | Wrong::Positivity | Wrong::OfItsThreadStored | Wrong::FieldCount | Wrong::TupleUnexpected | Wrong::NoCell | Wrong::NotAFieldAddress | Wrong::CellType | Wrong::View | Wrong::Cut | Wrong::Mend | Wrong::Tag | Wrong::NotARecord | Wrong::RecordMatched | Wrong::FormerType | Wrong::ConstructorResult | Wrong::ProofNotShown | Wrong::KnownShape | Wrong::NoNumber | Wrong::DoesNotFit | Wrong::PartNotAboveZero | Wrong::NotForgettable | Wrong::WrongMain | Wrong::ErasedWriteToOuter | Wrong::ListUnexpected | Wrong::NoRule | Wrong::NotStatedAsRead | Wrong::ActionNotStated | Wrong::ActionNotWitnessed | Wrong::NewValueInsideExpression | Wrong::Given(_) | Wrong::Fault(_)) => Diagnostic::new(
             Code::AdmissionRefused,
             place,
             Message::new("the rules do not admit the block where it ends: {reason}")
@@ -3868,10 +3866,6 @@ fn stated_parameters(
 /// proposition of a `type` at its name, a field not strictly positive
 /// (LUS5004) or that holds a value of its thread (LUS4025) where it is
 /// written, and the copies the block demands.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other refusal is said by `blame`, which names each"
-)]
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
     walked: &mut crate::layer::Walked,
@@ -3968,6 +3962,10 @@ fn block_end_said<'s>(
             .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
         let run = &mut check.state;
         run.stand_in_statement(statements[place.statement() as usize], place.statement());
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every other refusal is said by `blame`, which names each"
+        )]
         match unmet.reason {
             Wrong::Mismatch => {
                 let reported = luminus_checker_report::printer::mismatch(

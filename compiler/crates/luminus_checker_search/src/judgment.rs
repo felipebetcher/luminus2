@@ -329,10 +329,6 @@ fn depth_of(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Value>> 
 /// A fact of function type at new unknowns for its binders, where its
 /// result bounds `depth(P)` on the left and `P` compared with `part`
 /// fixes every binder: the instance and its type.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every stop but a wait passes up as the refusal it was"
-)]
 fn bound_at(
     check: &mut Searching<'_>,
     value: Value,
@@ -400,6 +396,10 @@ fn bound_at(
         Tried::Kept(found) => Ok(Some(found)),
         Tried::GivenUp(Ok(())) => Ok(None),
         // A bound that waits bounds nothing as it stands.
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every stop but a wait passes up as the refusal it was"
+        )]
         Tried::GivenUp(Err(refusal)) => match Stop::from(refusal) {
             Stop::Waits(_) => Ok(None),
             _ => Err(refusal),

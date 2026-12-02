@@ -1931,10 +1931,6 @@ enum Written {
 /// A proof that names a value which holds the hole would hold itself, and
 /// one that names a value which may come to hold it waits on what it
 /// holds, where `when` waits. O(the proof).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every stop but a wait is handed to `blame`, which names each"
-)]
 fn written(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -1963,6 +1959,10 @@ fn written(
         Ok(Err(_)) => Ok(Written::Refused),
         // A proof the rules refuse for what it waits on is not written
         // where the hole stands: the driver asks the decider of the head.
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every stop but a wait is handed to `blame`, which names each"
+        )]
         Err(refusal) => match Stop::from(refusal) {
             Stop::Waits(_) => Ok(Written::Refused),
             stop => Err(blame(check, stop, goal.at)),

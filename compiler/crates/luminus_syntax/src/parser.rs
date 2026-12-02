@@ -542,13 +542,13 @@ impl Parser {
 
     /// Passes the group that opens at the token the parser stands at, to
     /// its closing bracket or the end of the file.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other token inside a group is skipped"
-    )]
     fn skip_group(&mut self) {
         let mut depth = 0_u32;
         loop {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other token inside a group is skipped"
+            )]
             match self.at() {
                 TokenKind::LeftParenthesis | TokenKind::LeftBracket | TokenKind::LeftBrace => {
                     depth += 1;
@@ -873,10 +873,6 @@ impl Parser {
 
     /// Reports the entry that started at `mark` where it is no pattern.
     /// O(the nodes of the entry).
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is no pattern"
-    )]
     fn check_pattern(&mut self, mark: Mark) {
         let Some(root) = self.entry_root(mark) else {
             return;
@@ -888,6 +884,10 @@ impl Parser {
             let record = self.records[index as usize];
             let first_child = index + 1 - record.size;
             let mut wrong = None;
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other node is no pattern"
+            )]
             match record.kind {
                 NodeKind::Name | NodeKind::Hole | NodeKind::Constructor => {}
                 NodeKind::Entry if field => self.pending.push((index - 1, false)),
@@ -1019,10 +1019,6 @@ impl Parser {
 
     // ---- The states ------------------------------------------------------
 
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other token is unexpected where a frame stands: the grammar's refusal"
-    )]
     fn step(&mut self, frame: Frame) {
         match frame {
             Frame::File => {
@@ -1077,6 +1073,10 @@ impl Parser {
                     self.fail(STRING);
                 }
             }
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other token is unexpected where a frame stands: the grammar's refusal"
+            )]
             Frame::TypedAfterType { mark, flags, top } => match self.at() {
                 TokenKind::Equal => {
                     self.advance();
@@ -1103,6 +1103,10 @@ impl Parser {
                     self.fail(EQUAL_OR_SEMICOLON);
                 }
             },
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other token is unexpected where a frame stands: the grammar's refusal"
+            )]
             Frame::HeadEnd { mark, top } => match self.at() {
                 TokenKind::Equal => {
                     self.check_pattern(mark);
@@ -1349,6 +1353,10 @@ impl Parser {
                     self.list_entry(kind, mode);
                 }
             }
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other token is unexpected where a frame stands: the grammar's refusal"
+            )]
             Frame::FirstItem { mark } => match self.at() {
                 TokenKind::Semicolon => {
                     self.advance();
@@ -1682,10 +1690,6 @@ impl Parser {
     }
 
     /// A primary, at the token the parser stands at.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other token after `loop` is unexpected: the grammar's refusal"
-    )]
     fn primary(&mut self, mode: Mode) {
         let mark = self.mark();
         let postfix = Frame::Postfix {
@@ -1841,6 +1845,10 @@ impl Parser {
             (TokenKind::Loop, _) => {
                 let word = self.position;
                 self.advance();
+                #[expect(
+                    clippy::wildcard_enum_match_arm,
+                    reason = "every other token after `loop` is unexpected: the grammar's refusal"
+                )]
                 match self.at() {
                     TokenKind::Name => self.advance(),
                     TokenKind::LeftParenthesis => {
@@ -2272,10 +2280,6 @@ impl Parser {
     }
 
     /// Between two constructors of a `type`.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other token after a constructor is unexpected: the grammar's refusal"
-    )]
     fn constructors(&mut self, mark: Mark, flags: u8, after: bool, count: u32, unnamed: u32) {
         let again = Frame::Constructors {
             mark,
@@ -2285,6 +2289,10 @@ impl Parser {
             unnamed,
         };
         if after {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other token after a constructor is unexpected: the grammar's refusal"
+            )]
             match self.at() {
                 TokenKind::Comma => self.advance(),
                 TokenKind::Semicolon => {
