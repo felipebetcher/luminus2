@@ -237,8 +237,8 @@ one another.
   of `Operation` (`luminus_terms`), its operands in `computed_operands`,
   the one its equations take apart in `taken_apart`,
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
-  `operate`, and its role in `state_role` (`luminus_checker`,
-  `definition.rs`).
+  `operate`, and what its role is known as in the row of the role
+  (`luminus_names`, `role_table.rs`).
 - `shape.rs` is the shape of a value as it stands, each node numbered
   once in a table, so that two values of one shape are found as one;
   the reading of numbers finds a value and an atom by it.
@@ -248,6 +248,6 @@ one another.
   constructor's number is a `ConstructorNumber` (`luminus_terms`), which
   no literal matches and which the table alone makes from a number. The
   role of each type checks the library lists those names in that order
-  (`luminus_checker_state`, `roles.rs`, `constructor_names`), and the
+  (`luminus_names`, `role_table.rs`, the row of the role), and the
   structure test that each table is checked there and that no other
   place reads or makes a number (`RAW_CONSTRUCTOR_NUMBERS`).

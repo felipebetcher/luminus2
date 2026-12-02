@@ -42,7 +42,7 @@ use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 
 use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping, node as at_node};
-use luminus_names::role_table::Role;
+use luminus_names::role_table::{ConstructorsRead, Role};
 use luminus_structures::Map;
 
 /// Every expected type, parsed once in a process: an `external` for each
@@ -121,343 +121,33 @@ pub fn text(
     (statement, declared_type)
 }
 
-/// The constructors of the type that plays a role, by name in the order
-/// the rules read them by their place, where no shape tells two of them
-/// apart (`luminus_rules`, `enumerations.rs`, `layout_node.rs`): the one
-/// table of each, so a library that reorders, renames or adds one is
-/// refused at its attribute and no answer follows its order. None for a
-/// role whose constructors no rule reads by their place.
-fn constructor_names(role: Role) -> Option<&'static [&'static str]> {
-    use luminus_rules::enumerations;
-    Some(match role {
-        Role::Sign => enumerations::Sign::NAMES,
-        Role::Width => enumerations::Width::NAMES,
-        Role::Precision => enumerations::Precision::NAMES,
-        Role::Bool => enumerations::Bool::NAMES,
-        Role::Integer => enumerations::IntegerForm::NAMES,
-        Role::Result => enumerations::ResultSide::NAMES,
-        Role::List => enumerations::ListForm::NAMES,
-        Role::Content => enumerations::ContentForm::NAMES,
-        Role::Bound => enumerations::BoundForm::NAMES,
-        Role::Natural => enumerations::NaturalForm::NAMES,
-        Role::Option => enumerations::OptionForm::NAMES,
-        Role::Decision => enumerations::DecisionForm::NAMES,
-        Role::InvariantKind => enumerations::InvariantKind::NAMES,
-        Role::Kept => enumerations::KeptForm::NAMES,
-        Role::Layout => luminus_rules::LayoutNode::<Value>::NAMES,
-        Role::Scalar => luminus_rules::ScalarKind::<Value>::NAMES,
-        Role::Unit
-        | Role::Empty
-        | Role::Equal
-        | Role::Equivalent
-        | Role::Quotient
-        | Role::Objective
-        | Role::Splits
-        | Role::Capturable
-        | Role::NoSize
-        | Role::Plain
-        | Role::NoMask
-        | Role::OneValue
-        | Role::Depth
-        | Role::Nodes
-        | Role::Computes
-        | Role::Gives
-        | Role::StaticCell
-        | Role::Obligations
-        | Role::ThreadId
-        | Role::FirstThread
-        | Role::Mask
-        | Role::Signal
-        | Role::Device
-        | Role::FixedInteger
-        | Role::Part
-        | Role::Rational
-        | Role::NaturalSum
-        | Role::TruncatedDifference
-        | Role::Half
-        | Role::QuotientCount
-        | Role::RemainderCount
-        | Role::NaturalProduct
-        | Role::PowerOfTwo
-        | Role::NaturalLessOrEqual
-        | Role::SignedDifference
-        | Role::NaturalOf
-        | Role::IntegerOf
-        | Role::NaturalTotalQuotient
-        | Role::NaturalTotalRemainder
-        | Role::IntegerTotalQuotient
-        | Role::IntegerTotalRemainder
-        | Role::FlooredQuotient
-        | Role::Modulo
-        | Role::IntegerMinimum
-        | Role::IntegerMaximum
-        | Role::Frozen
-        | Role::Thread
-        | Role::Array
-        | Role::Shell
-        | Role::NamedPiece
-        | Role::Effects
-        | Role::Event
-        | Role::Exited
-        | Role::Access
-        | Role::Fractional
-        | Role::Freezable
-        | Role::Divisible
-        | Role::Shelled
-        | Role::Forgettable
-        | Role::Sliceable
-        | Role::Reinterpretable
-        | Role::EqualContentsGiveEqualArrays
-        | Role::Opened
-        | Role::Fence
-        | Role::Load
-        | Role::Store
-        | Role::CompareExchange
-        | Role::ReadModifyWrite
-        | Role::RiseLoad
-        | Role::RiseStore
-        | Role::SequentialLoad
-        | Role::SequentialStore
-        | Role::SequentialCompareExchange
-        | Role::SequentialReadModifyWrite
-        | Role::Resolve
-        | Role::WaitsOn
-        | Role::Observe
-        | Role::Observed
-        | Role::Waited
-        | Role::Observable
-        | Role::Progress
-        | Role::Progressed
-        | Role::Pointer
-        | Role::Byte
-        | Role::Unaligned
-        | Role::Pack
-        | Role::Unpack
-        | Role::Float
-        | Role::LayoutOf
-        | Role::Allocate
-        | Role::Read
-        | Role::MoveOut
-        | Role::Write
-        | Role::AddressOf
-        | Role::DecideAddressEqual
-        | Role::DecideAddressNotEqual
-        | Role::TokenBounded
-        | Role::TokensApart
-        | Role::TokensAgree
-        | Role::BelowFrozen
-        | Role::Placed
-        | Role::View
-        | Role::ViewEqual
-        | Role::ViewDiffer
-        | Role::ViewNotDiffer
-        | Role::ViewInRange
-        | Role::ViewInjective
-        | Role::Symmetry
-        | Role::Transitivity
-        | Role::Congruence
-        | Role::Not
-        | Role::ArrayLength
-        | Role::Frame
-        | Role::FrameCell
-        | Role::Alloca
-        | Role::Held
-        | Role::EndCell
-        | Role::Text
-        | Role::TextOf
-        | Role::TextAddress
-        | Role::TextFrozen
-        | Role::ConstantAddress
-        | Role::ConstantFrozen
-        | Role::ReadAt
-        | Role::MoveOutAt
-        | Role::WriteAt
-        | Role::IndexOf
-        | Role::AtCell
-        | Role::AtOffset
-        | Role::Outer
-        | Role::Retype
-        | Role::Full
-        | Role::Filled
-        | Role::DecideNot
-        | Role::Accessible
-        | Role::EveryNaturalIsAccessible
-        | Role::NaturalFirstPairsAreAccessible
-        | Role::Length
-        | Role::Append
-        | Role::Take
-        | Role::Drop
-        | Role::Update
-        | Role::Contents
-        | Role::ContentAt
-        | Role::FilledCells
-        | Role::Solid
-        | Role::ValueWithoutArrayIsFilled
-        | Role::PrependKeepsCellsFilled
-        | Role::Lexicographic
-        | Role::Replicate
-        | Role::NaturalDifference
-        | Role::NaturalQuotient
-        | Role::NaturalRemainder
-        | Role::NaturalLess
-        | Role::IntegerSum
-        | Role::IntegerNegation
-        | Role::IntegerDifference
-        | Role::IntegerProduct
-        | Role::IntegerQuotient
-        | Role::IntegerRemainder
-        | Role::IntegerLess
-        | Role::IntegerLessOrEqual
-        | Role::Absurd
-        | Role::Convert
-        | Role::FixedIntegerSum
-        | Role::FixedIntegerDifference
-        | Role::FixedIntegerProduct
-        | Role::FixedIntegerQuotient
-        | Role::FixedIntegerRemainder
-        | Role::FixedIntegerMinimum
-        | Role::FixedIntegerMaximum
-        | Role::FixedIntegerLess
-        | Role::FixedIntegerLessOrEqual
-        | Role::PartFraction
-        | Role::PartQuotient
-        | Role::PartInverse
-        | Role::PartSum
-        | Role::PartProduct
-        | Role::PartLess
-        | Role::PartLessOrEqual
-        | Role::PartTop
-        | Role::PartBottom
-        | Role::PartHalf
-        | Role::PartRest
-        | Role::PartTopIsPositive
-        | Role::PartBottomIsPositive
-        | Role::PartFractionKeepsRatio
-        | Role::PartsOfEqualCrossProductsAreEqual
-        | Role::RationalTop
-        | Role::RationalBottom
-        | Role::RationalFraction
-        | Role::RationalSum
-        | Role::RationalProduct
-        | Role::RationalNegation
-        | Role::RationalDivided
-        | Role::RationalInverse
-        | Role::RationalDifference
-        | Role::RationalLess
-        | Role::RationalLessOrEqual
-        | Role::RationalBottomIsPositive
-        | Role::RationalFractionKeepsRatio
-        | Role::RationalsOfEqualCrossProductsAreEqual
-        | Role::DecideNaturalLess
-        | Role::DecideNaturalLessOrEqual
-        | Role::DecideNaturalEqual
-        | Role::DecideIntegerLess
-        | Role::DecideIntegerLessOrEqual
-        | Role::DecideIntegerEqual
-        | Role::DecideFixedIntegerLess
-        | Role::DecideFixedIntegerLessOrEqual
-        | Role::DecideFixedIntegerEqual
-        | Role::DecideFixedIntegerNotEqual
-        | Role::DecidePartLess
-        | Role::DecidePartLessOrEqual
-        | Role::DecidePartEqual
-        | Role::FromBits
-        | Role::FloatLiteral
-        | Role::Vector
-        | Role::LaneCount
-        | Role::Lane
-        | Role::Splat
-        | Role::Insert
-        | Role::Rep
-        | Role::RepCells
-        | Role::FixedIntegerBytes
-        | Role::AddressRep
-        | Role::Valid
-        | Role::ToBytes
-        | Role::CellsAsArray
-        | Role::Bounded
-        | Role::HeldBounded
-        | Role::BytesOf
-        | Role::Number
-        | Role::Piece
-        | Role::AddressAs
-        | Role::FromNumbers
-        | Role::Numbers
-        | Role::NumbersAtReadAsInteger
-        | Role::NumberAt
-        | Role::NumberAtReadsAsByte
-        | Role::Whole
-        | Role::SizeOf
-        | Role::BitsOf
-        | Role::FloatSum
-        | Role::FloatDifference
-        | Role::FloatProduct
-        | Role::FloatQuotient
-        | Role::Before
-        | Role::BeforeOrSame
-        | Role::Same
-        | Role::DecideBefore
-        | Role::DecideBeforeOrSame
-        | Role::DecideSame
-        | Role::DecideNotSame
-        | Role::Order
-        | Role::DecidableOrder
-        | Role::DecidableEquality
-        | Role::Addition
-        | Role::Monoid
-        | Role::Subtraction
-        | Role::Multiplication
-        | Role::Division
-        | Role::Remainder
-        | Role::Less
-        | Role::LessOrEqual
-        | Role::Minimum
-        | Role::Maximum
-        | Role::SumOf
-        | Role::DifferenceOf
-        | Role::ProductOf
-        | Role::QuotientOf
-        | Role::RemainderOf => return None,
-    })
-}
-
-/// Whether a role's constructors are read by their place.
-pub fn reads_constructors(role: Role) -> bool {
-    constructor_names(role).is_some() || of_one_constructor(role)
-}
-
-/// Whether the rules read the type that plays a role as a type of one
-/// constructor (`ConstructorNumber::ONLY`), which its role then checks.
-fn of_one_constructor(role: Role) -> bool {
-    matches!(role, Role::NamedPiece)
-}
-
 /// LUS1015 where the constructors of the type that plays a role are not
-/// those the rules read it by, in its order (`constructor_names`).
+/// those the rules read it by, in its order (`Role::constructors_read`).
 pub fn names_fit(
     check: &mut Checker<'_>,
     role: Role,
     member: Member,
     attribute: Node,
 ) -> Stopping<()> {
-    if of_one_constructor(role) {
-        if check
-            .state
-            .constructors(None, member)
-            .is_some_and(|constructors| constructors.len() == 1)
-        {
-            return Ok(());
+    let names = match role.constructors_read() {
+        None => return Ok(()),
+        Some(ConstructorsRead::Named(names)) => names,
+        Some(ConstructorsRead::One) => {
+            if check
+                .state
+                .constructors(None, member)
+                .is_some_and(|constructors| constructors.len() == 1)
+            {
+                return Ok(());
+            }
+            return Err(check.state.error_found_by(
+                Code::AttributeDoesNotFit,
+                "library.md#roles",
+                at_node(attribute),
+                Message::new("the role `{role}` reads the one constructor of its type: it has one")
+                    .with("role", Named::Text(role.name().to_owned())),
+            ));
         }
-        return Err(check.state.error_found_by(
-            Code::AttributeDoesNotFit,
-            "library.md#roles",
-            at_node(attribute),
-            Message::new("the role `{role}` reads the one constructor of its type: it has one")
-                .with("role", Named::Text(role.name().to_owned())),
-        ));
-    }
-    let Some(names) = constructor_names(role) else {
-        return Ok(());
     };
     let declared = check.state.constructors(None, member).map(|constructors| {
         constructors
