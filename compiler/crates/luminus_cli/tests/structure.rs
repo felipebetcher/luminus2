@@ -373,8 +373,8 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: how two values of a `type` are one",
             ),
             (
-                "luminus_checker/src/definition.rs free state_role",
-                "the role a declaration states, written into its block",
+                "luminus_names/src/role_table.rs the module",
+                "the row of the role a declaration states, written into its block",
             ),
             (
                 "luminus_rules/src/known.rs method known_holds",

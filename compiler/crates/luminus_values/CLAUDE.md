@@ -221,8 +221,8 @@ one another.
   of `Operation` (`luminus_terms`), its operands in `computed_operands`,
   the one its equations take apart in `taken_apart`,
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
-  `operate`, and its role in `state_role` (`luminus_checker`,
-  `definition.rs`).
+  `operate`, and what its role is known as in the row of the role
+  (`luminus_names`, `role_table.rs`).
 - `shape.rs` is the shape of a value as it stands, each node numbered
   once in a table, so that two values of one shape are found as one;
   the reading of numbers finds a value and an atom by it.
