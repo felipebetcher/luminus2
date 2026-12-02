@@ -1,12 +1,5 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
-// A `match` over an enum names every variant, so a variant added does not
-// compile until each reader says what it gives for it.
-#![warn(
-    clippy::wildcard_enum_match_arm,
-    clippy::match_wildcard_for_single_variants
-)]
-
 mod admitted;
 mod check;
 mod copies;

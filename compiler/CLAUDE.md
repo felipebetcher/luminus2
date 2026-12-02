@@ -196,8 +196,9 @@ why nothing can.
   takes with no word: in every crate, a `match` names every variant,
   and an arm `_` or a bare binding fails `clippy`
   (`wildcard_enum_match_arm` and `match_wildcard_for_single_variants`,
-  turned on at each root, the program's and each test's among them, the
-  second for a default that stands for one variant). A default meant
+  turned on once in the workspace's `Cargo.toml` for every crate and
+  every target, the tests among them, the second for a default that
+  stands for one variant). A default meant
   for every variant to come, as a reader that hands the rest to one
   that names each, says why (`#[expect]` on the smallest item around
   it: the lint is read at the `match`, not at the arm). An arm that

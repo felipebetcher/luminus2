@@ -599,6 +599,10 @@ fn a_block_states_its_levels_by_its_sites() {
 
 /// The sites of the sorts a term of a block reaches, in the order of its
 /// fields.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the test writes tuples of sorts, and fails at any other form"
+)]
 fn sort_sites(block: &luminus_terms::Block, term: luminus_terms::Term, sites: &mut Vec<usize>) {
     match block.form(term) {
         Form::Sort(_, site) => sites.extend(site.map(luminus_terms::Site::index)),

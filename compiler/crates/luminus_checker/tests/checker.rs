@@ -858,7 +858,11 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
     for member in block.members() {
         match block.declaration(member).unwrap() {
             Declaration::Definition { type_, body } => work.extend([type_, body]),
-            other => work.push(other.type_()),
+            Declaration::StaticCell { type_, call } => work.extend([type_, call]),
+            other @ (Declaration::Declared { .. }
+            | Declaration::External { .. }
+            | Declaration::Former { .. }
+            | Declaration::Constructor { .. }) => work.push(other.type_()),
         }
     }
     while let Some(term) = work.pop() {
@@ -1272,14 +1276,12 @@ fn a_kind_that_rises_is_found_in_place() {
             Some(Declaration::Constructor { type_, .. }) => Some(type_),
             _ => None,
         })
-        .filter_map(|type_| match block.form(type_) {
-            Form::FunctionType { binders, .. } if binders.len() == 1 => {
-                match block.form(binders.get(0).type_) {
-                    Form::FunctionType { kind, .. } => Some(kind),
-                    _ => None,
-                }
+        .filter_map(|type_| {
+            let (_, binders) = function_type(block.form(type_))?;
+            if binders.len() != 1 {
+                return None;
             }
-            _ => None,
+            function_type(block.form(binders.get(0).type_)).map(|(kind, _)| kind)
         })
         .map(|kind| match kind {
             Kinded::Is(kind) => kind,
@@ -1287,6 +1289,31 @@ fn a_kind_that_rises_is_found_in_place() {
         })
         .collect();
     assert_eq!(kinds, [Kind::Runs]);
+}
+
+/// The kind and the binders of a function type as written; none for any
+/// other form.
+fn function_type<U>(form: Form<'_, U>) -> Option<(Kinded<U>, luminus_rules::terms::Binders<'_>)> {
+    match form {
+        Form::FunctionType { kind, binders, .. } => Some((kind, binders)),
+        Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => None,
+    }
 }
 
 /// What the bound of space refuses does not depend on when a collection

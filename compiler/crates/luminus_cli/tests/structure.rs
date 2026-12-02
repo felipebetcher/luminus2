@@ -83,13 +83,6 @@
 //!
 //! Time: O(the bytes of the sources).
 
-// A `match` over an enum names every variant, so a variant added does not
-// compile until each reader says what it gives for it.
-#![warn(
-    clippy::wildcard_enum_match_arm,
-    clippy::match_wildcard_for_single_variants
-)]
-
 use luminus_structures::Map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

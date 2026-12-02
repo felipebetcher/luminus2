@@ -9,13 +9,6 @@
 //! `Converting`), and knows nothing of the count, of typing or of a
 //! statement.
 
-// A `match` over an enum names every variant, so a variant added does not
-// compile until each reader says what it gives for it.
-#![warn(
-    clippy::wildcard_enum_match_arm,
-    clippy::match_wildcard_for_single_variants
-)]
-
 pub mod addresses;
 pub mod arithmetic;
 pub mod atom_keys;

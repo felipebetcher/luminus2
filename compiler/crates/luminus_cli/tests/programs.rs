@@ -46,13 +46,6 @@
 //! and with the whole text of a diagnostic nobody marked. The run holds
 //! for each program its report and what each net keeps of it.
 
-// A `match` over an enum names every variant, so a variant added does not
-// compile until each reader says what it gives for it.
-#![warn(
-    clippy::wildcard_enum_match_arm,
-    clippy::match_wildcard_for_single_variants
-)]
-
 mod meetings;
 mod runner;
 

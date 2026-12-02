@@ -50,14 +50,18 @@ fn refuted(problem: &Problem) -> (usize, usize) {
             assert!(refuted.is_ok(), "{refuted:?}\n{problem:?}\n{certificate:?}");
             (certificate.steps.len(), certificate.to_words().len())
         }
-        other => panic!("expected a refutation of {problem:?}, found {other:?}"),
+        other @ (Answer::Holds(_) | Answer::Stopped) => {
+            panic!("expected a refutation of {problem:?}, found {other:?}")
+        }
     }
 }
 
 fn holds(problem: &Problem) {
     match decide(problem, &mut budget()) {
         Answer::Holds(values) => assert!(problem.holds(&values), "{problem:?} {values:?}"),
-        other => panic!("expected a solution of {problem:?}, found {other:?}"),
+        other @ (Answer::Refuted(_) | Answer::Stopped) => {
+            panic!("expected a solution of {problem:?}, found {other:?}")
+        }
     }
 }
 
@@ -497,7 +501,9 @@ fn refuted_in_operations(problem: &Problem) -> u64 {
             let refuted = refutes(problem, &certificate);
             assert!(refuted.is_ok(), "{refuted:?}\n{problem:?}\n{certificate:?}");
         }
-        other => panic!("expected a refutation of {problem:?}, found {other:?}"),
+        other @ (Answer::Holds(_) | Answer::Stopped) => {
+            panic!("expected a refutation of {problem:?}, found {other:?}")
+        }
     }
     BUDGET - left
 }

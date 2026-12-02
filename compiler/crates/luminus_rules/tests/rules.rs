@@ -185,7 +185,7 @@ fn converted(
 ) -> Result<Conversion, Wrong> {
     Ok(match check.conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => solved(check, terms, blocked),
-        answer => answer,
+        answer @ (Conversion::Equal | Conversion::Apart(_)) => answer,
     })
 }
 

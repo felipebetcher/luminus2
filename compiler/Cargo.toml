@@ -14,8 +14,14 @@ unsafe_code = "deny"
 # The methods `clippy.toml` refuses are those of `Result` that drop an
 # error, refused in the crates of the checker alone, each of which turns
 # the lint on at its root.
+#
+# A `match` over an enum names every variant, so a variant added does not
+# compile until each reader says what it gives for it: in every crate and
+# every target, the tests among them.
 [workspace.lints.clippy]
 disallowed_methods = "allow"
+wildcard_enum_match_arm = "warn"
+match_wildcard_for_single_variants = "warn"
 
 [workspace.dependencies]
 luminus_structures = { path = "crates/luminus_structures" }

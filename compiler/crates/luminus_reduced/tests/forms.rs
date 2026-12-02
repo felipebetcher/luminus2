@@ -139,6 +139,10 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node, stand: &[usize]
     let list = |children: syntax::Children<'_>| nodes(children.map(standing));
     let mut out = String::new();
     let kind = statement.kind(node);
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is read by its expression, whose `match` names each"
+    )]
     match kind {
         NodeKind::Definition
         | NodeKind::Declaration
@@ -398,6 +402,10 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node, stand: &[usize]
     .unwrap();
     // A number, a float and a string are one kind, a literal; a function
     // with no body is a function type.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind gives a node of its own kind: the reductions are those named"
+    )]
     let kind = match kind {
         NodeKind::Number | NodeKind::Float | NodeKind::String => "Literal".to_owned(),
         NodeKind::Function
@@ -475,7 +483,30 @@ fn groups(statement: syntax::Statement<'_>) -> Vec<usize> {
             (Some(value), None) => Some(value),
             _ => None,
         },
-        _ => None,
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     let mut stand: Vec<usize> = (0..count).collect();
     for block in (0..count).map(syntax::Node::from_index) {
@@ -487,7 +518,29 @@ fn groups(statement: syntax::Statement<'_>) -> Vec<usize> {
         }
         let under = match statement.expression(value) {
             Expression::Marked { operand, .. } => operand,
-            _ => value,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => value,
         };
         let first = statement.children(parent).next() == Some(block);
         let groups = statement.kind(under) != NodeKind::Type
@@ -506,7 +559,40 @@ fn groups(statement: syntax::Statement<'_>) -> Vec<usize> {
                 NodeKind::Call | NodeKind::Tuple | NodeKind::UnnamedConstructor => {
                     statement.kind(value) != NodeKind::Name
                 }
-                _ => false,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Operand
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Binders
+                | NodeKind::Variadic
+                | NodeKind::Type
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Function
+                | NodeKind::Lambda
+                | NodeKind::Branch
+                | NodeKind::Loop
+                | NodeKind::Alternatives
+                | NodeKind::As => false,
             };
         if groups {
             stand[block.index()] = value.index();
@@ -528,7 +614,30 @@ fn discarded(statement: syntax::Statement<'_>, stand: &[usize]) -> Vec<bool> {
     for node in (0..count).map(syntax::Node::from_index) {
         let body = match statement.expression(node) {
             Expression::Loop { body, .. } if statement.kind(node) == NodeKind::Loop => Some(body),
-            _ => None,
+            Expression::Name(_)
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::String(_)
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::UnnamedConstructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         };
         let crossed = matches!(statement.kind(node), NodeKind::Function | NodeKind::Lambda);
         for child in statement.children(node) {
@@ -581,7 +690,28 @@ fn discarded(statement: syntax::Statement<'_>, stand: &[usize]) -> Vec<bool> {
                         _ => false,
                     }
                 }
-                _ => false,
+                Expression::Name(_)
+                | Expression::Number(_)
+                | Expression::Float(_)
+                | Expression::String(_)
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::UnnamedConstructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => false,
             };
             discarded[item.index()] = !kept;
         }
@@ -688,6 +818,10 @@ fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
     let list = |children: reduced::Children<'_>| nodes(children.map(id));
     let mut out = String::new();
     let kind = statement.kind(node);
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is read by its expression, whose `match` names each"
+    )]
     match kind {
         NodeKind::Definition
         | NodeKind::Declaration
@@ -943,7 +1077,46 @@ fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
                 Pattern::Error => "error".to_owned(),
             }
         }),
-        _ => None,
+        NodeKind::Error
+        | NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::External
+        | NodeKind::Binding
+        | NodeKind::Write
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Attribute
+        | NodeKind::Literal
+        | NodeKind::Sort
+        | NodeKind::SelfValue
+        | NodeKind::SelfType
+        | NodeKind::Marked
+        | NodeKind::Call
+        | NodeKind::Field
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index
+        | NodeKind::ConstructorStep
+        | NodeKind::Entry
+        | NodeKind::Binders
+        | NodeKind::Binder
+        | NodeKind::Given
+        | NodeKind::Variadic
+        | NodeKind::List
+        | NodeKind::Array
+        | NodeKind::Block
+        | NodeKind::Type
+        | NodeKind::ConstructorDeclaration
+        | NodeKind::Function
+        | NodeKind::FunctionType
+        | NodeKind::Lambda
+        | NodeKind::Match
+        | NodeKind::Branch
+        | NodeKind::Loop
+        | NodeKind::Product
+        | NodeKind::Sum
+        | NodeKind::Comparison => None,
     };
     if let Some(pattern) = pattern {
         writeln!(out, "pattern {pattern}").unwrap();

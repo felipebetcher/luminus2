@@ -37,7 +37,18 @@ fn sort_class<'s>(
 ) -> Option<Option<Class>> {
     match state.force(work, value).unwrap() {
         Value::Sort(class, _) => Some(class),
-        _ => None,
+        Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::Constructed(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => None,
     }
 }
 
