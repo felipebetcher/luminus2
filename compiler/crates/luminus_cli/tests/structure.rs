@@ -3159,14 +3159,6 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "read where the open entries of the statement are filled (`take_mentions`), where the reading cannot wait",
     ),
     (
-        "luminus_typing/src/call.rs method callee",
-        "the callee as written where a call begins, which each reader of it takes as it stands by its type: an unknown there is a function the table of instances or a stage gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
-    ),
-    (
-        "luminus_typing/src/call.rs method ends",
-        "the callee as written where a call ends, as where it begins: an instance the table gives for an unknown there is chosen where the statement ends, after the call (a finding: the driver would have to ask it again)",
-    ),
-    (
         "luminus_typing/src/cells.rs method mentioned_before",
         "a binder of a frame holds the variable the frame made for it, or a value its caller gave or a field of the value it is read at, which names a field before it only where it is a variable",
     ),

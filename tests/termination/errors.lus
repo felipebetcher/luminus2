@@ -112,3 +112,15 @@ down = function (n) {
         .Successor(p) { up(p) }
     }
 };
+
+// A member of the cycle reached through a field left to its default: the
+// solution that fills the field mentions `late` in its own body, where
+// it is not called.
+Holder = ghost type (n: Natural) { Hold };
+Picks: ghost Type;
+late: ghost function (n: Natural) -> Natural;
+Picks = ghost type { (pick: ghost function (n: Natural) -> Natural = late, same: Holder(pick(n = .Zero))) };
+late = ghost function (n: Natural) -> Natural {
+    p: Picks = .(same = .Hold); //~ ERROR LUS5001
+    .Zero
+};

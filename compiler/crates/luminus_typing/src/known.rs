@@ -63,9 +63,15 @@ impl<'s> Typing<'s> {
     /// given (`Known::Instruction`). O(1).
     pub(crate) fn instruction(
         &mut self,
-        callee: crate::value::AsItStands,
+        callee: crate::call::Callee,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Option<Instructed>, Wrong> {
+        // The region judges only calls that run, and an instruction is
+        // no erased function: an erased callee not known yet is none.
+        let callee = match callee {
+            crate::call::Callee::Known(callee) => callee,
+            crate::call::Callee::ErasedUnknown => return Ok(None),
+        };
         let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };

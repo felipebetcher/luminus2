@@ -85,7 +85,7 @@
 //! Space: one entry for each mention logged and one word for each
 //! argument of a call, until the member is checked.
 
-use crate::value::AsItStands;
+use crate::call::Callee;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Giving, Measure, Member, Read};
@@ -95,7 +95,7 @@ use crate::layer::Typing;
 use crate::value::{Arguments, Elimination, Global, Local, Neutral, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Spot;
-use luminus_work::run::Wrong;
+use luminus_work::run::{Refusal, Wrong};
 
 /// What an argument of a call is of the parameters of the definition
 /// whose body holds the call.
@@ -327,6 +327,11 @@ pub struct Recursion {
     /// work (`body_begins`): the end of the statement reads it, and no
     /// attempt takes it back.
     pub(crate) first_body: Option<Member>,
+    /// The callee of each erased call that was an unknown where the call
+    /// ended (`call.rs`, `Callee::ErasedUnknown`), which `held` may fill:
+    /// asked where the open entries of the statement are filled
+    /// (`take_mentions`).
+    pub(crate) held_owed: Vec<Value>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
@@ -346,6 +351,7 @@ pub struct RecursionMark {
     own_written: u64,
     stands_for: Vec<(Local, Vec<Value>)>,
     joins_walked: Vec<(Local, Vec<Local>)>,
+    held_owed: usize,
 }
 
 impl Default for Recursion {
@@ -377,6 +383,7 @@ impl Recursion {
             stands_for: Vec::new(),
             joins_walked: Vec::new(),
             first_body: None,
+            held_owed: Vec::new(),
         }
     }
 
@@ -407,6 +414,7 @@ impl Recursion {
             joins_walked,
             // Read where the statement ends, which no attempt cuts.
             first_body: _,
+            held_owed,
         } = self;
         RecursionMark {
             callers: callers.clone(),
@@ -424,6 +432,7 @@ impl Recursion {
             own_written: *own_written,
             stands_for: stands_for.clone(),
             joins_walked: joins_walked.clone(),
+            held_owed: held_owed.len(),
         }
     }
 
@@ -444,6 +453,7 @@ impl Recursion {
             own_written,
             stands_for,
             joins_walked,
+            held_owed,
         } = mark;
         self.callers = callers;
         self.parameters = parameters;
@@ -460,6 +470,7 @@ impl Recursion {
         self.own_written = own_written;
         self.stands_for = stands_for;
         self.joins_walked = joins_walked;
+        self.held_owed.truncate(held_owed);
     }
 }
 
@@ -779,9 +790,18 @@ impl<'s> Typing<'s> {
 
     /// The mention the function of a call is, where it was logged: the
     /// function is the definition alone, mentioned last.
-    pub(crate) fn callee_in_cycle(&mut self, callee: AsItStands) -> Result<Option<usize>, Wrong> {
+    /// An erased callee not known yet was walked as no mention of a
+    /// member, and a member of the cycle can fill it only through a term
+    /// that names it, which is logged where it is written (`solve_to`):
+    /// a mention there is no call, and the cycle refuses it, so no call
+    /// of the cycle goes unseen.
+    pub(crate) fn callee_in_cycle(&mut self, callee: Callee) -> Result<Option<usize>, Wrong> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
+        };
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            Callee::ErasedUnknown => return Ok(None),
         };
         let Some(neutral) = callee.neutral() else {
             return Ok(None);
@@ -841,8 +861,14 @@ impl<'s> Typing<'s> {
     /// Whether a callee is a label whose entry is walked: a call of it is
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
-    pub(crate) fn jumps_to(&self, callee: AsItStands) -> bool {
-        matches!(callee.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
+    pub(crate) fn jumps_to(&self, callee: Callee) -> bool {
+        match callee {
+            Callee::Known(callee) => {
+                matches!(callee.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
+            }
+            // A label is a local, never an unknown.
+            Callee::ErasedUnknown => false,
+        }
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
@@ -879,7 +905,7 @@ impl<'s> Typing<'s> {
     /// parameters.
     pub(crate) fn join_called(
         &mut self,
-        callee: AsItStands,
+        callee: luminus_conversion::weak_head::Settled<luminus_conversion::weak_head::Forced>,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
         let Some(local) = callee.local() else {
@@ -1307,6 +1333,23 @@ impl<'s> Typing<'s> {
             let passed = self.read_later(&arguments, &parameters)?;
             self.recursion.mentions[mention].call = Some(passed);
             self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+        }
+        // An erased callee that was not known where its call ended is read
+        // now: `held` stands only on a value in hand, which the call did
+        // not ask of its argument, and no program names `held` (it is not
+        // public, LUS1004), so one filled with it is a fault of the rules.
+        for function in std::mem::take(&mut self.recursion.held_owed) {
+            let callee = match self.settled_forced(function) {
+                Ok(callee) => callee,
+                // Still open: the statement says what nothing filled.
+                Err(Refusal::Stuck(_)) => continue,
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            };
+            if let Some(rigid) = callee.member_applied(self.state().region())
+                && self.known_name(rigid.global()) == Some(luminus_terms::Known::Held)
+            {
+                return Err(Wrong::HeldThroughUnknown);
+            }
         }
         self.recursion.parameters.clear();
         self.recursion.stands_for.clear();

@@ -314,6 +314,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             Wrong::HypothesisType
             | Wrong::KnownShape
             | Wrong::JudgedAgainstDefinition
+            | Wrong::HeldThroughUnknown
             | Wrong::NoRule
             | Wrong::NotStatedAsRead
             | Wrong::ProofNotShown

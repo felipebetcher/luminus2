@@ -148,7 +148,6 @@
 //! a telescope again, each type asked again. Space: the parts and the
 //! values given, one slot for each binder.
 
-use crate::value::AsItStands;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
@@ -289,9 +288,27 @@ enum Ends {
 /// with where it does, and the callee as written.
 struct Called {
     telescope: Telescope,
+    kind: Kind,
     in_cycle: Option<usize>,
     builds: Option<Builds>,
-    callee: AsItStands,
+    callee: Callee,
+}
+
+/// The callee of a call as written, forced and its definitions not
+/// opened, as its one maker reads it (`Typing::callee_of`): its head is
+/// what it is, or it is an unknown not solved yet at a call of kind
+/// `Erased`, where nothing runs. An unknown at a call of any other kind
+/// waits, so no reader of a callee that runs is handed one: each reader
+/// says by this type what it answers of the erased one, and why.
+#[derive(Clone, Copy)]
+pub(crate) enum Callee {
+    /// Its head is what it is (`settled_forced`).
+    Known(luminus_conversion::weak_head::Settled<luminus_conversion::weak_head::Forced>),
+    /// An unknown not solved yet, the callee of a call of kind `Erased`:
+    /// a field a later field's type reads, left to its default, which
+    /// the end of the statement gives, or a function an operation owes
+    /// at a type the table of instances fills there.
+    ErasedUnknown,
 }
 
 /// What the rule of a call of what is no constructor and no former keeps
@@ -839,10 +856,9 @@ impl<'s> Function {
             runs_action,
             ..
         } = self;
-        // The callee as written, read as it stands, as where the call
-        // begins (`Typing::callee`): an instance the table gives for an
-        // unknown there is chosen where the statement ends, after the call.
-        let callee = check.force(function)?.as_it_stands();
+        // The callee as written, read again where the call ends by its one
+        // maker, as where it begins (`Typing::callee_of`).
+        let callee = check.callee_of(function, kind)?;
         // What a binder the type calls through is given ends: the type
         // runs it (`language/theory.md`, rule 6 of Rules).
         for position in &self.called_through {
@@ -860,7 +876,7 @@ impl<'s> Function {
             (runs_action, runs),
             instruction,
         );
-        check.held_in_hand(callee, telescope)?;
+        check.held_in_hand(callee, function, telescope)?;
         if self.looks {
             let given = check.given(telescope);
             let arguments: Vec<Value> = (0..given.count())
@@ -919,11 +935,15 @@ impl<'s> Function {
             check.called_in_cycle(mention, arguments, instances)?;
         }
         let arguments = check.given(telescope);
-        check.join_called(callee, arguments)?;
-        if let Some(local) = callee.local()
-            && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
-        {
-            check.join_point_called(local);
+        // A join point and a label are locals: an erased callee not known
+        // yet is neither.
+        if let Callee::Known(callee) = callee {
+            check.join_called(callee, arguments)?;
+            if let Some(local) = callee.local()
+                && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
+            {
+                check.join_point_called(local);
+            }
         }
         Ok(result)
     }
@@ -1063,11 +1083,11 @@ impl<'s> Typing<'s> {
         let called = self.value(&function)?;
         let Called {
             telescope,
+            kind,
             in_cycle,
             builds,
             callee,
         } = self.callee(called, function_type, subject, count)?;
-        let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
         let call = match builds {
             Some(builds) => {
@@ -1193,14 +1213,10 @@ impl<'s> Typing<'s> {
         subject: &Subject,
         count: usize,
     ) -> Rule<Called> {
-        // Where the call begins its callee is read as it stands: an unknown
-        // there is a function the table of instances or a stage gives once
-        // the arguments are typed, which the call cannot wait for before
-        // them. It is read as no constructor, no member of a cycle and no
-        // `end_cell`, and its verdict reads it so.
-        let callee = self.force(function)?.as_it_stands();
-        let in_cycle = self.callee_in_cycle(callee)?;
         let telescope = self.telescope(function_type)?;
+        let kind = self.telescope_kind(&telescope)?;
+        let callee = self.callee_of(function, kind)?;
+        let in_cycle = self.callee_in_cycle(callee)?;
         self.names_its_value(subject)?;
         self.take_subject(
             subject,
@@ -1214,9 +1230,29 @@ impl<'s> Typing<'s> {
         Ok(Called {
             builds: self.builds_a_value(callee)?,
             telescope,
+            kind,
             in_cycle,
             callee,
         })
+    }
+
+    /// The callee of a call as written, read once where the call begins
+    /// and once where it ends, by the one maker of a `Callee`: forced,
+    /// its definitions not opened (`settled_forced`). An unknown not
+    /// solved at its head, or met on the way to it, is an erased one at a
+    /// call of kind `Erased`, which the readers answer for without it
+    /// (`Callee::ErasedUnknown`); at any other kind the call waits on it,
+    /// as every reader of a head not known yet does. O(forcing it).
+    ///
+    /// # Errors
+    ///
+    /// The unknown it waits on, at a call that is not erased.
+    pub(crate) fn callee_of(&mut self, function: Value, kind: Kind) -> Rule<Callee> {
+        match self.settled_forced(function) {
+            Ok(settled) => Ok(Callee::Known(settled)),
+            Err(Refusal::Stuck(_)) if kind == Kind::Erased => Ok(Callee::ErasedUnknown),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// The argument of each instance binder of a function type, by its
@@ -1254,8 +1290,18 @@ impl<'s> Typing<'s> {
 
     /// Whether what is applied is a constructor or a former: its
     /// application is no call.
-    /// What a callee builds a value with, where it does.
-    fn builds_a_value(&mut self, callee: AsItStands) -> Result<Option<Builds>, Wrong> {
+    /// What a callee builds a value with, where it does. An erased callee
+    /// not known yet is read as a call: what tells an application of a
+    /// former from a call of an erased function is only what each
+    /// argument holds that may not end, which an argument of a type of
+    /// values that runs holds, and an erased callee is given none of its
+    /// own (`Callee::ErasedUnknown`; a constructor is no function value,
+    /// so it fills no such callee).
+    fn builds_a_value(&mut self, callee: Callee) -> Result<Option<Builds>, Wrong> {
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            Callee::ErasedUnknown => return Ok(None),
+        };
         let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };
@@ -1277,7 +1323,22 @@ impl<'s> Typing<'s> {
     /// whose value is not one the program has in hand
     /// (`Check::in_hand_value`): only of such a value does it hold.
     /// O(the nodes of the value).
-    fn held_in_hand(&mut self, callee: AsItStands, telescope: &Telescope) -> Result<(), Wrong> {
+    /// An erased callee not known yet may be filled with `held`, which is
+    /// erased: the call is kept and asked where the open entries of its
+    /// statement are filled (`Recursion::held_owed`, `take_mentions`).
+    fn held_in_hand(
+        &mut self,
+        callee: Callee,
+        function: Value,
+        telescope: &Telescope,
+    ) -> Result<(), Wrong> {
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            Callee::ErasedUnknown => {
+                self.recursion.held_owed.push(function);
+                return Ok(());
+            }
+        };
         let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(());
         };
@@ -1308,11 +1369,17 @@ impl<'s> Typing<'s> {
     /// `end_cell`, which alone takes the mark of a cell in the frame. The
     /// binders are walked over a frame of their own: the call gives its
     /// arguments to the frame of its telescope.
+    /// `end_cell` is a tracked function: an erased callee not known yet
+    /// is none.
     fn mark_binder(
         &mut self,
-        callee: AsItStands,
+        callee: Callee,
         telescope: &Telescope,
     ) -> Result<Option<usize>, Wrong> {
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            Callee::ErasedUnknown => return Ok(None),
+        };
         let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };

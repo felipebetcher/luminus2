@@ -26,3 +26,6 @@ field_erased = function (b: Boxed) -> Full(.Initialized(b.cells)) { _ }; //~ ERR
 // program holds, whatever its type.
 external made: ghost function () -> Array(u64, 2);
 made_erased = function () -> u64 { f: Full(.Initialized(made())) = _; 0 }; //~ ERROR LUS4005
+// The proof that a value is in hand is written by the checker alone:
+// `held` is private to the prelude, and no program names it.
+named = function (a: Array(u64, 2)) -> u64 { f: Filled(a) = held(value = a); a[1] }; //~ ERROR LUS1004

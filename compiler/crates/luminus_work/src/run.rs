@@ -225,6 +225,10 @@ pub enum Wrong {
     /// (`Converting::definition_agrees`): a fault of the rules, refused
     /// where it would be trusted.
     JudgedAgainstDefinition,
+    /// An erased call whose callee was an unknown where it ended was
+    /// filled with `held`, which stands only on a value in hand, and no
+    /// program can name (`Typing::take_mentions`): a fault of the rules.
+    HeldThroughUnknown,
     /// A number stands at a type that is neither the `Natural` nor an
     /// integer type of a closed sign and width.
     NoNumber,

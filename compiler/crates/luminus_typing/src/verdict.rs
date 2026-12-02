@@ -7,8 +7,8 @@
 //! Time: O(the arguments of the call) for a verdict, O(the reasons
 //! logged) for what a body ran. Space: none beyond the log.
 
+use crate::call::Callee;
 use crate::layer::Typing;
-use crate::value::AsItStands;
 use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Value;
@@ -73,7 +73,7 @@ impl<'s> Typing<'s> {
     /// members it leans on are added to `members`.
     pub(crate) fn callee_verdict(
         &mut self,
-        (function, callee): (Value, AsItStands),
+        (function, callee): (Value, Callee),
         function_type: Value,
         kind: Kind,
         looks: bool,
@@ -100,6 +100,12 @@ impl<'s> Typing<'s> {
             self.reason(Reason::Own, Some(true));
             return Ok((Verdict::NoTerm, true));
         }
+        let callee = match callee {
+            Callee::Known(callee) => callee,
+            // Its maker gives it only at a call of kind `Erased`, answered
+            // above.
+            Callee::ErasedUnknown => return Ok((Verdict::Term, false)),
+        };
         let verdict = self.known(function, members)?;
         let named = match callee.neutral() {
             Some(neutral) => {
