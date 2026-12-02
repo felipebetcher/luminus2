@@ -319,7 +319,11 @@ pub fn reach(problem: &Problem, certificate: &Certificate) -> Result<Reach, Unre
         steps[at] |= match step {
             Step::End { .. } => true,
             Step::Split { .. } | Step::Differ { .. } => branches[at] == [true, true],
-            _ => false,
+            Step::Add { .. }
+            | Step::Divide { .. }
+            | Step::Use { .. }
+            | Step::Multiply { .. }
+            | Step::Product { .. } => false,
         };
         if !steps[at] {
             continue;

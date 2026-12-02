@@ -911,6 +911,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_typing/src/holds.rs method fields_never_called",
                 "a field of a record read as its constructor declares it, not as a value",
             ),
+            (
+                "luminus_work/src/rules_in_force.rs method head_stated",
+                "a match that names every declaration, asking which states a type",
+            ),
         ],
     ),
     // The variance of a level is found where the levels are: the walk of

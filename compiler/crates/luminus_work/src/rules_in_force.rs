@@ -168,7 +168,20 @@ fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
                 work.push(type_);
                 work.extend(items.iter());
             }
-            _ => return true,
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Offset { .. }
+            | Form::Unknown { .. } => return true,
         }
     }
     false
@@ -265,7 +278,23 @@ fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Option<Term>)> 
         Form::FunctionType {
             binders, result, ..
         } => (binders.len() as u32, result),
-        _ => (0, type_),
+        Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => (0, type_),
     };
     let Form::Application {
         function,
@@ -307,16 +336,49 @@ impl Rule {
             Declaration::Declared { type_ }
             | Declaration::Definition { type_, .. }
             | Declaration::External { type_, .. } => type_,
-            _ => return None,
+            Declaration::StaticCell { .. }
+            | Declaration::Former { .. }
+            | Declaration::Constructor { .. } => return None,
         };
         let (_, lhs, _) = stated(block, type_)?;
         let target = match block.form(lhs) {
             Form::Mention(target, _) => target,
             Form::Application { function, .. } => match block.form(function.term()) {
                 Form::Mention(target, _) => target,
-                _ => return None,
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return None,
             },
-            _ => return None,
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return None,
         };
         let (of, _) = named(block, target);
         Some(Arc::as_ptr(of) as usize)
@@ -348,7 +410,24 @@ impl Rule {
                         Form::Application { arguments, .. } if arguments.len() == 1 => {
                             arguments.get(0)
                         }
-                        _ => return None,
+                        Form::Variable(_)
+                        | Form::Mention(..)
+                        | Form::Sort(..)
+                        | Form::FunctionType { .. }
+                        | Form::Function { .. }
+                        | Form::Application { .. }
+                        | Form::Sequence { .. }
+                        | Form::TupleType { .. }
+                        | Form::Tuple { .. }
+                        | Form::Projection { .. }
+                        | Form::Primitive { .. }
+                        | Form::Cast { .. }
+                        | Form::Decided { .. }
+                        | Form::Ap { .. }
+                        | Form::Number { .. }
+                        | Form::Offset { .. }
+                        | Form::List { .. }
+                        | Form::Unknown { .. } => return None,
                     };
                     match items.iter().nth(from as usize) {
                         None => {
@@ -401,9 +480,38 @@ impl Rule {
                     arguments,
                 } => match block.form(function.term()) {
                     Form::Mention(target, _) => (target, Some(arguments)),
-                    _ => return None,
+                    Form::Variable(_)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => return None,
                 },
-                _ => return None,
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Offset { .. }
+                | Form::Unknown { .. } => return None,
             };
             let (of, named_member) = named(block, target);
             let call = matches!(
@@ -482,9 +590,41 @@ impl Rule {
         let target = match self.lemma.form(self.lhs) {
             Form::Application { function, .. } => match self.lemma.form(function.term()) {
                 Form::Mention(target, _) => target,
-                _ => return false,
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return false,
             },
-            _ => return false,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return false,
         };
         let (of, member) = named(&self.lemma, target);
         self.of_a_goal()
@@ -517,7 +657,23 @@ impl Rule {
                 magnitude,
                 ..
             } => Some((negative, magnitude)),
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         }
     }
 
@@ -592,7 +748,7 @@ impl Rule {
                 Key::Applied {
                     symbol, call: true, ..
                 } => Some((position, *symbol)),
-                _ => None,
+                Key::Parameter(_) | Key::Applied { .. } | Key::Number | Key::Any => None,
             })
     }
 }
