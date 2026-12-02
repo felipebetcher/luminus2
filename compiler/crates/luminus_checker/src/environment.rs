@@ -70,31 +70,31 @@ pub(crate) fn binder(
     })
 }
 
-/// Opens the environment of a lambda whose body is walked next.
-pub(crate) fn begins(
-    check: &mut Walking<'_>,
-    node: luminus_reduced::Node,
-    binder: Local,
-    kept: Unknown,
-) {
+/// Walks the body of a lambda with its environment open, and closes it
+/// once the body ends, where its type is not solved yet, on every path.
+pub(crate) fn within<'s, T>(
+    check: &mut Walking<'s>,
+    (node, binder, kept): (luminus_reduced::Node, Local, Unknown),
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Stopping<T> {
     let first = check.environments().len();
     let lambdas = check.lambdas_open();
-    check.push_frame(EnvironmentInWork {
+    let environment = EnvironmentInWork {
         node,
         binder,
         kept,
         lambdas,
         first,
         closed: false,
-    });
-}
-
-/// Closes the environment of the lambda whose body ended, where its type
-/// is not solved yet.
-pub(crate) fn ends(check: &mut Walking<'_>) -> Stopping<()> {
-    let closed = closes(check);
-    check.pop_frame::<EnvironmentInWork>()?;
-    closed
+    };
+    let (_, (walked, closed)) =
+        luminus_checker_tokens::layer::framed(check, environment, |check| {
+            let walked = walk(check);
+            (walked, closes(check))
+        })?;
+    let walked = walked?;
+    closed?;
+    Ok(walked)
 }
 
 /// A name of the scope around the innermost lambda, read where it is

@@ -128,23 +128,22 @@ fn block_in<'s>(
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
     writing.ends = crate::writes::ends_at(check, node);
-    check.push_frame(Front::Writing(writing));
     // A name the block binds to a module is bound to the end of the
     // block. A path that leaves the body of `main` leaves what `main` may
     // leave (`root_module.rs`, `left`).
-    let walked = luminus_checker_state::checker::with_aliases(check, |check| {
-        check.with(
-            |set| {
-                if starts {
-                    set.main_body(Some(depth));
-                }
-            },
-            |check| statements_and_value(check, (node, depth), (items, owed), value),
-        )
-    });
-    let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let (writing, walked) =
+        luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
+            luminus_checker_state::checker::with_aliases(check, |check| {
+                check.with(
+                    |set| {
+                        if starts {
+                            set.main_body(Some(depth));
+                        }
+                    },
+                    |check| statements_and_value(check, (node, depth), (items, owed), value),
+                )
+            })
+        })?;
     writing.finish(check, depth, walked?)
 }
 
@@ -273,12 +272,6 @@ fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
             )
         })
         .unwrap_or(false)
-}
-
-/// The sequence of the block in work, taken to add a statement to it.
-pub(crate) fn writing<'s>(check: &mut Walking<'s>) -> Stopping<Writing<'s>> {
-    luminus_checker_tokens::in_front::take(check)
-        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// Whether a value takes the type expected of it, where a `Unit` is
@@ -571,9 +564,10 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
                     let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
-                    let mut writing = writing(check)?;
-                    writing.new_statement();
-                    luminus_checker_tokens::in_front::put(check, writing);
+                    crate::rows::in_block(check, |_, writing| {
+                        writing.new_statement();
+                        Ok(())
+                    })?;
                     crate::expression::case_on(
                         check,
                         (item, value),
@@ -877,27 +871,27 @@ pub(crate) fn opened_statement<'s>(
         .iter()
         .map(|name| name.map(|name| check.rules.name(name)))
         .collect();
-    let mut writing = writing(check)?;
-    writing.new_statement();
-    writing.reserve(check, count);
-    let mut bindings = Vec::with_capacity(count);
-    let opened = (|| {
-        let subject = check.subject();
-        let part = check.variable(Fresh::NEW, whole)?;
-        let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
-        bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
-        Ok::<_, Stop>(())
-    })();
-    let mut locals = Vec::with_capacity(count);
-    for (binding, name) in bindings.into_iter().zip(names) {
-        writing.entered(check, *name, binding);
-        if let Value::Local(local) = binding {
-            locals.push(local);
+    crate::rows::in_block(check, |check, writing| {
+        writing.new_statement();
+        writing.reserve(check, count);
+        let mut bindings = Vec::with_capacity(count);
+        let opened = (|| {
+            let subject = check.subject();
+            let part = check.variable(Fresh::NEW, whole)?;
+            let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
+            bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
+            Ok::<_, Stop>(())
+        })();
+        let mut locals = Vec::with_capacity(count);
+        for (binding, name) in bindings.into_iter().zip(names) {
+            writing.entered(check, *name, binding);
+            if let Value::Local(local) = binding {
+                locals.push(local);
+            }
         }
-    }
-    luminus_checker_tokens::in_front::put(check, writing);
-    opened?;
-    Ok(locals)
+        opened?;
+        Ok(locals)
+    })
 }
 
 /// The rule of a statement that binds a value to a name, or to none:
@@ -950,33 +944,31 @@ pub(crate) fn bind_with<'s>(
     .walked();
     check.statements_made += 1;
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
-    check.push_frame(open);
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
-    let typed = match binding.expected() {
-        _ if let Some(walk) = walk => walk(check),
-        _ if crate::labels::jumps_out(check, value) => {
-            crate::labels::label(check, value, binding.expected())
-        }
-        Some(expected) => check_against(check, value, expected),
-        None => infer(check, value),
-    };
-    check.pop_frame::<luminus_checker_tokens::in_front::OpenStatement>()?;
+    let (_, typed) =
+        luminus_checker_tokens::layer::framed(check, open, |check| match binding.expected() {
+            _ if let Some(walk) = walk => walk(check),
+            _ if crate::labels::jumps_out(check, value) => {
+                crate::labels::label(check, value, binding.expected())
+            }
+            Some(expected) => check_against(check, value, expected),
+            None => infer(check, value),
+        })?;
     let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_name));
-    let mut writing = writing(check)?;
-    writing.in_statement.clear();
-    writing.reserve(check, 1);
-    let named = writing.written(check, name).and_then(|written| {
-        let name = written.map(|written| check.rules.name(written));
-        let valued = binding.answer(check, typed)?;
-        let valued = luminus_checker_asking::unify::next(check, valued)?;
-        let binding = valued.bound(check, &mut writing.sequence, name)?;
-        Ok((writing.entered(check, written, binding), binding))
-    });
-    luminus_checker_tokens::in_front::put(check, writing);
-    let (level, binding) = named?;
+    let (level, binding) = crate::rows::in_block(check, |check, writing| {
+        writing.in_statement.clear();
+        writing.reserve(check, 1);
+        writing.written(check, name).and_then(|written| {
+            let name = written.map(|written| check.rules.name(written));
+            let valued = binding.answer(check, typed)?;
+            let valued = luminus_checker_asking::unify::next(check, valued)?;
+            let binding = valued.bound(check, &mut writing.sequence, name)?;
+            Ok((writing.entered(check, written, binding), binding))
+        })
+    })?;
     luminus_checker_tokens::in_front::decided_late(check, binding)?;
     Ok((level, binding))
 }

@@ -56,7 +56,7 @@ use luminus_rules::{Began, Fresh, Typed, Value, Verdict};
 use crate::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
-use luminus_checker_tokens::in_front::{bind, decided_late, put, take};
+use luminus_checker_tokens::in_front::{InFront, bind, decided_late, with_sequence};
 
 /// Walks a part with no front around it: one whose walk is taken up
 /// late where nothing ran, which has no place.
@@ -64,10 +64,7 @@ pub(crate) fn closed<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    check.push_frame(Front::Closed);
-    let answer = walk(check);
-    check.pop_frame::<Front>()?;
-    answer
+    luminus_checker_tokens::layer::framed(check, Front::Closed, walk)?.1
 }
 
 /// The term of a part a rule looks at or gives to a binder, walked since
@@ -134,26 +131,34 @@ fn named_or_kept(
     }
     // Code stands here: what is left is whether a statement stands to
     // bind it into, which is the checker's own state.
-    let Some(mut writing) = take(check) else {
-        if verdict == Verdict::Undecided {
+    let given = (began, typed);
+    let written = with_sequence(check, given, |check, writing, (began, typed)| {
+        let depth = writing.depth;
+        (
+            depth,
+            bind(check, writing, (node, began, None), typed, false),
+        )
+    });
+    let (depth, bound) = match written {
+        InFront::Written(written) => written,
+        InFront::NoneStands((began, typed)) if verdict == Verdict::Undecided => {
             // It stands where it is: refused where a member it leans on
             // is an action.
             let spot = check.state.place(at_node(node)).spot();
             check.stands_leaning(&began, spot)?;
             return Ok((typed, Some(began)));
         }
-        return Err(check.state.error_found_by(
-            Code::CannotInfer,
-            "syntax.md#application",
-            at_node(node),
-            Message::new(
-                "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
-            ),
-        ));
+        InFront::NoneStands(_) => {
+            return Err(check.state.error_found_by(
+                Code::CannotInfer,
+                "syntax.md#application",
+                at_node(node),
+                Message::new(
+                    "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
+                ),
+            ));
+        }
     };
-    let depth = writing.depth;
-    let bound = bind(check, &mut writing, (node, began, None), typed, false);
-    put(check, writing);
     let local = bound?;
     // A call bound in front is a statement of its own: what a `Frozen`
     // thawed for it is frozen again right after it.
@@ -201,13 +206,20 @@ pub(crate) fn bound_named<'s>(
     typed: Typed,
     name: &'s str,
 ) -> Stopping<Option<luminus_rules::Local>> {
-    let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
-        return Ok(None);
+    let written = with_sequence(check, (began, typed), |check, writing, (began, typed)| {
+        let depth = writing.depth;
+        (
+            depth,
+            bind(check, writing, (node, began, Some(name)), typed, false),
+        )
+    });
+    let (depth, bound) = match written {
+        InFront::Written(written) => written,
+        InFront::NoneStands((began, _)) => {
+            check.began_unused(began)?;
+            return Ok(None);
+        }
     };
-    let depth = writing.depth;
-    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, false);
-    put(check, writing);
     let local = bound?;
     crate::paths::frozen_in_front(check, node, depth)?;
     stand_at(check, at_node(node));
@@ -237,12 +249,16 @@ pub(crate) fn constant(
     began: Began,
     typed: Typed,
 ) -> Stopping<Result<Typed, Typed>> {
-    let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
-        return Ok(Err(typed));
+    let written = with_sequence(check, (began, typed), |check, writing, (began, typed)| {
+        bind(check, writing, (node, began, None), typed, true)
+    });
+    let bound = match written {
+        InFront::Written(bound) => bound,
+        InFront::NoneStands((began, typed)) => {
+            check.began_unused(began)?;
+            return Ok(Err(typed));
+        }
     };
-    let bound = bind(check, &mut writing, (node, began, None), typed, true);
-    put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
     Ok(Ok(check.variable(Fresh::NEW, local)?))
@@ -257,13 +273,16 @@ pub(crate) fn bound_constant<'s>(
     began: Began,
     typed: Typed,
 ) -> Stopping<Option<luminus_rules::Local>> {
-    let Some(mut writing) = take(check) else {
-        check.began_unused(began)?;
-        return Ok(None);
-    };
-    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, true);
-    put(check, writing);
-    Ok(Some(bound?))
+    let written = with_sequence(check, (began, typed), |check, writing, (began, typed)| {
+        bind(check, writing, (node, began, Some(name)), typed, true)
+    });
+    match written {
+        InFront::Written(bound) => Ok(Some(bound?)),
+        InFront::NoneStands((began, _)) => {
+            check.began_unused(began)?;
+            Ok(None)
+        }
+    }
 }
 
 /// Decides what a statement reserved in front binds, once its part was

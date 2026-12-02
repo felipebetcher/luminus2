@@ -561,10 +561,17 @@ fn role_member<'s>(
 /// here on.
 pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
     check.fueled(join, position);
-    check.push_frame(Fuel {
+    check.push_fuel(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
     });
+}
+
+/// The body of a join point with a fuel failed: its fuel, which `begins`
+/// pushed, is popped with no measure read.
+pub(crate) fn given_up(check: &mut Walking<'_>) -> Stopping<()> {
+    check.pop_fuel()?;
+    Ok(())
 }
 
 /// The call of a join point in work made last is a turn that waits
@@ -656,7 +663,7 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Stopping<(Vec<u32>, bool)> {
-    let fuel = check.pop_frame::<Fuel>()?;
+    let fuel = check.pop_fuel()?;
     let measured = &fuel.members[0];
     let waits = measured
         .calls
@@ -1551,11 +1558,11 @@ fn walk_part<'s>(
             position,
         });
     }
-    check.push_frame(Fuel {
+    let fuel = Fuel {
         members: measured,
         current: 0,
-    });
-    let walked = (|| {
+    };
+    let (fuel, walked) = luminus_checker_tokens::layer::framed(check, fuel, |check| {
         for (at, again) in part.iter().enumerate() {
             check
                 .change_last_frame::<Fuel, ()>(|fuel| {
@@ -1568,8 +1575,7 @@ fn walk_part<'s>(
             check.logs.bodies.push(defined);
         }
         Ok::<_, luminus_checker_state::checker::Stop>(())
-    })();
-    let fuel = check.pop_frame::<Fuel>()?;
+    })?;
     walked?;
     // Said at the definition of the part written first in the source, in
     // its own statement.

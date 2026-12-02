@@ -705,16 +705,19 @@ pub(crate) fn loop_<'s>(
             let (meeting, result) =
                 crate::meetings::begin(check, node, (handed.0.clone(), named.clone()), value)?;
             let depth = check.state.scope().len();
-            let ends = check.frames.push(Ends {
-                result,
-                written: handed.0.clone(),
-                carried: named.clone(),
-                value: value.type_(),
-                label: None,
-                depth,
-                meeting: Some(meeting),
-                tails: Vec::new(),
-            });
+            let ends = crate::writes::ends_begun(
+                check,
+                Ends {
+                    result,
+                    written: handed.0.clone(),
+                    carried: named.clone(),
+                    value: value.type_(),
+                    label: None,
+                    depth,
+                    meeting: Some(meeting),
+                    tails: Vec::new(),
+                },
+            );
             (ends, Some((value, meeting)))
         }
     };
@@ -769,7 +772,23 @@ fn join_point<'s>(
     unbounded: bool,
     body: Node,
 ) -> Stopping<InWork<'s>> {
-    let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
+    let in_front =
+        luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+            let statement = writing.statement.clone();
+            luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
+                join_in(
+                    check,
+                    writing,
+                    node,
+                    (name, ends),
+                    (written, carried),
+                    invariants,
+                    unbounded,
+                    body,
+                )
+            })
+        });
+    let luminus_checker_tokens::in_front::InFront::Written(outcome) = in_front else {
         return Err(crate::front::no_statement_takes(
             check,
             node,
@@ -777,21 +796,6 @@ fn join_point<'s>(
             "values.md#loop",
         ));
     };
-    let statement = writing.statement.clone();
-    let outcome =
-        luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-            join_in(
-                check,
-                &mut writing,
-                node,
-                (name, ends),
-                (written, carried),
-                invariants,
-                unbounded,
-                body,
-            )
-        });
-    luminus_checker_tokens::in_front::put(check, writing);
     outcome
 }
 
@@ -877,74 +881,74 @@ fn join_in<'s>(
     if let (Some(made), Value::Local(join)) = (made, binding.name()) {
         crate::measure::begins(check, join, layout.fuel_at(), made);
     }
-    check.frames.push(in_work);
-    let inside = check.state.scope().len();
-    let level = WriterLevel::now(check);
-    let source = SourceBinders::new(check, invariants);
-    let expected = binding.expected();
-    let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let function = luminus_checker_asking::function_drivers::function_driven(
-        check,
-        (expected, Some(awaited)),
-        Some(kind),
-        layout.count(),
-        |check, position| match layout.place(position) {
-            Place::Written(at) => Some(check.rules.name(written[at])),
-            Place::Carried(at) => carried[at].name.map(|name| check.rules.name(name)),
-            Place::Opened | Place::Fuel => None,
-            Place::Invariant(at) => source.name(check, at),
-        },
-        |check, position, local, mark| match layout.place(position) {
-            Place::Written(at) => check.state.enter_marked(Some(written[at]), local, mark),
-            Place::Carried(at) if !carried[at].cell => {
-                let origin = carried[at].origin;
-                check
-                    .state
-                    .enter_standing_for(carried[at].name, local, mark, origin);
-            }
-            Place::Carried(at) => check.state.enter_marked(carried[at].name, local, mark),
-            Place::Opened => check.state.enter_marked(None, local, mark),
-            Place::Fuel => {
-                crate::measure::binder_entered(check, local);
-                check.state.enter_marked(None, local, mark);
-            }
-            // An invariant stands for what the entry found, which the
-            // search inside does not offer.
-            Place::Invariant(at) => {
-                let origin = entry.and_then(|entry| entry.found.get(at).copied());
-                source.bound_for(check, at, local, origin);
-            }
-        },
-        // The body ends the part whose result the loop gives, and reads
-        // the binders in place of the locals they stand for. Once it is
-        // walked, its head is decided and the calls that wait on it go on.
-        |check, _, asked| {
-            hand_on(check, body, ends);
-            if let Some(head) = head {
-                let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
-                    .iter()
-                    .map(|entry| entry.local)
-                    .collect();
-                let reads = (rebinding.clone(), level, layout.given());
-                luminus_checker_asking::heads::enters(check, head, reads, &binders);
-            }
-            under_binders(check, (&rebinding, level), |check| {
-                luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {
-                    let walked = self::body(check, body, asked)?;
-                    if let Some(head) = head {
-                        crate::loop_heads::decide(check, head)?;
-                    }
-                    Ok(walked)
+    let (in_work, function) = crate::layer::framed(check, in_work, |check, _| {
+        let inside = check.state.scope().len();
+        let level = WriterLevel::now(check);
+        let source = SourceBinders::new(check, invariants);
+        let expected = binding.expected();
+        let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
+        luminus_checker_asking::function_drivers::function_driven(
+            check,
+            (expected, Some(awaited)),
+            Some(kind),
+            layout.count(),
+            |check, position| match layout.place(position) {
+                Place::Written(at) => Some(check.rules.name(written[at])),
+                Place::Carried(at) => carried[at].name.map(|name| check.rules.name(name)),
+                Place::Opened | Place::Fuel => None,
+                Place::Invariant(at) => source.name(check, at),
+            },
+            |check, position, local, mark| match layout.place(position) {
+                Place::Written(at) => check.state.enter_marked(Some(written[at]), local, mark),
+                Place::Carried(at) if !carried[at].cell => {
+                    let origin = carried[at].origin;
+                    check
+                        .state
+                        .enter_standing_for(carried[at].name, local, mark, origin);
+                }
+                Place::Carried(at) => check.state.enter_marked(carried[at].name, local, mark),
+                Place::Opened => check.state.enter_marked(None, local, mark),
+                Place::Fuel => {
+                    crate::measure::binder_entered(check, local);
+                    check.state.enter_marked(None, local, mark);
+                }
+                // An invariant stands for what the entry found, which the
+                // search inside does not offer.
+                Place::Invariant(at) => {
+                    let origin = entry.and_then(|entry| entry.found.get(at).copied());
+                    source.bound_for(check, at, local, origin);
+                }
+            },
+            // The body ends the part whose result the loop gives, and reads
+            // the binders in place of the locals they stand for. Once it is
+            // walked, its head is decided and the calls that wait on it go on.
+            |check, _, asked| {
+                hand_on(check, body, ends);
+                if let Some(head) = head {
+                    let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
+                        .iter()
+                        .map(|entry| entry.local)
+                        .collect();
+                    let reads = (rebinding.clone(), level, layout.given());
+                    luminus_checker_asking::heads::enters(check, head, reads, &binders);
+                }
+                under_binders(check, (&rebinding, level), |check| {
+                    luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {
+                        let walked = self::body(check, body, asked)?;
+                        if let Some(head) = head {
+                            crate::loop_heads::decide(check, head)?;
+                        }
+                        Ok(walked)
+                    })
                 })
-            })
-        },
-    );
-    let in_work = check.frames.pop::<InWork>()?;
+            },
+        )
+    })?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.pop_frame::<luminus_checker_tokens::fuel::Fuel>()?;
+                crate::measure::given_up(check)?;
             }
             return Err(stop);
         }
@@ -2230,10 +2234,7 @@ pub(crate) fn function_body<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    check.frames.push(FunctionBody);
-    let walked = walk(check);
-    check.frames.pop::<FunctionBody>()?;
-    walked
+    crate::layer::framed(check, FunctionBody, |check, _| walk(check))?.1
 }
 
 /// The body of a function against its result: nothing of the function
@@ -2294,15 +2295,16 @@ pub(crate) fn local_recursion<'s>(
     body: Node,
     result: Expected,
 ) -> Stopping<Typed> {
-    let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
+    let joined =
+        luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+            let statement = writing.statement.clone();
+            luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
+                recursive_join(check, writing, node, label, (type_, names), body)
+            })
+        });
+    let luminus_checker_tokens::in_front::InFront::Written(joined) = joined else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let statement = writing.statement.clone();
-    let joined =
-        luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-            recursive_join(check, &mut writing, node, label, (type_, names), body)
-        });
-    luminus_checker_tokens::in_front::put(check, writing);
     let join = joined?;
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, join)?;
@@ -2354,39 +2356,40 @@ fn recursive_join<'s>(
     if let Some(made) = made {
         crate::measure::begins(check, join, fuel_at, made);
     }
-    check.frames.push(Recursive { label, join, depth });
     let expected = binding.expected();
-    let function = luminus_checker_asking::function_drivers::function_driven(
-        check,
-        (expected, Some(awaited)),
-        None,
-        fuel_at + usize::from(fueled),
-        |check, position| {
-            names
-                .get(position)
-                .copied()
-                .flatten()
-                .map(|name| check.rules.name(name))
-        },
-        |check, position, local, mark| match names.get(position) {
-            Some(name) => check.state.enter(*name, local),
-            None => {
-                crate::measure::binder_entered(check, local);
-                check.state.enter_marked(None, local, mark);
-            }
-        },
-        |check, _, asked| {
-            luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                self::body(check, body, asked)
-            })
-        },
-    );
-    check.frames.pop::<Recursive>()?;
+    let recursive = Recursive { label, join, depth };
+    let (_, function) = crate::layer::framed(check, recursive, |check, _| {
+        luminus_checker_asking::function_drivers::function_driven(
+            check,
+            (expected, Some(awaited)),
+            None,
+            fuel_at + usize::from(fueled),
+            |check, position| {
+                names
+                    .get(position)
+                    .copied()
+                    .flatten()
+                    .map(|name| check.rules.name(name))
+            },
+            |check, position, local, mark| match names.get(position) {
+                Some(name) => check.state.enter(*name, local),
+                None => {
+                    crate::measure::binder_entered(check, local);
+                    check.state.enter_marked(None, local, mark);
+                }
+            },
+            |check, _, asked| {
+                luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
+                    self::body(check, body, asked)
+                })
+            },
+        )
+    })?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.pop_frame::<luminus_checker_tokens::fuel::Fuel>()?;
+                crate::measure::given_up(check)?;
             }
             return Err(stop);
         }

@@ -332,6 +332,19 @@ pub(crate) fn function(
     written.map(|_| ())
 }
 
+/// Keeps the label of a `type` in work as a part in work of the walk
+/// from here, for the rest of its declaration: it outlives the function
+/// that pushes it (`luminus_checker_state`, `context.rs`, `push_kept`),
+/// and `label_left` pops it, in this module alone.
+pub(crate) fn label_kept<'s>(check: &mut Walking<'s>, label: TypeLabel<'s>) {
+    check.frames.push_kept(label);
+}
+
+/// The label `label_kept` kept last is left.
+pub(crate) fn label_left(check: &mut Walking<'_>) -> Result<(), luminus_rules::Wrong> {
+    check.frames.pop_kept::<TypeLabel<'_>>().map(drop)
+}
+
 /// The function of a member a block binds, over the binders of `prefix`.
 fn function_member<'s>(
     check: &mut Walking<'s>,
@@ -580,7 +593,7 @@ fn over_locals<'s>(
     let written = luminus_rules::Typing::at_top(check, |check| {
         elsewhere(check, top, |check| {
             for label in labels.into_iter().rev() {
-                check.frames.push(label);
+                label_kept(check, label);
             }
             write(check, prefix)
         })

@@ -18,7 +18,6 @@ use crate::expression::check_against;
 use crate::layer::Walking;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::checked::checked;
-use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::proof_casts::cast_over;
 
@@ -121,11 +120,10 @@ pub(crate) fn transport<'s>(
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.push_frame(Front::Writing(writing));
-            let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-                return Err(luminus_rules::Wrong::malformed().into());
-            };
+            let (writing, walked) =
+                luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
+                    check_against(check, *body, expected)
+                })?;
             writing.finish(check, depth, walked?)
         },
     )?;

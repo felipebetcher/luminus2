@@ -2312,7 +2312,7 @@ fn type_over(
         tag,
     );
     if labelled(check) != around {
-        check.frames.pop::<crate::local::TypeLabel<'_>>()?;
+        crate::local::label_left(check)?;
     }
     outcome
 }
@@ -2375,7 +2375,7 @@ fn type_labelled(
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        check.frames.push(label);
+        crate::local::label_kept(check, label);
     }
     check.below.state.declare_former(former);
 

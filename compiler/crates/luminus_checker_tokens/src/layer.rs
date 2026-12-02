@@ -64,6 +64,22 @@ luminus_checker_state::frames! { TokenFrame<'s>;
 
 /// A layer at or above the search for tokens, which code of this layer
 /// is handed where it runs code of a layer above.
+/// Runs `walk` with `frame` a part in work of this layer, popped once
+/// `walk` answers, on every path (`luminus_checker_state`, `context.rs`,
+/// `framed`): the frame as `walk` left it, and the answer.
+pub fn framed<'s, L: ReachesTokens<'s>, K: Framed<'s, TokenFrame<'s>>, R>(
+    check: &mut L,
+    frame: K,
+    walk: impl FnOnce(&mut L) -> R,
+) -> Result<(K, R), luminus_rules::Wrong> {
+    fn frames<'a, 's, L: ReachesTokens<'s>>(
+        check: &'a mut L,
+    ) -> &'a mut Context<'s, TokenFrame<'s>> {
+        &mut check.tokens().frames
+    }
+    luminus_checker_state::context::framed(check, frames::<L>, frame, |check, _| walk(check))
+}
+
 pub trait ReachesTokens<'s>: luminus_checker_search::layer::ReachesSearching<'s> {
     fn tokens(&mut self) -> &mut Tokens<'s>;
 }
@@ -190,14 +206,16 @@ impl<'s> Tokens<'s> {
         &self.frames
     }
 
-    /// Pushes a part in work of this layer (`Context::push`); its place.
-    pub fn push_frame<T: Framed<'s, TokenFrame<'s>>>(&mut self, frame: T) -> usize {
-        self.frames.push(frame)
+    /// Pushes a part in work of this layer that outlives the function
+    /// that pushes it (`Context::push_kept`): the fuel of a measure, which
+    /// its end reads after the body (`luminus_checker`, `measure.rs`).
+    pub fn push_fuel(&mut self, fuel: crate::fuel::Fuel) -> usize {
+        self.frames.push_kept(fuel)
     }
 
-    /// Pops the part in work at the top, of the kind `T` (`Context::pop`).
-    pub fn pop_frame<T: Framed<'s, TokenFrame<'s>>>(&mut self) -> Result<T, luminus_rules::Wrong> {
-        self.frames.pop()
+    /// Pops the fuel `push_fuel` pushed, at the top (`Context::pop_kept`).
+    pub fn pop_fuel(&mut self) -> Result<crate::fuel::Fuel, luminus_rules::Wrong> {
+        self.frames.pop_kept()
     }
 
     /// Changes the part in work at a place (`Context::change`).

@@ -35,17 +35,28 @@ pub fn body<'s, L: crate::layer::ReachesTokens<'s>>(
     let run = &mut check.tokens().state;
     let depth = run.scope().len();
     let begun = check.tokens().statement_depth();
-    check
-        .tokens()
-        .frames
-        .push(Front::Body(expected, begun, ends, false));
-    let walked = walk(check);
-    let front = check.tokens().frames.pop::<Front>()?;
+    let (front, walked) =
+        crate::layer::framed(check, Front::Body(expected, begun, ends, false), walk)?;
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
         _ => Ok(typed),
     }
+}
+
+/// Runs `walk` with `writing` the sequence in work, the front of what
+/// it walks, and hands the sequence back once `walk` answers, on every
+/// path (`framed`), with the answer.
+pub fn in_sequence<'s, L: crate::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
+    writing: Writing<'s>,
+    walk: impl FnOnce(&mut L) -> T,
+) -> Stopping<(Writing<'s>, T)> {
+    let (front, answer) = crate::layer::framed(check, Front::Writing(writing), walk)?;
+    let Front::Writing(writing) = front else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    Ok((writing, answer))
 }
 
 /// Writes a statement in front of the statement in work, which began at
@@ -74,12 +85,38 @@ pub fn erased_statement_here(check: &Tokens<'_>) -> bool {
     check.erased_in_front_of(depth)
 }
 
+/// Runs `write` with the sequence in work taken out of its front, to
+/// write a statement in front of the statement in work, and puts it back
+/// once `write` answers, on every path (`take`, `put`, private to this
+/// module). Where no sequence stands in front, `write` is not run and
+/// `given` comes back. O(1) beside `write`.
+pub fn with_sequence<'s, L: crate::layer::ReachesTokens<'s>, P, T>(
+    check: &mut L,
+    given: P,
+    write: impl FnOnce(&mut L, &mut Writing<'s>, P) -> T,
+) -> InFront<T, P> {
+    let Some(mut writing) = take(check.tokens()) else {
+        return InFront::NoneStands(given);
+    };
+    let answer = write(check, &mut writing, given);
+    put(check.tokens(), writing);
+    InFront::Written(answer)
+}
+
+/// What `with_sequence` answers.
+pub enum InFront<T, P> {
+    /// What the statement written in front answered.
+    Written(T),
+    /// No sequence stands in front: what was given, back.
+    NoneStands(P),
+}
+
 /// The sequence in work, taken to write a statement in front, and put
 /// back once it is (`put`). What the rules write into the sequence
 /// meanwhile is the sequence's; an attempt given up takes it back to
 /// where it was taken, by the sequence's mark, and a body that had bound
 /// no name to a body again. O(1).
-pub fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
+fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
     let front = check.frames.change_last::<Front, Front>(|front| {
         let taken = std::mem::replace(front, Front::Closed);
         let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
@@ -113,7 +150,7 @@ pub fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
     }
 }
 
-pub fn put<'s>(check: &mut Tokens<'s>, writing: Writing<'s>) {
+fn put<'s>(check: &mut Tokens<'s>, writing: Writing<'s>) {
     check.frames.change_last::<Front, ()>(|front| {
         *front = Front::Writing(writing);
         ((), Box::new(|_| {}))

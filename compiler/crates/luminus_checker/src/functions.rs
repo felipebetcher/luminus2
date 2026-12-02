@@ -579,25 +579,21 @@ pub(crate) fn lambda<'s>(
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
-            // Each binder is the entry of the scope its position makes.
-            if let Some((position, kept)) = environment {
-                let Value::Local(binder) = check.state.scope()[depth + position].local else {
-                    return Err(luminus_rules::Wrong::malformed().into());
-                };
-                crate::environment::begins(check, node, binder, kept);
-            }
-            let walked = crate::loops::function_body(check, |check| {
-                luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                    crate::loops::body(check, body, result)
+            let walk = |check: &mut Walking<'s>| {
+                crate::loops::function_body(check, |check| {
+                    luminus_checker_tokens::in_front::body(check, (result, None), |check| {
+                        crate::loops::body(check, body, result)
+                    })
                 })
-            });
-            let ended = match environment {
-                Some(_) => crate::environment::ends(check),
-                None => Ok(()),
             };
-            let walked = walked?;
-            ended?;
-            Ok(walked)
+            // Each binder is the entry of the scope its position makes.
+            let Some((position, kept)) = environment else {
+                return walk(check);
+            };
+            let Value::Local(binder) = check.state.scope()[depth + position].local else {
+                return Err(luminus_rules::Wrong::malformed().into());
+            };
+            crate::environment::within(check, (node, binder, kept), walk)
         },
     )
 }

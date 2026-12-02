@@ -4,11 +4,14 @@
 //! each of its own kinds (`frames!`). A part whose parts in work are
 //! kept by several layers pushes a frame on each, and pops them together.
 //!
-//! A frame is pushed where a part begins and popped where it ends, so
-//! the frames of every kind of a layer nest as the parts do, and a pop
-//! names the kind it expects at the top: a part that forgot its frame is
-//! found at the next pop of its layer, not where a stack of another kind
-//! is read out of step.
+//! A frame is pushed where a part begins and popped where it ends, by
+//! one closure (`framed`) that pops on every path what it pushed, so the
+//! frames of every kind of a layer nest as the parts do. A kind whose
+//! frame outlives the function that pushes it (the fuel of a measure, a
+//! part in work a jump ends, the label of a `type` in work) is pushed and
+//! popped by name (`push_kept`, `pop_kept`) in the one module that owns
+//! it; a pop names the kind it expects at the top, so such a frame that
+//! did not nest is found at the next pop of its layer.
 //!
 //! **Kinds.** Each kind of frame is a type that is `Framed` in the frames
 //! of its layer. A frame is named by its place in the stack, which stays
@@ -143,9 +146,42 @@ pub struct Mark {
     trail: luminus_structures::TrailMark,
 }
 
+/// Runs `walk` with `frame` pushed on the frames `frames` reaches, and
+/// pops it once `walk` answers, on every path: the frame as `walk` left
+/// it, its place while it stood, and the answer. A frame pushed here is
+/// popped here, so a frame `walk` pushed so is popped before it: the pop
+/// refuses only where a frame that outlives the function that pushed it
+/// (`push_kept`, `pop_kept`) did not nest. O(1) beside `walk`.
+pub fn framed<'s, L, F: Frame<'s>, K: Framed<'s, F>, R>(
+    check: &mut L,
+    frames: for<'a> fn(&'a mut L) -> &'a mut Context<'s, F>,
+    frame: K,
+    walk: impl FnOnce(&mut L, usize) -> R,
+) -> Result<(K, R), luminus_rules::Wrong> {
+    let at = frames(check).push(frame);
+    let answer = walk(check, at);
+    let frame = frames(check).pop::<K>()?;
+    Ok((frame, answer))
+}
+
 impl<'s, F: Frame<'s>> Context<'s, F> {
+    /// Pushes a frame that outlives the function that pushes it, as the
+    /// fuel of a measure that its end reads after the body (`luminus_checker`,
+    /// `measure.rs`); its place. Each such kind is pushed and popped
+    /// (`pop_kept`) in the one module that owns it; any other frame is
+    /// `framed`.
+    pub fn push_kept<T: Framed<'s, F>>(&mut self, frame: T) -> usize {
+        self.push(frame)
+    }
+
+    /// Pops a frame `push_kept` pushed, at the top and of the kind `T`
+    /// (`pop`).
+    pub fn pop_kept<T: Framed<'s, F>>(&mut self) -> Result<T, luminus_rules::Wrong> {
+        self.pop()
+    }
+
     /// Pushes a frame; its place.
-    pub fn push<T: Framed<'s, F>>(&mut self, frame: T) -> usize {
+    fn push<T: Framed<'s, F>>(&mut self, frame: T) -> usize {
         let at = self.frames.len();
         let hidden = self.innermost[T::KIND].replace(at);
         self.frames.push(Entry {
@@ -159,7 +195,7 @@ impl<'s, F: Frame<'s>> Context<'s, F> {
     /// nothing popped, where the top is of another kind, as the parts did
     /// not nest, or where it was pushed before the innermost attempt
     /// open, which could not give it back.
-    pub fn pop<T: Framed<'s, F>>(&mut self) -> Result<T, luminus_rules::Wrong> {
+    fn pop<T: Framed<'s, F>>(&mut self) -> Result<T, luminus_rules::Wrong> {
         let below_floor = self
             .floors
             .last()

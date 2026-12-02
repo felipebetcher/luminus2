@@ -324,6 +324,21 @@ impl<'s> Walking<'s> {
     }
 }
 
+/// Runs `walk` with `frame` a part in work of the walk, popped once
+/// `walk` answers, on every path (`luminus_checker_state`, `context.rs`,
+/// `framed`): the frame as `walk` left it, and the answer. `walk` is given
+/// the place of the frame.
+pub(crate) fn framed<'s, K: luminus_checker_state::context::Framed<'s, WalkFrame<'s>>, R>(
+    check: &mut Walking<'s>,
+    frame: K,
+    walk: impl FnOnce(&mut Walking<'s>, usize) -> R,
+) -> Result<(K, R), luminus_rules::Wrong> {
+    fn frames<'a, 's>(check: &'a mut Walking<'s>) -> &'a mut Context<'s, WalkFrame<'s>> {
+        &mut check.frames
+    }
+    luminus_checker_state::context::framed(check, frames, frame, walk)
+}
+
 /// Runs `walk` in `statement`, a statement apart from the one in work,
 /// with nothing of either in work (`luminus_checker_state`, `checker.rs`,
 /// `in_statement_apart`), and what lives for the statement in work of

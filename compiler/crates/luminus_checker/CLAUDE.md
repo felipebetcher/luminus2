@@ -203,7 +203,15 @@ apart (`in_statement_apart`), where the search stands (`path_index.rs`,
 `standing_at`), the end of a statement and of a definition
 (`unknowns.rs`, `ending`; `finishing`), a sequence lent to a block
 (`statements.rs`, `lent`) and the closure asking the arithmetic
-(`Searching::while_closing`). What a definition names, from its start to
+(`Searching::while_closing`). A part in work is a frame pushed and
+popped by one closure (`luminus_checker_state`, `context.rs`, `framed`;
+`layer::framed` of each layer, `in_front::in_sequence`,
+`environment::within`, `asking::call_in_work`), and the sequence in
+front is taken and put back by one (`in_front::with_sequence`). Only the
+frames that outlive the function that pushes them are pushed by name, in
+the module that owns each: the fuel (`measure.rs`), the end of a part in
+work (`writes.rs`, `ends_begun`) and the label of a `type` (`local.rs`).
+What a definition names, from its start to
 the end of its statement, whose start names nothing again, is set by
 `name_definition` and `name_self_value`.
 

@@ -155,82 +155,98 @@ pub(crate) fn label<'s>(
         }
     };
     let declared_value = value;
-    let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-        return Err(not_a_jump(check, node));
-    };
-    // The sequence stands at an end of a part in work, whose jumps stand
-    // at the ends of the part.
-    let at = writing.ends.zip(writing.sequence.expected());
-    let Some((outer, result)) = at else {
-        luminus_checker_tokens::in_front::put(check, writing);
-        return Err(not_a_jump(check, node));
-    };
-    // The entry is checked against a type of its own, which the type of
-    // the sequence solves, so that its ends are told from any other.
-    let own = unknown_type(check, at_node(node))?;
-    let own = check.as_expected(&own)?;
-    let statement = writing.statement.clone();
-    let kind = check.position_here().kind();
-    let names: Vec<Option<&'s str>> = written
-        .iter()
-        .map(|name| Some(*name))
-        .chain([None])
-        .chain(carried.iter().map(|handed| handed.name))
-        .collect();
-    let mut bound = Vec::with_capacity(names.len());
-    let outcome =
-        luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-            let binding = label_bound(check, &mut writing.sequence, |check| {
-                label_signature(
-                    check,
-                    kind,
-                    (&written, &carried),
-                    value.type_(),
-                    result.type_(),
-                )
-            })?;
-            // The label is a name of the sequence with no name of the source.
-            check.state.enter(None, binding.name());
-            luminus_checker_asking::woken::fits(check, own.type_(), result.type_(), at_node(node))?;
-            let depth = check.state.scope().len();
-            let ends = begin_ends(
+    let in_front =
+        luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+            // The sequence stands at an end of a part in work, whose jumps stand
+            // at the ends of the part.
+            let at = writing.ends.zip(writing.sequence.expected());
+            let Some((outer, result)) = at else {
+                return Err(not_a_jump(check, node));
+            };
+            // The entry is checked against a type of its own, which the type of
+            // the sequence solves, so that its ends are told from any other.
+            let own = unknown_type(check, at_node(node))?;
+            let own = check.as_expected(&own)?;
+            let statement = writing.statement.clone();
+            let kind = check.position_here().kind();
+            let names: Vec<Option<&'s str>> = written
+                .iter()
+                .map(|name| Some(*name))
+                .chain([None])
+                .chain(carried.iter().map(|handed| handed.name))
+                .collect();
+            let mut bound = Vec::with_capacity(names.len());
+            let outcome = luminus_checker_tokens::in_front::write_in_front(
                 check,
-                node,
-                Ends {
-                    result: own,
-                    written: written.clone(),
-                    carried: carried.clone(),
-                    value: value.type_(),
-                    label: match binding.name() {
-                        Value::Local(local) => Some((local, outer)),
-                        _ => None,
-                    },
-                    depth,
-                    meeting: None,
-                    tails: Vec::new(),
+                statement,
+                (),
+                |check, ()| {
+                    let binding = label_bound(check, &mut writing.sequence, |check| {
+                        label_signature(
+                            check,
+                            kind,
+                            (&written, &carried),
+                            value.type_(),
+                            result.type_(),
+                        )
+                    })?;
+                    // The label is a name of the sequence with no name of the source.
+                    check.state.enter(None, binding.name());
+                    luminus_checker_asking::woken::fits(
+                        check,
+                        own.type_(),
+                        result.type_(),
+                        at_node(node),
+                    )?;
+                    let depth = check.state.scope().len();
+                    let ends = begin_ends(
+                        check,
+                        node,
+                        Ends {
+                            result: own,
+                            written: written.clone(),
+                            carried: carried.clone(),
+                            value: value.type_(),
+                            label: match binding.name() {
+                                Value::Local(local) => Some((local, outer)),
+                                _ => None,
+                            },
+                            depth,
+                            meeting: None,
+                            tails: Vec::new(),
+                        },
+                    );
+                    // The entry is a body of its own, where what it binds in front
+                    // stands.
+                    let entry =
+                        luminus_checker_tokens::in_front::body(check, (own, Some(ends)), |check| {
+                            check_against(check, node, own)
+                        });
+                    end_ends(check)?;
+                    let entry = entry?;
+                    let parameters =
+                        label_ended(check, &mut writing.sequence, binding, entry, &names)?;
+                    bound.extend(names.iter().copied().zip(parameters));
+                    Ok::<_, Stop>(())
                 },
             );
-            // The entry is a body of its own, where what it binds in front
-            // stands.
-            let entry = luminus_checker_tokens::in_front::body(check, (own, Some(ends)), |check| {
-                check_against(check, node, own)
-            });
-            end_ends(check)?;
-            let entry = entry?;
-            let parameters = label_ended(check, &mut writing.sequence, binding, entry, &names)?;
-            bound.extend(names.iter().copied().zip(parameters));
-            Ok::<_, Stop>(())
-        });
-    for (field, (name, local)) in bound.iter().enumerate() {
-        match field.checked_sub(written.len() + 1) {
-            Some(at) => writing.entered_standing_for(check, *name, *local, carried[at].origin),
-            None => {
-                writing.entered(check, *name, *local);
+            for (field, (name, local)) in bound.iter().enumerate() {
+                match field.checked_sub(written.len() + 1) {
+                    Some(at) => {
+                        writing.entered_standing_for(check, *name, *local, carried[at].origin)
+                    }
+                    None => {
+                        writing.entered(check, *name, *local);
+                    }
+                }
             }
-        }
-    }
-    luminus_checker_tokens::in_front::put(check, writing);
-    outcome?;
+            outcome?;
+            Ok::<_, Stop>(bound)
+        });
+    let luminus_checker_tokens::in_front::InFront::Written(bound) = in_front else {
+        return Err(not_a_jump(check, node));
+    };
+    let bound = bound?;
     stand_at(check, at_node(node));
     let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
         return Err(luminus_rules::Wrong::malformed().into());

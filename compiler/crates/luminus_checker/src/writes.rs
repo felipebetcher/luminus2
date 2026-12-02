@@ -476,9 +476,16 @@ pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
 
 /// A part in work begins at `node`: its frame, handed on to the node.
 pub(crate) fn begin_ends<'s>(check: &mut Walking<'s>, node: Node, ends: Ends<'s>) -> usize {
-    let at = check.frames.push(ends);
+    let at = ends_begun(check, ends);
     hand_on(check, node, at);
     at
+}
+
+/// A part in work begins: its frame, which outlives the function that
+/// pushes it and is popped where its part ends (`end_ends`), in this
+/// module alone (`luminus_checker_state`, `context.rs`, `push_kept`).
+pub(crate) fn ends_begun<'s>(check: &mut Walking<'s>, ends: Ends<'s>) -> usize {
+    check.frames.push_kept(ends)
 }
 
 /// Walks a body that reads the binders of a join point in place of the
@@ -519,7 +526,7 @@ pub(crate) fn under_binders<'s, T>(
 /// The part in work innermost ends: the nodes it was handed on to end
 /// what they ended before.
 pub(crate) fn end_ends(check: &mut Walking<'_>) -> Stopping<()> {
-    let ends = check.frames.pop::<Ends>()?;
+    let ends = check.frames.pop_kept::<Ends>()?;
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
             Some(before) => check.of_statement.ends_at.replace(node, before),
@@ -680,7 +687,54 @@ pub(crate) fn opened<'s>(
             "syntax.md#blocks",
         ));
     };
-    let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
+    let in_front =
+        luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+            writing.reserve(check, written.len() + 1 + carried.len());
+            let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
+            names.push(None);
+            names.extend(
+                carried
+                    .iter()
+                    .map(|handed| handed.and_then(|handed| handed.name)),
+            );
+            let interned: Vec<Option<luminus_rules::terms::Name>> = names
+                .iter()
+                .map(|name| name.map(|name| check.rules.name(name)))
+                .collect();
+            let mut bindings = Vec::with_capacity(names.len());
+            // The name is opened where the statement in front stands, its use
+            // and all.
+            let statement = writing.statement.clone();
+            let outcome = luminus_checker_tokens::in_front::write_in_front(
+                check,
+                statement,
+                (),
+                |check, ()| {
+                    let subject = check.subject();
+                    let result = check.variable(Fresh::NEW, local)?;
+                    let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
+                    bindings =
+                        check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
+                    Ok::<_, Stop>(())
+                },
+            );
+            let value = bindings.get(written.len()).copied();
+            for (field, (binding, name)) in bindings.iter().zip(&names).enumerate() {
+                match field
+                    .checked_sub(written.len() + 1)
+                    .and_then(|at| carried[at])
+                {
+                    Some(handed) if !handed.cell => {
+                        writing.entered_standing_for(check, *name, *binding, handed.origin)
+                    }
+                    _ => {
+                        writing.entered(check, *name, *binding);
+                    }
+                }
+            }
+            outcome.map(|()| value)
+        });
+    let luminus_checker_tokens::in_front::InFront::Written(value) = in_front else {
         return Err(crate::front::no_statement_takes(
             check,
             node,
@@ -688,46 +742,7 @@ pub(crate) fn opened<'s>(
             "syntax.md#blocks",
         ));
     };
-    writing.reserve(check, written.len() + 1 + carried.len());
-    let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
-    names.push(None);
-    names.extend(
-        carried
-            .iter()
-            .map(|handed| handed.and_then(|handed| handed.name)),
-    );
-    let interned: Vec<Option<luminus_rules::terms::Name>> = names
-        .iter()
-        .map(|name| name.map(|name| check.rules.name(name)))
-        .collect();
-    let mut bindings = Vec::with_capacity(names.len());
-    // The name is opened where the statement in front stands, its use
-    // and all.
-    let statement = writing.statement.clone();
-    let outcome =
-        luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-            let subject = check.subject();
-            let result = check.variable(Fresh::NEW, local)?;
-            let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
-            bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
-            Ok::<_, Stop>(())
-        });
-    let value = bindings.get(written.len()).copied();
-    for (field, (binding, name)) in bindings.iter().zip(&names).enumerate() {
-        match field
-            .checked_sub(written.len() + 1)
-            .and_then(|at| carried[at])
-        {
-            Some(handed) if !handed.cell => {
-                writing.entered_standing_for(check, *name, *binding, handed.origin)
-            }
-            _ => {
-                writing.entered(check, *name, *binding);
-            }
-        }
-    }
-    luminus_checker_tokens::in_front::put(check, writing);
-    outcome?;
+    let value = value?;
     stand_at(check, at_node(node));
     let Some(Value::Local(value)) = value else {
         return Err(luminus_rules::Wrong::malformed().into());

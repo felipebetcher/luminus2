@@ -149,14 +149,12 @@ pub fn driven<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     step: CallStep,
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
-    let tokens = check.tokens();
-    tokens.frames.push(crate::CallInWork::new(last));
-    tokens.call_begins();
-    let typed = steps(check, step, &mut argument);
-    let tokens = check.tokens();
-    tokens.call_ends()?;
-    tokens.frames.pop::<crate::CallInWork>()?;
-    typed
+    let (_, typed) = crate::layer::framed(check, crate::CallInWork::new(last), |check| {
+        luminus_checker_asking::layer::call_in_work(check, |check| {
+            steps(check, step, &mut argument)
+        })
+    })?;
+    typed?
 }
 
 /// The rule of a call of `function`, which the walk asked `subject` of,

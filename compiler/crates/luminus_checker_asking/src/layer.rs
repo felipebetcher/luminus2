@@ -54,6 +54,25 @@ pub(crate) struct GivenLast {
 
 /// A layer at or above the askers, which code of this layer is handed
 /// where it runs code of a layer above.
+/// Runs `walk` as a call in work, none of whose binders given last
+/// stands for a variable yet; the call ends once `walk` answers, on every
+/// path (`luminus_checker_state`, `context.rs`, `framed`).
+pub fn call_in_work<'s, L: ReachesAsking<'s>, R>(
+    check: &mut L,
+    walk: impl FnOnce(&mut L) -> R,
+) -> Result<R, luminus_rules::Wrong> {
+    fn frames<'a, 's, L: ReachesAsking<'s>>(check: &'a mut L) -> &'a mut Context<'s, AskingFrame> {
+        &mut check.asking().frames
+    }
+    let framed = luminus_checker_state::context::framed(
+        check,
+        frames::<L>,
+        GivenLast::default(),
+        |check, _| walk(check),
+    )?;
+    Ok(framed.1)
+}
+
 pub trait ReachesAsking<'s>: CheckerLayer<'s> {
     fn asking(&mut self) -> &mut Asking<'s>;
 }
@@ -133,18 +152,6 @@ impl<'s> Asking<'s> {
     /// block decides, asked again when the block ends.
     pub fn compared_late(&mut self, comparison: luminus_checker_state::checker::LateComparison) {
         self.logs.late_comparisons.push(comparison);
-    }
-
-    /// A call in work begins: none of its binders given last stands for
-    /// a variable yet.
-    pub fn call_begins(&mut self) {
-        self.frames.push(GivenLast::default());
-    }
-
-    /// The call in work ends. Refused where it is not the innermost part
-    /// in work of this layer (`Context::pop`).
-    pub fn call_ends(&mut self) -> Result<(), luminus_rules::Wrong> {
-        self.frames.pop::<GivenLast>().map(drop)
     }
 
     /// A variable stands for the binder at `position` of the call in work,

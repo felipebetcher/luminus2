@@ -122,7 +122,6 @@ use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::{inferred_here, stand_at};
-use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, empty, equal_of, motive_read_off, stated};
 use luminus_names::names::Constructor;
@@ -382,10 +381,11 @@ pub(crate) fn written<'s>(
     let Some(pattern) = rest else {
         let expected = expected.ok_or(Wrong::malformed())?;
         if !shared.is_empty()
-            && let Some(mut writing) = luminus_checker_tokens::in_front::take(check)
+            && let luminus_checker_tokens::in_front::InFront::Written(joined) =
+                luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+                    rows.join_rows(check, writing, (&written, shared), expected)
+                })
         {
-            let joined = rows.join_rows(check, &mut writing, (&written, shared), expected);
-            luminus_checker_tokens::in_front::put(check, writing);
             joined?;
         }
         let ends = crate::writes::ends_at(check, node);
@@ -422,10 +422,12 @@ pub(crate) fn in_block<'s, T>(
     check: &mut Walking<'s>,
     write: impl FnOnce(&mut Walking<'s>, &mut Writing<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    let mut writing = luminus_checker_tokens::in_front::take(check).ok_or(Wrong::malformed())?;
-    let written = write(check, &mut writing);
-    luminus_checker_tokens::in_front::put(check, writing);
-    written
+    match luminus_checker_tokens::in_front::with_sequence(check, (), |check, writing, ()| {
+        write(check, writing)
+    }) {
+        luminus_checker_tokens::in_front::InFront::Written(written) => written,
+        luminus_checker_tokens::in_front::InFront::NoneStands(()) => Err(Wrong::malformed().into()),
+    }
 }
 
 /// The scrutinee, as the rows keep it until a split or a name takes it:
@@ -532,10 +534,10 @@ impl Rows {
         place: usize,
         name: Option<Name>,
     ) -> Stopping<Option<u32>> {
-        let Some(writing) = luminus_checker_tokens::in_front::take(check) else {
+        let stands = luminus_checker_tokens::in_front::with_sequence(check, (), |_, _, ()| ());
+        if let luminus_checker_tokens::in_front::InFront::NoneStands(()) = stands {
             return Ok(None);
-        };
-        luminus_checker_tokens::in_front::put(check, writing);
+        }
         let Place { at, type_, value } = self.places[place];
         let type_ = match (at, self.address) {
             (Stands::Root, Some((_, pointer))) => pointer,
@@ -1099,11 +1101,10 @@ impl Rows {
                     }
                     _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
-                check.push_frame(Front::Writing(writing));
-                let body = check.nested(|check| self.value(check, split, expected));
-                let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-                    return Err(Wrong::malformed().into());
-                };
+                let (writing, body) =
+                    luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
+                        check.nested(|check| self.value(check, split, expected))
+                    })?;
                 writing.finish(check, depth, body?)
             }
             Kind::Variant(constructors, of) => {
