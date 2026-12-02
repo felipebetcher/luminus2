@@ -178,7 +178,7 @@ impl<'s> Typing<'s> {
             return Ok(match node.arguments() {
                 None => Some(declared),
                 Some(given) => {
-                    let Some(closure) = self.weak_head(declared)?.function_type() else {
+                    let Some(closure) = self.function_type_at_head(declared)? else {
                         return Err(Wrong::malformed().into());
                     };
                     let mut telescope = self.telescope_of(closure)?;

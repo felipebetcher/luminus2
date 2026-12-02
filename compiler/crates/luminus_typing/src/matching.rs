@@ -740,7 +740,7 @@ impl<'s> Typing<'s> {
         if let Some(unknown) = self.waits_on(stated)? {
             return Err(Refusal::Stuck(unknown));
         }
-        let Some(closure) = self.weak_head(stated)?.function_type() else {
+        let Some(closure) = self.function_type_at_head(stated)? else {
             return Err(Wrong::HypothesisType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -776,7 +776,7 @@ impl<'s> Typing<'s> {
             // of the type at them: the constructor is of the type at its
             // own indices.
             Some((mut family, indices)) => {
-                let Some(closure) = self.weak_head(equality.of)?.tuple_type() else {
+                let Some(closure) = self.tuple_type_at_head(equality.of)? else {
                     return Err(Wrong::HypothesisType.into());
                 };
                 let mut tuple = self.telescope_of(closure)?;

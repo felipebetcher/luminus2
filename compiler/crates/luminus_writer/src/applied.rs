@@ -109,7 +109,7 @@ impl<'s> Writing<'s> {
         if values.is_empty() {
             return Ok((function, type_));
         }
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.function_type_at_head(type_)? else {
             return Err(Wrong::ArgumentCount.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -135,7 +135,7 @@ impl<'s> Writing<'s> {
         tuple_type: Value,
         fields: &[Value],
     ) -> Result<Fitted<Value>, Refusal> {
-        let Some(closure) = self.weak_head(tuple_type)?.tuple_type() else {
+        let Some(closure) = self.tuple_type_at_head(tuple_type)? else {
             return Err(Wrong::TupleUnexpected.into());
         };
         let mut telescope = self.telescope_of(closure)?;

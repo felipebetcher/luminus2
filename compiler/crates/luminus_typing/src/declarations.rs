@@ -586,7 +586,7 @@ impl<'s> Typing<'s> {
             }
             None => former_type,
         };
-        let Some((_, sort)) = self.weak_head(sort)?.sort_parts() else {
+        let Some((_, sort)) = self.sort_at_head(sort)? else {
             return Err(Wrong::FormerType.into());
         };
         let fields = levels.get(parameters.len()..).unwrap_or(&[]);

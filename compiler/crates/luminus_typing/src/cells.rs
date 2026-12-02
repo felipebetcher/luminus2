@@ -586,7 +586,7 @@ impl<'s> Typing<'s> {
         if mentioned.is_empty() {
             return self.fits_alone(binder.type_, cell);
         }
-        let Some(closure) = self.weak_head(cell)?.tuple_type() else {
+        let Some(closure) = self.tuple_type_at_head(cell)? else {
             return Err(Wrong::CellType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1215,7 +1215,7 @@ impl<'s> Typing<'s> {
     fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
         let whole = self.divided_whole(divided, token)?;
         let fields = self.divided_fields(whole[0])?;
-        let Some(closure) = self.weak_head(stated)?.tuple_type() else {
+        let Some(closure) = self.tuple_type_at_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1237,7 +1237,7 @@ impl<'s> Typing<'s> {
     /// instance, or of the family of the instance of `Shelled` it is cut
     /// through (`divided.rs`).
     fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
-        let Some(closure) = self.weak_head(stated)?.tuple_type() else {
+        let Some(closure) = self.tuple_type_at_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
         // A cut whose shell keeps a constructor is the start of it: of the
