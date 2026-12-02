@@ -1074,7 +1074,15 @@ impl<'s> Typing<'s> {
                         _ => Ok(Passed::Other),
                     };
                 }
-                _ => return Ok(Passed::Other),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(Passed::Other),
             }
         }
     }
@@ -1185,7 +1193,16 @@ impl<'s> Typing<'s> {
                         _ => Ok(Passed::Other),
                     };
                 }
-                _ => return Ok(Passed::Other),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(Passed::Other),
             }
         }
     }

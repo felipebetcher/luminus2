@@ -973,7 +973,7 @@ impl<'s> Typing<'s> {
         let comparison = Comparison::new(self, found, expected);
         match self.conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
-            answer => {
+            answer @ (Conversion::Equal | Conversion::Apart(_)) => {
                 let refused = self.levels_refused_since(levels);
                 self.fitted_after(comparison, answer, refused)?;
                 Ok(Compared::Holds)
@@ -1029,7 +1029,17 @@ impl<'s> Typing<'s> {
     pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
         match self.weak_head(type_)? {
             Value::Sort(_, level) => Ok(level),
-            other => Err(self.refuse(other, Wrong::NotAType)),
+            other @ (Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
 
@@ -1044,7 +1054,23 @@ impl<'s> Typing<'s> {
         let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work().form(term) {
                 Form::Sort(_, site) => site,
-                _ => return Err(Wrong::malformed().into()),
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
             },
             None if lowest => None,
             None => Some(self.new_site()?),
@@ -1066,7 +1092,23 @@ impl<'s> Typing<'s> {
         let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work().form(term) {
                 Form::Mention(_, site) => site,
-                _ => return Err(Wrong::malformed().into()),
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
             },
             None => match target {
                 Target::Own(_) => None,
@@ -1202,7 +1244,22 @@ impl<'s> Typing<'s> {
             match self.work().form(term) {
                 Form::Variable(_) => return true,
                 Form::Projection { value, .. } => term = value.term(),
-                _ => return false,
+                Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return false,
             }
         }
     }
@@ -1538,7 +1595,18 @@ impl<'s> Typing<'s> {
             {
                 Some(local)
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         let mut bindings = Vec::with_capacity(count);
         for (field, &name) in names.iter().enumerate() {
@@ -1799,7 +1867,23 @@ impl<'s> Typing<'s> {
     ) -> Rule<Typed> {
         let signature = match self.work().form(term) {
             Form::FunctionType { .. } => Some(signature),
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         Self::part(self, |check| {
             check.walk_inferred(term, environment, signature)
@@ -1877,7 +1961,22 @@ impl<'s> Typing<'s> {
         match form {
             Form::Function { .. } => Some(Wrong::FunctionUnexpected),
             Form::Tuple { .. } => Some(Wrong::TupleUnexpected),
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         }
     }
 
@@ -1971,7 +2070,21 @@ impl<'s> Typing<'s> {
                 (type_, Some((false, Vec::new())), vec![rest])
             }
             Form::List { type_, items } => (type_, None, items.iter().collect()),
-            _ => return Err(Wrong::malformed().into()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
         self.enter_type();
         let sort = self
@@ -1986,11 +2099,43 @@ impl<'s> Typing<'s> {
                 let global = check.evaluating(|machine, work| machine.resolve(work, root, target));
                 check.known_name(global)
             }
-            _ => None,
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         let function = match self.work().form(stated) {
             Form::Application { function, .. } => Some(function),
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         let written = if known(self, stated) == Some(Known::Natural) {
             Written::Mention
@@ -2054,7 +2199,24 @@ impl<'s> Typing<'s> {
                     type_,
                     primitive: Primitive::RepeatedArray { cells_type, item },
                 } => (type_, cells_type, vec![item], true),
-                _ => return Err(Wrong::malformed().into()),
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
             };
         let mut stated = [type_, cells].map(|_| Value::sort(None));
         self.enter_type();
@@ -2151,7 +2313,17 @@ impl<'s> Typing<'s> {
     ) -> Rule<Typed> {
         match self.state().lookup(environment, index)? {
             Value::Local(local) => self.variable(Self::read_node(term, environment), local),
-            _ => Err(Wrong::malformed().into()),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Err(Wrong::malformed().into()),
         }
     }
 
@@ -2299,7 +2471,24 @@ impl<'s> Typing<'s> {
                 type_,
                 primitive: Primitive::CutThrough { instance, token },
             } => (type_, Some(instance), token),
-            _ => return Err(Wrong::malformed().into()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
         let step = self.cut(Self::read_node(term, environment), instance.is_some());
         self.parts_driven(step, |check, part, _| {
@@ -2324,7 +2513,24 @@ impl<'s> Typing<'s> {
                 type_,
                 primitive: Primitive::MendThrough { instance, pieces },
             } => (type_, instance, pieces, true),
-            _ => return Err(Wrong::malformed().into()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
         let pieces: Vec<Term> = pieces.iter().map(Inferable::term).collect();
         let step = self.mend(Self::read_node(term, environment), pieces.len(), through);
@@ -2482,7 +2688,24 @@ impl<'s> Typing<'s> {
                 statements,
                 result: None,
             } if statements.len() == 1 => statements.start(),
-            _ => return Err(Wrong::malformed().into()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
         let case = self.case_read(term, cursor)?;
         if case.rest.is_some() {
@@ -2679,7 +2902,23 @@ impl<'s> Typing<'s> {
                 Some((SequenceStatement::Case(case), _)) => case.respects,
                 _ => None,
             },
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         let Some(proof) = respects else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
@@ -2708,7 +2947,23 @@ impl<'s> Typing<'s> {
                     .map(|rest| rest.hypotheses),
                 _ => None,
             },
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         let stated = match rest {
             Some(stated) => stated,
@@ -2858,7 +3113,23 @@ impl<'s> Typing<'s> {
                         (statement, next)
                     })
                 }
-                _ => None,
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => None,
             };
             let Some((statement, next)) = read else {
                 break;
@@ -3051,7 +3322,22 @@ impl<'s> Typing<'s> {
             } => {
                 return self.nested(|check| check.check_sequence(term, environment, expected));
             }
-            _ => {}
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => {}
         }
         let found = self.infer_written(term, environment)?;
         // The part found, at the type expected, by the one rule of a part
@@ -3060,7 +3346,7 @@ impl<'s> Typing<'s> {
         // to whoever runs the rules, owed, and the part is at its type.
         let checked = match self.checked(found, self.expected(expected))? {
             Next::Waits(waiting) if self.reading_back => waiting.handed_back(self)?,
-            next => self.went_on(next)?,
+            next @ (Next::Step(_) | Next::Waits(_)) => self.went_on(next)?,
         };
         // A part of another type says both, as every refusal of a fit.
         checked.map_err(Refusal::from)

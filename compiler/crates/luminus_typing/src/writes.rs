@@ -115,7 +115,18 @@ impl<'s> Typing<'s> {
                     {
                         self.some_sort()?
                     }
-                    other => other,
+                    other @ (Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_)) => other,
                 };
                 let (entry, term) = self.unknown_in(type_, environment)?;
                 let written = self.evaluate(term, environment)?;
@@ -228,7 +239,13 @@ impl<'s> Typing<'s> {
             // A function, a tuple, a function type or a tuple type: its
             // type is not on its head. A function is checked against a
             // type, never inferred (`fitted`).
-            _ => None,
+            Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => None,
         })
     }
 

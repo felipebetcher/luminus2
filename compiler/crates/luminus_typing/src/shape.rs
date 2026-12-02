@@ -342,7 +342,16 @@ impl<'s> Typing<'s> {
                         _ => None,
                     }
                 }
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             },
         )
     }
@@ -591,7 +600,14 @@ impl<'s> Typing<'s> {
                 Ok(self.telescope_of(closure)?)
             }
             Value::Over(over) => Ok(self.over_telescope(over)?),
-            other => Err(self.refuse(other, Wrong::NotAFunction)),
+            other @ (Value::Sort(..)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAFunction)),
         }
     }
 
@@ -755,7 +771,16 @@ impl<'s> Typing<'s> {
                 };
                 (function, arguments)
             }
-            _ => return Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
         let values = (0..arguments.count())
             .map(|at| self.state().region().argument(arguments, at))
@@ -783,7 +808,7 @@ impl<'s> Typing<'s> {
                             }
                             arguments.swap_remove(*position as usize)
                         }
-                        _ => function,
+                        Step::Unfold | Step::Function => function,
                     }
                 }
             };
@@ -812,7 +837,7 @@ impl<'s> Typing<'s> {
             Step::Argument(position) => arguments
                 .get_mut(*position as usize)
                 .ok_or(Wrong::malformed())?,
-            _ => &mut function,
+            Step::Unfold | Step::Function => &mut function,
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
         let arguments = self.values(&arguments);
@@ -984,7 +1009,17 @@ impl<'s> Typing<'s> {
                     .is_some()
                     .then_some(index));
             }
-            value => value,
+            value @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => value,
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.weak_head(value)?;
@@ -1125,7 +1160,24 @@ impl<'s> Typing<'s> {
                     waits: None,
                 }))
             }
-            _ => Ok(BodyShape::Value(self.evaluating(|machine, work| {
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => Ok(BodyShape::Value(self.evaluating(|machine, work| {
                 machine.evaluate(
                     work,
                     closure.instance(),
@@ -1369,7 +1421,17 @@ impl<'s> Typing<'s> {
                                         None => None,
                                     }
                                 }
-                                _ => None,
+                                Value::Sort(..)
+                                | Value::FunctionType(_)
+                                | Value::Function(_)
+                                | Value::TupleType(_)
+                                | Value::Tuple(_)
+                                | Value::Local(_)
+                                | Value::Unknown(_)
+                                | Value::Neutral(_)
+                                | Value::Suspended(_)
+                                | Value::Over(_)
+                                | Value::Literal(_) => None,
                             },
                             None => None,
                         };

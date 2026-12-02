@@ -117,7 +117,17 @@ impl<'s> Typing<'s> {
             Value::Rigid(rigid) => self.state().region()[rigid]
                 .arguments()
                 .unwrap_or(Arguments::NONE),
-            _ => Arguments::NONE,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Arguments::NONE,
         };
         for &(field, type_) in &binders[parameters as usize..] {
             if let Some(itself) = itself {

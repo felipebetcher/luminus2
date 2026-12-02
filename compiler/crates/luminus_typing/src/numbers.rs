@@ -73,12 +73,33 @@ impl<'s> Typing<'s> {
         // is what evaluation reads of it.
         let stated = match self.numeric(type_)? {
             Numeric::Natural => self.weak_head(type_)?,
-            _ => type_,
+            Numeric::Integer
+            | Numeric::Fixed { .. }
+            | Numeric::Part
+            | Numeric::Rational
+            | Numeric::Float { .. }
+            | Numeric::Other => type_,
         };
         let sort = Value::sort(None);
         let stated = self.stated(node, stated, sort, |form| match form {
             Form::Number { type_, .. } => Some(type_),
-            _ => None,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         })?;
         Ok(self.typed(node, type_, None, |builder| {
             builder.number(stated, negative, magnitude).term()
@@ -144,7 +165,12 @@ impl<'s> Typing<'s> {
                 Err(Wrong::PartNotAboveZero.into())
             }
             Numeric::Part => Ok(()),
-            _ => self.number_fits(type_, negative, magnitude),
+            Numeric::Natural
+            | Numeric::Integer
+            | Numeric::Fixed { .. }
+            | Numeric::Rational
+            | Numeric::Float { .. }
+            | Numeric::Other => self.number_fits(type_, negative, magnitude),
         }
     }
 }

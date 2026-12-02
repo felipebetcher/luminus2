@@ -181,7 +181,17 @@ impl<'s> Typing<'s> {
         let under = self.result(&telescope)?;
         Ok(match self.weak_head(under)? {
             Value::Sort(..) => binders,
-            _ => Vec::new(),
+            Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Vec::new(),
         })
     }
 
@@ -238,7 +248,17 @@ impl<'s> Typing<'s> {
     pub fn class_declared(&mut self, type_: Value) -> Result<Option<Class>, Refusal> {
         Ok(match self.under_binders(type_)?.0 {
             Value::Sort(class, _) => class,
-            _ => None,
+            Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -322,7 +342,17 @@ impl<'s> Typing<'s> {
     pub fn acts_by_type(&mut self, type_: Value) -> Result<bool, Refusal> {
         match self.weak_head(type_)? {
             Value::FunctionType(_) => self.takes_or_gives_used_once(type_),
-            _ => Ok(false),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(false),
         }
     }
 
@@ -466,7 +496,17 @@ impl<'s> Typing<'s> {
                 self.result(&telescope)?
             }
             other if parameters == 0 => other,
-            _ => return Err(Wrong::FormerType.into()),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::FormerType.into()),
         };
         match self.weak_head(result)? {
             Value::Sort(_, level) => {
@@ -475,7 +515,17 @@ impl<'s> Typing<'s> {
                 }
                 Ok(())
             }
-            other => Err(self.refuse(other, Wrong::FormerType)),
+            other @ (Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Err(self.refuse(other, Wrong::FormerType)),
         }
     }
 
@@ -500,7 +550,17 @@ impl<'s> Typing<'s> {
         let mut parameters = Vec::new();
         let mut of_former = match self.weak_head(former_type)? {
             Value::FunctionType(_) => Some(self.telescope(former_type)?),
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
@@ -525,7 +585,17 @@ impl<'s> Typing<'s> {
                 self.result(&own)?
             }
             other if stated == 0 => other,
-            _ => return Err(Wrong::ConstructorResult.into()),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::ConstructorResult.into()),
         };
         let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
         if !self.is_former_at(result, former, &parameters, binders)? {

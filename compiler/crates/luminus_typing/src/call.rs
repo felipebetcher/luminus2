@@ -1128,7 +1128,17 @@ impl<'s> Typing<'s> {
         let telescope = match self.weak_head(asked)? {
             Value::TupleType(closure) => self.telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
-            other => match self.equality(other)? {
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => match self.equality(other)? {
                 Some(_) => match self.record(other)? {
                     Some(Record {
                         telescope: Some(telescope),
