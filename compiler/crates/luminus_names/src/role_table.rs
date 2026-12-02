@@ -47,7 +47,7 @@
 //! attributes of a file), and `Roles::new` O(the roles declared), keeping
 //! the row each answers alone.
 
-use luminus_reduced::{Statement, StatementForm};
+use luminus_reduced::Statement;
 use luminus_rules::enumerations;
 use luminus_rules::terms::{
     FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table, Target,
@@ -710,15 +710,9 @@ impl Roles {
 pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
     let mut roles = Vec::new();
     for (index, statement) in statements.iter().enumerate() {
-        let attributes = match statement.statement(statement.root()) {
-            StatementForm::Definition { attributes, .. }
-            | StatementForm::External { attributes, .. } => attributes,
-            StatementForm::Declaration { .. }
-            | StatementForm::Binding { .. }
-            | StatementForm::Write { .. }
-            | StatementForm::Expression(_)
-            | StatementForm::Error => None,
-        };
+        // An attribute before a forward declaration is one of the
+        // definition it declares (`language/syntax.md`, Attributes).
+        let attributes = statement.attributes(statement.root());
         for node in attributes.into_iter().flatten() {
             let attribute = statement.attribute(node);
             if statement.text(attribute.name) != "role" {

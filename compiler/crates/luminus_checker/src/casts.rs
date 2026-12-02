@@ -11,7 +11,7 @@
 //! `proof_casts.rs`, beside the walk of the branch.
 
 use luminus_checker_state::checker::Reading as _;
-use luminus_reduced::{Branch, Head, Node, Pattern};
+use luminus_reduced::{Branch, Node};
 use luminus_rules::{Expected, Typed, Value};
 
 use crate::expression::check_against;
@@ -43,14 +43,13 @@ pub(crate) fn transport<'s>(
     let [Branch { pattern, body }] = rows else {
         return Ok(None);
     };
-    if !matches!(
-        statement.pattern(*pattern),
-        Pattern::Apart {
-            head: Head::Constructor(Some(_)),
-            alias: None,
-            ..
-        }
-    ) {
+    let form = statement.pattern(*pattern);
+    let named_constructor = form
+        .apart()
+        .and_then(|(head, _)| head.constructor())
+        .flatten()
+        .is_some();
+    if !named_constructor || form.alias().is_some() {
         return Ok(None);
     }
     let Some([of, left, right]) = check.equal_sides(scrutinee_type)? else {

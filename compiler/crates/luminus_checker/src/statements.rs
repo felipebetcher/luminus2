@@ -27,7 +27,7 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
 use luminus_reduced::{
-    Children, Expression, FunctionWritten, Head, Name, Node, PartWithEnds, Pattern, Statement,
+    Binding, Children, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
     StatementForm, TypeSource,
 };
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
@@ -562,15 +562,9 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 Some(exits) => crate::rows::branches(source, exits),
                 None => Vec::new(),
             };
-            match source.pattern(pattern) {
-                Pattern::Binder {
-                    name: None,
-                    alias: None,
-                } if others.is_empty() => bind(check, None, None, value).map(|_| ()),
-                Pattern::Binder { .. }
-                | Pattern::Apart { .. }
-                | Pattern::Alternatives { .. }
-                | Pattern::Error => {
+            match source.pattern(pattern).discards() && others.is_empty() {
+                true => bind(check, None, None, value).map(|_| ()),
+                false => {
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
                     let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
@@ -609,36 +603,26 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
 /// writes one: a definition, or a binding by a bare name with no branch
 /// after `else`. Both are one statement (`language/syntax.md`, Blocks).
 fn binds_a_name(source: Statement<'_>, item: Node) -> Option<(Name, Option<Node>, Node)> {
-    match source.statement(item) {
-        StatementForm::Definition {
+    let form = source.statement(item);
+    match form.declaring() {
+        Some(Declaring::Definition {
             name,
             declared_type,
             value,
-            ..
-        } => Some((name, declared_type, value)),
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits,
-        } if exits.is_none_or(|exits| crate::rows::branches(source, exits).is_empty()) => {
-            match source.pattern(pattern) {
-                Pattern::Binder {
-                    name: Some(name),
-                    alias: None,
-                } => Some((name, None, value)),
-                Pattern::Binder { .. }
-                | Pattern::Apart { .. }
-                | Pattern::Alternatives { .. }
-                | Pattern::Error => None,
-            }
-        }
-        StatementForm::Declaration { .. }
-        | StatementForm::External { .. }
-        | StatementForm::Binding { .. }
-        | StatementForm::Write { .. }
-        | StatementForm::Expression(_)
-        | StatementForm::Error => None,
+        }) => return Some((name, declared_type, value)),
+        Some(Declaring::Declaration { .. } | Declaring::External { .. }) | None => {}
     }
+    let binding = form.binding()?;
+    if !binding
+        .exits
+        .is_none_or(|exits| crate::rows::branches(source, exits).is_empty())
+    {
+        return None;
+    }
+    source
+        .pattern(binding.pattern)
+        .bare()
+        .map(|name| (name, None, binding.value))
 }
 
 /// The statement that binds one name: a `type` a block binds by name, and
@@ -684,13 +668,10 @@ fn name_bound<'s>(
 /// `match` stands for (`language/syntax.md`, Patterns in a binding).
 pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -> Stopping<Typed> {
     let source = check.state.statement();
-    let tuple = matches!(
-        source.pattern(pattern),
-        Pattern::Apart {
-            head: Head::Tuple,
-            ..
-        }
-    );
+    let tuple = source
+        .pattern(pattern)
+        .apart()
+        .is_some_and(|(head, _)| head.is_tuple());
     match (tuple, source.expression(value)) {
         (true, Expression::Operation { operands, .. }) => {
             stand_at(check, at_node(value));
@@ -712,27 +693,23 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
 /// since a module has no term. Answers whether the statement was one.
 fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     let source = check.state.statement();
-    let (pattern, value) = match (binds_a_name(source, item), source.statement(item)) {
-        (Some((name, None, value)), _) => (Err(name), value),
-        (
-            None,
-            StatementForm::Binding {
+    let (pattern, value) = match binds_a_name(source, item) {
+        Some((name, None, value)) => (Err(name), value),
+        Some((_, Some(_), _)) => return Ok(false),
+        None => {
+            let Some(Binding {
                 pattern,
                 value,
                 exits: None,
-            },
-        ) => match source.pattern(pattern) {
-            Pattern::Apart {
-                head: Head::Tuple,
-                fields,
-                alias: None,
-            } => (Ok(fields), value),
-            Pattern::Binder { .. }
-            | Pattern::Apart { .. }
-            | Pattern::Alternatives { .. }
-            | Pattern::Error => return Ok(false),
-        },
-        _ => return Ok(false),
+            }) = source.statement(item).binding()
+            else {
+                return Ok(false);
+            };
+            let Some(fields) = source.pattern(pattern).on_module() else {
+                return Ok(false);
+            };
+            (Ok(fields), value)
+        }
     };
     let Some(stands) = luminus_checker_state::resolve::stands_for(check, value)? else {
         return Ok(false);

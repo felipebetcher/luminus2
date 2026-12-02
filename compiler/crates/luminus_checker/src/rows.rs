@@ -669,26 +669,19 @@ impl Rows {
         let type_ = self.places[place].type_;
         let statement = check.state.statement();
         let form = statement.pattern(pattern);
-        if !matches!(
-            form,
-            Pattern::Apart {
-                head: Head::Tuple,
-                ..
-            }
-        ) && let Some(count) = luminus_checker_tokens::pieces::fields(check, type_)?
-        {
+        let tuple = form.apart().is_some_and(|(head, _)| head.is_tuple());
+        if !tuple && let Some(count) = luminus_checker_tokens::pieces::fields(check, type_)? {
             return Ok(Kind::Through(count));
         }
         // A proof of an equality is taken apart by its one constructor
         // where the pattern names it, and by the fields of what the
         // equality stands for otherwise.
-        let by_constructor = matches!(
-            form,
-            Pattern::Apart {
-                head: Head::Constructor(Some(_)),
-                ..
-            }
-        ) && check.equal_sides(type_)?.is_some();
+        let by_constructor = form
+            .apart()
+            .and_then(|(head, _)| head.constructor())
+            .flatten()
+            .is_some()
+            && check.equal_sides(type_)?.is_some();
         if !by_constructor && field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
@@ -858,11 +851,9 @@ impl Rows {
                     row.tests
                         .iter()
                         .find(|test| test.place == field)
-                        .and_then(|test| match statement.pattern(test.pattern) {
-                            form @ Pattern::Binder { name, .. } => form.alias().or(name),
-                            form @ (Pattern::Apart { .. }
-                            | Pattern::Alternatives { .. }
-                            | Pattern::Error) => form.alias(),
+                        .and_then(|test| {
+                            let form = statement.pattern(test.pattern);
+                            form.alias().or(form.binder_name())
                         })
                 })
             })

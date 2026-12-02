@@ -654,7 +654,7 @@ pub(crate) fn loop_<'s>(
     let mut bound = written.clone();
     let statement = check.state.statement();
     for item in &invariants {
-        if let luminus_reduced::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
+        if let Some((name, _)) = statement.binder(item.node()).bound() {
             bound.push(statement.text(name));
         }
     }

@@ -37,7 +37,7 @@ pub(crate) fn variadic_place(check: &Walking<'_>, node: Node) -> Option<u32> {
     let binders: Vec<Node> = binders.collect();
     let at = binders
         .iter()
-        .position(|&binder| matches!(statement.binder(binder), BinderForm::Variadic))?;
+        .position(|&binder| statement.binder(binder).is_variadic())?;
     Some(of_signature(check, &binders[..at]).len() as u32)
 }
 
@@ -74,12 +74,10 @@ impl<'a> SourceBinders<'a> {
         match self.binders[position] {
             Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[index as usize].name),
-            Item::Binder(binder) => match statement.binder(binder) {
-                BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-                    Some(statement.text(name))
-                }
-                BinderForm::Variadic | BinderForm::Error => None,
-            },
+            Item::Binder(binder) => statement
+                .binder(binder)
+                .name()
+                .map(|name| statement.text(name)),
         }
     }
 
@@ -202,10 +200,11 @@ impl<'a> SourceBinders<'a> {
             }
             Item::Closed(..) => return Ok(DefaultPart::Written),
         };
-        let (BinderForm::Binder { default, .. } | BinderForm::Given { default, .. }) =
-            statement.binder(binder)
-        else {
-            return Err(luminus_rules::Wrong::malformed().into());
+        let default = match statement.binder(binder) {
+            BinderForm::Binder { default, .. } | BinderForm::Given { default, .. } => default,
+            BinderForm::Variadic | BinderForm::Error => {
+                return Err(luminus_rules::Wrong::malformed().into());
+            }
         };
         let default = match default {
             None => DefaultPart::Written,

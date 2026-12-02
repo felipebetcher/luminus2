@@ -1119,12 +1119,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     };
     let names = match statement.expression(parent).function() {
         Some(FunctionWritten::Function { binders, .. }) => binders
-            .filter_map(|binder| match statement.binder(binder) {
-                luminus_reduced::BinderForm::Binder { name, .. } => Some(name),
-                luminus_reduced::BinderForm::Given { .. }
-                | luminus_reduced::BinderForm::Variadic
-                | luminus_reduced::BinderForm::Error => None,
-            })
+            .filter_map(|binder| statement.binder(binder).bound().map(|(name, _)| name))
             .collect(),
         Some(FunctionWritten::Lambda { parameters, .. }) => {
             let mut names = Vec::new();

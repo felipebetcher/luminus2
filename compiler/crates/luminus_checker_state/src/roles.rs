@@ -37,7 +37,7 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{BinderForm, Node, ReducedFile, Statement, StatementForm};
+use luminus_reduced::{Declaring, Node, ReducedFile, Statement};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 
@@ -92,11 +92,11 @@ pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
     let (binders, _) = statement.expression(node).function()?.signature()?;
     Some(
         binders
-            .map(|binder| match statement.binder(binder) {
-                BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-                    Some(statement.text(name))
-                }
-                BinderForm::Variadic | BinderForm::Error => None,
+            .map(|binder| {
+                statement
+                    .binder(binder)
+                    .name()
+                    .map(|name| statement.text(name))
             })
             .collect(),
     )
@@ -110,9 +110,11 @@ pub fn text(
     let texts = texts();
     let index = texts.statements[&(role, part)];
     let statement = texts.file.statement(index);
-    let StatementForm::External { declared_type, .. } = statement.statement(statement.root())
-    else {
-        unreachable!("each part is an `external`");
+    let declared_type = match statement.statement(statement.root()).declaring() {
+        Some(Declaring::External { declared_type, .. }) => declared_type,
+        Some(Declaring::Declaration { .. } | Declaring::Definition { .. }) | None => {
+            unreachable!("each part is an `external`")
+        }
     };
     (statement, declared_type)
 }

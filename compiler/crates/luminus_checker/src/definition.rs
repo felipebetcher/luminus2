@@ -67,7 +67,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{
-    BinderForm, FunctionWritten, InductiveType, Name, Naming, Node, Statement, StatementForm,
+    Declaring, FunctionWritten, InductiveType, Name, Naming, Node, Statement, StatementForm,
 };
 use luminus_rules::terms::{
     Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
@@ -1947,23 +1947,15 @@ fn type_labelled<'s>(
     // and reaches by name as it reaches a field.
     let left_out: Vec<&str> = all
         .iter()
-        .filter_map(|&binder| match statement.binder(binder) {
-            BinderForm::Binder {
-                name,
-                declared_type,
-                ..
-            } if !writes_a_sort(statement, declared_type) => Some(statement.text(name)),
-            BinderForm::Binder { .. }
-            | BinderForm::Given { .. }
-            | BinderForm::Variadic
-            | BinderForm::Error => None,
-        })
+        .filter_map(|&binder| statement.binder(binder).bound())
+        .filter(|&(_, declared_type)| !writes_a_sort(statement, declared_type))
+        .map(|(name, _)| statement.text(name))
         .collect();
     for constructor in declared {
         let form = statement.constructor(constructor);
         let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
         for &field in &fields {
-            if let BinderForm::Binder { name, .. } = statement.binder(field)
+            if let Some((name, _)) = statement.binder(field).bound()
                 && left_out.contains(&statement.text(name))
             {
                 return Err(check.state.error(
@@ -1977,7 +1969,7 @@ fn type_labelled<'s>(
             }
         }
         for &field in &fields {
-            if !matches!(statement.binder(field), BinderForm::Binder { .. }) {
+            if statement.binder(field).bound().is_none() {
                 return Err(not_built(
                     check,
                     field,
@@ -2097,11 +2089,11 @@ fn stated_parameters(
     constructors: &[Node],
 ) -> usize {
     let statement = check.state.statement();
-    let name = |binder: Node| match statement.binder(binder) {
-        BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-            Some(statement.text(name))
-        }
-        BinderForm::Variadic | BinderForm::Error => None,
+    let name = |binder: Node| {
+        statement
+            .binder(binder)
+            .name()
+            .map(|name| statement.text(name))
     };
     let label = label.map(|label| statement.text(label));
     // Whether the head of a result names the type: `Self`, or its label
@@ -2120,18 +2112,7 @@ fn stated_parameters(
         }
         Some(Naming::SelfValue) | None => false,
     };
-    let has_default = |binder: Node| {
-        matches!(
-            statement.binder(binder),
-            BinderForm::Binder {
-                default: Some(_),
-                ..
-            } | BinderForm::Given {
-                default: Some(_),
-                ..
-            }
-        )
-    };
+    let has_default = |binder: Node| statement.binder(binder).default().is_some();
     let mut stated = parameters.len();
     for &constructor in constructors {
         let form = statement.constructor(constructor);
@@ -2363,22 +2344,23 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
     let statements = check.state.statements();
     statements[after.min(statements.len())..]
         .iter()
-        .find_map(|statement| match statement.statement(statement.root()) {
-            StatementForm::Definition {
-                name: defined,
-                value,
-                ..
-            } if statement.text(defined) == name => Some(
-                luminus_checker_state::attributes::Target::definition(*statement, value),
-            ),
-            StatementForm::Definition { .. }
-            | StatementForm::Declaration { .. }
-            | StatementForm::External { .. }
-            | StatementForm::Binding { .. }
-            | StatementForm::Write { .. }
-            | StatementForm::Expression(_)
-            | StatementForm::Error => None,
-        })
+        .find_map(
+            |statement| match statement.statement(statement.root()).declaring() {
+                Some(Declaring::Definition {
+                    name: defined,
+                    value,
+                    ..
+                }) if statement.text(defined) == name => Some(
+                    luminus_checker_state::attributes::Target::definition(*statement, value),
+                ),
+                Some(
+                    Declaring::Definition { .. }
+                    | Declaring::Declaration { .. }
+                    | Declaring::External { .. },
+                )
+                | None => None,
+            },
+        )
         .unwrap_or(luminus_checker_state::attributes::Target::Definition {
             function: false,
             type_: false,

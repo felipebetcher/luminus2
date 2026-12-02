@@ -51,6 +51,103 @@ pub enum StatementForm<'file> {
     Error,
 }
 
+/// A statement that gives a name its declaration: a forward declaration,
+/// a definition, or an `external`.
+#[derive(Clone, Copy)]
+pub enum Declaring {
+    Declaration {
+        name: Name,
+        declared_type: Node,
+    },
+    Definition {
+        name: Name,
+        declared_type: Option<Node>,
+        value: Node,
+    },
+    External {
+        name: Name,
+        declared_type: Node,
+    },
+}
+
+impl Declaring {
+    /// The name it declares.
+    #[must_use]
+    pub fn name(self) -> Name {
+        match self {
+            Self::Declaration { name, .. }
+            | Self::Definition { name, .. }
+            | Self::External { name, .. } => name,
+        }
+    }
+}
+
+/// A binding, `pattern = value;`, with the branches after its `else`.
+#[derive(Clone, Copy)]
+pub struct Binding<'file> {
+    pub pattern: Node,
+    pub value: Node,
+    pub exits: Option<Children<'file>>,
+}
+
+impl<'file> StatementForm<'file> {
+    /// The name a statement declares, where it declares one.
+    #[must_use]
+    pub fn declaring(self) -> Option<Declaring> {
+        match self {
+            Self::Declaration {
+                name,
+                declared_type,
+                ..
+            } => Some(Declaring::Declaration {
+                name,
+                declared_type,
+            }),
+            Self::Definition {
+                name,
+                declared_type,
+                value,
+                ..
+            } => Some(Declaring::Definition {
+                name,
+                declared_type,
+                value,
+            }),
+            Self::External {
+                name,
+                declared_type,
+                ..
+            } => Some(Declaring::External {
+                name,
+                declared_type,
+            }),
+            Self::Binding { .. } | Self::Write { .. } | Self::Expression(_) | Self::Error => None,
+        }
+    }
+
+    /// The binding a statement is, where it is one.
+    #[must_use]
+    pub fn binding(self) -> Option<Binding<'file>> {
+        match self {
+            Self::Binding {
+                pattern,
+                value,
+                exits,
+            } => Some(Binding {
+                pattern,
+                value,
+                exits,
+            }),
+            Self::Definition { .. }
+            | Self::Declaration { .. }
+            | Self::External { .. }
+            | Self::Write { .. }
+            | Self::Expression(_)
+            | Self::Error => None,
+        }
+    }
+}
+
 /// `name` or `name(arguments)` in `#[...]`.
 #[derive(Clone, Copy)]
 pub struct Attribute<'file> {
@@ -899,7 +996,78 @@ pub enum Pattern<'file> {
     Error,
 }
 
-impl Pattern<'_> {
+impl Head {
+    /// Whether it is a tuple.
+    #[must_use]
+    pub fn is_tuple(self) -> bool {
+        match self {
+            Self::Tuple => true,
+            Self::Constructor(_) => false,
+        }
+    }
+
+    /// The constructor it names, by its name or none for the one with no
+    /// name, where it names one.
+    #[must_use]
+    pub fn constructor(self) -> Option<Option<Name>> {
+        match self {
+            Self::Constructor(name) => Some(name),
+            Self::Tuple => None,
+        }
+    }
+}
+
+impl<'file> Pattern<'file> {
+    /// What a pattern takes the value apart by, and its fields, where it
+    /// takes it apart.
+    #[must_use]
+    pub fn apart(self) -> Option<(Head, Children<'file>)> {
+        match self {
+            Self::Apart { head, fields, .. } => Some((head, fields)),
+            Self::Binder { .. } | Self::Alternatives { .. } | Self::Error => None,
+        }
+    }
+
+    /// The name a pattern that takes nothing apart binds; none for `_`.
+    #[must_use]
+    pub fn binder_name(self) -> Option<Name> {
+        match self {
+            Self::Binder { name, .. } => name,
+            Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => None,
+        }
+    }
+
+    /// The fields of a tuple pattern that no `as` names: the pattern on a
+    /// module, each entry a name of it (`language/syntax.md`, Modules and
+    /// visibility).
+    #[must_use]
+    pub fn on_module(self) -> Option<Children<'file>> {
+        match self {
+            Self::Apart {
+                head,
+                fields,
+                alias: None,
+            } if head.is_tuple() => Some(fields),
+            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
+                None
+            }
+        }
+    }
+
+    /// Whether a pattern binds nothing and takes nothing apart: `_`.
+    #[must_use]
+    pub fn discards(self) -> bool {
+        match self {
+            Self::Binder {
+                name: None,
+                alias: None,
+            } => true,
+            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
+                false
+            }
+        }
+    }
+
     /// The name `as` gives the whole value.
     #[must_use]
     pub fn alias(self) -> Option<Name> {
@@ -914,11 +1082,9 @@ impl Pattern<'_> {
     /// A bare name: the name of a binder no `as` names again.
     #[must_use]
     pub fn bare(self) -> Option<Name> {
-        match self {
-            Self::Binder { name, alias: None } => name,
-            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
-                None
-            }
+        match self.alias() {
+            Some(_) => None,
+            None => self.binder_name(),
         }
     }
 }
@@ -948,6 +1114,50 @@ pub enum BinderForm {
     /// `...`.
     Variadic,
     Error,
+}
+
+impl BinderForm {
+    /// The name a binder binds and its type, where it is written
+    /// `name: type`; none for a name given back, `...` and an error.
+    #[must_use]
+    pub fn bound(self) -> Option<(Name, Node)> {
+        match self {
+            Self::Binder {
+                name,
+                declared_type,
+                ..
+            } => Some((name, declared_type)),
+            Self::Given { .. } | Self::Variadic | Self::Error => None,
+        }
+    }
+
+    /// The name a binder writes: the one it binds, or the parameter a name
+    /// given back names.
+    #[must_use]
+    pub fn name(self) -> Option<Name> {
+        match self {
+            Self::Binder { name, .. } | Self::Given { name, .. } => Some(name),
+            Self::Variadic | Self::Error => None,
+        }
+    }
+
+    /// The default a binder writes after `=`.
+    #[must_use]
+    pub fn default(self) -> Option<Node> {
+        match self {
+            Self::Binder { default, .. } | Self::Given { default, .. } => default,
+            Self::Variadic | Self::Error => None,
+        }
+    }
+
+    /// Whether the binder is `...`.
+    #[must_use]
+    pub fn is_variadic(self) -> bool {
+        match self {
+            Self::Variadic => true,
+            Self::Binder { .. } | Self::Given { .. } | Self::Error => false,
+        }
+    }
 }
 
 /// A constructor in the body of a `type`.

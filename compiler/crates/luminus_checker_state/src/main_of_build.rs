@@ -7,7 +7,7 @@
 //!
 //! Time: O(1), a comparison of the name.
 
-use luminus_reduced::{Name, Node, StatementForm};
+use luminus_reduced::{Declaring, Name, Node};
 
 use crate::checker::CheckerState;
 use luminus_names::marks::{Marking, marking};
@@ -53,8 +53,8 @@ impl CheckerState<'_> {
     #[must_use]
     pub fn main_of_build(&self) -> Option<MainOfBuild> {
         let statement = self.statement;
-        let (name, value) = match statement.statement(statement.root()) {
-            StatementForm::Definition { name, value, .. } => {
+        let (name, value) = match statement.statement(statement.root()).declaring() {
+            Some(Declaring::Definition { name, value, .. }) => {
                 let value = match marking(statement, value) {
                     Marking::Kind(_, operand) => operand,
                     Marking::Plain
@@ -65,12 +65,8 @@ impl CheckerState<'_> {
                 };
                 (name, Some(value))
             }
-            StatementForm::External { name, .. } => (name, None),
-            StatementForm::Declaration { .. }
-            | StatementForm::Binding { .. }
-            | StatementForm::Write { .. }
-            | StatementForm::Expression(_)
-            | StatementForm::Error => return None,
+            Some(Declaring::External { name, .. }) => (name, None),
+            Some(Declaring::Declaration { .. }) | None => return None,
         };
         self.is_main_of_build(statement.text(name))
             .then_some(MainOfBuild { name, value })

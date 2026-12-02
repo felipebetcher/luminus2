@@ -286,7 +286,7 @@ fn tests_of(
     check: &mut Walking<'_>,
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
-    use luminus_reduced::{FunctionWritten, Naming, PartWithEnds, StatementForm};
+    use luminus_reduced::{Binding, FunctionWritten, Naming, PartWithEnds};
     let statement = check.state.statement();
     let stands_for = &check
         .statement_walk
@@ -359,11 +359,11 @@ fn tests_of(
             Some(PartWithEnds::Block { items, .. }) => {
                 let items: Vec<luminus_reduced::Node> = items.collect();
                 for (place, &item) in items.iter().enumerate() {
-                    if let StatementForm::Binding {
+                    if let Some(Binding {
                         value,
                         exits: Some(exits),
                         ..
-                    } = statement.statement(item)
+                    }) = statement.statement(item).binding()
                         && let Some(test) = less(statement, taken_apart(value))
                         && (exits.clone().any(|exit| !calls_it(exit))
                             || !items[place + 1..].iter().any(|rest| calls_it(*rest)))
@@ -1663,11 +1663,11 @@ fn binder_names<'s>(
 ) -> Vec<Option<&'s str>> {
     match statement.expression(function).function() {
         Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => binders
-            .map(|binder| match statement.binder(binder) {
-                luminus_reduced::BinderForm::Binder { name, .. } => Some(statement.text(name)),
-                luminus_reduced::BinderForm::Given { .. }
-                | luminus_reduced::BinderForm::Variadic
-                | luminus_reduced::BinderForm::Error => None,
+            .map(|binder| {
+                statement
+                    .binder(binder)
+                    .bound()
+                    .map(|(name, _)| statement.text(name))
             })
             .collect(),
         Some(luminus_reduced::FunctionWritten::Lambda { parameters, .. }) => parameters

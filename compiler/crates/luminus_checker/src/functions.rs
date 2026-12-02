@@ -31,7 +31,7 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{BinderForm, Children, FunctionWritten, Node, Pattern};
+use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 
@@ -465,10 +465,10 @@ pub(crate) fn function_read<'s>(
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
-            Item::Binder(binder) => match statement.binder(*binder) {
-                BinderForm::Binder { name, .. } => Some(statement.text(name)),
-                BinderForm::Given { .. } | BinderForm::Variadic | BinderForm::Error => None,
-            },
+            Item::Binder(binder) => statement
+                .binder(*binder)
+                .bound()
+                .map(|(name, _)| statement.text(name)),
             Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[*index as usize].name),
         })
@@ -709,12 +709,8 @@ pub(crate) fn warn_defaults(
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
         };
-        let BinderForm::Binder {
-            name,
-            default: Some(default),
-            ..
-        } = statement.binder(*binder)
-        else {
+        let form = statement.binder(*binder);
+        let (Some((name, _)), Some(default)) = (form.bound(), form.default()) else {
             continue;
         };
         let run = &mut check.below.state;

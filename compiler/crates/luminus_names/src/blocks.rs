@@ -55,8 +55,8 @@ use luminus_structures::{Map, Set};
 
 use crate::names::At;
 use luminus_reduced::{
-    BinderForm, Children, Expression, FunctionWritten, Head, Name, Node, OfPlace, Pattern, Postfix,
-    Statement, StatementForm, Step,
+    BinderForm, Children, Declaring, Expression, FunctionWritten, Name, Node, OfPlace, Pattern,
+    Postfix, Statement, StatementForm, Step,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -72,15 +72,12 @@ enum Role<'s> {
 }
 
 fn role(statement: Statement<'_>) -> Role<'_> {
-    match statement.statement(statement.root()) {
-        StatementForm::Declaration { name, .. } => Role::Declares(statement.text(name)),
-        StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => {
+    match statement.statement(statement.root()).declaring() {
+        Some(Declaring::Declaration { name, .. }) => Role::Declares(statement.text(name)),
+        Some(Declaring::Definition { name, .. } | Declaring::External { name, .. }) => {
             Role::Defines(statement.text(name))
         }
-        StatementForm::Binding { .. }
-        | StatementForm::Write { .. }
-        | StatementForm::Expression(_)
-        | StatementForm::Error => Role::Other,
+        None => Role::Other,
     }
 }
 
@@ -294,11 +291,7 @@ impl<'s> Writes<'s> {
         value: Node,
     ) {
         let form = statement.pattern(pattern);
-        let bare = match form {
-            Pattern::Binder { name, .. } => name,
-            Pattern::Apart { .. } | Pattern::Alternatives { .. } | Pattern::Error => None,
-        };
-        for name in bare.into_iter().chain(form.alias()) {
+        for name in form.binder_name().into_iter().chain(form.alias()) {
             let (stood, mut through) = self.standing(statement, hidden, value);
             through.push(name);
             self.stands.insert(name, (stood, through));
@@ -874,20 +867,13 @@ pub fn exported(statement: Statement<'_>) -> Vec<Name> {
                 Vec::new()
             }
         }
-        StatementForm::Binding { pattern, .. } => match statement.pattern(pattern) {
-            Pattern::Apart {
-                head: Head::Tuple,
-                fields,
-                alias: None,
-            } => fields
+        StatementForm::Binding { pattern, .. } => match statement.pattern(pattern).on_module() {
+            Some(fields) => fields
                 .map(|field| statement.entry(field))
                 .filter(|entry| entry.public)
                 .filter_map(|entry| entry.name.or(statement.pattern(entry.value).bare()))
                 .collect(),
-            Pattern::Binder { .. }
-            | Pattern::Apart { .. }
-            | Pattern::Alternatives { .. }
-            | Pattern::Error => Vec::new(),
+            None => Vec::new(),
         },
         StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
             Vec::new()
