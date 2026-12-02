@@ -136,11 +136,11 @@ pub(crate) fn read_after<'s>(
     let run = &mut check.below.state;
     let statement = run.statement();
     let body = check
-        .of_statement
+        .statement_walk
         .body()
         .unwrap_or_else(|| statement.root());
     let (places, parents) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     let end = |node: Node| end(statement, node);
@@ -353,7 +353,7 @@ pub(crate) fn written_by<'s>(
     let run = &mut check.below.state;
     let statement = run.statement();
     check
-        .of_statement
+        .statement_walk
         .uses
         .get_or_insert_with(|| luminus_names::blocks::uses(statement))
         .written
@@ -499,7 +499,7 @@ fn result_type<'s>(
 /// The part in work whose end the block, `match` or loop at `node` is.
 /// O(1).
 pub(crate) fn ends_at(check: &Walking<'_>, node: Node) -> Option<usize> {
-    check.of_statement.ends_at.get(&node).copied()
+    check.statement_walk.ends_at.get(&node).copied()
 }
 
 /// The part at `node` ends the part in work `ends`: a block there is an
@@ -508,7 +508,7 @@ pub(crate) fn ends_at(check: &Walking<'_>, node: Node) -> Option<usize> {
 /// part a path ends is read from the walk, and never from the type it
 /// is checked against. O(1).
 pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
-    let before = check.of_statement.ends_at.replace(node, ends);
+    let before = check.statement_walk.ends_at.replace(node, ends);
     check.frames.change::<Ends, ()>(ends, |frame| {
         frame.tails.push((node, before));
         (
@@ -575,8 +575,8 @@ pub(crate) fn end_ends(check: &mut Walking<'_>) -> Stopping<()> {
     let ends = check.frames.pop_kept::<Ends>()?;
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
-            Some(before) => check.of_statement.ends_at.replace(node, before),
-            None => check.of_statement.ends_at.remove(&node),
+            Some(before) => check.statement_walk.ends_at.replace(node, before),
+            None => check.statement_walk.ends_at.remove(&node),
         };
     }
     Ok(())
@@ -806,7 +806,7 @@ pub(crate) fn writing_part<'s>(
     (expected, meets): (Option<Expected>, bool),
     walk: impl FnOnce(&mut Walking<'s>, Expected) -> Stopping<Typed>,
 ) -> Stopping<Option<Typed>> {
-    if ends_at(check, node).is_some() || check.of_statement.body() == Some(node) {
+    if ends_at(check, node).is_some() || check.statement_walk.body() == Some(node) {
         return Ok(None);
     }
     // A part that jumps out of itself is the entry of a label, whose body

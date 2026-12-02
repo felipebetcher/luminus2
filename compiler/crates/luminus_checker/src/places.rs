@@ -1066,7 +1066,7 @@ pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Sto
         let run = &mut check.below.state;
         let statement = run.statement();
         let uses = check
-            .of_statement
+            .statement_walk
             .uses
             .get_or_insert_with(|| luminus_names::blocks::uses(statement));
         match uses.addressed.get(&name) {
@@ -1247,7 +1247,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
         | NodeKind::As => Vec::new(),
     };
     let uses = check
-        .of_statement
+        .statement_walk
         .uses
         .get_or_insert_with(|| luminus_names::blocks::uses(statement));
     names

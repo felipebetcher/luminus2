@@ -156,7 +156,7 @@ pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
     let run = &mut check.below.state;
     let statement = run.statement();
     let (_, parents) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     parents[node.index()]
@@ -2183,7 +2183,7 @@ pub(crate) fn used_once_in_rest<'s>(
     let run = &mut check.below.state;
     let statement = run.statement();
     let (places, parents) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     let mut at = node;
@@ -2241,12 +2241,9 @@ pub(crate) fn function_body<'s, T>(
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    check.with(
-        |set| {
-            set.body(Some(body));
-        },
-        |check| check_against(check, body, result),
-    )
+    luminus_checker_state::setting::with(check, crate::layer::Body(Some(body)), |check| {
+        check_against(check, body, result)
+    })
 }
 
 /// A function written in a body that calls itself, in work: the join

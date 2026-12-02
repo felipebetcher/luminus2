@@ -57,7 +57,7 @@ impl<'a> SourceBinders<'a> {
     pub(crate) fn new(check: &mut Walking<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.of_statement.take_result_parameters(),
+            parameters: check.statement_walk.take_result_parameters(),
         }
     }
 
@@ -251,7 +251,7 @@ impl<'a> SourceBinders<'a> {
         let run = &mut check.below.state;
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
             check
-                .of_statement
+                .statement_walk
                 .signature_holes
                 .push((hole, run.scope().len() as u32, local));
         }
@@ -297,7 +297,7 @@ pub(crate) fn binders_to<'s>(
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
     let run = &mut check.below.state;
     let depth = run.scope().len();
-    let holes = check.of_statement.signature_holes.len();
+    let holes = check.statement_walk.signature_holes.len();
     let source = SourceBinders::new(check, binders);
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
@@ -311,16 +311,12 @@ pub(crate) fn binders_to<'s>(
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
             let since = luminus_checker_asking::unify::Since::begin(check);
-            let result = check.with(
-                |set| {
-                    set.result_parameters(Some(depth));
-                },
-                result,
-            )?;
+            let parameters = crate::layer::ResultParameters(Some(depth));
+            let result = luminus_checker_state::setting::with(check, parameters, result)?;
             luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)
         },
     );
-    check.of_statement.signature_holes.truncate(holes);
+    check.statement_walk.signature_holes.truncate(holes);
     typed
 }

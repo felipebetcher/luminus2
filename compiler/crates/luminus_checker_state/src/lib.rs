@@ -25,5 +25,6 @@ pub mod operations;
 pub mod path_index;
 pub mod resolve;
 pub mod roles;
+pub mod setting;
 pub mod termination;
 pub mod unknowns;

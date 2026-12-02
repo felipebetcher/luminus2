@@ -388,7 +388,8 @@ there (`CheckerLayer::set_aside`). What the walk stands under in its statement,
 the names bound to modules and what `self` and `Self` name, is a
 version of its own for each change, and an unknown holds where it was
 made by that version (`luminus_checker_state`, `checker.rs`,
-`Surrounding`).
+`Surrounding`); a walk that names another for its own extent puts back
+the version that stood (`setting.rs`).
 
 What a crate offers only the crates above it is public in it, and
 `luminus_checker` shows the command what it calls and no more

@@ -117,7 +117,7 @@ fn block_in<'s>(
         // around the block.
         let since = Since::begin(check);
         let depth = check.state.scope().len();
-        let written = lent(check, |check| {
+        let written = luminus_checker_state::setting::with(check, Lent(true), |check| {
             leave(check, node, value, Leaves::Block(depth), expected)
         });
         luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
@@ -133,15 +133,12 @@ fn block_in<'s>(
     // leave (`root_module.rs`, `left`).
     let (writing, walked) =
         luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
-            luminus_checker_state::checker::with_aliases(check, |check| {
-                check.with(
-                    |set| {
-                        if starts {
-                            set.main_body(Some(depth));
-                        }
-                    },
-                    |check| statements_and_value(check, (node, depth), (items, owed), value),
-                )
+            let names = (
+                luminus_checker_state::checker::NamesOfBlock,
+                starts.then_some(crate::layer::MainBody(Some(depth))),
+            );
+            luminus_checker_state::setting::with(check, names, |check| {
+                statements_and_value(check, (node, depth), (items, owed), value)
             })
         })?;
     writing.finish(check, depth, walked?)
@@ -242,17 +239,24 @@ fn statement_begins(
     });
 }
 
-/// Runs `walk` with the sequence in work lent to a block with no
-/// statement of its own (`Writing::lent`), and says again what was said
-/// before after, on every path.
-fn lent<'s, T>(check: &mut Walking<'s>, walk: impl FnOnce(&mut Walking<'s>) -> T) -> T {
-    let before = lend(check, true);
-    let answer = walk(check);
-    lend(check, before);
-    answer
+/// Whether the sequence in work is lent to a block with no statement of
+/// its own (`Writing::lent`), for the extent of a walk
+/// (`luminus_checker_state`, `setting.rs`).
+struct Lent(bool);
+
+impl<'s> luminus_checker_state::setting::Setting<'s, Walking<'s>> for Lent {
+    type Before = bool;
+
+    fn put(self, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) -> bool {
+        lend(check, self.0)
+    }
+
+    fn put_back(before: bool, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) {
+        lend(check, before);
+    }
 }
 
-/// Says whether the sequence in work is lent (`lent`), and gives what
+/// Says whether the sequence in work is lent (`Lent`), and gives what
 /// it said before.
 fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
     check
@@ -364,7 +368,7 @@ pub(crate) fn block_value(
             // The body of a lambda with an environment closes it before
             // its end meets the result, which may be of its type
             // (`environment.rs`).
-            if check.of_statement.body() == Some(node) {
+            if check.statement_walk.body() == Some(node) {
                 crate::environment::closes(check)?;
             }
             let weak = check.weak_head(expected.type_())?;

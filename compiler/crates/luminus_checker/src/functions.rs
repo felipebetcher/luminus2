@@ -431,7 +431,7 @@ pub(crate) fn function_read<'s>(
     };
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let names_nothing = declare_none && check.of_statement.self_function() != Some(node);
+    let names_nothing = declare_none && check.statement_walk.self_function() != Some(node);
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
@@ -494,7 +494,11 @@ pub(crate) fn function_read<'s>(
         })
     };
     let function = match names_nothing {
-        true => luminus_checker_state::checker::with_self_value(check, None, walk),
+        true => luminus_checker_state::setting::with(
+            check,
+            luminus_checker_state::checker::SelfValue(None),
+            walk,
+        ),
         false => walk(check),
     };
     check.state.leave(depth);

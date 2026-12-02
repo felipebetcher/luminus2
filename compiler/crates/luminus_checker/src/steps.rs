@@ -315,10 +315,12 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             let take_up = |check: &mut Walking<'s>| {
                 in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed))
             };
-            match where_requested {
-                true => luminus_checker_state::path_index::standing_at(check, stands_at, take_up),
-                false => take_up(check),
-            }
+            let standing = luminus_checker_state::path_index::StandingAt(stands_at);
+            luminus_checker_state::setting::with(
+                check,
+                where_requested.then_some(standing),
+                take_up,
+            )
         })
     });
     let (outcome, gave) = match resumed.and_then(|resumed| resumed) {

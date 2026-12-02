@@ -5,8 +5,8 @@
 //! **Lifetimes.** `CheckerState` lives for one block, and holds what lives
 //! as long: the scope, what the block read and what it gives. What lives shorter is held apart, each
 //! with its own way to end: the unknowns and their trail (`unknowns.rs`),
-//! what the block appends, which an attempt drops (`logs.rs`), and what lives for one statement
-//! (`OfStatement`), which `start` makes anew.
+//! what the block appends, which an attempt drops (`logs.rs`), and what the
+//! state reads of one statement (`StatementFacts`), which `start` makes anew.
 //!
 //! **Scope.** The names in scope are a stack of entries, one for each
 //! binder open in the builder, and a map from a name to its innermost
@@ -66,9 +66,10 @@
 //! door, `CheckerState::say`: `error` and `error_found_by` make one and
 //! say it.
 //!
-//! **Walking elsewhere.** There is one way to walk elsewhere and come back
-//! (`elsewhere`): it enters the other scope and the parts in work there,
-//! whatever the walk answers, inside the bracket of the rules that moves
+//! **Walking elsewhere.** There is one way to walk elsewhere and come back,
+//! a setting (`Surroundings`, `setting.rs`): it enters the other scope and
+//! the parts in work there, and comes back whatever the walk answers,
+//! inside the bracket of the rules that moves
 //! the writer and the refinement there and back: where an entry stands
 //! (`where_entry_stands`, `Check::in_scope_of`) or at the top of the block
 //! (`Check::at_top`).
@@ -85,6 +86,7 @@ use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
+use crate::setting::{Bracket, Setting};
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_names::names::{
     At, Constructor, Failure, Module, Names, Place, Program, Stands, WrittenAt,
@@ -340,11 +342,13 @@ pub fn position_of<T>(scope: &[T], level: luminus_rules::terms::BinderLevel) -> 
 /// Where a walk stands, besides the binders of its scope: where it
 /// stood, and whether the parts in work around it (the frames of
 /// each layer, `context.rs`) are its own or set aside. A walk taken up
-/// elsewhere and a member written at the top of a block go there through
-/// `elsewhere` alone, which brings all of it back on every path. The
-/// writer and the refinement in force are the rules' to move, inside
-/// one of their brackets: where an entry stands (`Check::in_scope_of`)
-/// or at the top (`Check::at_top`).
+/// elsewhere and a member written at the top of a block go there by
+/// this setting alone (`setting.rs`), which brings all of it back. It
+/// moves what the checker holds of where it stands; the writer and the
+/// refinement in force are the rules' to move, inside one of their
+/// brackets around it: where an entry stands (`Check::in_scope_of`) or
+/// at the top (`Check::at_top`). O(the binders between the two scopes)
+/// to put and to put back.
 pub struct Surroundings {
     pub standing: Standing,
     pub parts: Parts,
@@ -359,34 +363,31 @@ pub enum Parts {
     Apart,
 }
 
-/// Walks in `to` and comes back where the walk was, whatever the walk
-/// answers. It moves what the checker holds of where it stands; it is
-/// run inside the bracket of the rules that moves the writer there
-/// (`Surroundings`). O(the binders between the two scopes).
-pub fn elsewhere<'s, L: CheckerLayer<'s>, T>(
-    check: &mut L,
-    to: Surroundings,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let checker = check.checker();
-    let (run, writer) = (&mut checker.state, &checker.rules);
-    let from = run.standing(writer.writer().environment_now());
-    let standing = to.standing;
-    run.move_to(standing.scope);
-    run.surrounding = standing.surrounding;
-    let parts = check.set_aside(to.parts);
-    let answer = walk(check);
-    check.bring_back(parts);
-    let run = &mut check.checker().state;
-    run.move_to(from.scope);
-    run.surrounding = from.surrounding;
-    answer
+impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for Surroundings {
+    /// Where the walk stood, and its parts in work as they were.
+    type Before = (Standing, L::Aside);
+
+    fn put(self, check: &mut L, _: Bracket) -> Self::Before {
+        let checker = check.checker();
+        let (run, writer) = (&mut checker.state, &checker.rules);
+        let from = run.standing(writer.writer().environment_now());
+        run.move_to(self.standing.scope);
+        run.surrounding = self.standing.surrounding;
+        (from, check.set_aside(self.parts))
+    }
+
+    fn put_back((from, parts): Self::Before, check: &mut L, _: Bracket) {
+        check.bring_back(parts);
+        let run = &mut check.checker().state;
+        run.move_to(from.scope);
+        run.surrounding = from.surrounding;
+    }
 }
 
 /// Walks where an entry stands, and comes back: the writer, the
 /// refinement and the scope of the entry (`Check::in_scope_of`), and
-/// what the checker holds of where it stood (`elsewhere`), the parts in
-/// work as `parts` says.
+/// what the checker holds of where it stood (`Surroundings`), the parts
+/// in work as `parts` says.
 pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
     check: &mut L,
     (unknown, parts): (Unknown, Parts),
@@ -394,7 +395,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 ) -> Result<T, Wrong> {
     let standing = standing_of(check.checker(), unknown);
     luminus_rules::Typing::in_scope_of(check, unknown, |check| {
-        elsewhere(check, Surroundings { standing, parts }, walk)
+        crate::setting::with(check, Surroundings { standing, parts }, walk)
     })
 }
 
@@ -831,10 +832,10 @@ pub struct CheckerState<'s> {
     unknowns: Unknowns,
     /// What the block appends as it goes (`logs.rs`).
     pub(crate) logs: Logs,
-    /// What lives for the statement in work.
-    pub(crate) of_statement: OfStatement<'s>,
+    /// What the state read of the statement in work.
+    pub(crate) statement_facts: StatementFacts<'s>,
     /// The definition in work ends (`luminus_checker`, `ends.rs`, `finish`): what is still
-    /// open now is open for good. Set by `finishing` alone.
+    /// open now is open for good. Set by `Finishing` alone.
     finishing: bool,
 
     /// The cycles of calls of the block (`termination.rs`).
@@ -849,10 +850,12 @@ pub struct CheckerState<'s> {
     pub(crate) dependents: crate::dependents::Dependents,
 }
 
-/// What lives for the statement in work: `start` makes it anew, so
-/// nothing of it outlives its statement.
+/// What the state reads of the statement in work, beside what the walk
+/// holds of it (`luminus_checker`, `layer.rs`, `StatementWalk`): the
+/// attributes it is written with and the name with no type it mentions.
+/// `start` makes it anew, so nothing of it outlives its statement.
 #[derive(Default)]
-pub struct OfStatement<'s> {
+pub struct StatementFacts<'s> {
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
     pub(crate) budget: Option<std::num::NonZeroU64>,
@@ -864,8 +867,9 @@ pub struct OfStatement<'s> {
     pub(crate) mentions_untyped: Option<(&'s str, Option<Failure>)>,
 }
 
-/// What the layers above read of what lives for the statement in work.
-impl<'s> OfStatement<'s> {
+/// What the layers above read of what the state read of the statement
+/// in work.
+impl<'s> StatementFacts<'s> {
     pub fn budget(&self) -> Option<std::num::NonZeroU64> {
         self.budget
     }
@@ -915,7 +919,7 @@ impl<'s> CheckerState<'s> {
             changes: Trail::new(),
             unknowns: Unknowns::default(),
             logs: Logs::default(),
-            of_statement: OfStatement::default(),
+            statement_facts: StatementFacts::default(),
             finishing: false,
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
@@ -961,7 +965,7 @@ impl<'s> CheckerState<'s> {
         self.surrounding = 0;
         self.unknowns.start();
         self.finishing = false;
-        self.of_statement = OfStatement::default();
+        self.statement_facts = StatementFacts::default();
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -1416,15 +1420,15 @@ impl<'s> CheckerState<'s> {
             unknowns,
             logs,
             errors_said,
-            of_statement,
+            statement_facts,
             finishing,
         } = self;
-        let OfStatement {
+        let StatementFacts {
             mentions_untyped,
             // Read once of the source where the statement starts.
             budget: _,
             only_when_closed: _,
-        } = of_statement;
+        } = statement_facts;
         Mark {
             surrounding: *surrounding,
             roles_in_work: roles_in_work.len(),
@@ -1497,7 +1501,7 @@ impl<'s> CheckerState<'s> {
         self.roles_in_work.truncate(mark.roles_in_work);
         self.instances_in_work.truncate(mark.instances_in_work);
         self.instances_failed.truncate(mark.instances_failed);
-        self.of_statement.mentions_untyped = mark.mentions_untyped;
+        self.statement_facts.mentions_untyped = mark.mentions_untyped;
         self.finishing = mark.finishing;
     }
 
@@ -1523,85 +1527,87 @@ impl<'s> CheckerState<'s> {
     }
 }
 
-/// Runs `walk` with `self` naming `member`, and names what it named
-/// before again after, on every path.
-pub fn with_self_value<'s, L: CheckerLayer<'s>, T>(
-    check: &mut L,
-    member: Option<Member>,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let state = &mut check.checker().state;
-    let before = state.self_value();
-    state.name_self_value(member);
-    let answer = walk(check);
-    check.checker().state.name_self_value(before);
-    answer
+/// `self` names the member for the extent of a walk (`setting.rs`):
+/// what the walk stands under is the version of it that names the
+/// member, and the version that stood before is put back after.
+pub struct SelfValue(pub Option<Member>);
+
+impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for SelfValue {
+    /// The version that stood.
+    type Before = u32;
+
+    fn put(self, check: &mut L, _: Bracket) -> u32 {
+        let run = &mut check.checker().state;
+        let before = run.surrounding;
+        run.name_self_value(self.0);
+        before
+    }
+
+    fn put_back(before: u32, check: &mut L, _: Bracket) {
+        check.checker().state.surrounding = before;
+    }
 }
 
-/// Runs `walk`, which may name another member by `Self`, and names what
-/// it named before again after, on every path.
-pub fn with_self_type<'s, L: CheckerLayer<'s>, T>(
-    check: &mut L,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let before = check.checker().state.self_type();
-    let answer = walk(check);
-    check.checker().state.name_self_type(before);
-    answer
+/// The names a block binds to modules, bound from their statements to
+/// the end of the block (`setting.rs`): the version of what the walk
+/// stands under that stood as the block began is put back after it.
+pub struct NamesOfBlock;
+
+impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for NamesOfBlock {
+    /// The version that stood.
+    type Before = u32;
+
+    fn put(self, check: &mut L, _: Bracket) -> u32 {
+        check.checker().state.surrounding
+    }
+
+    fn put_back(before: u32, check: &mut L, _: Bracket) {
+        check.checker().state.surrounding = before;
+    }
 }
 
-/// Runs `walk`, which may bind names to modules (a block's statements),
-/// and brings the names bound to modules back to those that stood before
-/// after, on every path, what `self` and `Self` name staying as they are.
-pub fn with_aliases<'s, L: CheckerLayer<'s>, T>(
-    check: &mut L,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let aliases = check.checker().state.surrounding;
-    let answer = walk(check);
-    check.checker().state.return_to_aliases(aliases);
-    answer
+/// A walk in `statement`, a statement apart from the one in work, with
+/// nothing of it in work (`setting.rs`): what the state reads of the
+/// statement is new, `self` and `Self` name nothing, and the parts in
+/// work are set aside. The statement in work, what the state read of
+/// it, what the walk stood under and its parts are put back after: a
+/// declaration read against the expected type of its role
+/// (`luminus_checker`, `expected_types.rs`).
+pub struct StatementApart<'s>(pub Statement<'s>);
+
+impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for StatementApart<'s> {
+    type Before = (L::Aside, Statement<'s>, StatementFacts<'s>, u32);
+
+    fn put(self, check: &mut L, _: Bracket) -> Self::Before {
+        let parts = check.set_aside(Parts::Apart);
+        let run = &mut check.checker().state;
+        let statement = std::mem::replace(&mut run.statement, self.0);
+        let facts = std::mem::take(&mut run.statement_facts);
+        let surrounding = run.surrounding;
+        run.surrounding = run.version_with(|surrounding| {
+            (surrounding.self_value, surrounding.self_type) = (None, None);
+        });
+        (parts, statement, facts, surrounding)
+    }
+
+    fn put_back((parts, statement, facts, surrounding): Self::Before, check: &mut L, _: Bracket) {
+        let run = &mut check.checker().state;
+        run.statement = statement;
+        run.statement_facts = facts;
+        run.surrounding = surrounding;
+        check.bring_back(parts);
+    }
 }
 
-/// Runs `walk` in `statement`, a statement apart from the one in work,
-/// with nothing of it in work: what lives for it is new, `self` and
-/// `Self` name nothing, and the parts in work are set aside. The
-/// statement in work, what lives for it, where the walk stood and its
-/// parts come back after, on every path: a declaration read against the
-/// expected type of its role (`luminus_checker`, `expected_types.rs`).
-pub fn in_statement_apart<'s, L: CheckerLayer<'s>, T>(
-    check: &mut L,
-    statement: Statement<'s>,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let parts = check.set_aside(Parts::Apart);
-    let run = &mut check.checker().state;
-    let statement = std::mem::replace(&mut run.statement, statement);
-    let of_statement = std::mem::take(&mut run.of_statement);
-    let surrounding = run.surrounding;
-    run.surrounding = run.version_with(|surrounding| {
-        (surrounding.self_value, surrounding.self_type) = (None, None);
-    });
-    let answer = walk(check);
-    let run = &mut check.checker().state;
-    run.statement = statement;
-    run.of_statement = of_statement;
-    run.surrounding = surrounding;
-    check.bring_back(parts);
-    answer
-}
-
-/// Runs `end` where the definition in work ends (`luminus_checker`, `ends.rs`,
-/// `finish`): what is still open there is open for good, so a rule that
-/// refuses for an unknown says it cannot be inferred
-/// (`luminus_checker_report`, `blame.rs`), and not past it. What held
-/// before holds again after, on every path.
-pub fn finishing<'s, L: CheckerLayer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
-    let before = std::mem::replace(&mut check.checker().state.finishing, true);
-    let answer = end(check);
-    check.checker().state.finishing = before;
-    answer
-}
+crate::field_setting!(
+    /// The definition in work ends (`luminus_checker`, `ends.rs`,
+    /// `finish`), for the extent of a walk (`setting.rs`): what is still
+    /// open there is open for good, so a rule that refuses for an unknown
+    /// says it cannot be inferred (`luminus_checker_report`, `blame.rs`),
+    /// and not past it.
+    pub Finishing(bool) for ['s, L: CheckerLayer<'s>] L,
+    |check| &mut check.checker().state.finishing
+);
 
 impl CheckerState<'_> {
     /// Whether the definition in work ends (`finishing`).
@@ -1687,13 +1693,13 @@ impl<'s> CheckerState<'s> {
     }
 
     /// The version in force with `self` naming nothing, put in force by
-    /// whoever stands in it (`elsewhere`).
+    /// whoever stands in it (`Surroundings`).
     pub fn surrounding_with_no_self_value(&mut self) -> u32 {
         self.version_with(|surrounding| surrounding.self_value = None)
     }
 
-    pub fn of_statement(&self) -> &OfStatement<'s> {
-        &self.of_statement
+    pub fn statement_facts(&self) -> &StatementFacts<'s> {
+        &self.statement_facts
     }
 
     /// What the block said so far, in order.
@@ -1839,28 +1845,17 @@ impl<'s> CheckerState<'s> {
     /// The member `self` names from here to the end of the statement in
     /// work, whose start names none again: what a definition names
     /// (`luminus_checker`, `definition.rs`). A walk that names another for
-    /// its own extent goes through `with_self_value`.
+    /// its own extent is given `SelfValue`.
     pub fn name_self_value(&mut self, member: Option<Member>) {
         self.surrounding = self.version_with(|surrounding| surrounding.self_value = member);
     }
 
-    /// The member `Self` names from here to the end of what names it
-    /// around, `with_self_type` or the start of the statement.
+    /// The member `Self` names from here to the end of what puts back
+    /// what the walk stands under around it, the walk elsewhere a `type`
+    /// of a block is written in (`Surroundings`), or the start of the
+    /// statement.
     pub fn name_self_type(&mut self, member: Option<Member>) {
         self.surrounding = self.version_with(|surrounding| surrounding.self_type = member);
-    }
-
-    /// The names bound to modules come back to those of a version they
-    /// stood at, what `self` and `Self` name staying as they are.
-    fn return_to_aliases(&mut self, version: u32) {
-        let stood = &self.surroundings[version as usize];
-        let now = self.surrounding_in_force();
-        if (stood.self_value, stood.self_type) == (now.self_value, now.self_type) {
-            self.surrounding = version;
-            return;
-        }
-        let aliases = stood.aliases.clone();
-        self.surrounding = self.version_with(|surrounding| surrounding.aliases = aliases);
     }
 
     /// A name of the block in work.

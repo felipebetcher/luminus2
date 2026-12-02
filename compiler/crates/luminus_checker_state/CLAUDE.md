@@ -62,6 +62,10 @@ What is written about a module is in the `//!` header of its file.
   check of a declaration against its role's expected type, and the one
   finder of a call of the member that plays a role (`library_call`),
   read through bindings, rigid or waiting.
+- `setting`: what a walk sets for its own extent, a field of any layer
+  or where the walk stands, and puts back after: one bracket (`with`),
+  the only code that puts a setting and puts it back, several as a
+  tuple, the last put first back.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `unknowns`: the unknowns of the block in work, what waits on each, a

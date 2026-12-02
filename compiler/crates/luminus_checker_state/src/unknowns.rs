@@ -267,7 +267,8 @@ pub struct Unknowns {
     attempts: u32,
     floor: Floor,
     /// A statement ends, so what is woken is taken up even where the run
-    /// holds it to the end (`Woken::AtStatementEnd`).
+    /// holds it to the end (`Woken::AtStatementEnd`). Set by
+    /// `StatementEnding` alone.
     ending: bool,
 }
 
@@ -669,15 +670,11 @@ pub fn clear_ready(check: &mut Checker<'_>) {
     crate::checker::unknowns(check).clear_ready();
 }
 
-/// Runs `end` where a statement ends: what was held is taken up from
-/// there on, and is held again after where none was ending before, on
-/// every path (`luminus_checker_asking`, `unify.rs`, `at_an_end`).
-pub fn ending<'s, L: crate::layer::CheckerLayer<'s>, T>(
-    check: &mut L,
-    end: impl FnOnce(&mut L) -> T,
-) -> T {
-    let was = std::mem::replace(&mut crate::checker::unknowns(check.checker()).ending, true);
-    let answer = end(check);
-    crate::checker::unknowns(check.checker()).ending = was;
-    answer
-}
+crate::field_setting!(
+    /// A statement ends, for the extent of a walk (`setting.rs`): what
+    /// was held is taken up from there on, and is held again after where
+    /// none was ending before (`luminus_checker_asking`, `unify.rs`,
+    /// `at_an_end`).
+    pub StatementEnding(bool) for ['s, L: crate::layer::CheckerLayer<'s>] L,
+    |check| &mut crate::checker::unknowns(check.checker()).ending
+);

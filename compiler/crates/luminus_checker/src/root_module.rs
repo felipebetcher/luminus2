@@ -138,7 +138,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
         .main_of_build()
         .is_some_and(|main| main.value().is_some());
     if !defines_main
-        || check.of_statement.defining != Some(member)
+        || check.statement_walk.defining != Some(member)
         || check.position_here().erased()
     {
         return;
@@ -163,7 +163,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     if !matches!(statement.expression(value), Expression::Function { body, .. } if body == block) {
         return Ok(false);
     }
-    let Some(member) = check.of_statement.defining else {
+    let Some(member) = check.statement_walk.defining else {
         return Ok(false);
     };
     let type_ = match check.writer().declaration(member) {
@@ -543,7 +543,7 @@ enum Asked {
 /// `main`.
 pub(crate) fn leaves_main(check: &Walking<'_>, depth: usize) -> bool {
     check
-        .of_statement
+        .statement_walk
         .main_body()
         .is_some_and(|body| depth <= body)
 }

@@ -3233,22 +3233,23 @@ fn numbers_equal(
     )?
     .0;
     // The arithmetic alone: the closure in work asks it.
-    let decided = check.while_closing(|check| {
-        let Pair {
-            held,
-            asked,
-            hypotheses,
-            shared,
-        } = pair;
-        held.given(check, asked, hypotheses, shared)?;
-        if held.pair(check, asked, of, (one, other))? == Some(false)
-            || !held.refutes(check, asked, goal)?
-        {
-            return Ok(None);
-        }
-        let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
-        crate::decided::from_given(check, goal, &known).map(Some)
-    });
+    let decided =
+        luminus_checker_state::setting::with(check, crate::layer::Closing(true), |check| {
+            let Pair {
+                held,
+                asked,
+                hypotheses,
+                shared,
+            } = pair;
+            held.given(check, asked, hypotheses, shared)?;
+            if held.pair(check, asked, of, (one, other))? == Some(false)
+                || !held.refutes(check, asked, goal)?
+            {
+                return Ok(None);
+            }
+            let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
+            crate::decided::from_given(check, goal, &known).map(Some)
+        });
     let Some(deciders::Quietly::Proved(proof)) = decided? else {
         return Ok(None);
     };
@@ -3300,7 +3301,7 @@ fn numbers_apart(
     else {
         return Ok(false);
     };
-    check.while_closing(|check| {
+    luminus_checker_state::setting::with(check, crate::layer::Closing(true), |check| {
         let Pair {
             held,
             asked,

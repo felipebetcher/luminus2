@@ -111,7 +111,7 @@ fn handed_to_label<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let (places, _) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     let end = |node: Node| crate::writes::end(statement, node);

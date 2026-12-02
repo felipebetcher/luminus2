@@ -282,34 +282,32 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         // nothing where nothing answers: a part that waited on its type,
         // as a lambda's environment, answers it (`luminus_checker`, `environment.rs`), and
         // what is left is said where the definition ends.
-        let settled =
-            luminus_checker_state::path_index::standing_at(check, later.stands_at(), |check| {
-                match ending {
-                    Ending::Statement => crate::settled(check, node, type_),
-                    Ending::Scope
-                    | Ending::Stands
-                    | Ending::Woken
-                    | Ending::Taken
-                    | Ending::Definition => {
-                        luminus_checker_state::checker::attempt(check, |check| {
-                            Ok(match crate::settled(check, node, type_) {
-                                Ok(Some(settled)) => {
-                                    luminus_checker_state::checker::Tried::Kept(settled)
-                                }
-                                // It still waits: kept again (`stages`).
-                                Err(wait @ Stop::Waits(_)) => return Err(wait),
-                                Ok(None) | Err(_) => {
-                                    luminus_checker_state::checker::Tried::GivenUp(())
-                                }
-                            })
+        let standing = luminus_checker_state::path_index::StandingAt(later.stands_at());
+        let settled = luminus_checker_state::setting::with(check, standing, |check| {
+            match ending {
+                Ending::Statement => crate::settled(check, node, type_),
+                Ending::Scope
+                | Ending::Stands
+                | Ending::Woken
+                | Ending::Taken
+                | Ending::Definition => {
+                    luminus_checker_state::checker::attempt(check, |check| {
+                        Ok(match crate::settled(check, node, type_) {
+                            Ok(Some(settled)) => {
+                                luminus_checker_state::checker::Tried::Kept(settled)
+                            }
+                            // It still waits: kept again (`stages`).
+                            Err(wait @ Stop::Waits(_)) => return Err(wait),
+                            Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
                         })
-                        .map(|tried| match tried {
-                            luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
-                            luminus_checker_state::checker::Tried::GivenUp(()) => None,
-                        })
-                    }
+                    })
+                    .map(|tried| match tried {
+                        luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
+                        luminus_checker_state::checker::Tried::GivenUp(()) => None,
+                    })
                 }
-            });
+            }
+        });
         let Some(settled) = settled? else {
             // A tuple of tokens, as the type of an environment, is built
             // where the request stood, each field found as a binder left

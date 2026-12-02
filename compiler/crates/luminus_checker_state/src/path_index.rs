@@ -15,7 +15,7 @@
 //!   through that field since is a use of it, as the count sends it there;
 //! - the `match`es whose branches are open where the log ends, with the
 //!   event of each branch, and as they were where each part walked later
-//!   was marked (`later`), for a search answered there (`standing_at`).
+//!   was marked (`later`), for a search answered there (`StandingAt`).
 //!
 //! A use stands where the count reads it: one of a part walked later, as
 //! the moves of a request that waited (`waiting.rs`), stands where that
@@ -56,7 +56,7 @@
 //! wrote, below.
 //!
 //! The one thing set around a question is where the search stands
-//! (`standing_at`, a closure): no account, but the point it is asked at, the mark of a
+//! (`StandingAt`, a setting, `setting.rs`): no account, but the point it is asked at, the mark of a
 //! part walked later, for the one search answered there (`luminus_checker_tokens`, `stages.rs`,
 //! `token`).
 //!
@@ -468,16 +468,11 @@ pub fn later(check: &mut Checker<'_>) -> Later {
     later
 }
 
-/// Runs `walk` with the search standing at the event where a `Later`
-/// marked the part it fills (`Later::stands_at`), or, with none, where
-/// the walk stands; it stands where it stood again after, on every path.
-pub fn standing_at<'s, L: crate::layer::CheckerLayer<'s>, T>(
-    check: &mut L,
-    at: Option<u32>,
-    walk: impl FnOnce(&mut L) -> T,
-) -> T {
-    let stood = std::mem::replace(&mut check.checker().state.index.standing_at, at);
-    let answer = walk(check);
-    check.checker().state.index.standing_at = stood;
-    answer
-}
+crate::field_setting!(
+    /// The search stands at the event where a `Later` marked the part it
+    /// fills (`Later::stands_at`), or, with none, where the walk stands,
+    /// for the extent of a walk (`setting.rs`); where it stood is put back
+    /// after.
+    pub StandingAt(Option<u32>) for ['s, L: crate::layer::CheckerLayer<'s>] L,
+    |check| &mut check.checker().state.index.standing_at
+);

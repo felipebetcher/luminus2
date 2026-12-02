@@ -70,7 +70,7 @@ use crate::functions::Signature;
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{
-    Parts, Stop, Stopping, Surroundings, elsewhere, name as at_name, node as at_node,
+    Parts, Stop, Stopping, Surroundings, name as at_name, node as at_node,
 };
 use luminus_checker_state::roles::own;
 use luminus_names::names::At;
@@ -339,15 +339,14 @@ pub(crate) fn function(
             | Expression::Error => None,
         };
         let closed = prefix.clone();
-        luminus_checker_state::checker::with_self_value(check, Some(member), |check| {
-            check.with(
-                |set| {
-                    set.self_function(Some(node))
-                        .self_label(label.map(|label| (label, member)))
-                        .self_value_closed(Some(closed));
-                },
-                |check| function_member(check, member, node, prefix, signature),
-            )
+        let names = (
+            luminus_checker_state::checker::SelfValue(Some(member)),
+            crate::layer::SelfFunction(Some(node)),
+            crate::layer::SelfLabel(label.map(|label| (label, member))),
+            crate::layer::SelfValueClosed(Some(closed)),
+        );
+        luminus_checker_state::setting::with(check, names, |check| {
+            function_member(check, member, node, prefix, signature)
         })
     });
     written.map(|_| ())
@@ -522,20 +521,12 @@ fn former_over_locals(
     check: &mut Walking<'_>,
     (name, at, class, node): (Option<Name>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
-    luminus_checker_state::checker::with_self_type(check, |check| {
-        over_locals(check, (name, node, true), |check, prefix| {
-            check.with(
-                |set| {
-                    set.self_closed(Some(prefix.clone()));
-                },
-                |check| {
-                    crate::definition::type_in_block(
-                        check,
-                        (at, class, node),
-                        (&prefix, name.is_none()),
-                    )
-                },
-            )
+    // What `Self` names inside is put back with the rest of where the
+    // walk stood, as the member is written elsewhere (`over_locals`).
+    over_locals(check, (name, node, true), |check, prefix| {
+        let closed = crate::layer::SelfClosed(Some(prefix.clone()));
+        luminus_checker_state::setting::with(check, closed, |check| {
+            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()))
         })
     })
 }
@@ -612,7 +603,7 @@ fn over_locals<'s>(
     // The writer stands at the top, under no refinement, as the rules
     // put it (`Check::at_top`).
     let written = luminus_rules::Typing::at_top(check, |check| {
-        elsewhere(check, top, |check| {
+        luminus_checker_state::setting::with(check, top, |check| {
             for label in labels.into_iter().rev() {
                 label_kept(check, label);
             }
@@ -745,7 +736,7 @@ pub(crate) fn self_called<'s>(
     let run = &check.below.state;
     let former = run.self_type().ok_or(luminus_rules::Wrong::malformed())?;
     let closed = check
-        .of_statement
+        .statement_walk
         .self_closed()
         .cloned()
         .unwrap_or_default();
