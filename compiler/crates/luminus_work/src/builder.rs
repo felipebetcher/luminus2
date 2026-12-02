@@ -253,23 +253,32 @@ impl<'s> Writer<'s> {
 
     /// A member a statement that failed left: one declared ahead keeps
     /// its type, and a definition its type with no body, each assumed;
-    /// one with no type, or `closed`, is declared of the tuple type of no
-    /// field, which is closed. It is the recovery after an error, and the
-    /// block is not admitted.
-    pub fn fail(&mut self, member: Member, closed: bool) {
+    /// one with no type, `closed`, or whose declared type still reaches
+    /// an unknown its value was to fill, is declared of the tuple type of
+    /// no field, which is closed. It is the recovery after an error, and
+    /// the block is not admitted. Whether the member keeps a type it was
+    /// declared at: where it does not, what mentions it is not checked.
+    pub fn fail(&mut self, member: Member, closed: bool) -> bool {
         if !self.failed.contains(&member) {
             self.failed.push(member);
         }
         match self.builder.declaration(member) {
-            Some(Declaration::Declared { type_ }) if !closed => {
+            Some(Declaration::Declared { type_ })
+                if !closed && !self.builder.reaches_unsolved(type_) =>
+            {
                 self.builder.external(member, type_);
+                true
             }
-            Some(Declaration::Definition { .. }) => self.builder.assume(member),
+            Some(Declaration::Definition { .. }) => {
+                self.builder.assume(member);
+                true
+            }
             Some(Declaration::Declared { .. }) | None => {
                 let nothing = self.builder.tuple_type(&[]);
                 self.builder.external(member, nothing);
+                false
             }
-            Some(_) => {}
+            Some(_) => true,
         }
     }
 

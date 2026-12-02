@@ -232,10 +232,12 @@ impl<'s> crate::check::Check<'s> {
     }
 
     /// A member a statement that failed left (`Writer::fail`): it stays
-    /// with its type, or of a closed type, so that what mentions it is
-    /// still checked, and the block is not admitted.
-    pub fn failed(&mut self, member: Member) {
-        self.work_mut().fail(member, false);
+    /// with its type, or of a closed type, and the block is not admitted.
+    /// Whether it keeps a type it was declared at, so that what mentions
+    /// it is still checked: a declared type that still reaches an unknown
+    /// its value was to fill is none.
+    pub fn failed(&mut self, member: Member) -> bool {
+        self.work_mut().fail(member, false)
     }
 
     /// States whether a definition is an action, as the driver found it

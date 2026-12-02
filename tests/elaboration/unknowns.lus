@@ -21,6 +21,18 @@ Sized = type (size: Natural) { Make };
 same = identity(T = _, value = two); //~ RULE syntax.md#application/holes
 again: Natural = same;
 
+// A hole in the type a definition writes is filled by its value, as that
+// of a binding is, whole or in part, and after a forward declaration too.
+held: _ = function (k: Natural) -> Natural { k };
+twice: Option(_) = .Some(value = held(two));
+ahead: Natural;
+ahead: _ = two;
+
+// Where its value does not fill it, it is LUS2002: no integer type is the
+// default, and a constructor takes its type from around it.
+number: _ = 3; //~ ERROR LUS2002
+pair: _ = .(a = 1, b = 2); //~ ERROR LUS2002
+
 // The parameter of `Option` is found from the field.
 some = Option.Some(value = two);
 kept: Option(Natural) = some;

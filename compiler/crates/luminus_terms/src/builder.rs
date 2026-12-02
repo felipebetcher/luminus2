@@ -958,6 +958,66 @@ impl<'s> TermBuilder<'s> {
         self.solutions[unknown.index()] = None;
     }
 
+    /// Whether a term reaches an unknown with no solution, or the kind of
+    /// a function type not found, through the solutions of the unknowns
+    /// it reaches: what `freeze` refuses (`FreezeError::Unsolved`). O(the
+    /// nodes it reaches), each read once.
+    #[must_use]
+    pub fn reaches_unsolved(&self, term: Term) -> bool {
+        let mut seen = luminus_structures::Set::default();
+        let mut stack = vec![term.0];
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let node = self.store.nodes[id];
+            let extra = self.store.words(node);
+            match node.tag() {
+                Tag::Unknown => match self.solutions[node.payload as usize] {
+                    Some(solution) => stack.push(solution.0),
+                    None => return true,
+                },
+                Tag::FunctionType | Tag::Function | Tag::TupleType
+                    if crate::store::head_kind(extra[0]) == WAITS =>
+                {
+                    let count = crate::store::head_count(extra[0]) as usize;
+                    if self.kind_found(Unknown(extra[2 + 3 * count])).is_none() {
+                        return true;
+                    }
+                }
+                Tag::Variable
+                | Tag::Mention
+                | Tag::Sort
+                | Tag::Application
+                | Tag::FunctionType
+                | Tag::Function
+                | Tag::TupleType
+                | Tag::Branch
+                | Tag::Sequence
+                | Tag::Tuple
+                | Tag::Projection
+                | Tag::Match
+                | Tag::Number
+                | Tag::List
+                | Tag::Primitive
+                | Tag::Cast
+                | Tag::Ap
+                | Tag::Decided
+                | Tag::Offset => {}
+            }
+            let (children, _) = crate::share::children(node, extra);
+            for child in children {
+                let word = extra[child.at as usize];
+                let word = match child.packed {
+                    true => crate::store::default_word(word) - 1,
+                    false => word,
+                };
+                stack.extend(Id::from_word(word));
+            }
+        }
+        false
+    }
+
     /// A call of `function`, whose type the rules find, that gives every
     /// argument.
     pub fn application(&mut self, function: Inferable, arguments: &[Term]) -> Inferable {

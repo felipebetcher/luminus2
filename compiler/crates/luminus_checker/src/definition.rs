@@ -741,10 +741,11 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             // attribute failed: the two are two places. The type, or the
             // stop of the declaration, which passes up where the
             // statement ends.
-            let declared = signature(check, reserved, declared_type, first).and_then(|declared| {
-                check.rules.declare(reserved, &declared.0)?;
-                Ok(declared)
-            });
+            let declared = signature(check, reserved, declared_type, TypeEnds::Alone(first))
+                .and_then(|declared| {
+                    check.rules.declare(reserved, &declared.0)?;
+                    Ok(declared)
+                });
             let (declared, type_) = match declared {
                 Ok((typed, type_)) => (Ok(typed), Some(type_)),
                 Err(stop) => (Err(stop), None),
@@ -836,16 +837,18 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     Message::new("a declared value is no key: `constant` stands at the head of the type of a binder or of a result"),
                 ));
             }
-            let declared = declared(check, unmarked, first, None).and_then(|(typed, type_)| {
-                let what = top_level_class(check, type_, true, mark, declared_type)?;
-                luminus_checker_state::attributes::placed(check, &attributes, &what)?;
-                let stated = luminus_checker_state::attributes::stated_of_external(
-                    check,
-                    &attributes,
-                    type_,
-                )?;
-                Ok((typed, type_, stated))
-            });
+            let declared = declared(check, unmarked, TypeEnds::Alone(first), None).and_then(
+                |(typed, type_)| {
+                    let what = top_level_class(check, type_, true, mark, declared_type)?;
+                    luminus_checker_state::attributes::placed(check, &attributes, &what)?;
+                    let stated = luminus_checker_state::attributes::stated_of_external(
+                        check,
+                        &attributes,
+                        type_,
+                    )?;
+                    Ok((typed, type_, stated))
+                },
+            );
             let (member, declared) = match declared {
                 Ok((typed, type_, stated)) => {
                     let member = reserve(check, at_name(name));
@@ -965,7 +968,12 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 );
                 if !is_type {
                     if let Some(written_type) = declared_type
-                        && let Err(stop) = declaration_converts(check, member, written_type, first)
+                        && let Err(stop) = declaration_converts(
+                            check,
+                            member,
+                            written_type,
+                            TypeEnds::BeforeItsValue,
+                        )
                     {
                         check.rules.failed(member);
                         return Err(stop);
@@ -985,7 +993,9 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 // it stands at the type declared, which a type its
                 // definition writes converts with.
                 let outcome = match declared_type {
-                    Some(written_type) => declaration_converts(check, member, written_type, first),
+                    Some(written_type) => {
+                        declaration_converts(check, member, written_type, TypeEnds::Alone(first))
+                    }
                     None => Ok(()),
                 }
                 .and_then(|()| {
@@ -1023,7 +1033,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 // declared ahead is.
                 let declared = declared_type
                     .map(|node| {
-                        let (typed, type_) = declared(check, node, first, None)?;
+                        let (typed, type_) = declared(check, node, TypeEnds::Alone(first), None)?;
                         let member = reserve(check, at_name(name));
                         check.rules.declare(member, &typed)?;
                         Ok::<_, Stop>((member, (type_, at_node(node))))
@@ -1073,9 +1083,13 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 check.logs.known_owed.push((role, member));
             }
             let outcome = match (outcome, member) {
-                (Err(stop), Some(member)) => {
-                    // It keeps its declared type, and is assumed.
-                    check.rules.failed(member);
+                (Err(stop), Some(failed)) => {
+                    // It keeps its declared type, and is assumed; where
+                    // its type was left for its value to fill, it has
+                    // none, and what mentions it is not checked.
+                    if !check.rules.failed(failed) {
+                        member = None;
+                    }
                     Err(stop)
                 }
                 (outcome, _) => outcome,
@@ -1450,27 +1464,48 @@ pub(crate) fn body_driven<'s>(
     Ok(defining.answer(check, walked)?)
 }
 
-/// A declared type: a type in which nothing is left to find. `signature`
-/// is given where it is the declared type of the member in work, a
-/// function type as written, with the function under the mark of `node`.
+/// Where what a declared type leaves to find is found
+/// (`language/syntax.md`, Holes: a hole is filled by what fills it, and
+/// LUS2002 where nothing does).
+#[derive(Clone, Copy)]
+enum TypeEnds {
+    /// No value follows the type, or the type is read whole before its
+    /// value, as the class of a `type`: the type ends as a definition
+    /// does, from the first unknown of the statement, and what is left
+    /// open there cannot be inferred.
+    Alone(usize),
+    /// A value follows, walked at the type: the type ends as a statement
+    /// does, as the written type of a binding, and what is left open is
+    /// for the value to fill, until the definition ends with it.
+    BeforeItsValue,
+}
+
+/// A declared type, read as a type written is (`written_type`), ended
+/// as `ends` says. `signature` is given where it is the declared type of
+/// the member in work, a function type as written, with the function
+/// under the mark of `node`.
 fn declared(
     check: &mut Walking<'_>,
     node: Node,
-    first: usize,
+    ends: TypeEnds,
     signature: Option<(Node, luminus_rules::AwaitedSignature)>,
 ) -> Stopping<(Typed, Value)> {
-    let typed = declared_driven(check, |check| {
-        if let Some((function, awaited)) = signature {
-            return crate::expression::own_signature(check, (node, function), awaited);
+    let unsettled = crate::ends::Unsettled::begin(check);
+    let typed = declared_driven(check, |check| match signature {
+        Some((function, awaited)) => {
+            crate::expression::own_signature(check, (node, function), awaited)
         }
-        match crate::some::formed(check, node)? {
-            Some(some) => Ok(some),
-            None => crate::expression::type_form(check, node),
-        }
+        None => crate::expression::written_type(check, node),
     })
     .map_err(|stop| blame(check, stop, at_node(node)))?;
     let type_ = check.value(&typed)?;
-    finish(check, first)?;
+    match ends {
+        TypeEnds::Alone(first) => {
+            unsettled.left_open();
+            finish(check, first)?;
+        }
+        TypeEnds::BeforeItsValue => unsettled.end(check)?,
+    }
     Ok((typed, type_))
 }
 
@@ -1481,7 +1516,7 @@ fn signature(
     check: &mut Walking<'_>,
     member: Member,
     node: Node,
-    first: usize,
+    ends: TypeEnds,
 ) -> Stopping<(Typed, Value)> {
     let statement = check.state.statement();
     let form = match marking(statement, node) {
@@ -1497,7 +1532,7 @@ fn signature(
             Some(FunctionWritten::Type { .. }) => Some((form, awaited)),
             Some(FunctionWritten::Function { .. } | FunctionWritten::Lambda { .. }) | None => None,
         };
-        declared(check, node, first, signature)
+        declared(check, node, ends, signature)
     })
 }
 
@@ -1509,7 +1544,7 @@ fn declaration_converts(
     check: &mut Walking<'_>,
     member: Member,
     written_type: Node,
-    first: usize,
+    ends: TypeEnds,
 ) -> Stopping<()> {
     let Some(type_) = check
         .writer()
@@ -1520,7 +1555,7 @@ fn declaration_converts(
     };
     let environment = check.writer().environment_now();
     let declared_type = check.evaluate(type_, environment)?;
-    let (_, written) = declared(check, written_type, first, None)?;
+    let (_, written) = declared(check, written_type, ends, None)?;
     let at = at_node(written_type);
     luminus_checker_asking::woken::fits(check, written, declared_type, at)?;
     luminus_checker_asking::woken::fits(check, declared_type, written, at)
@@ -1647,7 +1682,7 @@ fn definition_of<'s>(
 ) -> Stopping<luminus_rules::Declared> {
     let statement = check.state.statement();
     if let Some(declared_type) = declared_type {
-        let (typed, type_) = signature(check, reserved, declared_type, first)?;
+        let (typed, type_) = signature(check, reserved, declared_type, TypeEnds::BeforeItsValue)?;
         check.rules.declare(reserved, &typed)?;
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
