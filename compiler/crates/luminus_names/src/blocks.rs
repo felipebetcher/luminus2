@@ -37,8 +37,10 @@
 //! the statement turns out to be.
 //!
 //! The walk of a statement that follows its writes also reads, for each
-//! binder, the paths from it that take an address (`Uses`): the scopes are
-//! the walk's, so a binder is found as the checker finds it.
+//! binder, the paths from it that take an address, and for each value a
+//! `match` or a binding with `else` takes apart that is a name, the value
+//! the name stands for (`Uses`): the scopes are the walk's, so a binder is
+//! found as the checker finds it.
 //!
 //! Time: O(the nodes of the file + the mentions), each statement walked
 //! once with a stack of its own and none of the thread, and O(blocks log
@@ -83,8 +85,9 @@ enum Work<'s> {
     Expression(Node),
     /// A statement of a block: what it binds is bound for those after it.
     Statement(Node),
-    /// A branch: its pattern is bound for its body.
-    Branch(Node),
+    /// A branch, and the value its rows take apart: its pattern is bound
+    /// for its body.
+    Branch(Node, Node),
     /// The binders of a list in order, each bound for those after it,
     /// then what stands under them all.
     Binders(Children<'s>, Option<Node>),
@@ -176,6 +179,15 @@ struct Writes<'s> {
     /// were bound when it opened, innermost last.
     open: Vec<(Node, usize)>,
     uses: Uses<'s>,
+    /// The value each binder that names a whole value stands for, and
+    /// the binders it was followed through, itself last.
+    stands: Map<Name, (Node, Vec<Name>)>,
+    /// What `Uses::stands_for` holds before the writes are known: each
+    /// value taken apart, the value it stands for and the binders that
+    /// gave it.
+    taken: Map<Node, (Node, Vec<Name>)>,
+    /// The binders some write gives a whole new value.
+    rewritten: Set<Name>,
 }
 
 /// What a statement does with its locals, read off its syntax once.
@@ -191,6 +203,12 @@ pub struct Uses<'s> {
     /// `Pointer`, and so takes no address of the binder, is told by the
     /// types where the binder is bound (`luminus_checker`, `places.rs`, `has_cell`).
     pub addressed: Map<Name, Vec<Addressing>>,
+    /// For each value a `match` or a binding with `else` takes apart that
+    /// is a name, the value the name stands for where no write changes
+    /// it: a name bound to a value is that value, and the name of a row
+    /// that names its whole value is the scrutinee (`language/syntax.md`,
+    /// Refinement, Usage), followed through each such name.
+    pub stands_for: Map<Node, Node>,
 }
 
 /// A path from a binder that takes an address: its fields, then
@@ -229,6 +247,66 @@ pub struct Written<'s> {
 }
 
 impl<'s> Writes<'s> {
+    /// The value a value stands for where the walk stands, and the
+    /// binders that gave it: the value itself where it is no name of a
+    /// binder that names a whole value. O(the binders followed).
+    fn standing(
+        &self,
+        statement: Statement<'_>,
+        hidden: &Hidden<'_, '_>,
+        value: Node,
+    ) -> (Node, Vec<Name>) {
+        if let Expression::Name(name) = statement.expression(value)
+            && let Some(binder) = hidden.binder(statement.text(name))
+            && let Some(stood) = self.stands.get(&binder)
+        {
+            return stood.clone();
+        }
+        (value, Vec::new())
+    }
+
+    /// A value a `match` or a binding with `else` takes apart, read
+    /// where the walk stands.
+    fn taken_apart(&mut self, statement: Statement<'_>, hidden: &Hidden<'_, '_>, value: Node) {
+        let stood = self.standing(statement, hidden, value);
+        if stood.0 != value {
+            self.taken.insert(value, stood);
+        }
+    }
+
+    /// The names a pattern gives the whole of `value`, read where the
+    /// walk stands: the name of a bare binder and the name `as` gives.
+    fn names_whole(
+        &mut self,
+        statement: Statement<'_>,
+        hidden: &Hidden<'_, '_>,
+        pattern: Node,
+        value: Node,
+    ) {
+        let form = statement.pattern(pattern);
+        let bare = match form {
+            Pattern::Binder { name, .. } => name,
+            _ => None,
+        };
+        for name in bare.into_iter().chain(form.alias()) {
+            let (stood, mut through) = self.standing(statement, hidden, value);
+            through.push(name);
+            self.stands.insert(name, (stood, through));
+        }
+    }
+
+    /// What `Uses::stands_for` holds once every write is known: no value
+    /// that a binder some write gives a new value stood for on the way.
+    fn stood_for(&mut self) {
+        let rewritten = &self.rewritten;
+        self.uses.stands_for = self
+            .taken
+            .drain()
+            .filter(|(_, (_, through))| !through.iter().any(|name| rewritten.contains(name)))
+            .map(|(value, (stood, _))| (value, stood))
+            .collect();
+    }
+
     /// A write of `name`, whose innermost local was bound at `place`: it
     /// is written by each part open since, from the innermost out.
     /// O(the parts it crosses).
@@ -277,6 +355,9 @@ pub fn uses(statement: Statement<'_>) -> Uses<'_> {
     let mut writes = Writes {
         open: Vec::new(),
         uses: Uses::default(),
+        stands: Map::default(),
+        taken: Map::default(),
+        rewritten: Set::default(),
     };
     walk_with(
         statement,
@@ -285,6 +366,7 @@ pub fn uses(statement: Statement<'_>) -> Uses<'_> {
         &mut |_, _, _| false,
         Some(&mut writes),
     );
+    writes.stood_for();
     writes.uses
 }
 
@@ -358,8 +440,11 @@ fn walk_with<'s>(
                     Pattern::Error => {}
                 }
             }
-            Work::Branch(branch) => {
+            Work::Branch(branch, taken) => {
                 if let Some(branch) = statement.branch(branch) {
+                    if let Some(writes) = &mut writes {
+                        writes.names_whole(statement, &hidden, branch.pattern, taken);
+                    }
                     work.push(Work::Leave(hidden.bound.len()));
                     work.push(Work::Expression(branch.body));
                     work.push(Work::Pattern(branch.pattern));
@@ -406,8 +491,19 @@ fn walk_with<'s>(
                     value,
                     exits,
                 } => {
+                    if let Some(writes) = &mut writes {
+                        if exits.is_some() {
+                            writes.taken_apart(statement, &hidden, value);
+                        }
+                        writes.names_whole(statement, &hidden, pattern, value);
+                    }
                     work.push(Work::Pattern(pattern));
-                    work.extend(exits.into_iter().flatten().map(Work::Branch));
+                    work.extend(
+                        exits
+                            .into_iter()
+                            .flatten()
+                            .map(|exit| Work::Branch(exit, value)),
+                    );
                     work.push(Work::Expression(value));
                 }
                 StatementForm::Write { name, steps, value } => {
@@ -415,6 +511,9 @@ fn walk_with<'s>(
                     if let Some(writes) = &mut writes {
                         let whole = steps.clone().next().is_none();
                         writes.write(written, whole, hidden.place(written));
+                        if whole && let Some(binder) = hidden.binder(written) {
+                            writes.rewritten.insert(binder);
+                        }
                         if let Some(binder) = hidden.binder(written)
                             && let Some(path) = addressing(statement, steps)
                             && path.indexed
@@ -573,7 +672,10 @@ fn walk_with<'s>(
                         scrutinee,
                         branches,
                     } => {
-                        work.extend(branches.map(Work::Branch));
+                        if let Some(writes) = &mut writes {
+                            writes.taken_apart(statement, &hidden, scrutinee);
+                        }
+                        work.extend(branches.map(|branch| Work::Branch(branch, scrutinee)));
                         work.push(Work::Expression(scrutinee));
                     }
                     Expression::Loop {
