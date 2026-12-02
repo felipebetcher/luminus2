@@ -9,19 +9,15 @@
 //! - the order of a report: a module after those it reaches, and ties
 //!   by path;
 //! - a run over a base takes each module of it that is the same, and
-//!   checks again a module that changed and every module above it;
-//! - the queue of a run: a chain of things runs on the caller's thread
-//!   alone, and things side by side on several.
+//!   checks again a module that changed and every module above it.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::thread::ThreadId;
 
-use luminus_cli::{Base, Sources, Target, available_threads, check, in_order};
+use luminus_cli::{Base, Sources, Target, check};
 use luminus_diagnostics::Sources as _;
 use luminus_rules::Limits;
-use luminus_structures::{Map, Set};
+use luminus_structures::Map;
 
 /// A folder of this test's own, emptied.
 fn folder(name: &str) -> PathBuf {
@@ -262,40 +258,4 @@ fn a_ladder_of_thousands_of_modules_is_checked() {
     assert!(report.diagnostics().is_empty(), "the ladder is accepted");
     assert!(report.not_checked().is_empty());
     let _ = std::fs::remove_dir_all(&folder);
-}
-
-/// The threads `in_order` ran the things on, each thing waiting on
-/// those `waits_on` lists.
-fn threads_of(waits_on: &[Vec<usize>]) -> Set<ThreadId> {
-    let rank = vec![0; waits_on.len()];
-    let seen = Mutex::new(Set::default());
-    let done = in_order(
-        waits_on,
-        &rank,
-        available_threads(),
-        0usize,
-        |_, _| (),
-        |()| {
-            seen.lock().unwrap().insert(std::thread::current().id());
-            // Long enough that a thing side by side with it is taken by
-            // another thread.
-            std::thread::sleep(std::time::Duration::from_micros(200));
-        },
-        |_, (), done| *done += 1,
-    );
-    assert_eq!(done, waits_on.len());
-    seen.into_inner().unwrap()
-}
-
-#[test]
-fn a_chain_of_things_starts_no_thread() {
-    let chain: Vec<Vec<usize>> = (0..2000)
-        .map(|thing| if thing == 0 { vec![] } else { vec![thing - 1] })
-        .collect();
-    let threads = threads_of(&chain);
-    assert_eq!(threads, Set::from_iter([std::thread::current().id()]));
-    if available_threads() > 1 {
-        let side_by_side: Vec<Vec<usize>> = vec![Vec::new(); 64];
-        assert!(threads_of(&side_by_side).len() > 1);
-    }
 }

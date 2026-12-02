@@ -215,6 +215,8 @@ struct Queue<Shared> {
     idle: usize,
     waking: usize,
     started: usize,
+    /// The threads the run started, ended or not.
+    spawned: usize,
     /// The panic of a piece of work, which ends the run.
     panic: Option<Box<dyn Any + Send>>,
 }
@@ -248,6 +250,19 @@ pub fn in_order<Shared: Send, Taken, Done>(
     work: impl Fn(Taken) -> Done + Sync,
     done: impl Fn(usize, Done, &mut Shared) + Sync,
 ) -> Shared {
+    ordered(waits_on, rank, threads, shared, take, work, done).0
+}
+
+/// `in_order`, and how many threads it started.
+fn ordered<Shared: Send, Taken, Done>(
+    waits_on: &[Vec<usize>],
+    rank: &[u32],
+    threads: usize,
+    shared: Shared,
+    take: impl Fn(usize, &Shared) -> Taken + Sync,
+    work: impl Fn(Taken) -> Done + Sync,
+    done: impl Fn(usize, Done, &mut Shared) + Sync,
+) -> (Shared, usize) {
     let count = waits_on.len();
     let mut waited_by = vec![Vec::new(); count];
     let mut waiting = vec![0; count];
@@ -269,6 +284,7 @@ pub fn in_order<Shared: Send, Taken, Done>(
         idle: 0,
         waking: 0,
         started: 1,
+        spawned: 0,
         panic: None,
     });
     let wake = Condvar::new();
@@ -287,7 +303,7 @@ pub fn in_order<Shared: Send, Taken, Done>(
     if let Some(panic) = queue.panic {
         std::panic::resume_unwind(panic);
     }
-    queue.shared
+    (queue.shared, queue.spawned)
 }
 
 /// What each thread of `in_order` reads.
@@ -380,11 +396,53 @@ where
                     break;
                 };
                 queue.started += 1;
+                queue.spawned += 1;
                 scope.spawn(move || {
                     let _token = token;
                     self.serve(scope, false);
                 });
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{available_threads, ordered};
+
+    /// The threads `in_order` starts over things that each wait on those
+    /// `waits_on` lists. Whether a thread is started is decided under the
+    /// lock where a thing is done, before any started thread runs, and no
+    /// other test of this binary takes tokens of the budget: so the count
+    /// is the rule's, whatever the threads then do and however long.
+    fn threads_started(waits_on: &[Vec<usize>]) -> usize {
+        let rank = vec![0; waits_on.len()];
+        let (done, started) = ordered(
+            waits_on,
+            &rank,
+            available_threads(),
+            0usize,
+            |_, _| (),
+            |()| (),
+            |_, (), done| *done += 1,
+        );
+        assert_eq!(done, waits_on.len());
+        started
+    }
+
+    /// A chain of things starts no thread: each is ready only once the one
+    /// before is done, so no thing is ready beside the one the caller
+    /// takes. Things side by side start one where the budget has a token,
+    /// so the count can tell the two apart.
+    #[test]
+    fn a_chain_of_things_starts_no_thread() {
+        let chain: Vec<Vec<usize>> = (0..2000)
+            .map(|thing| if thing == 0 { vec![] } else { vec![thing - 1] })
+            .collect();
+        assert_eq!(threads_started(&chain), 0);
+        if available_threads() > 1 {
+            let side_by_side: Vec<Vec<usize>> = vec![Vec::new(); 64];
+            assert!(threads_started(&side_by_side) > 0);
         }
     }
 }
