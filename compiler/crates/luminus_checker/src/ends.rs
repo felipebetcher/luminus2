@@ -250,9 +250,9 @@ fn settle_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
 /// `settle_statement`, where held wakes are taken up.
 fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     drain(check)?;
-    stages_and_woken(check, |check| {
-        stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
-        propositions_with_unknowns(check, since.unknowns)
+    stages_and_woken(check, Over::unsettled(since.unknowns), |check, over| {
+        stages(check, over, Ending::Statement)?;
+        propositions_with_unknowns(check, over)
     })?;
     let mut next = since.walks;
     let mut chose = false;
@@ -267,9 +267,9 @@ fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     // environment of a lambda, and what it made, are asked of the stages
     // again, where the statement stands (`environment.rs`).
     if chose {
-        stages_and_woken(check, |check| {
-            stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
-            propositions_with_unknowns(check, since.unknowns)
+        stages_and_woken(check, Over::unsettled(since.unknowns), |check, over| {
+            stages(check, over, Ending::Statement)?;
+            propositions_with_unknowns(check, over)
         })?;
     }
     luminus_checker_state::checker::unknowns(check).unknowns_settled(since.unknowns);
@@ -277,23 +277,32 @@ fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     Ok(())
 }
 
-/// The stages run at an end, and then each walk what they solved woke,
-/// as one whose type expected a default fixed: what reads an unknown not
-/// fixed yet waits for it and is read once it is fixed
+/// The stages run at an end over `over`, and then each walk what they
+/// solved woke, as one whose type expected a default fixed: what reads an
+/// unknown not fixed yet waits for it and is read once it is fixed
 /// (`language/syntax.md`, Application). The stages leave a walk to the
 /// walk (`steps.rs`, `drain`), so the walk takes it up here, and the
-/// stages run again for what it made, until nothing woke. Each round
-/// takes up at least one step a solution woke: O(the steps woken) rounds
-/// beside what each costs.
+/// stages run again, until nothing woke, over what is still open and what
+/// the walks made (`Over::still_open`): a stage that gives way where what
+/// it reads waits is offered again, and one closed is not.
+///
+/// The rounds are as many as the defaults each chained on the walk the
+/// one before woke, which a program nests as deep as it writes: nested
+/// records whose defaulted function fields a later field's type reads
+/// take one round for each level. So a round costs what is still open and
+/// what is new, and the end of a statement costs the unknowns it made
+/// and, for each round, those still open, beside what each stage costs.
 fn stages_and_woken(
     check: &mut Walking<'_>,
-    mut run: impl FnMut(&mut Walking<'_>) -> Stopping<()>,
+    mut over: Over,
+    mut run: impl FnMut(&mut Walking<'_>, &Over) -> Stopping<()>,
 ) -> Stopping<()> {
     loop {
-        run(check)?;
+        run(check, &over)?;
         if !crate::steps::drained(check)? {
             return Ok(());
         }
+        over = over.still_open(check);
     }
 }
 
@@ -312,8 +321,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let every = (0..luminus_checker_state::unknowns::steps(check)).collect();
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
-    stages_and_woken(check, |check| {
-        stages(check, Over::Made(first), Ending::Definition)
+    stages_and_woken(check, Over::made(first), |check, over| {
+        stages(check, over, Ending::Definition)
     })?;
     let count = luminus_checker_state::checker::unknowns(check).made();
     let unsolved = (first..count).find(|&index| {

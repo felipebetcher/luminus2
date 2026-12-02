@@ -83,7 +83,7 @@ pub(crate) fn woken(check: &mut Tokens<'_>, unknown: Unknown, ended: bool) -> St
         true => Ending::Taken,
         false => Ending::Woken,
     };
-    stages(check, Over::One(unknown.index()), ending)
+    stages(check, &Over::one(unknown.index()), ending)
 }
 
 /// The one driver of the stages: each unknown of `over` that is open is
@@ -98,7 +98,7 @@ pub(crate) fn woken(check: &mut Tokens<'_>, unknown: Unknown, ended: bool) -> St
 /// the list again for it. Where a statement ends, an unknown no stage
 /// answered that the program needs a value of, or a token, is an error.
 /// Time: the stages of each unknown, each once.
-pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()> {
+pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<()> {
     let mut begin = 0;
     loop {
         let end = over.count(check);
@@ -442,10 +442,10 @@ pub(crate) fn hypothesis(
 /// choice is a variable in scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
-pub fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopping<()> {
+pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stopping<()> {
     let mut open = Vec::new();
-    let mut next = since;
-    while let Some(index) = luminus_checker_state::checker::unknowns(check).unsettled_at(next) {
+    let mut next = 0;
+    while let Some(index) = over.index(check, next) {
         next += 1;
         let entry = luminus_checker_state::checker::unknowns(check)
             .at(index)
@@ -598,7 +598,7 @@ pub fn settled_in_scope<'s, L: crate::layer::ReachesTokens<'s>, T>(
 fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
-        stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
+        stages(check, &Over::unsettled(since.unknowns), Ending::Scope)
     })
 }
 
@@ -611,7 +611,7 @@ fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
 pub(crate) fn answered_where_it_stands(check: &mut Tokens<'_>, unknown: Unknown) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
-        stages(check, Over::One(unknown.index()), Ending::Stands)
+        stages(check, &Over::one(unknown.index()), Ending::Stands)
     })
 }
 
@@ -810,7 +810,7 @@ fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         for &unknown in unknowns {
             if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
-                stages(check, Over::One(unknown.index()), Ending::Taken)?;
+                stages(check, &Over::one(unknown.index()), Ending::Taken)?;
             }
         }
         drain(check)
@@ -1062,19 +1062,14 @@ pub(crate) mod value_open {
 }
 
 impl Open {
-    /// The unknown at `index`, where it is open: none where it is solved,
-    /// was given up, or is the kind of a function type, which no stage
-    /// answers.
+    /// The unknown at `index`, where it is open (`is_open`).
     pub(crate) fn at(check: &mut Tokens<'_>, index: usize) -> Stopping<Option<Self>> {
+        if !Self::is_open(check, index) {
+            return Ok(None);
+        }
         let entry = luminus_checker_state::checker::unknowns(check)
             .at(index)
             .clone();
-        if check.entry_given_up(entry.unknown)
-            || matches!(entry.role, Purpose::Kind)
-            || check.writer().solution(entry.unknown).is_some()
-        {
-            return Ok(None);
-        }
         Ok(Some(Self {
             unknown: entry.unknown,
             type_: check.entry_type(entry.unknown).ok_or(Wrong::malformed())?,
@@ -1082,36 +1077,106 @@ impl Open {
             role: entry.role.clone(),
         }))
     }
+
+    /// Whether the unknown at `index` is open: not where it is solved,
+    /// was given up, or is the kind of a function type, which no stage
+    /// answers. Each of those stays so while the stages run, so an
+    /// unknown found closed is never offered again (`Over::still_open`).
+    fn is_open(check: &mut Tokens<'_>, index: usize) -> bool {
+        let entry = luminus_checker_state::checker::unknowns(check).at(index);
+        let (unknown, kind) = (entry.unknown, matches!(entry.role, Purpose::Kind));
+        !(check.entry_given_up(unknown) || kind || check.writer().solution(unknown).is_some())
+    }
 }
 
-/// What the stages are run over: the unknowns no end of a statement has
-/// looked at, from a place of that list on; those made from an index on;
-/// or one.
+/// What the stages are run over: the unknowns listed, in order, and then
+/// those from a place on of the list of those no end of a statement has
+/// looked at, or of all those made.
+pub struct Over {
+    listed: Vec<usize>,
+    then: Then,
+}
+
+/// Where the unknowns after those an `Over` lists are read.
 #[derive(Clone, Copy)]
-pub enum Over {
+enum Then {
     Unsettled(usize),
     Made(usize),
-    One(usize),
+    Nothing,
 }
 
 impl Over {
-    /// How many there are now.
-    pub(crate) fn count(self, check: &mut Tokens<'_>) -> usize {
-        let unknowns = luminus_checker_state::checker::unknowns(check);
-        match self {
-            Over::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
-            Over::Made(from) => unknowns.made().saturating_sub(from),
-            Over::One(_) => 1,
+    /// The unknowns no end of a statement has looked at, from that place
+    /// of their list on.
+    pub fn unsettled(from: usize) -> Self {
+        Self {
+            listed: Vec::new(),
+            then: Then::Unsettled(from),
         }
     }
 
-    /// The index of the `n`th, where it still stands.
-    pub(crate) fn index(self, check: &mut Tokens<'_>, n: usize) -> Option<usize> {
+    /// The unknowns made from that index on.
+    pub fn made(from: usize) -> Self {
+        Self {
+            listed: Vec::new(),
+            then: Then::Made(from),
+        }
+    }
+
+    /// One unknown.
+    pub fn one(index: usize) -> Self {
+        Self {
+            listed: vec![index],
+            then: Then::Nothing,
+        }
+    }
+
+    /// What a later run of the stages offers after this one ran: those of
+    /// it that are still open, in order, and then those made after it,
+    /// read the same way. An unknown closed is closed for good
+    /// (`Open::is_open`), so it is left out, and a run costs what is still
+    /// open and what is new, not what the statement made. O(those it
+    /// holds now).
+    pub fn still_open(&self, check: &mut Tokens<'_>) -> Self {
+        let mut listed = Vec::new();
+        for n in 0..self.count(check) {
+            if let Some(index) = self.index(check, n)
+                && Open::is_open(check, index)
+            {
+                listed.push(index);
+            }
+        }
         let unknowns = luminus_checker_state::checker::unknowns(check);
-        match self {
-            Over::Unsettled(from) => unknowns.unsettled_at(from + n),
-            Over::Made(from) => (from + n < unknowns.made()).then_some(from + n),
-            Over::One(index) => (n == 0).then_some(index),
+        let then = match self.then {
+            Then::Unsettled(_) => Then::Unsettled(unknowns.unsettled().0),
+            Then::Made(_) => Then::Made(unknowns.made()),
+            Then::Nothing => Then::Nothing,
+        };
+        Self { listed, then }
+    }
+
+    /// How many there are now.
+    pub(crate) fn count(&self, check: &mut Tokens<'_>) -> usize {
+        let unknowns = luminus_checker_state::checker::unknowns(check);
+        self.listed.len()
+            + match self.then {
+                Then::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
+                Then::Made(from) => unknowns.made().saturating_sub(from),
+                Then::Nothing => 0,
+            }
+    }
+
+    /// The index of the `n`th, where it still stands.
+    pub(crate) fn index(&self, check: &mut Tokens<'_>, n: usize) -> Option<usize> {
+        if let Some(&index) = self.listed.get(n) {
+            return Some(index);
+        }
+        let n = n - self.listed.len();
+        let unknowns = luminus_checker_state::checker::unknowns(check);
+        match self.then {
+            Then::Unsettled(from) => unknowns.unsettled_at(from + n),
+            Then::Made(from) => (from + n < unknowns.made()).then_some(from + n),
+            Then::Nothing => None,
         }
     }
 }
