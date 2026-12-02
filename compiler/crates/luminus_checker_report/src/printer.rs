@@ -1378,9 +1378,9 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
     let mut found = Vec::new();
     for level in levels {
         let scope = &check.state.scope();
-        let local =
-            luminus_checker_state::checker::position_of(scope, level).map(|at| scope[at].local);
-        let Some(local) = local.and_then(Value::local) else {
+        let Some(local) =
+            luminus_checker_state::checker::position_of(scope, level).map(|at| scope[at].local)
+        else {
             continue;
         };
         let type_ = check.local_type(local);

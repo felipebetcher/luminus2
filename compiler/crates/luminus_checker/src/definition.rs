@@ -2478,12 +2478,7 @@ fn at_parameters(
         &subject,
         count,
         |check, parameter| {
-            let Some(local) = check.state.scope()[depth + parameter.position]
-                .local
-                .local()
-            else {
-                return Err(Stop::from(luminus_rules::Wrong::malformed()));
-            };
+            let local = check.state.scope()[depth + parameter.position].local;
             Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)
         },
     )?;

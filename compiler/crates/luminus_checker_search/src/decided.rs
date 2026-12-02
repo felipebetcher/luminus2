@@ -489,7 +489,7 @@ pub(crate) fn read_locals(
         .state
         .scope()
         .iter()
-        .filter_map(|entry| entry.local.local())
+        .map(|entry| entry.local)
         .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
     if let Some(within) = of.within() {

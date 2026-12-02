@@ -166,9 +166,7 @@ pub(crate) fn several_facts(
 )]
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
     for position in (0..check.state.scope().len()).rev() {
-        let Some(local) = check.state.scope()[position].local.local() else {
-            continue;
-        };
+        let local = check.state.scope()[position].local;
         if !matches!(check.held_local(local), Ok(luminus_rules::Held::Ghost)) {
             continue;
         }

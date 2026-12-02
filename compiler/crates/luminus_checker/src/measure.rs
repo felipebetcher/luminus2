@@ -208,7 +208,7 @@ pub(crate) fn fueled_type<'s>(
             if position == count {
                 let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
                     .iter()
-                    .map(|entry| (entry.name, entry.local))
+                    .map(|entry| (entry.name, Value::from(entry.local)))
                     .collect();
                 let (type_, fuel) = binder(check, node, &binders, count)?;
                 made = Some(fuel);
@@ -1791,7 +1791,7 @@ fn rewritten<'s>(
                         luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
                             let locals: Vec<Value> = check.state.scope()[depth..]
                                 .iter()
-                                .map(|entry| entry.local)
+                                .map(|entry| Value::from(entry.local))
                                 .collect();
                             let callee = check.mention(
                                 luminus_rules::Fresh::NEW,

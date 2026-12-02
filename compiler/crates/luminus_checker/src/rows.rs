@@ -262,7 +262,7 @@ enum Root {
 /// it it is handed, by what each stands for (`loops.rs`, `Handed`),
 /// which it is given at each call, and the type it gives.
 struct Join {
-    local: Value,
+    local: luminus_rules::Local,
     names: Vec<String>,
     carried: Vec<luminus_rules::Local>,
     gives: Value,
@@ -633,7 +633,7 @@ impl Rows {
             self.untaken = false;
             let bound = check.state.scope()[level as usize].local;
             self.places[0].at = Stands::Level(level);
-            self.places[0].value = bound;
+            self.places[0].value = bound.into();
         }
         Ok(())
     }
@@ -1491,7 +1491,7 @@ impl Rows {
         check: &mut Walking<'s>,
         row: &Row,
         body: Node,
-        (local, names, carried): (Value, &[String], &[luminus_rules::Local]),
+        (local, names, carried): (luminus_rules::Local, &[String], &[luminus_rules::Local]),
         expected: Expected,
     ) -> Stopping<Typed> {
         let statement = check.state.statement();
@@ -1513,9 +1513,6 @@ impl Rows {
         }
         stand_at(check, at_node(body));
         let subject = check.subject();
-        let Some(local) = local.local() else {
-            return Err(Wrong::malformed().into());
-        };
         let function = check.variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
@@ -1677,7 +1674,7 @@ impl Rows {
         body: Node,
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
-    ) -> Stopping<Value> {
+    ) -> Stopping<luminus_rules::Local> {
         let kind = check.position_here().kind();
         let cells: Vec<Name> = names.iter().map(|&(name, _, _)| name).collect();
         let all: Vec<Option<&'s str>> = texts
@@ -2427,10 +2424,7 @@ fn respected(
     // of the branch themselves.
     let outside = check.state.scope().len() - 3;
     for entry in (0..outside).rev() {
-        let candidate = check.state.scope()[entry].local;
-        let Some(local) = candidate.local() else {
-            continue;
-        };
+        let local = check.state.scope()[entry].local;
         let type_ = check.local_type(local);
         if check.converts_where_it_stands(type_, goal)? {
             return Ok(check.variable(Fresh::NEW, local)?);

@@ -1472,7 +1472,7 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
         .state
         .scope()
         .iter()
-        .filter_map(|entry| entry.local.local())
+        .map(|entry| entry.local)
         .collect();
     for local in locals {
         let weak = check.local_type(local);

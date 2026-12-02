@@ -204,7 +204,7 @@ pub(crate) fn label<'s>(
                             written: written.clone(),
                             carried: carried.clone(),
                             value: value.type_(),
-                            label: binding.name().local().map(|local| (local, outer)),
+                            label: Some((binding.name(), outer)),
                             depth,
                             meeting: None,
                             tails: Vec::new(),

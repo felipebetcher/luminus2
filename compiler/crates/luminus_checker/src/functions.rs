@@ -498,7 +498,7 @@ pub(crate) fn function_read<'s>(
                     // Its binders are the entries of the scope from `depth` on.
                     let locals: Vec<Value> = check.state.scope()[depth..]
                         .iter()
-                        .map(|entry| entry.local)
+                        .map(|entry| Value::from(entry.local))
                         .collect();
                     crate::loops::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (result, None), |check| {
@@ -647,9 +647,7 @@ pub(crate) fn lambda<'s>(
             let Some((position, kept)) = environment else {
                 return walk(check);
             };
-            let Some(binder) = check.state.scope()[depth + position].local.local() else {
-                return Err(luminus_rules::Wrong::malformed().into());
-            };
+            let binder = check.state.scope()[depth + position].local;
             crate::environment::within(check, (node, binder, kept), walk)
         },
     )

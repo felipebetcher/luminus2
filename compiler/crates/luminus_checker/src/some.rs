@@ -177,16 +177,15 @@ pub(crate) fn formed<'s>(
             while forming.fields < position.min(left.len()) {
                 let local = check.state.scope()[depth + forming.fields].local;
                 forming.fields += 1;
-                if let Some(field) = local.local()
-                    && luminus_checker_asking::unify::give_fitted(
-                        check,
-                        &mut forming.telescope,
-                        local,
-                    )
-                    .refused_as_none()?
-                    .is_some()
+                if luminus_checker_asking::unify::give_fitted(
+                    check,
+                    &mut forming.telescope,
+                    local.into(),
+                )
+                .refused_as_none()?
+                .is_some()
                 {
-                    forming.arguments.push(Argument::Field(field));
+                    forming.arguments.push(Argument::Field(local));
                     forming.next += 1;
                 }
             }

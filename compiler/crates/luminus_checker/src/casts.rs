@@ -111,7 +111,7 @@ pub(crate) fn transport<'s>(
                 .scope()
                 .iter()
                 .rev()
-                .find(|entry| entry.local == variable)
+                .find(|entry| Value::from(entry.local) == variable)
                 .and_then(|entry| Some((entry.name?, run.binders()[entry.binder as usize].mark)));
             let Some((name, mark)) = named else {
                 return check_against(check, *body, expected);

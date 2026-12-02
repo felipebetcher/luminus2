@@ -62,14 +62,11 @@ pub(crate) fn signals_of(
         return Ok(None);
     }
     let from = depth.min(check.state.scope().len());
-    let locals: Vec<Value> = check.state.scope()[from..]
+    let locals: Vec<luminus_rules::Local> = check.state.scope()[from..]
         .iter()
         .map(|entry| entry.local)
         .collect();
     for (at, local) in locals.into_iter().enumerate() {
-        let Some(local) = local.local() else {
-            continue;
-        };
         let type_ = check.local_type(local);
         if let Some(signals) = argument_of_role(check, type_, Role::WaitsOn)? {
             return Ok(Some((signals, from + at)));

@@ -80,7 +80,7 @@ use crate::writes::{
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::{local_named, local_of};
+use luminus_checker_asking::heads::local_of;
 use luminus_checker_asking::heads::{standing, standing_for};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
@@ -92,7 +92,7 @@ pub(crate) struct InWork<'s> {
     /// The `loop` itself.
     pub(crate) node: Node,
     /// Its join point.
-    join: Value,
+    join: luminus_rules::Local,
     /// The scope where its name came in: a local bound since hides it.
     pub(crate) depth: usize,
     /// The part whose result it gives, by the place of its frame (`luminus_checker_state`, `context.rs`).
@@ -427,9 +427,6 @@ fn call_loop<'s>(
             in_work.carried.clone(),
         )
     };
-    let Some(join) = join.local() else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
     call_join(
         check,
         node,
@@ -509,7 +506,7 @@ fn loop_depth(check: &Walking<'_>, join: luminus_rules::Local) -> Option<usize> 
     check
         .frames
         .iter::<InWork>()
-        .find(|(_, in_work)| in_work.join == Value::Local(join))
+        .find(|(_, in_work)| in_work.join == join)
         .map(|(_, in_work)| in_work.depth)
 }
 
@@ -856,15 +853,11 @@ fn join_in<'s>(
     }
     // Where what it carries has parts, its head decides them once the
     // body is walked (`luminus_checker_asking`, `heads.rs`).
-    let head = match (opened, binding.name()) {
-        (Some(opened), Value::Local(join)) => {
-            let made = (join, written.to_vec(), carried.to_vec());
-            let head =
-                luminus_checker_asking::heads::Head::new(node, made, Some(opened), head_parts);
-            Some(check.push_head(head))
-        }
-        _ => None,
-    };
+    let head = opened.map(|opened| {
+        let made = (binding.name(), written.to_vec(), carried.to_vec());
+        let head = luminus_checker_asking::heads::Head::new(node, made, Some(opened), head_parts);
+        check.push_head(head)
+    });
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
     check.state.enter(None, binding.name());
@@ -880,7 +873,7 @@ fn join_in<'s>(
     };
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
-    let fuel = if let (Some(made), Some(join)) = (made, binding.name().local()) {
+    let fuel = if let (Some(made), Some(join)) = (made, Some(binding.name())) {
         Some(crate::measure::begins(check, join, layout.fuel_at(), made))
     } else {
         None
@@ -931,7 +924,7 @@ fn join_in<'s>(
                 if let Some(head) = head {
                     let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
                         .iter()
-                        .map(|entry| entry.local)
+                        .map(|entry| Value::from(entry.local))
                         .collect();
                     let reads = (rebinding.clone(), level, layout.given());
                     luminus_checker_asking::heads::enters(check, head, reads, &binders);
@@ -1215,8 +1208,8 @@ fn followed<'s>(
         };
         let type_ = type_of(check, name)?;
         if check.converts_with_parts_open(type_, of)? {
-            if check.converts_with_parts_open(local, value)? {
-                follows.push((name, local, None));
+            if check.converts_with_parts_open(local.into(), value)? {
+                follows.push((name, local.into(), None));
             }
             continue;
         }
@@ -1227,9 +1220,9 @@ fn followed<'s>(
             continue;
         }
         let callee = luminus_rules::Callee::Field(view.view, 0);
-        let number = luminus_checker_asking::unify::applied(check, callee, &[local])?.0;
+        let number = luminus_checker_asking::unify::applied(check, callee, &[local.into()])?.0;
         if check.converts_with_parts_open(number, value)? {
-            follows.push((name, local, Some(view)));
+            follows.push((name, local.into(), Some(view)));
         }
     }
     Ok(follows)
@@ -1313,7 +1306,7 @@ fn part_unknowns(
             |check, _| {
                 let binders: Vec<Value> = check.state.scope()[depth..]
                     .iter()
-                    .map(|entry| entry.local)
+                    .map(|entry| Value::from(entry.local))
                     .collect();
                 let mut telescope = check.telescope(declared)?;
                 for (at, before) in made.iter().enumerate() {
@@ -1459,7 +1452,8 @@ fn signature<'s>(
                 // point, which the rules refuse as written on a path it
                 // does not decide (LUS2034).
                 let name = written[at];
-                let constant = matches!(local_named(check, name), Some((local, _)) if check.is_constant(local));
+                let constant =
+                    matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
                     name: Some(check.rules.name(name)),
                     mark,
@@ -1484,7 +1478,7 @@ fn signature<'s>(
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
                     let binders: Vec<Value> = check.state.scope()[depth..=depth + written.len()]
                         .iter()
-                        .map(|entry| entry.local)
+                        .map(|entry| Value::from(entry.local))
                         .collect();
                     let value = check.value(&type_)?;
                     let mut arguments = luminus_checker_asking::heads::arguments(check, value)?
@@ -1530,7 +1524,7 @@ fn signature<'s>(
             Place::Fuel => {
                 let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
                     .iter()
-                    .map(|entry| (entry.name, entry.local))
+                    .map(|entry| (entry.name, Value::from(entry.local)))
                     .collect();
                 let (type_, made) = crate::measure::binder(check, node, &binders, written.len())?;
                 if let Some(slot) = fuel.as_deref_mut() {
@@ -1822,7 +1816,7 @@ fn invariant_type(
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
         let local = check.state.scope()[place].local;
-        luminus_checker_asking::unify::give_fitted(check, &mut telescope, local)?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
     Ok(check.parameter(&telescope)?)
 }
@@ -1906,9 +1900,7 @@ fn call_loop_at_entry<'s>(
     (written, carried): (&[&'s str], &[Handed<'s>]),
     entry: &[luminus_rules::Local],
 ) -> Stopping<Typed> {
-    let Some(local) = join.join.local() else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let local = join.join;
     // The entry gives a value carried with a log cast to `join(t0, unit)`
     // where that does not convert, as a call casts its own.
     let mut answered = Vec::new();
@@ -1956,7 +1948,7 @@ fn with_cells<'s>(
 ) -> Stopping<Vec<Handed<'s>>> {
     for written in written_by(check, node) {
         let name = written.name;
-        let Some((at, _)) = local_named(check, name) else {
+        let Some((at, _)) = local_of(check, name) else {
             continue;
         };
         if crate::cells::cell_of(check, at).is_none() {
@@ -2015,7 +2007,7 @@ pub(crate) fn handed_type<'s>(
         && let Some(entry) = position
             .checked_sub(1)
             .and_then(|at| check.state.scope().get(depth + at))
-            .map(|entry| entry.local)
+            .map(|entry| Value::from(entry.local))
         && let Some(holding) =
             luminus_checker_tokens::address::access_holding(check, type_, cell_of.held, entry)?
     {
@@ -2109,7 +2101,7 @@ pub(crate) fn handed_locals<'s>(
         if bound.contains(&name) {
             continue;
         }
-        let Some((local, position)) = local_named(check, name) else {
+        let Some((local, position)) = local_of(check, name) else {
             continue;
         };
         read_locals.push(local);
@@ -2340,9 +2332,7 @@ fn recursive_join<'s>(
         }
     };
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, written)?;
-    let Some(join) = binding.name().local() else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let join = binding.name();
     check.state.enter(None, binding.name());
     let depth = check.state.scope().len();
     // The fuel outlives the frame: `measure::ends` reads it after the

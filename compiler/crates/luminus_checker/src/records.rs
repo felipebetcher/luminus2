@@ -47,7 +47,7 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
                 && run
                     .scope()
                     .get(written.at)
-                    .is_some_and(|entry| entry.local == Value::Local(written.held))
+                    .is_some_and(|entry| entry.local == written.held)
         })
         .map(|written| (written.field, written.held))
         .collect()

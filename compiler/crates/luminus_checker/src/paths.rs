@@ -287,8 +287,7 @@ impl Ending {
     }
 }
 
-fn ending(check: &Walking<'_>, local: Value) -> Option<Ending> {
-    let local = local.local()?;
+fn ending(check: &Walking<'_>, local: Local) -> Option<Ending> {
     match check.thawed(local) {
         Some(thawed) => Some(Ending::Thawed(thawed)),
         None => crate::cells::cell_of(check, local).map(Ending::Cell),
@@ -321,10 +320,7 @@ pub(crate) fn close<'s>(
     let ends: Vec<(Local, Ending)> = check.state.scope()[depth.min(check.state.scope().len())..]
         .iter()
         .rev()
-        .filter_map(|entry| match entry.local.local() {
-            Some(local) => ending(check, entry.local).map(|ending| (local, ending)),
-            None => None,
-        })
+        .filter_map(|entry| ending(check, entry.local).map(|ending| (entry.local, ending)))
         .filter(|(_, ending)| closing != Closing::Statement || ending.of_statement())
         .collect();
     for (local, ending) in ends {
@@ -366,9 +362,10 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         [depth.min(check.state.scope().len())..]
         .iter()
         .rev()
-        .filter_map(|entry| match entry.local.local() {
-            Some(local) => check.thawed(local).map(|thawed| (local, thawed)),
-            None => None,
+        .filter_map(|entry| {
+            check
+                .thawed(entry.local)
+                .map(|thawed| (entry.local, thawed))
         })
         .collect();
     for (local, thawed) in thawed {

@@ -80,7 +80,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Value, Wrong,
+    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Wrong,
 };
 use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 
@@ -658,7 +658,7 @@ pub type Stopping<T> = Result<T, Stop>;
 /// A binder in scope.
 pub struct ScopeEntry<'s> {
     pub name: Option<&'s str>,
-    pub local: Value,
+    pub local: Local,
     /// The record of the binder.
     pub binder: u32,
     /// The entry of the same name this one hides.
@@ -677,7 +677,7 @@ pub struct BinderRecord<'s> {
     pub mark: Option<Class>,
     /// The binder outside it.
     pub(crate) parent: Option<u32>,
-    pub local: Value,
+    pub local: Local,
     /// The local it stands for (`CheckerState::origin_of`).
     origin: Option<Local>,
     /// Whether it is a binding of the source that hides a variable a
@@ -969,7 +969,7 @@ impl<'s> CheckerState<'s> {
     }
 
     /// Brings a binder into scope, the innermost. O(1).
-    pub fn enter(&mut self, name: Option<&'s str>, local: impl Into<Value>) {
+    pub fn enter(&mut self, name: Option<&'s str>, local: Local) {
         self.enter_marked(name, local, None);
     }
 
@@ -983,13 +983,8 @@ impl<'s> CheckerState<'s> {
     /// `bind`). The rows of an or-pattern enter one local on paths that
     /// leave the scope between them, so no token used up by entering
     /// can stand for this.
-    pub fn enter_marked(
-        &mut self,
-        name: Option<&'s str>,
-        local: impl Into<Value>,
-        mark: Option<Class>,
-    ) {
-        self.enter_for(name, local.into(), mark, None);
+    pub fn enter_marked(&mut self, name: Option<&'s str>, local: Local, mark: Option<Class>) {
+        self.enter_for(name, local, mark, None);
     }
 
     /// Brings into scope a binder that stands for `origin`, a local
@@ -998,21 +993,21 @@ impl<'s> CheckerState<'s> {
     pub fn enter_standing_for(
         &mut self,
         name: Option<&'s str>,
-        local: impl Into<Value>,
+        local: Local,
         mark: Option<Class>,
         origin: Local,
     ) {
-        self.enter_for(name, local.into(), mark, Some(origin));
+        self.enter_for(name, local, mark, Some(origin));
     }
 
     fn enter_for(
         &mut self,
         name: Option<&'s str>,
-        local: Value,
+        local: Local,
         mark: Option<Class>,
         origin: Option<Local>,
     ) {
-        if let Some(local) = local.local() {
+        {
             assert!(
                 self.bound_at(local).is_none(),
                 "a local is entered once while it is in scope"
@@ -1028,20 +1023,15 @@ impl<'s> CheckerState<'s> {
             origin,
             hides: false,
         });
-        if let Some(local) = local.local() {
-            self.locals.insert(local, binder);
-        }
+        self.locals.insert(local, binder);
         self.push_entry(name, local, binder);
     }
 
     /// Pushes the entry of a binder, under its name and its origin.
-    fn push_entry(&mut self, name: Option<&'s str>, local: Value, binder: u32) {
+    fn push_entry(&mut self, name: Option<&'s str>, local: Local, binder: u32) {
         let at = self.scope.len();
         let hidden = name.and_then(|name| self.innermost.insert(name, at));
-        let hidden_origin = match local.local() {
-            Some(local) => self.innermost_of.insert(self.origin_of(local), at),
-            None => None,
-        };
+        let hidden_origin = self.innermost_of.insert(self.origin_of(local), at);
         self.scope.push(ScopeEntry {
             name,
             local,
@@ -1076,7 +1066,7 @@ impl<'s> CheckerState<'s> {
     fn bound_at(&self, local: Local) -> Option<usize> {
         let level = self.binders[*self.locals.get(&local)? as usize].level as usize;
         let entry = self.scope.get(level)?;
-        (entry.local == Value::Local(local)).then_some(level)
+        (entry.local == local).then_some(level)
     }
 
     pub fn origin_of(&self, local: Local) -> Local {
@@ -1108,9 +1098,8 @@ impl<'s> CheckerState<'s> {
     ) -> Option<Local> {
         let mut at = *self.innermost.get(name)?;
         loop {
-            if let Some(local) = self.scope[at].local.local()
-                && !skip(self, local)
-            {
+            let local = self.scope[at].local;
+            if !skip(self, local) {
                 return Some(local);
             }
             at = self.scope[at].hidden?;
@@ -1143,7 +1132,7 @@ impl<'s> CheckerState<'s> {
             return;
         };
         let at = self.binders[binder as usize].level as usize;
-        if self.scope.get(at).map(|entry| entry.local) != Some(Value::Local(local)) {
+        if self.scope.get(at).map(|entry| entry.local) != Some(local) {
             return;
         }
         let hidden_origin = self.scope[at].hidden_origin;
@@ -1167,7 +1156,7 @@ impl<'s> CheckerState<'s> {
     /// place in the scope. O(1).
     pub fn standing_for(&self, origin: Local) -> Option<(usize, Local)> {
         let at = *self.innermost_of.get(&origin)?;
-        Some((at, self.scope[at].local.local()?))
+        Some((at, self.scope[at].local))
     }
 
     /// The mark the binder of a local writes, where it is in scope.
@@ -1188,13 +1177,11 @@ impl<'s> CheckerState<'s> {
                     None => self.innermost.remove(name),
                 };
             }
-            if let Some(local) = entry.local.local() {
-                let origin = self.origin_of(local);
-                match entry.hidden_origin {
-                    Some(hidden) => self.innermost_of.insert(origin, hidden),
-                    None => self.innermost_of.remove(&origin),
-                };
-            }
+            let origin = self.origin_of(entry.local);
+            match entry.hidden_origin {
+                Some(hidden) => self.innermost_of.insert(origin, hidden),
+                None => self.innermost_of.remove(&origin),
+            };
         }
     }
 

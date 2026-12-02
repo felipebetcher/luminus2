@@ -165,11 +165,8 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
     index(check, read).indexed.truncate(kept);
     for position in kept..check.state.scope.len() {
         let entry = &check.state.scope[position];
-        let (value, binder) = (entry.local, entry.binder);
+        let (local, binder) = (entry.local, entry.binder);
         index(check, read).indexed.push(binder);
-        let Some(local) = value.local() else {
-            continue;
-        };
         let dependent = Dependent {
             position: position as u32,
             binder,

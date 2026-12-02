@@ -519,11 +519,7 @@ pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> O
         .rev()
         .filter(|reached| reached.local == local && reached.path == path)
         .filter_map(|reached| reached.reserved)
-        .find(|&(name, place)| {
-            scope
-                .get(place)
-                .is_some_and(|entry| entry.local == Value::Local(name))
-        })
+        .find(|&(name, place)| scope.get(place).is_some_and(|entry| entry.local == name))
         .map(|(name, _)| name)
 }
 
@@ -584,7 +580,7 @@ pub fn through(
     // the walk stands in a sequence.
     let reserved = match check.value(&typed)?.local() {
         Some(name) => (depth..check.state.scope().len())
-            .find(|&place| check.state.scope()[place].local == Value::Local(name))
+            .find(|&place| check.state.scope()[place].local == name)
             .map(|place| (name, place)),
         None => None,
     };
@@ -761,7 +757,7 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Tokens<'s>,
         written: Option<&'s str>,
-        binding: impl Into<Value>,
+        binding: luminus_rules::Local,
     ) -> u32 {
         let run = &mut check.state;
         let level = run.scope().len() as u32;
@@ -775,7 +771,7 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Tokens<'s>,
         written: Option<&'s str>,
-        binding: impl Into<Value>,
+        binding: luminus_rules::Local,
         origin: luminus_rules::Local,
     ) {
         check

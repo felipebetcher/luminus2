@@ -853,7 +853,7 @@ pub(crate) fn unapplied<'s>(
             // Its binders are the entries of the scope from `depth` on.
             let locals: Vec<Value> = check.state.scope()[depth..]
                 .iter()
-                .map(|entry| entry.local)
+                .map(|entry| Value::from(entry.local))
                 .collect();
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
                 let began = check.began();
@@ -1347,9 +1347,6 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Type
     let run = &mut check.below.state;
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
-            let Some(local) = local.local() else {
-                return Err(luminus_rules::Wrong::malformed().into());
-            };
             // A token of the scope around a lambda is read through its
             // environment (`environment.rs`).
             if let Some(typed) = crate::environment::named(check, local)? {
@@ -1589,7 +1586,7 @@ pub(crate) fn operand<'s>(
         {
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
-                Some((Value::Local(local), _)) if check.is_constant(local) => {
+                Some((local, _)) if check.is_constant(local) => {
                     Some(check.variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
@@ -1618,7 +1615,7 @@ pub(crate) fn operand<'s>(
                     .is_some_and(|next| next.of_place().is_some()) =>
         {
             match luminus_checker_asking::heads::local_of(check, statement.text(name)) {
-                Some((Value::Local(local), _)) => Some(local),
+                Some((local, _)) => Some(local),
                 _ => None,
             }
         }
@@ -2436,7 +2433,7 @@ fn refined_path<'s>(
     {
         return Ok(None);
     }
-    let Some((mut at, _)) = luminus_checker_asking::heads::local_named(check, statement.text(head))
+    let Some((mut at, _)) = luminus_checker_asking::heads::local_of(check, statement.text(head))
     else {
         return Ok(None);
     };

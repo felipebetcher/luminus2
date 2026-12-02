@@ -123,8 +123,8 @@ impl JoinBinding {
     }
 
     /// Its name, in scope in its function and after the statement.
-    pub fn name(&self) -> Value {
-        Value::Local(self.local)
+    pub fn name(&self) -> Local {
+        self.local
     }
 }
 
@@ -153,8 +153,8 @@ impl LabelBinding {
     }
 
     /// Its name, in scope in its entry and after the statement.
-    pub fn name(&self) -> Value {
-        Value::Local(self.local)
+    pub fn name(&self) -> Local {
+        self.local
     }
 }
 

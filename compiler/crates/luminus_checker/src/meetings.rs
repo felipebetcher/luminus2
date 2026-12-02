@@ -713,7 +713,7 @@ fn met<'s>(
     // where a statement can stand in front.
     let written = check.meetings[meeting].written.clone();
     for name in written {
-        if let Some((local, _)) = luminus_checker_asking::heads::local_named(check, name) {
+        if let Some((local, _)) = luminus_checker_asking::heads::local_of(check, name) {
             crate::records::whole(check, node, name, local)?;
         }
     }
@@ -1582,7 +1582,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                     for (group, members) in shared.iter().enumerate() {
                         for (of, part) in members {
                             if *of == at {
-                                let value = check.state.scope()[opened_from + group].local;
+                                let value = check.state.scope()[opened_from + group].local.into();
                                 replacing.push((part, value));
                             }
                         }

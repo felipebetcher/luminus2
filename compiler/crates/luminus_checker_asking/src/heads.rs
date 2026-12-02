@@ -1080,21 +1080,13 @@ pub enum Most {
 }
 
 /// The local a name is bound to where the walk stands, and how many
-/// binders stand outside it.
-pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(Value, usize)> {
+/// binders stand outside it: none where the name is not in scope. A
+/// scope lookup: what the name is bound to now is the answer.
+pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
     let run = &check.state;
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
     Some((run.binders()[entry.binder as usize].local, depth))
-}
-
-/// The local a name is bound to where the walk stands, where it is
-/// bound to one, and how many binders stand outside it: none where the
-/// name is not in scope, or is bound to another value. A scope lookup:
-/// what the name is bound to now is the answer.
-pub fn local_named(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
-    let (value, depth) = local_of(check, name)?;
-    Some((value.local()?, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a
@@ -1153,10 +1145,7 @@ impl Rebinding {
     ) -> Stopping<Self> {
         let mut locals: Vec<Option<luminus_rules::Local>> = written
             .iter()
-            .map(|name| match local_of(check, name) {
-                Some((Value::Local(local), _)) => Some(local),
-                _ => None,
-            })
+            .map(|name| local_of(check, name).map(|(local, _)| local))
             .collect();
         if value {
             locals.push(None);

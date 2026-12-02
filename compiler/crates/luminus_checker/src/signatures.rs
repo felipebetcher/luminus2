@@ -153,12 +153,9 @@ impl<'a> SourceBinders<'a> {
                     .find_depth(written)
                     .filter(|depth| self.parameters.is_some_and(|from| *depth >= from))
                     .map(|depth| &run.scope()[depth]);
-                let Some((Some(local), mark)) = parameter.map(|entry| {
-                    (
-                        entry.local.local(),
-                        run.binders()[entry.binder as usize].mark,
-                    )
-                }) else {
+                let Some((Some(local), mark)) = parameter
+                    .map(|entry| (Some(entry.local), run.binders()[entry.binder as usize].mark))
+                else {
                     return Err(check.state.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
                         "syntax.md#functions",

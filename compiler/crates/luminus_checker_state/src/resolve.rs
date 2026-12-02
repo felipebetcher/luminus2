@@ -32,7 +32,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::{Name, Node};
 use luminus_rules::terms::{Block, Member};
-use luminus_rules::{Fresh, Typed, Value};
+use luminus_rules::{Fresh, Local, Typed};
 
 use crate::checker::{Checker, CheckerState, Stop, Stopping, name as at_name, node as at_node};
 use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
@@ -40,7 +40,7 @@ use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot
 /// What a name stands for where it is written.
 pub enum Resolved<'s> {
     /// A binder in scope: its local.
-    Local(Value),
+    Local(Local),
     /// A member of the block in work; none where its definition failed.
     Own(Option<Member>),
     /// A name of the file, or one a block binds to a module or a field.

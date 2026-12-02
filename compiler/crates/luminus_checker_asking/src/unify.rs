@@ -1368,15 +1368,13 @@ fn entered_scope(
     check.logs.hypotheses.left(kept);
     for position in kept..check.state.scope().len() {
         let entry = &check.state.scope()[position];
-        let (value, binder) = (entry.local, entry.binder);
+        let (local, binder) = (entry.local, entry.binder);
+        let value = Value::from(local);
         let entered = check.logs.hypotheses.enter(aside, binder, refined);
         let place = check.logs.hypotheses.indexed.len() - 1;
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
         // body in work, which only its list makes stand.
-        let Some(local) = value.local() else {
-            continue;
-        };
         if check.is_join_point(local) {
             continue;
         }

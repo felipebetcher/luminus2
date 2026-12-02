@@ -1118,7 +1118,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
 pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) -> Stopping<()> {
     for &name in names {
         let written = check.state.statement().text(name);
-        let Some((local, _)) = luminus_checker_asking::heads::local_named(check, written) else {
+        let Some((local, _)) = luminus_checker_asking::heads::local_of(check, written) else {
             continue;
         };
         if crate::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {

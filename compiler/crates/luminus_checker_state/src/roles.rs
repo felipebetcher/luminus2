@@ -211,8 +211,8 @@ pub fn signatures_agree(
     declared: Value,
 ) -> Stopping<bool> {
     let (Some(_), Some(_)) = (
-        check.weak_head(expected)?.function_type(),
-        check.weak_head(declared)?.function_type(),
+        check.settled_head(expected)?.function_type(),
+        check.settled_head(declared)?.function_type(),
     ) else {
         return Ok(true);
     };

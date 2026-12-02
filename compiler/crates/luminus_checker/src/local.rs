@@ -212,8 +212,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
     for name in named {
         let locals = match luminus_checker_asking::heads::local_of(check, name) {
-            Some((Value::Local(local), depth)) => vec![(depth, name, local)],
-            Some(_) => Vec::new(),
+            Some((local, depth)) => vec![(depth, name, local)],
             None => label(check, name)
                 .and_then(|label| label.closed)
                 .map(|items| standing_for(check, &items))
@@ -227,7 +226,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
         }
     }
     // The locals the types of those name, until none is added.
-    let scope: Vec<(usize, Option<&'s str>, Value)> = check
+    let scope: Vec<(usize, Option<&'s str>, luminus_rules::Local)> = check
         .state
         .scope()
         .iter()
@@ -238,7 +237,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     while at < closed.len() {
         let type_ = closed[at].1.type_;
         for &(depth, name, local) in &scope {
-            let (Some(local), Some(name)) = (local.local(), name) else {
+            let Some(name) = name else {
                 continue;
             };
             if closed.iter().any(|(_, held)| held.local == local) {
@@ -271,7 +270,7 @@ fn standing_for<'s>(
         let level = closed.level.ok_or(luminus_rules::Wrong::malformed())?;
         let level = luminus_checker_state::checker::position_of(run.scope(), level)
             .ok_or(luminus_rules::Wrong::malformed())?;
-        let Some(local) = run.scope().get(level).and_then(|entry| entry.local.local()) else {
+        let Some(local) = run.scope().get(level).map(|entry| entry.local) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push((level, closed.name, local));
@@ -771,9 +770,7 @@ pub(crate) fn member_at<'s>(
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let Some(local) = check.state.scope()[level].local.local() else {
-            return Err(luminus_rules::Wrong::malformed().into());
-        };
+        let local = check.state.scope()[level].local;
         let part =
             luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
