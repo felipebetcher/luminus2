@@ -2635,11 +2635,7 @@ pub(crate) fn scrutinee_walked<'s>(
             (None, None) => infer(check, scrutinee),
         })
     })?;
-    walked.and_then(|walked| {
-        let named = front::named_with_its_type(check, scrutinee, began, walked)?;
-        let value = check.value(&named)?;
-        Ok((named, value))
-    })
+    walked.named(check, scrutinee, began)
 }
 
 /// The scrutinee of a `match` or of a binding by a pattern, walked and
@@ -2804,12 +2800,11 @@ pub(crate) fn case_on<'s>(
     // its tag (`tags.rs`).
     let mut address = None;
     let walked = match crate::tags::in_cell(check, scrutinee, &walked.get().0)? {
-        Some((tag, value)) => walked.and_then(|(typed, _)| {
-            address = Some((check.value(&typed)?, typed.type_()));
-            check.given_up(typed);
-            let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
-            Ok((tag, value))
-        })?,
+        Some(read) => {
+            let (walked, read_at) = walked.read_in_cell(check, read)?;
+            address = Some(read_at);
+            walked
+        }
         None => walked,
     };
     let (scrutinee_type, scrutinee_value) = (walked.get().0.type_(), walked.get().1);

@@ -93,40 +93,77 @@ pub(crate) struct Written {
 /// The type the binders and the result of a function write, read once,
 /// where the function is written: what its rule takes, as the function
 /// it is there or as a member of its own (`local.rs`). Only `signature`
-/// reads one, and only `over_locals` makes one of another, so the two
-/// cannot read a signature twice; it is not `Clone`, so one reading
-/// serves one function.
+/// reads one, and only `SettledSignature::over_locals` makes one of
+/// another, so the two cannot read a signature twice; it is not `Clone`,
+/// so one reading serves one function.
 pub(crate) struct Signature {
     typed: Typed,
     type_: Value,
     /// Its binders as its rule sees them, those it closes over first.
     binders: Vec<Item>,
-    /// Its statement, which ends before its body reads it.
+    /// The statement that ends before its body reads it: the one it is
+    /// read in, or, for a function in a body, what was read of it since
+    /// it settled (`SettledSignature::in_body`).
     unsettled: Unsettled,
 }
 
 impl Signature {
-    /// The type, as a value.
-    pub(crate) fn type_(&self) -> Value {
-        self.type_
-    }
-
     /// Fills what the signature leaves open, as at the end of a statement,
-    /// and begins another for what is read of it next.
-    pub(crate) fn settled(self, check: &mut Walking<'_>) -> Stopping<Self> {
+    /// and begins another for what is read of it next
+    /// (`SettledSignature`).
+    pub(crate) fn settled(self, check: &mut Walking<'_>) -> Stopping<SettledSignature> {
         let Self {
             typed,
             type_,
             binders,
             unsettled,
         } = self;
-        unsettled.settle(check, ())?;
-        Ok(Self {
+        unsettled.end(check)?;
+        Ok(SettledSignature {
             typed,
             type_,
             binders,
-            unsettled: Unsettled::begin(check),
+            read_since: Unsettled::begin(check),
         })
+    }
+}
+
+/// A signature of a function a block binds by name whose statement ended
+/// where it was read (`Signature::settled`), and what is read of it
+/// since, as a statement begun as it ended: whether the function is
+/// chosen at compile time (`local.rs`, `read`) and the binding whose
+/// value it is. That statement ends before a body in the block reads the
+/// signature (`in_body`, `function_read`), or gives way to the reading of
+/// it as the type of a member of its own (`over_locals`).
+pub(crate) struct SettledSignature {
+    typed: Typed,
+    type_: Value,
+    binders: Vec<Item>,
+    /// What is read of the signature since it settled.
+    read_since: Unsettled,
+}
+
+impl SettledSignature {
+    /// The type, as a value.
+    pub(crate) fn type_(&self) -> Value {
+        self.type_
+    }
+
+    /// The signature of a function in the body, whose body reads it once
+    /// what was read of it since it settled is settled too.
+    pub(crate) fn in_body(self) -> Signature {
+        let Self {
+            typed,
+            type_,
+            binders,
+            read_since,
+        } = self;
+        Signature {
+            typed,
+            type_,
+            binders,
+            unsettled: read_since,
+        }
     }
 
     /// The signature as that of a member of its own over the locals of the
@@ -141,17 +178,19 @@ impl Signature {
         check: &mut Walking<'_>,
         closed: Vec<Item>,
         awaited: AwaitedSignature,
-    ) -> Stopping<Self> {
+    ) -> Stopping<Signature> {
         let unsettled = Unsettled::begin(check);
         let Self {
             typed: read,
             type_: read_type,
             binders: read_binders,
-            unsettled: read_unsettled,
+            read_since,
         } = self;
-        // The statement of the signature read where the function is
-        // written gives way to this one, which reads it again.
-        read_unsettled.left_open();
+        // The signature read where the function is written is given up,
+        // and this statement reads it again: what was read of it since it
+        // settled, whether it is chosen at compile time, is of the
+        // statement of the block that binds it, which ends it.
+        read_since.left_open();
         check.given_up(read);
         let mut binders = Vec::with_capacity(closed.len());
         for item in &closed {
@@ -170,7 +209,7 @@ impl Signature {
         let type_ = check.value(&typed)?;
         let mut items = closed;
         items.extend(read_binders);
-        Ok(Self {
+        Ok(Signature {
             typed,
             type_,
             binders: items,
@@ -414,20 +453,26 @@ pub(crate) fn function_read<'s>(
         // The member is told its type where its definition finishes, which
         // ends every statement of it (`definition.rs`).
         Before::Declare(declare) => {
+            // `declare` finishes the definition first, which ends every
+            // statement of it, this one among them.
             unsettled.left_open();
             declare(check, &signature)?;
             signature
         }
         Before::Settled(declare) => {
-            let signature = unsettled.settle(check, signature)?.walked();
+            unsettled.end(check)?;
             declare(check, &signature)?;
             signature
         }
         Before::Expected(expected) => {
             compared_ahead(check, type_, expected)?;
-            unsettled.settle(check, signature)?.walked()
+            unsettled.end(check)?;
+            signature
         }
-        Before::Nothing => unsettled.settle(check, signature)?.walked(),
+        Before::Nothing => {
+            unsettled.end(check)?;
+            signature
+        }
     };
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.

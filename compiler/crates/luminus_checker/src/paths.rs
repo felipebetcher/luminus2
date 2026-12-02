@@ -346,7 +346,7 @@ pub(crate) fn close<'s>(
                 let mut walk = move |check: &mut Walking<'s>| {
                     crate::refreezing::frozen_again(check, node, thawed.address, thawed.former)
                 };
-                crate::ends::settled(check, |check| {
+                crate::ends::ended(check, |check| {
                     crate::statements::bind_walked(check, node, &mut walk)
                 })?;
             }
@@ -508,10 +508,10 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     };
     // What the value's statement leaves open is answered before the
     // scope it reads closes.
-    let named = crate::ends::settled(check, |check| {
+    let named = crate::ends::ended(check, |check| {
         crate::statements::bind_unnamed(check, value, type_)
     })?;
-    match named.walked() {
+    match named {
         Value::Local(local) => Ok(Given::Named(local)),
         Value::Sort(..)
         | Value::FunctionType(_)

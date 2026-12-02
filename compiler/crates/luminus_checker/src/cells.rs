@@ -486,7 +486,7 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
             ],
         )
     };
-    crate::ends::settled(check, |check| {
+    crate::ends::ended(check, |check| {
         crate::statements::bind_walked(check, node, &mut walk)
     })?;
     Ok(())

@@ -9,7 +9,7 @@
 //! scope, a key staying a key and any other an erased binder. Its
 //! signature is read once, where it is written, and that reading decides
 //! (`read`): the member's declared type is it written back with those
-//! binders before its own (`Signature::over_locals`), whatever its types
+//! binders before its own (`SettledSignature::over_locals`), whatever its types
 //! hold, a block or a `match` among them. It is
 //! lambda lifting (Johnsson, "Lambda lifting: transforming programs to
 //! recursive equations", 1985; recalled, not read). Lean's auxiliary
@@ -66,7 +66,7 @@ use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::expression::call_with;
-use crate::functions::Signature;
+use crate::functions::SettledSignature;
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{
@@ -122,8 +122,8 @@ pub(crate) struct LocalMember<'s> {
 /// is written (`functions::signature`): a member of its own, or a
 /// function in the body.
 pub(crate) enum Function {
-    Member(Signature),
-    InBody(Signature),
+    Member(SettledSignature),
+    InBody(SettledSignature),
 }
 
 /// Reads the signature of a function a block binds by name where code
@@ -293,7 +293,7 @@ pub(crate) fn function(
     check: &mut Walking<'_>,
     name: Name,
     node: Node,
-    signature: Signature,
+    signature: SettledSignature,
 ) -> Stopping<()> {
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
@@ -378,7 +378,7 @@ fn function_member<'s>(
     member: Member,
     node: Node,
     prefix: Vec<luminus_checker_asking::function_drivers::Item>,
-    signature: Signature,
+    signature: SettledSignature,
 ) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.

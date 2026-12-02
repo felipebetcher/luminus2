@@ -1570,10 +1570,10 @@ impl Rows {
         let function = check.variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
-        let called = crate::ends::settled(check, |check| {
+        let called = crate::ends::ended(check, |check| {
             call_with(check, body, function, subject, operands, None)
         })?;
-        luminus_checker_tokens::checked::checked(check, body, called.walked(), expected)
+        luminus_checker_tokens::checked::checked(check, body, called, expected)
     }
 
     /// What each body of the rows, and the rest, is reached by, where one

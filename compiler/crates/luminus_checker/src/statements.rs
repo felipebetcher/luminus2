@@ -30,7 +30,7 @@ use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, Statement
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
-use crate::ends::{Settled, settled};
+use crate::ends::ended;
 use crate::expression::{check_against, infer, not_built, operand, written_type};
 use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
@@ -156,10 +156,9 @@ fn statements_and_value<'s>(
     if !owed.is_empty() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        walked = settled(check, |check| {
+        walked = ended(check, |check| {
             crate::places::binder_cells(check, node, &owed)
         })
-        .map(Settled::walked)
         .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
     }
     for item in items {
@@ -169,8 +168,7 @@ fn statements_and_value<'s>(
         let first = check.state.scope().len();
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        walked = settled(check, |check| statement(check, item))
-            .map(Settled::walked)
+        walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`paths.rs`).
@@ -522,7 +520,7 @@ fn member_or_function(
             let mut signature = Some(signature);
             let mut walk = |check: &mut Walking<'_>| {
                 let signature = signature.take().ok_or(luminus_rules::Wrong::malformed())?;
-                crate::expression::infer_function(check, value, signature)
+                crate::expression::infer_function(check, value, signature.in_body())
             };
             let (_, binding) = bind_with(check, Some(name), None, value, Some(&mut walk))?;
             addressed(check, item, name, binding)
@@ -980,7 +978,7 @@ pub(crate) fn bind_with<'s>(
     let constant = constant && check.position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
-    let binding = settled(check, |check| {
+    let binding = ended(check, |check| {
         let declaring = check.bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
@@ -988,8 +986,7 @@ pub(crate) fn bind_with<'s>(
             Some(Declared::Held(_)) | None => None,
         };
         Ok(declaring.answer(check, written)?)
-    })?
-    .walked();
+    })?;
     check.statements_made += 1;
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
     // A part that jumps out of itself, with the rest of its sequence

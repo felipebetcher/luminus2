@@ -1636,7 +1636,7 @@ fn entry_invariants<'s>(
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
-    let settled = crate::ends::settled(check, |check| {
+    let ended = crate::ends::ended(check, |check| {
         let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
             check,
             count,
@@ -1715,7 +1715,7 @@ fn entry_invariants<'s>(
         })?;
         Ok((shape, whole))
     })?;
-    let (shape, whole) = settled.walked();
+    let (shape, whole) = ended;
     let Value::Local(whole) = whole else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
