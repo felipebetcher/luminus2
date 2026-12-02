@@ -193,11 +193,10 @@ why nothing can.
   call passes over to where it cannot see the first, is refused by the
   structure test (`CHAIN`). A reader that answers for some variants of
   an enum and gives the rest one default, which a variant added later
-  takes with no word: in the crates of the rules, of the checker, in
-  `luminus_reduced` and in `luminus_names`, a `match` names every
-  variant, and an arm `_` or a bare binding fails `clippy`
-  (`wildcard_enum_match_arm` and
-  `match_wildcard_for_single_variants`, turned on at each root, the
+  takes with no word: in every crate, a `match` names every variant,
+  and an arm `_` or a bare binding fails `clippy`
+  (`wildcard_enum_match_arm` and `match_wildcard_for_single_variants`,
+  turned on at each root, the program's and each test's among them, the
   second for a default that stands for one variant). A default meant
   for every variant to come, as a reader that hands the rest to one
   that names each, says why (`#[expect]` on the smallest item around
@@ -217,12 +216,11 @@ why nothing can.
   value of a constructor's mention made by `bare` or `rigid_member`, and
   a reader of every member applied alike (`Value::application`) that
   reads what kind it found. What a review still refuses: `if let`,
-  `let ... else` and `matches!`, which the lints do not read; a `match` over an
-  `Option` or a `Result` of an enum, or over a tuple; a variant whose
-  fields an arm refutes, the rest of which a `Variant { .. }` takes; and
-  the crates where the lints are not on. Otherwise a
-  process: a
-  unit's report names what refuses each defect it fixed
+  `let ... else` and `matches!`, which the lints do not read; a `match`
+  over an `Option` or a `Result` of an enum, or over a tuple; and a
+  variant whose fields an arm refutes, the rest of which a
+  `Variant { .. }` takes. Otherwise a process: a unit's report names
+  what refuses each defect it fixed
   (`scratchpad/foundation/units.md`).
 - **A limit only refuses.** Every integer constant is said a bound or
   not (`CONSTANTS`), and the nets of tunings and shortcuts compare each
