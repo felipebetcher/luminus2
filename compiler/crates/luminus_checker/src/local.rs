@@ -315,7 +315,28 @@ pub(crate) fn function(
             luminus_reduced::Expression::Function {
                 name: Some(label), ..
             } => Some(check.state.statement().text(label)),
-            _ => None,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         };
         let closed = prefix.clone();
         luminus_checker_state::checker::with_self_value(check, Some(member), |check| {

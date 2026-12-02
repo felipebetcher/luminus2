@@ -241,7 +241,26 @@ fn form(statement: luminus_reduced::Statement<'_>, node: Node) -> Option<Form> {
             result: None,
             body: Some(body),
         }),
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     }
 }
 
@@ -290,7 +309,11 @@ fn signature_walked(
     let (result, checked) = match result {
         Some(result) => match marking(statement, result) {
             Marking::Constant(operand) => (Some(operand), true),
-            _ => (Some(result), false),
+            Marking::Plain
+            | Marking::Sort(..)
+            | Marking::Kind(..)
+            | Marking::Type(..)
+            | Marking::Holding { .. } => (Some(result), false),
         },
         None => (None, false),
     };
@@ -418,7 +441,7 @@ pub(crate) fn function_read<'s>(
         .map(|item| match item {
             Item::Binder(binder) => match statement.binder(*binder) {
                 BinderForm::Binder { name, .. } => Some(statement.text(name)),
-                _ => None,
+                BinderForm::Given { .. } | BinderForm::Variadic | BinderForm::Error => None,
             },
             Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[*index as usize].name),
@@ -508,6 +531,10 @@ fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> S
 /// binders its type writes, and binds an implicit one by name; a binder it
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other refusal of the telescope, a wait among them, passes up whole"
+)]
 pub(crate) fn lambda<'s>(
     check: &mut Walking<'s>,
     node: Node,

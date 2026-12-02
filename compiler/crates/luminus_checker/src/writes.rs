@@ -158,7 +158,53 @@ pub(crate) fn read_after<'s>(
             // binding.
             NodeKind::Binding if statement.kind(at) == NodeKind::Branch => leaving = true,
             NodeKind::Block if leaving => leaving = false,
-            _ => after.push((end(at), end(parent))),
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Literal
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => after.push((end(at), end(parent))),
         }
         at = parent;
     }
@@ -982,7 +1028,13 @@ fn address_named<'s>(
         .iter()
         .map_while(|step| match step {
             Postfix::Field(field) => Some(*field),
-            _ => None,
+            Postfix::Call(_)
+            | Postfix::Dereference
+            | Postfix::Pointer
+            | Postfix::Break
+            | Postfix::Index(_)
+            | Postfix::Constructor
+            | Postfix::Error => None,
         })
         .collect();
     let reached = match luminus_checker_state::resolve::path(check, name, &fields)? {
@@ -1022,7 +1074,9 @@ fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
         | luminus_checker_state::resolve::Resolved::Root => {
             luminus_checker_state::resolve::bare(run, text).is_some()
         }
-        _ => true,
+        luminus_checker_state::resolve::Resolved::Local(_)
+        | luminus_checker_state::resolve::Resolved::Own(_)
+        | luminus_checker_state::resolve::Resolved::Stands(_) => true,
     };
     if !named && crate::local::find(check, text).is_none() {
         return crate::expression::unknown_name(&mut check.state, name);

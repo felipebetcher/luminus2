@@ -94,7 +94,7 @@ impl Way<'_> {
     fn closing(&self) -> Closing {
         match self {
             Way::Value(Leaves::Block(_)) => Closing::Block,
-            _ => Closing::Exit,
+            Way::Jump(_) | Way::End(_) | Way::Value(_) => Closing::Exit,
         }
     }
 }
@@ -325,7 +325,17 @@ pub(crate) fn close<'s>(
         .rev()
         .filter_map(|entry| match entry.local {
             Value::Local(local) => ending(check, entry.local).map(|ending| (local, ending)),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
         .filter(|(_, ending)| closing != Closing::Statement || ending.of_statement())
         .collect();
@@ -370,7 +380,17 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         .rev()
         .filter_map(|entry| match entry.local {
             Value::Local(local) => check.thawed(local).map(|thawed| (local, thawed)),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
         .collect();
     for (local, thawed) in thawed {
@@ -428,7 +448,25 @@ fn hands_on(check: &Walking<'_>, value: Node) -> bool {
     match check.state.statement().expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::loops::calls_a_loop(check, body),
-        _ => false,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     }
 }
 
@@ -473,6 +511,16 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     })?;
     match named.walked() {
         Value::Local(local) => Ok(Given::Named(local)),
-        _ => Err(luminus_rules::Wrong::malformed().into()),
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => Err(luminus_rules::Wrong::malformed().into()),
     }
 }

@@ -181,10 +181,36 @@ fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<
             };
             match statement.postfix(call) {
                 Postfix::Call(entries) => Some((name, entries.collect())),
-                _ => None,
+                Postfix::Field(_)
+                | Postfix::Dereference
+                | Postfix::Pointer
+                | Postfix::Break
+                | Postfix::Index(_)
+                | Postfix::Constructor
+                | Postfix::Error => None,
             }
         }
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     }
 }
 
@@ -192,11 +218,52 @@ fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<
 fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
     let named = |node: Node| match statement.expression(node) {
         Expression::Constructor { name: Some(name) } => statement.text(name) == "Uninitialized",
-        _ => false,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     };
     match statement.expression(value) {
         Expression::Operand { primary, postfixes } => postfixes.count() == 0 && named(primary),
-        _ => named(value),
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => named(value),
     }
 }
 

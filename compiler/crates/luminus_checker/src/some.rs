@@ -74,7 +74,27 @@ pub(crate) fn formed<'s>(
                 _ => return Ok(None),
             }
         }
-        _ => return Ok(None),
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => return Ok(None),
     };
     // Only a name that is in scope is asked what it is: any other is
     // said by the walk that reads the expression as written.
@@ -212,7 +232,10 @@ pub(crate) fn formed<'s>(
                         luminus_rules::DefaultShape::Given(default) => {
                             luminus_checker_asking::unify::written_back(check, default, expected)?
                         }
-                        _ => unknown_at(check, expected, at_node(node), Purpose::Made)?.1,
+                        luminus_rules::DefaultShape::Written
+                        | luminus_rules::DefaultShape::Found => {
+                            unknown_at(check, expected, at_node(node), Purpose::Made)?.1
+                        }
                     },
                 };
                 let value = check.value(&typed)?;

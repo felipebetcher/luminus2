@@ -279,7 +279,24 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             crate::root_module::named_inside(check, member, at_node(node));
             own(check, member)
         }
-        _ => infer_other(check, node),
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => infer_other(check, node),
     }
 }
 
@@ -339,7 +356,27 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             } => {
                 let typed = match statement.expression(operand) {
                     Expression::Hole => written_type(check, operand)?,
-                    _ => infer(check, operand)?,
+                    Expression::Name(_)
+                    | Expression::Literal { .. }
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Marked { .. }
+                    | Expression::Operand { .. }
+                    | Expression::TupleType { .. }
+                    | Expression::Tuple { .. }
+                    | Expression::List { .. }
+                    | Expression::Array { .. }
+                    | Expression::Block { .. }
+                    | Expression::Type { .. }
+                    | Expression::Function { .. }
+                    | Expression::FunctionType { .. }
+                    | Expression::Lambda { .. }
+                    | Expression::Match { .. }
+                    | Expression::Loop { .. }
+                    | Expression::Operation { .. }
+                    | Expression::Error => infer(check, operand)?,
                 };
                 if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
                     return Err(holding_out_of_place(check, node));
@@ -431,7 +468,11 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             at_node(node),
             Message::new(""),
         )),
-        _ => Err(not_built(check, node, "this form", "syntax.md#grammar")),
+        Expression::Name(_)
+        | Expression::Sort
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Error => Err(not_built(check, node, "this form", "syntax.md#grammar")),
     }
 }
 
@@ -456,7 +497,11 @@ pub(crate) fn own_signature(
         check.nested(|check| {
             let kind = match marking(check.state.statement(), value) {
                 Marking::Kind(kind, _) => Some(kind),
-                _ => None,
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Type(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => None,
             };
             let awaited = Awaited {
                 body: None,
@@ -516,7 +561,23 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
             statement.expression(primary),
             Expression::Constructor { .. }
         ),
-        _ => false,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     };
     if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
@@ -683,7 +744,17 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 Some(expected),
             )
         }
-        _ => check_inferred(check, node, expected),
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Type { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Error => check_inferred(check, node, expected),
     }
 }
 
@@ -698,9 +769,48 @@ fn named_member<'s>(
         Expression::Name(head) => (head, None),
         Expression::Operand { primary, postfixes } => match statement.expression(primary) {
             Expression::Name(head) => (head, Some(postfixes)),
-            _ => return Ok(None),
+            Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => return Ok(None),
         },
-        _ => return Ok(None),
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => return Ok(None),
     };
     let Some(postfixes) = postfixes else {
         let run = &mut check.below.state;
@@ -711,7 +821,13 @@ fn named_member<'s>(
     for postfix in postfixes {
         match statement.postfix(postfix) {
             Postfix::Field(name) => fields.push(name),
-            _ => return Ok(None),
+            Postfix::Call(_)
+            | Postfix::Dereference
+            | Postfix::Pointer
+            | Postfix::Break
+            | Postfix::Index(_)
+            | Postfix::Constructor
+            | Postfix::Error => return Ok(None),
         }
     }
     Ok(
@@ -1031,9 +1147,48 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
         Expression::Constructor { name } => Some(name),
         Expression::Operand { primary, .. } => match statement.expression(primary) {
             Expression::Constructor { name } => Some(name),
-            _ => None,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         },
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     let takes_its_type = match constructor {
         // `.Uninitialized` and `.Initialized(v)` are of `Content`.
@@ -1411,7 +1566,13 @@ pub(crate) fn operand<'s>(
             .iter()
             .map_while(|postfix| match postfix {
                 Postfix::Field(name) => Some(*name),
-                _ => None,
+                Postfix::Call(_)
+                | Postfix::Dereference
+                | Postfix::Pointer
+                | Postfix::Break
+                | Postfix::Index(_)
+                | Postfix::Constructor
+                | Postfix::Error => None,
             })
             .collect();
         if let Some((stands, taken)) = luminus_checker_state::resolve::path(check, head, &fields)? {
@@ -1518,7 +1679,25 @@ pub(crate) fn operand<'s>(
         }
         Expression::Name(name) => crate::local::label(check, statement.text(name))
             .and_then(|label| label.closed.zip(Some(label.former))),
-        _ => None,
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     if let Some((closed, former)) = closed
         && let Some(Postfix::Call(entries)) = postfixes.peek()
@@ -1543,7 +1722,27 @@ pub(crate) fn operand<'s>(
             let written = statement.text(name);
             crate::local::find(check, written).map(|_| (name, written))
         }
-        _ => None,
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     // A constant that a step or `.pointer` follows is the root of a place
     // in read-only static data (`language/values.md`, The address of a
@@ -1579,7 +1778,28 @@ pub(crate) fn operand<'s>(
                 }
             }
         }
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     // A local of the scope that a step or `.pointer` follows is the root
     // of a place (`places.rs`).
@@ -1604,7 +1824,28 @@ pub(crate) fn operand<'s>(
                 _ => None,
             }
         }
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     let root = match (head, operation, reached, local) {
         _ if let Some(at) = frame_array => Root::Local(at),
@@ -1702,7 +1943,7 @@ pub(crate) fn operand<'s>(
                     ),
                 ));
             }
-            _ => {
+            Postfix::Field(_) | Postfix::Dereference | Postfix::Index(_) | Postfix::Error => {
                 return Err(not_built(
                     check,
                     node,
@@ -1883,7 +2124,17 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
              does not export the constructor that holds it: declare the parameter `free \
              Type`, or call a function of the module",
         ),
-        _ => Message::new(
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => Message::new(
             "this field is used once, and `{module}` does not export the constructor that \
              holds it: call a function of the module",
         ),
@@ -2050,7 +2301,10 @@ fn met_in_one_binder(
                 | luminus_rules::Numeric::Fixed { .. }) => {
                     kinds.push(kind);
                 }
-                _ => {
+                luminus_rules::Numeric::Part
+                | luminus_rules::Numeric::Rational
+                | luminus_rules::Numeric::Float { .. }
+                | luminus_rules::Numeric::Other => {
                     numbers = false;
                     break;
                 }
@@ -2078,7 +2332,11 @@ fn met_in_one_binder(
         let meet = crate::operators::number_meet(kinds, below_zero);
         let system = match meet {
             luminus_checker_state::operations::Domain::Integer => Role::Integer,
-            _ => Role::Natural,
+            luminus_checker_state::operations::Domain::Natural
+            | luminus_checker_state::operations::Domain::Machine
+            | luminus_checker_state::operations::Domain::Part
+            | luminus_checker_state::operations::Domain::Rational
+            | luminus_checker_state::operations::Domain::Float => Role::Natural,
         };
         let system = luminus_checker_asking::library::library(check, call, system, form)?;
         let of = check.as_expected(&system)?;
@@ -2408,7 +2666,13 @@ fn refined_path<'s>(
     for postfix in postfixes.map(|postfix| statement.postfix(postfix)) {
         match postfix {
             Postfix::Field(name) => steps.push(statement.text(name)),
-            _ => return Ok(None),
+            Postfix::Call(_)
+            | Postfix::Dereference
+            | Postfix::Pointer
+            | Postfix::Break
+            | Postfix::Index(_)
+            | Postfix::Constructor
+            | Postfix::Error => return Ok(None),
         }
     }
     if steps.is_empty()

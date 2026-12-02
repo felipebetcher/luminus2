@@ -328,7 +328,12 @@ pub(crate) fn float(
     }
     match check.numeric(expected.type_())? {
         Numeric::Float { double } => float_at(check, node, literal, expected, double),
-        _ => Err(check.state.error_found_by(
+        Numeric::Natural
+        | Numeric::Integer
+        | Numeric::Fixed { .. }
+        | Numeric::Part
+        | Numeric::Rational
+        | Numeric::Other => Err(check.state.error_found_by(
             Code::TypeMismatch,
             "values.md#literals",
             at_node(node),
@@ -531,7 +536,7 @@ pub(crate) fn vector(
                 // expected, or no count of lanes.
                 None => match luminus_checker_asking::unify::converted(check, length, counted)? {
                     luminus_rules::Conversion::Equal => None,
-                    _ => {
+                    luminus_rules::Conversion::Apart(_) | luminus_rules::Conversion::Blocked(_) => {
                         return Err(check.state.error_found_by(
                             Code::TypeMismatch,
                             "memory.md#vectors",

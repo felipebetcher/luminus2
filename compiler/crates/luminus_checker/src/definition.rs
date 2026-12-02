@@ -533,6 +533,10 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
 /// reached its bound, a defect of the compiler at the member refused
 /// otherwise, and nothing where the block mentions a block refused
 /// before it.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other refusal is said by the name the rules give it"
+)]
 pub(crate) fn admission_refused(
     refused: Refused,
     blamed: Option<Site>,
@@ -887,7 +891,11 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 .filter(|own| !own.defined);
             let (class, form) = match marking(statement, value) {
                 Marking::Type(class, operand) => (Some(class), operand),
-                _ => (None, value),
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Kind(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => (None, value),
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
             let target = luminus_checker_state::attributes::Target::definition(statement, value);
@@ -1082,12 +1090,14 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             exports.push(export(written, public, member));
             untyped(check, written, outcome)
         }
-        _ => Err(not_built(
-            check,
-            statement.root(),
-            "this statement at the top of a file",
-            "syntax.md#definitions",
-        )),
+        StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
+            Err(not_built(
+                check,
+                statement.root(),
+                "this statement at the top of a file",
+                "syntax.md#definitions",
+            ))
+        }
     }
 }
 
@@ -1207,13 +1217,578 @@ fn laid_out_former(name: Role) -> Known {
         Role::Array => Some(Table::Array),
         Role::Unaligned => Some(Table::Unaligned),
         Role::Float => Some(Table::Float),
-        _ => None,
+        Role::Unit
+        | Role::Empty
+        | Role::Equal
+        | Role::Equivalent
+        | Role::Quotient
+        | Role::Objective
+        | Role::Splits
+        | Role::Capturable
+        | Role::NoSize
+        | Role::Plain
+        | Role::NoMask
+        | Role::OneValue
+        | Role::Depth
+        | Role::Nodes
+        | Role::Computes
+        | Role::Gives
+        | Role::Natural
+        | Role::Integer
+        | Role::Bool
+        | Role::List
+        | Role::StaticCell
+        | Role::Obligations
+        | Role::ThreadId
+        | Role::FirstThread
+        | Role::Bound
+        | Role::InvariantKind
+        | Role::Mask
+        | Role::Signal
+        | Role::Device
+        | Role::Sign
+        | Role::Width
+        | Role::FixedInteger
+        | Role::Part
+        | Role::Rational
+        | Role::NaturalSum
+        | Role::TruncatedDifference
+        | Role::Half
+        | Role::QuotientCount
+        | Role::RemainderCount
+        | Role::NaturalProduct
+        | Role::PowerOfTwo
+        | Role::NaturalLessOrEqual
+        | Role::SignedDifference
+        | Role::NaturalOf
+        | Role::IntegerOf
+        | Role::NaturalTotalQuotient
+        | Role::NaturalTotalRemainder
+        | Role::IntegerTotalQuotient
+        | Role::IntegerTotalRemainder
+        | Role::FlooredQuotient
+        | Role::Modulo
+        | Role::IntegerMinimum
+        | Role::IntegerMaximum
+        | Role::Frozen
+        | Role::Shell
+        | Role::NamedPiece
+        | Role::Option
+        | Role::Effects
+        | Role::Event
+        | Role::Exited
+        | Role::Result
+        | Role::Access
+        | Role::Fractional
+        | Role::Freezable
+        | Role::Divisible
+        | Role::Shelled
+        | Role::Forgettable
+        | Role::Sliceable
+        | Role::Reinterpretable
+        | Role::EqualContentsGiveEqualArrays
+        | Role::Opened
+        | Role::Fence
+        | Role::Load
+        | Role::Store
+        | Role::CompareExchange
+        | Role::ReadModifyWrite
+        | Role::RiseLoad
+        | Role::RiseStore
+        | Role::SequentialLoad
+        | Role::SequentialStore
+        | Role::SequentialCompareExchange
+        | Role::SequentialReadModifyWrite
+        | Role::Resolve
+        | Role::WaitsOn
+        | Role::Observe
+        | Role::Observed
+        | Role::Waited
+        | Role::Observable
+        | Role::Progress
+        | Role::Progressed
+        | Role::Pack
+        | Role::Unpack
+        | Role::Precision
+        | Role::LayoutOf
+        | Role::Layout
+        | Role::Scalar
+        | Role::Allocate
+        | Role::Read
+        | Role::MoveOut
+        | Role::Write
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual
+        | Role::TokenBounded
+        | Role::TokensApart
+        | Role::TokensAgree
+        | Role::BelowFrozen
+        | Role::Placed
+        | Role::View
+        | Role::ViewEqual
+        | Role::ViewDiffer
+        | Role::ViewNotDiffer
+        | Role::ViewInRange
+        | Role::ViewInjective
+        | Role::Symmetry
+        | Role::Transitivity
+        | Role::Congruence
+        | Role::Not
+        | Role::Decision
+        | Role::Content
+        | Role::ArrayLength
+        | Role::Frame
+        | Role::FrameCell
+        | Role::Alloca
+        | Role::Held
+        | Role::EndCell
+        | Role::Text
+        | Role::TextOf
+        | Role::TextAddress
+        | Role::TextFrozen
+        | Role::ConstantAddress
+        | Role::ConstantFrozen
+        | Role::ReadAt
+        | Role::MoveOutAt
+        | Role::WriteAt
+        | Role::IndexOf
+        | Role::AtCell
+        | Role::AtOffset
+        | Role::Outer
+        | Role::Retype
+        | Role::Full
+        | Role::Filled
+        | Role::DecideNot
+        | Role::Accessible
+        | Role::EveryNaturalIsAccessible
+        | Role::NaturalFirstPairsAreAccessible
+        | Role::Length
+        | Role::Append
+        | Role::Take
+        | Role::Drop
+        | Role::Update
+        | Role::Contents
+        | Role::ContentAt
+        | Role::FilledCells
+        | Role::Solid
+        | Role::ValueWithoutArrayIsFilled
+        | Role::PrependKeepsCellsFilled
+        | Role::Lexicographic
+        | Role::Replicate
+        | Role::NaturalDifference
+        | Role::NaturalQuotient
+        | Role::NaturalRemainder
+        | Role::NaturalLess
+        | Role::IntegerSum
+        | Role::IntegerNegation
+        | Role::IntegerDifference
+        | Role::IntegerProduct
+        | Role::IntegerQuotient
+        | Role::IntegerRemainder
+        | Role::IntegerLess
+        | Role::IntegerLessOrEqual
+        | Role::Absurd
+        | Role::Convert
+        | Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::FixedIntegerMinimum
+        | Role::FixedIntegerMaximum
+        | Role::FixedIntegerLess
+        | Role::FixedIntegerLessOrEqual
+        | Role::PartFraction
+        | Role::PartQuotient
+        | Role::PartInverse
+        | Role::PartSum
+        | Role::PartProduct
+        | Role::PartLess
+        | Role::PartLessOrEqual
+        | Role::PartTop
+        | Role::PartBottom
+        | Role::PartHalf
+        | Role::PartRest
+        | Role::PartTopIsPositive
+        | Role::PartBottomIsPositive
+        | Role::PartFractionKeepsRatio
+        | Role::PartsOfEqualCrossProductsAreEqual
+        | Role::RationalTop
+        | Role::RationalBottom
+        | Role::RationalFraction
+        | Role::RationalSum
+        | Role::RationalProduct
+        | Role::RationalNegation
+        | Role::RationalDivided
+        | Role::RationalInverse
+        | Role::RationalDifference
+        | Role::RationalLess
+        | Role::RationalLessOrEqual
+        | Role::RationalBottomIsPositive
+        | Role::RationalFractionKeepsRatio
+        | Role::RationalsOfEqualCrossProductsAreEqual
+        | Role::DecideNaturalLess
+        | Role::DecideNaturalLessOrEqual
+        | Role::DecideNaturalEqual
+        | Role::DecideIntegerLess
+        | Role::DecideIntegerLessOrEqual
+        | Role::DecideIntegerEqual
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::DecidePartLess
+        | Role::DecidePartLessOrEqual
+        | Role::DecidePartEqual
+        | Role::FromBits
+        | Role::FloatLiteral
+        | Role::Vector
+        | Role::LaneCount
+        | Role::Lane
+        | Role::Splat
+        | Role::Insert
+        | Role::Rep
+        | Role::RepCells
+        | Role::FixedIntegerBytes
+        | Role::AddressRep
+        | Role::Valid
+        | Role::Kept
+        | Role::ToBytes
+        | Role::CellsAsArray
+        | Role::Bounded
+        | Role::HeldBounded
+        | Role::BytesOf
+        | Role::Number
+        | Role::Piece
+        | Role::AddressAs
+        | Role::FromNumbers
+        | Role::Numbers
+        | Role::NumbersAtReadAsInteger
+        | Role::NumberAt
+        | Role::NumberAtReadsAsByte
+        | Role::Whole
+        | Role::SizeOf
+        | Role::BitsOf
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::Before
+        | Role::BeforeOrSame
+        | Role::Same
+        | Role::DecideBefore
+        | Role::DecideBeforeOrSame
+        | Role::DecideSame
+        | Role::DecideNotSame
+        | Role::Order
+        | Role::DecidableOrder
+        | Role::DecidableEquality
+        | Role::Addition
+        | Role::Monoid
+        | Role::Subtraction
+        | Role::Multiplication
+        | Role::Division
+        | Role::Remainder
+        | Role::Less
+        | Role::LessOrEqual
+        | Role::Minimum
+        | Role::Maximum
+        | Role::SumOf
+        | Role::DifferenceOf
+        | Role::ProductOf
+        | Role::QuotientOf
+        | Role::RemainderOf => None,
     };
     let memory = match name {
         Role::Pointer => Some(luminus_rules::terms::Memory::Pointer),
         Role::Access => Some(luminus_rules::terms::Memory::Access),
         Role::Shell => Some(luminus_rules::terms::Memory::Shell),
-        _ => None,
+        Role::Unit
+        | Role::Empty
+        | Role::Equal
+        | Role::Equivalent
+        | Role::Quotient
+        | Role::Objective
+        | Role::Splits
+        | Role::Capturable
+        | Role::NoSize
+        | Role::Plain
+        | Role::NoMask
+        | Role::OneValue
+        | Role::Depth
+        | Role::Nodes
+        | Role::Computes
+        | Role::Gives
+        | Role::Natural
+        | Role::Integer
+        | Role::Bool
+        | Role::List
+        | Role::StaticCell
+        | Role::Obligations
+        | Role::ThreadId
+        | Role::FirstThread
+        | Role::Bound
+        | Role::InvariantKind
+        | Role::Mask
+        | Role::Signal
+        | Role::Device
+        | Role::Sign
+        | Role::Width
+        | Role::FixedInteger
+        | Role::Part
+        | Role::Rational
+        | Role::NaturalSum
+        | Role::TruncatedDifference
+        | Role::Half
+        | Role::QuotientCount
+        | Role::RemainderCount
+        | Role::NaturalProduct
+        | Role::PowerOfTwo
+        | Role::NaturalLessOrEqual
+        | Role::SignedDifference
+        | Role::NaturalOf
+        | Role::IntegerOf
+        | Role::NaturalTotalQuotient
+        | Role::NaturalTotalRemainder
+        | Role::IntegerTotalQuotient
+        | Role::IntegerTotalRemainder
+        | Role::FlooredQuotient
+        | Role::Modulo
+        | Role::IntegerMinimum
+        | Role::IntegerMaximum
+        | Role::Frozen
+        | Role::Thread
+        | Role::Array
+        | Role::NamedPiece
+        | Role::Option
+        | Role::Effects
+        | Role::Event
+        | Role::Exited
+        | Role::Result
+        | Role::Fractional
+        | Role::Freezable
+        | Role::Divisible
+        | Role::Shelled
+        | Role::Forgettable
+        | Role::Sliceable
+        | Role::Reinterpretable
+        | Role::EqualContentsGiveEqualArrays
+        | Role::Opened
+        | Role::Fence
+        | Role::Load
+        | Role::Store
+        | Role::CompareExchange
+        | Role::ReadModifyWrite
+        | Role::RiseLoad
+        | Role::RiseStore
+        | Role::SequentialLoad
+        | Role::SequentialStore
+        | Role::SequentialCompareExchange
+        | Role::SequentialReadModifyWrite
+        | Role::Resolve
+        | Role::WaitsOn
+        | Role::Observe
+        | Role::Observed
+        | Role::Waited
+        | Role::Observable
+        | Role::Progress
+        | Role::Progressed
+        | Role::Byte
+        | Role::Unaligned
+        | Role::Pack
+        | Role::Unpack
+        | Role::Float
+        | Role::Precision
+        | Role::LayoutOf
+        | Role::Layout
+        | Role::Scalar
+        | Role::Allocate
+        | Role::Read
+        | Role::MoveOut
+        | Role::Write
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual
+        | Role::TokenBounded
+        | Role::TokensApart
+        | Role::TokensAgree
+        | Role::BelowFrozen
+        | Role::Placed
+        | Role::View
+        | Role::ViewEqual
+        | Role::ViewDiffer
+        | Role::ViewNotDiffer
+        | Role::ViewInRange
+        | Role::ViewInjective
+        | Role::Symmetry
+        | Role::Transitivity
+        | Role::Congruence
+        | Role::Not
+        | Role::Decision
+        | Role::Content
+        | Role::ArrayLength
+        | Role::Frame
+        | Role::FrameCell
+        | Role::Alloca
+        | Role::Held
+        | Role::EndCell
+        | Role::Text
+        | Role::TextOf
+        | Role::TextAddress
+        | Role::TextFrozen
+        | Role::ConstantAddress
+        | Role::ConstantFrozen
+        | Role::ReadAt
+        | Role::MoveOutAt
+        | Role::WriteAt
+        | Role::IndexOf
+        | Role::AtCell
+        | Role::AtOffset
+        | Role::Outer
+        | Role::Retype
+        | Role::Full
+        | Role::Filled
+        | Role::DecideNot
+        | Role::Accessible
+        | Role::EveryNaturalIsAccessible
+        | Role::NaturalFirstPairsAreAccessible
+        | Role::Length
+        | Role::Append
+        | Role::Take
+        | Role::Drop
+        | Role::Update
+        | Role::Contents
+        | Role::ContentAt
+        | Role::FilledCells
+        | Role::Solid
+        | Role::ValueWithoutArrayIsFilled
+        | Role::PrependKeepsCellsFilled
+        | Role::Lexicographic
+        | Role::Replicate
+        | Role::NaturalDifference
+        | Role::NaturalQuotient
+        | Role::NaturalRemainder
+        | Role::NaturalLess
+        | Role::IntegerSum
+        | Role::IntegerNegation
+        | Role::IntegerDifference
+        | Role::IntegerProduct
+        | Role::IntegerQuotient
+        | Role::IntegerRemainder
+        | Role::IntegerLess
+        | Role::IntegerLessOrEqual
+        | Role::Absurd
+        | Role::Convert
+        | Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::FixedIntegerMinimum
+        | Role::FixedIntegerMaximum
+        | Role::FixedIntegerLess
+        | Role::FixedIntegerLessOrEqual
+        | Role::PartFraction
+        | Role::PartQuotient
+        | Role::PartInverse
+        | Role::PartSum
+        | Role::PartProduct
+        | Role::PartLess
+        | Role::PartLessOrEqual
+        | Role::PartTop
+        | Role::PartBottom
+        | Role::PartHalf
+        | Role::PartRest
+        | Role::PartTopIsPositive
+        | Role::PartBottomIsPositive
+        | Role::PartFractionKeepsRatio
+        | Role::PartsOfEqualCrossProductsAreEqual
+        | Role::RationalTop
+        | Role::RationalBottom
+        | Role::RationalFraction
+        | Role::RationalSum
+        | Role::RationalProduct
+        | Role::RationalNegation
+        | Role::RationalDivided
+        | Role::RationalInverse
+        | Role::RationalDifference
+        | Role::RationalLess
+        | Role::RationalLessOrEqual
+        | Role::RationalBottomIsPositive
+        | Role::RationalFractionKeepsRatio
+        | Role::RationalsOfEqualCrossProductsAreEqual
+        | Role::DecideNaturalLess
+        | Role::DecideNaturalLessOrEqual
+        | Role::DecideNaturalEqual
+        | Role::DecideIntegerLess
+        | Role::DecideIntegerLessOrEqual
+        | Role::DecideIntegerEqual
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::DecidePartLess
+        | Role::DecidePartLessOrEqual
+        | Role::DecidePartEqual
+        | Role::FromBits
+        | Role::FloatLiteral
+        | Role::Vector
+        | Role::LaneCount
+        | Role::Lane
+        | Role::Splat
+        | Role::Insert
+        | Role::Rep
+        | Role::RepCells
+        | Role::FixedIntegerBytes
+        | Role::AddressRep
+        | Role::Valid
+        | Role::Kept
+        | Role::ToBytes
+        | Role::CellsAsArray
+        | Role::Bounded
+        | Role::HeldBounded
+        | Role::BytesOf
+        | Role::Number
+        | Role::Piece
+        | Role::AddressAs
+        | Role::FromNumbers
+        | Role::Numbers
+        | Role::NumbersAtReadAsInteger
+        | Role::NumberAt
+        | Role::NumberAtReadsAsByte
+        | Role::Whole
+        | Role::SizeOf
+        | Role::BitsOf
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::Before
+        | Role::BeforeOrSame
+        | Role::Same
+        | Role::DecideBefore
+        | Role::DecideBeforeOrSame
+        | Role::DecideSame
+        | Role::DecideNotSame
+        | Role::Order
+        | Role::DecidableOrder
+        | Role::DecidableEquality
+        | Role::Addition
+        | Role::Monoid
+        | Role::Subtraction
+        | Role::Multiplication
+        | Role::Division
+        | Role::Remainder
+        | Role::Less
+        | Role::LessOrEqual
+        | Role::Minimum
+        | Role::Maximum
+        | Role::SumOf
+        | Role::DifferenceOf
+        | Role::ProductOf
+        | Role::QuotientOf
+        | Role::RemainderOf => None,
     };
     Known::Former {
         table,
@@ -1236,7 +1811,283 @@ fn fraction_of(name: Role) -> Role {
         | Role::RationalInverse
         | Role::RationalLess
         | Role::RationalLessOrEqual => Role::RationalFraction,
-        _ => Role::PartFraction,
+        Role::Unit
+        | Role::Empty
+        | Role::Equal
+        | Role::Equivalent
+        | Role::Quotient
+        | Role::Objective
+        | Role::Splits
+        | Role::Capturable
+        | Role::NoSize
+        | Role::Plain
+        | Role::NoMask
+        | Role::OneValue
+        | Role::Depth
+        | Role::Nodes
+        | Role::Computes
+        | Role::Gives
+        | Role::Natural
+        | Role::Integer
+        | Role::Bool
+        | Role::List
+        | Role::StaticCell
+        | Role::Obligations
+        | Role::ThreadId
+        | Role::FirstThread
+        | Role::Bound
+        | Role::InvariantKind
+        | Role::Mask
+        | Role::Signal
+        | Role::Device
+        | Role::Sign
+        | Role::Width
+        | Role::FixedInteger
+        | Role::Part
+        | Role::Rational
+        | Role::NaturalSum
+        | Role::TruncatedDifference
+        | Role::Half
+        | Role::QuotientCount
+        | Role::RemainderCount
+        | Role::NaturalProduct
+        | Role::PowerOfTwo
+        | Role::NaturalLessOrEqual
+        | Role::SignedDifference
+        | Role::NaturalOf
+        | Role::IntegerOf
+        | Role::NaturalTotalQuotient
+        | Role::NaturalTotalRemainder
+        | Role::IntegerTotalQuotient
+        | Role::IntegerTotalRemainder
+        | Role::FlooredQuotient
+        | Role::Modulo
+        | Role::IntegerMinimum
+        | Role::IntegerMaximum
+        | Role::Frozen
+        | Role::Thread
+        | Role::Array
+        | Role::Shell
+        | Role::NamedPiece
+        | Role::Option
+        | Role::Effects
+        | Role::Event
+        | Role::Exited
+        | Role::Result
+        | Role::Access
+        | Role::Fractional
+        | Role::Freezable
+        | Role::Divisible
+        | Role::Shelled
+        | Role::Forgettable
+        | Role::Sliceable
+        | Role::Reinterpretable
+        | Role::EqualContentsGiveEqualArrays
+        | Role::Opened
+        | Role::Fence
+        | Role::Load
+        | Role::Store
+        | Role::CompareExchange
+        | Role::ReadModifyWrite
+        | Role::RiseLoad
+        | Role::RiseStore
+        | Role::SequentialLoad
+        | Role::SequentialStore
+        | Role::SequentialCompareExchange
+        | Role::SequentialReadModifyWrite
+        | Role::Resolve
+        | Role::WaitsOn
+        | Role::Observe
+        | Role::Observed
+        | Role::Waited
+        | Role::Observable
+        | Role::Progress
+        | Role::Progressed
+        | Role::Pointer
+        | Role::Byte
+        | Role::Unaligned
+        | Role::Pack
+        | Role::Unpack
+        | Role::Float
+        | Role::Precision
+        | Role::LayoutOf
+        | Role::Layout
+        | Role::Scalar
+        | Role::Allocate
+        | Role::Read
+        | Role::MoveOut
+        | Role::Write
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual
+        | Role::TokenBounded
+        | Role::TokensApart
+        | Role::TokensAgree
+        | Role::BelowFrozen
+        | Role::Placed
+        | Role::View
+        | Role::ViewEqual
+        | Role::ViewDiffer
+        | Role::ViewNotDiffer
+        | Role::ViewInRange
+        | Role::ViewInjective
+        | Role::Symmetry
+        | Role::Transitivity
+        | Role::Congruence
+        | Role::Not
+        | Role::Decision
+        | Role::Content
+        | Role::ArrayLength
+        | Role::Frame
+        | Role::FrameCell
+        | Role::Alloca
+        | Role::Held
+        | Role::EndCell
+        | Role::Text
+        | Role::TextOf
+        | Role::TextAddress
+        | Role::TextFrozen
+        | Role::ConstantAddress
+        | Role::ConstantFrozen
+        | Role::ReadAt
+        | Role::MoveOutAt
+        | Role::WriteAt
+        | Role::IndexOf
+        | Role::AtCell
+        | Role::AtOffset
+        | Role::Outer
+        | Role::Retype
+        | Role::Full
+        | Role::Filled
+        | Role::DecideNot
+        | Role::Accessible
+        | Role::EveryNaturalIsAccessible
+        | Role::NaturalFirstPairsAreAccessible
+        | Role::Length
+        | Role::Append
+        | Role::Take
+        | Role::Drop
+        | Role::Update
+        | Role::Contents
+        | Role::ContentAt
+        | Role::FilledCells
+        | Role::Solid
+        | Role::ValueWithoutArrayIsFilled
+        | Role::PrependKeepsCellsFilled
+        | Role::Lexicographic
+        | Role::Replicate
+        | Role::NaturalDifference
+        | Role::NaturalQuotient
+        | Role::NaturalRemainder
+        | Role::NaturalLess
+        | Role::IntegerSum
+        | Role::IntegerNegation
+        | Role::IntegerDifference
+        | Role::IntegerProduct
+        | Role::IntegerQuotient
+        | Role::IntegerRemainder
+        | Role::IntegerLess
+        | Role::IntegerLessOrEqual
+        | Role::Absurd
+        | Role::Convert
+        | Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::FixedIntegerMinimum
+        | Role::FixedIntegerMaximum
+        | Role::FixedIntegerLess
+        | Role::FixedIntegerLessOrEqual
+        | Role::PartFraction
+        | Role::PartQuotient
+        | Role::PartInverse
+        | Role::PartSum
+        | Role::PartProduct
+        | Role::PartLess
+        | Role::PartLessOrEqual
+        | Role::PartTop
+        | Role::PartBottom
+        | Role::PartHalf
+        | Role::PartRest
+        | Role::PartTopIsPositive
+        | Role::PartBottomIsPositive
+        | Role::PartFractionKeepsRatio
+        | Role::PartsOfEqualCrossProductsAreEqual
+        | Role::RationalTop
+        | Role::RationalBottom
+        | Role::RationalFraction
+        | Role::DecideNaturalLess
+        | Role::DecideNaturalLessOrEqual
+        | Role::DecideNaturalEqual
+        | Role::DecideIntegerLess
+        | Role::DecideIntegerLessOrEqual
+        | Role::DecideIntegerEqual
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::DecidePartLess
+        | Role::DecidePartLessOrEqual
+        | Role::DecidePartEqual
+        | Role::FromBits
+        | Role::FloatLiteral
+        | Role::Vector
+        | Role::LaneCount
+        | Role::Lane
+        | Role::Splat
+        | Role::Insert
+        | Role::Rep
+        | Role::RepCells
+        | Role::FixedIntegerBytes
+        | Role::AddressRep
+        | Role::Valid
+        | Role::Kept
+        | Role::ToBytes
+        | Role::CellsAsArray
+        | Role::Bounded
+        | Role::HeldBounded
+        | Role::BytesOf
+        | Role::Number
+        | Role::Piece
+        | Role::AddressAs
+        | Role::FromNumbers
+        | Role::Numbers
+        | Role::NumbersAtReadAsInteger
+        | Role::NumberAt
+        | Role::NumberAtReadsAsByte
+        | Role::Whole
+        | Role::SizeOf
+        | Role::BitsOf
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::Before
+        | Role::BeforeOrSame
+        | Role::Same
+        | Role::DecideBefore
+        | Role::DecideBeforeOrSame
+        | Role::DecideSame
+        | Role::DecideNotSame
+        | Role::Order
+        | Role::DecidableOrder
+        | Role::DecidableEquality
+        | Role::Addition
+        | Role::Monoid
+        | Role::Subtraction
+        | Role::Multiplication
+        | Role::Division
+        | Role::Remainder
+        | Role::Less
+        | Role::LessOrEqual
+        | Role::Minimum
+        | Role::Maximum
+        | Role::SumOf
+        | Role::DifferenceOf
+        | Role::ProductOf
+        | Role::QuotientOf
+        | Role::RemainderOf => Role::PartFraction,
     }
 }
 
@@ -1470,7 +2321,292 @@ fn state_role(
             let word = match name {
                 Role::RepCells => luminus_rules::terms::RepWord::Cells,
                 Role::FixedIntegerBytes => luminus_rules::terms::RepWord::Integer,
-                _ => luminus_rules::terms::RepWord::Address,
+                Role::Unit
+                | Role::Empty
+                | Role::Equal
+                | Role::Equivalent
+                | Role::Quotient
+                | Role::Objective
+                | Role::Splits
+                | Role::Capturable
+                | Role::NoSize
+                | Role::Plain
+                | Role::NoMask
+                | Role::OneValue
+                | Role::Depth
+                | Role::Nodes
+                | Role::Computes
+                | Role::Gives
+                | Role::Natural
+                | Role::Integer
+                | Role::Bool
+                | Role::List
+                | Role::StaticCell
+                | Role::Obligations
+                | Role::ThreadId
+                | Role::FirstThread
+                | Role::Bound
+                | Role::InvariantKind
+                | Role::Mask
+                | Role::Signal
+                | Role::Device
+                | Role::Sign
+                | Role::Width
+                | Role::FixedInteger
+                | Role::Part
+                | Role::Rational
+                | Role::NaturalSum
+                | Role::TruncatedDifference
+                | Role::Half
+                | Role::QuotientCount
+                | Role::RemainderCount
+                | Role::NaturalProduct
+                | Role::PowerOfTwo
+                | Role::NaturalLessOrEqual
+                | Role::SignedDifference
+                | Role::NaturalOf
+                | Role::IntegerOf
+                | Role::NaturalTotalQuotient
+                | Role::NaturalTotalRemainder
+                | Role::IntegerTotalQuotient
+                | Role::IntegerTotalRemainder
+                | Role::FlooredQuotient
+                | Role::Modulo
+                | Role::IntegerMinimum
+                | Role::IntegerMaximum
+                | Role::Frozen
+                | Role::Thread
+                | Role::Array
+                | Role::Shell
+                | Role::NamedPiece
+                | Role::Option
+                | Role::Effects
+                | Role::Event
+                | Role::Exited
+                | Role::Result
+                | Role::Access
+                | Role::Fractional
+                | Role::Freezable
+                | Role::Divisible
+                | Role::Shelled
+                | Role::Forgettable
+                | Role::Sliceable
+                | Role::Reinterpretable
+                | Role::EqualContentsGiveEqualArrays
+                | Role::Opened
+                | Role::Fence
+                | Role::Load
+                | Role::Store
+                | Role::CompareExchange
+                | Role::ReadModifyWrite
+                | Role::RiseLoad
+                | Role::RiseStore
+                | Role::SequentialLoad
+                | Role::SequentialStore
+                | Role::SequentialCompareExchange
+                | Role::SequentialReadModifyWrite
+                | Role::Resolve
+                | Role::WaitsOn
+                | Role::Observe
+                | Role::Observed
+                | Role::Waited
+                | Role::Observable
+                | Role::Progress
+                | Role::Progressed
+                | Role::Pointer
+                | Role::Byte
+                | Role::Unaligned
+                | Role::Pack
+                | Role::Unpack
+                | Role::Float
+                | Role::Precision
+                | Role::LayoutOf
+                | Role::Layout
+                | Role::Scalar
+                | Role::Allocate
+                | Role::Read
+                | Role::MoveOut
+                | Role::Write
+                | Role::AddressOf
+                | Role::DecideAddressEqual
+                | Role::DecideAddressNotEqual
+                | Role::TokenBounded
+                | Role::TokensApart
+                | Role::TokensAgree
+                | Role::BelowFrozen
+                | Role::Placed
+                | Role::View
+                | Role::ViewEqual
+                | Role::ViewDiffer
+                | Role::ViewNotDiffer
+                | Role::ViewInRange
+                | Role::ViewInjective
+                | Role::Symmetry
+                | Role::Transitivity
+                | Role::Congruence
+                | Role::Not
+                | Role::Decision
+                | Role::Content
+                | Role::ArrayLength
+                | Role::Frame
+                | Role::FrameCell
+                | Role::Alloca
+                | Role::Held
+                | Role::EndCell
+                | Role::Text
+                | Role::TextOf
+                | Role::TextAddress
+                | Role::TextFrozen
+                | Role::ConstantAddress
+                | Role::ConstantFrozen
+                | Role::ReadAt
+                | Role::MoveOutAt
+                | Role::WriteAt
+                | Role::IndexOf
+                | Role::AtCell
+                | Role::AtOffset
+                | Role::Outer
+                | Role::Retype
+                | Role::Full
+                | Role::Filled
+                | Role::DecideNot
+                | Role::Accessible
+                | Role::EveryNaturalIsAccessible
+                | Role::NaturalFirstPairsAreAccessible
+                | Role::Length
+                | Role::Append
+                | Role::Take
+                | Role::Drop
+                | Role::Update
+                | Role::Contents
+                | Role::ContentAt
+                | Role::FilledCells
+                | Role::Solid
+                | Role::ValueWithoutArrayIsFilled
+                | Role::PrependKeepsCellsFilled
+                | Role::Lexicographic
+                | Role::Replicate
+                | Role::NaturalDifference
+                | Role::NaturalQuotient
+                | Role::NaturalRemainder
+                | Role::NaturalLess
+                | Role::IntegerSum
+                | Role::IntegerNegation
+                | Role::IntegerDifference
+                | Role::IntegerProduct
+                | Role::IntegerQuotient
+                | Role::IntegerRemainder
+                | Role::IntegerLess
+                | Role::IntegerLessOrEqual
+                | Role::Absurd
+                | Role::Convert
+                | Role::FixedIntegerSum
+                | Role::FixedIntegerDifference
+                | Role::FixedIntegerProduct
+                | Role::FixedIntegerQuotient
+                | Role::FixedIntegerRemainder
+                | Role::FixedIntegerMinimum
+                | Role::FixedIntegerMaximum
+                | Role::FixedIntegerLess
+                | Role::FixedIntegerLessOrEqual
+                | Role::PartFraction
+                | Role::PartQuotient
+                | Role::PartInverse
+                | Role::PartSum
+                | Role::PartProduct
+                | Role::PartLess
+                | Role::PartLessOrEqual
+                | Role::PartTop
+                | Role::PartBottom
+                | Role::PartHalf
+                | Role::PartRest
+                | Role::PartTopIsPositive
+                | Role::PartBottomIsPositive
+                | Role::PartFractionKeepsRatio
+                | Role::PartsOfEqualCrossProductsAreEqual
+                | Role::RationalTop
+                | Role::RationalBottom
+                | Role::RationalFraction
+                | Role::RationalSum
+                | Role::RationalProduct
+                | Role::RationalNegation
+                | Role::RationalDivided
+                | Role::RationalInverse
+                | Role::RationalDifference
+                | Role::RationalLess
+                | Role::RationalLessOrEqual
+                | Role::RationalBottomIsPositive
+                | Role::RationalFractionKeepsRatio
+                | Role::RationalsOfEqualCrossProductsAreEqual
+                | Role::DecideNaturalLess
+                | Role::DecideNaturalLessOrEqual
+                | Role::DecideNaturalEqual
+                | Role::DecideIntegerLess
+                | Role::DecideIntegerLessOrEqual
+                | Role::DecideIntegerEqual
+                | Role::DecideFixedIntegerLess
+                | Role::DecideFixedIntegerLessOrEqual
+                | Role::DecideFixedIntegerEqual
+                | Role::DecideFixedIntegerNotEqual
+                | Role::DecidePartLess
+                | Role::DecidePartLessOrEqual
+                | Role::DecidePartEqual
+                | Role::FromBits
+                | Role::FloatLiteral
+                | Role::Vector
+                | Role::LaneCount
+                | Role::Lane
+                | Role::Splat
+                | Role::Insert
+                | Role::Rep
+                | Role::AddressRep
+                | Role::Valid
+                | Role::Kept
+                | Role::ToBytes
+                | Role::CellsAsArray
+                | Role::Bounded
+                | Role::HeldBounded
+                | Role::BytesOf
+                | Role::Number
+                | Role::Piece
+                | Role::AddressAs
+                | Role::FromNumbers
+                | Role::Numbers
+                | Role::NumbersAtReadAsInteger
+                | Role::NumberAt
+                | Role::NumberAtReadsAsByte
+                | Role::Whole
+                | Role::SizeOf
+                | Role::BitsOf
+                | Role::FloatSum
+                | Role::FloatDifference
+                | Role::FloatProduct
+                | Role::FloatQuotient
+                | Role::Before
+                | Role::BeforeOrSame
+                | Role::Same
+                | Role::DecideBefore
+                | Role::DecideBeforeOrSame
+                | Role::DecideSame
+                | Role::DecideNotSame
+                | Role::Order
+                | Role::DecidableOrder
+                | Role::DecidableEquality
+                | Role::Addition
+                | Role::Monoid
+                | Role::Subtraction
+                | Role::Multiplication
+                | Role::Division
+                | Role::Remainder
+                | Role::Less
+                | Role::LessOrEqual
+                | Role::Minimum
+                | Role::Maximum
+                | Role::SumOf
+                | Role::DifferenceOf
+                | Role::ProductOf
+                | Role::QuotientOf
+                | Role::RemainderOf => luminus_rules::terms::RepWord::Address,
             };
             companion(Role::Rep).map(|rep| Known::RepWord { word, rep })
         }
@@ -1947,12 +3083,36 @@ fn signature(
     let statement = check.state.statement();
     let form = match marking(statement, node) {
         Marking::Kind(_, operand) => operand,
-        _ => node,
+        Marking::Plain
+        | Marking::Sort(..)
+        | Marking::Type(..)
+        | Marking::Constant(_)
+        | Marking::Holding { .. } => node,
     };
     luminus_rules::Typing::definition_body(check, member, |check, _, awaited| {
         let signature = match statement.expression(form) {
             Expression::FunctionType { .. } => Some((form, awaited)),
-            _ => None,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         };
         declared(check, node, first, signature)
     })
@@ -2003,7 +3163,28 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         Expression::Function {
             name: Some(label), ..
         } => Some((run.statement().text(label), member)),
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     });
     check.of_statement.name_definition(function, label);
     defining(check, member);
@@ -2053,7 +3234,11 @@ fn defining(check: &mut Walking<'_>, member: Member) {
 fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
     let form = match marking(statement, value) {
         Marking::Kind(_, operand) => operand,
-        _ => value,
+        Marking::Plain
+        | Marking::Sort(..)
+        | Marking::Type(..)
+        | Marking::Constant(_)
+        | Marking::Holding { .. } => value,
     };
     matches!(
         statement.expression(form),
@@ -2103,7 +3288,11 @@ fn definition_of<'s>(
     }
     let (kind, form) = match marking(statement, value) {
         Marking::Kind(kind, operand) => (Some(kind), operand),
-        _ => (None, value),
+        Marking::Plain
+        | Marking::Sort(..)
+        | Marking::Type(..)
+        | Marking::Constant(_)
+        | Marking::Holding { .. } => (None, value),
     };
     if let Expression::Function { name: label, .. } = statement.expression(form) {
         let label = label.map(|label| statement.text(label));
@@ -2174,7 +3363,17 @@ fn definition_of<'s>(
         let found = typed.type_();
         let signature = match check.weak_head(found)? {
             Value::FunctionType(_) => check.written_signature(found, awaited)?,
-            _ => check.written_typed(found)?,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => check.written_typed(found)?,
         };
         Ok::<_, Stop>((typed, found, signature))
     });
@@ -2389,7 +3588,10 @@ fn type_labelled(
                 declared_type,
                 ..
             } if !writes_a_sort(statement, declared_type) => Some(statement.text(name)),
-            _ => None,
+            BinderForm::Binder { .. }
+            | BinderForm::Given { .. }
+            | BinderForm::Variadic
+            | BinderForm::Error => None,
         })
         .collect();
     for constructor in declared {
@@ -2534,7 +3736,7 @@ fn stated_parameters(
         BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
             Some(statement.text(name))
         }
-        _ => None,
+        BinderForm::Variadic | BinderForm::Error => None,
     };
     let label = label.map(|label| statement.text(label));
     // Whether the head of a result names the type: `Self`, or its label
@@ -2551,7 +3753,26 @@ fn stated_parameters(
                     .chain(fields)
                     .any(|binder| name(*binder) == Some(written))
         }
-        _ => false,
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     };
     let has_default = |binder: Node| {
         matches!(
@@ -2583,7 +3804,28 @@ fn stated_parameters(
                     _ => Vec::new(),
                 }
             }
-            _ => Vec::new(),
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => Vec::new(),
         };
         // A positional entry goes to the next parameter that writes no
         // default, and a named one to the parameter of its name; a
@@ -2628,6 +3870,10 @@ fn stated_parameters(
 /// proposition of a `type` at its name, a field not strictly positive
 /// (LUS5004) or that holds a value of its thread (LUS4025) where it is
 /// written, and the copies the block demands.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other refusal is said by `blame`, which names each"
+)]
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
     walked: &mut crate::layer::Walked,
@@ -2809,7 +4055,13 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
             } if statement.text(defined) == name => Some(
                 luminus_checker_state::attributes::Target::definition(*statement, value),
             ),
-            _ => None,
+            StatementForm::Definition { .. }
+            | StatementForm::Declaration { .. }
+            | StatementForm::External { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         })
         .unwrap_or(luminus_checker_state::attributes::Target::Definition {
             function: false,

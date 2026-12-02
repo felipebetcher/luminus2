@@ -275,7 +275,27 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
         {
             Some(false)
         }
-        _ => None,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     }
 }
 
@@ -292,7 +312,11 @@ fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
 pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Operand> {
     match operand {
         Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
-        other => Ok(other),
+        other @ (Operand::Node(_)
+        | Operand::Walked { .. }
+        | Operand::LeftOut(_)
+        | Operand::Value { .. }
+        | Operand::Values { .. }) => Ok(other),
     }
 }
 
@@ -313,7 +337,28 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
             {
                 work.extend(operands.map(|(_, part)| part));
             }
-            _ => return false,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => return false,
         }
     }
     true
@@ -390,7 +435,12 @@ pub(crate) fn operation<'s>(
                     Operator::Greater => (Relation::Less, right, left),
                     Operator::GreaterEqual => (Relation::LessOrEqual, right, left),
                     Operator::EqualEqual => (Relation::Equal, left, right),
-                    _ => (Relation::NotEqual, left, right),
+                    Operator::Plus
+                    | Operator::Minus
+                    | Operator::Star
+                    | Operator::Slash
+                    | Operator::Percent
+                    | Operator::NotEqual => (Relation::NotEqual, left, right),
                 };
                 comparison(check, node, relation, spelling, left, right, proposition)
             }
@@ -609,7 +659,28 @@ fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
             }
             Ok(Sum::Chain(node, parts))
         }
-        _ => Ok(Sum::Leaf(typed(check, Operand::Node(node))?)),
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => Ok(Sum::Leaf(typed(check, Operand::Node(node))?)),
     }
 }
 
@@ -846,7 +917,12 @@ pub(crate) fn compared<'s>(
         .flatten()
         .filter_map(|kind| match kind {
             Numeric::Fixed { signed, bits } => Some((*signed, *bits)),
-            _ => None,
+            Numeric::Natural
+            | Numeric::Integer
+            | Numeric::Part
+            | Numeric::Rational
+            | Numeric::Float { .. }
+            | Numeric::Other => None,
         })
         .collect();
     let two_types = matches!(
@@ -913,7 +989,10 @@ pub(crate) fn compared<'s>(
             && check.position_here().compiled_code()
             && let Some(type_) = operands.iter().find_map(|operand| match operand {
                 Operand::Walked { part, .. } => Some(part.type_()),
-                _ => None,
+                Operand::Node(_)
+                | Operand::LeftOut(_)
+                | Operand::Value { .. }
+                | Operand::Values { .. } => None,
             })
         {
             let trait_ = match relation {
@@ -1152,7 +1231,11 @@ pub(crate) fn read_as_number(
         }
         Numeric::Natural => Role::NaturalOf,
         Numeric::Integer => Role::IntegerOf,
-        _ => return Ok(Err(typed)),
+        Numeric::Fixed { .. }
+        | Numeric::Part
+        | Numeric::Rational
+        | Numeric::Float { .. }
+        | Numeric::Other => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";
     let function = library(check, node, reading, form)?;

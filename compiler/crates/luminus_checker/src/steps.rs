@@ -249,7 +249,9 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> 
                 check.nested(|check| take_up_alone(check, kept, None))?;
                 mark = 0;
             }
-            _ => luminus_checker_tokens::stages::taken_up(check, kept)?,
+            Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
+                luminus_checker_tokens::stages::taken_up(check, kept)?
+            }
         }
     }
     Ok(())
@@ -272,7 +274,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
         Waits::Tokens(index) => Waits::Tokens(index),
-        _ => return Ok(()),
+        Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => return Ok(()),
     };
     waiting.what = Waits::Done;
     let walk = match what {
@@ -281,7 +283,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             .tokens()
             .take_step(index)
             .map(|kept| kept.map(Taken::Tokens)),
-        _ => None,
+        Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => None,
     };
     let Some(walk) = walk else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -560,7 +562,7 @@ impl<'s> Taken<'s> {
             Self::Walk(Step::Turn { expected, .. } | Step::Meet { expected, .. }) => {
                 Some(*expected)
             }
-            _ => None,
+            Self::Walk(_) | Self::Tokens(_) => None,
         }
     }
 
@@ -596,7 +598,28 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     let choice = match check.state.statement().expression(node) {
         Expression::Tuple { .. } if waits => Choice::OwnTuple,
         Expression::Lambda { .. } if !waits => Choice::Lambda,
-        _ => return Ok(None),
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => return Ok(None),
     };
     Ok(Some(Chosen { kept, choice }))
 }
@@ -615,10 +638,35 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
                 kind: LiteralKind::Number,
                 ..
             } => Choice::Number,
-            _ => return None,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => return None,
         },
         Step::Compare { .. } => Choice::Compare,
-        _ => return None,
+        Step::Project { .. }
+        | Step::Call { .. }
+        | Step::Match { .. }
+        | Step::Meet { .. }
+        | Step::Turn { .. } => return None,
     };
     Some(Chosen { kept, choice })
 }

@@ -193,8 +193,8 @@ why nothing can.
   call passes over to where it cannot see the first, is refused by the
   structure test (`CHAIN`). A reader that answers for some variants of
   an enum and gives the rest one default, which a variant added later
-  takes with no word: in the crates of the rules and in
-  `luminus_reduced`, a `match` names every variant, and an arm `_` or a
+  takes with no word: in the crates of the rules, in `luminus_reduced`
+  and in `luminus_checker`, a `match` names every variant, and an arm `_` or a
   bare binding fails `clippy` (`wildcard_enum_match_arm` and
   `match_wildcard_for_single_variants`, turned on at each root, the
   second for a default that stands for one variant). A default meant
@@ -206,7 +206,7 @@ why nothing can.
   and `matches!`, which the lints do not read; a `match` over an
   `Option` or a `Result` of an enum, or over a tuple; a variant whose
   fields an arm refutes, the rest of which a `Variant { .. }` takes; and
-  the crates of the checker, where the lints are not on. Otherwise a
+  the other crates of the checker, where the lints are not on. Otherwise a
   process: a
   unit's report names what refuses each defect it fixed
   (`scratchpad/foundation/units.md`).

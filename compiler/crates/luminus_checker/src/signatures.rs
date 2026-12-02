@@ -81,7 +81,7 @@ impl<'a> SourceBinders<'a> {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
                     Some(statement.text(name))
                 }
-                _ => None,
+                BinderForm::Variadic | BinderForm::Error => None,
             },
         }
     }
@@ -181,7 +181,7 @@ impl<'a> SourceBinders<'a> {
                     type_,
                 })
             }
-            _ => Err(not_built(
+            BinderForm::Variadic | BinderForm::Error => Err(not_built(
                 check,
                 binder,
                 "this binder",
@@ -273,7 +273,7 @@ impl<'a> SourceBinders<'a> {
                     run.find(text)
                         .and_then(|entry| run.binders()[entry.binder as usize].mark)
                 }
-                _ => None,
+                BinderForm::Variadic | BinderForm::Error => None,
             },
             Item::Hole(_) => Some(Class::Ghost),
             Item::Stated(..) => None,

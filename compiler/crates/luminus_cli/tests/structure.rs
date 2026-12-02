@@ -1021,6 +1021,114 @@ const DECIDERS: &[Decider] = &[
                 "luminus_names/src/blocks.rs free walk_with",
                 "the walk of what a statement mentions, which reads no mark",
             ),
+            (
+                "luminus_checker/src/call.rs free bare",
+                "a match that names every form, asking which entry is a bare name",
+            ),
+            (
+                "luminus_checker/src/definition.rs free body",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/definition.rs free signature",
+                "a match that names every form, asking which declared type is a function type",
+            ),
+            (
+                "luminus_checker/src/definition.rs free stated_parameters",
+                "a match that names every form, asking which head names the type and which result calls it",
+            ),
+            (
+                "luminus_checker/src/ends.rs free finished",
+                "a match that names every form, asking which part constructs and what a part nothing types is",
+            ),
+            (
+                "luminus_checker/src/expression.rs free initialized",
+                "a match that names every form, asking which part is a constructor of `Content`",
+            ),
+            (
+                "luminus_checker/src/expression.rs free named_member",
+                "a match that names every form, asking which operand is a name and its postfixes",
+            ),
+            (
+                "luminus_checker/src/expression.rs free operand",
+                "a match that names every form, asking which head of an operand is `Self`, a name or a local",
+            ),
+            (
+                "luminus_checker/src/functions.rs free form",
+                "a match that names every form, asking which is a function, its type or a lambda of no binder",
+            ),
+            (
+                "luminus_checker/src/local.rs free function",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/measure.rs free binder_names",
+                "a match that names every form, asking which binds names, a function or a lambda",
+            ),
+            (
+                "luminus_checker/src/measure.rs free function_body",
+                "a match that names every form, asking which is a function or a lambda, for its body",
+            ),
+            (
+                "luminus_checker/src/measure.rs free own_function",
+                "a match that names every form, asking which is a function or a lambda of bare binders",
+            ),
+            (
+                "luminus_checker/src/measure.rs free tests_of",
+                "a match that names every form, asking which is a loop or a function and which call names it",
+            ),
+            (
+                "luminus_checker/src/measure.rs free walk_fueled",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/operators.rs free is_literal",
+                "a match that names every form, asking which operand is a literal or a constructor",
+            ),
+            (
+                "luminus_checker/src/operators.rs free leaves",
+                "a match that names every form, asking which is an operation of one level: any other is a leaf",
+            ),
+            (
+                "luminus_checker/src/operators.rs free takes_its_type",
+                "a match that names every form, asking which is an operation whose operands each take their type",
+            ),
+            (
+                "luminus_checker/src/paths.rs free hands_on",
+                "a match that names every form, asking which value hands on the ends of the part it stands at the end of",
+            ),
+            (
+                "luminus_checker/src/places.rs free body_binders",
+                "a match that names every form, asking which binds names around a body",
+            ),
+            (
+                "luminus_checker/src/some.rs free formed",
+                "a match that names every form, asking which is the former of a `type`, bare or applied",
+            ),
+            (
+                "luminus_checker/src/starts.rs free constructor_entries",
+                "a match that names every form, asking which is a constructor called with its entries",
+            ),
+            (
+                "luminus_checker/src/starts.rs free is_uninitialized",
+                "a match that names every form, asking which is the constructor `Uninitialized`",
+            ),
+            (
+                "luminus_checker/src/steps.rs free chooses",
+                "a match that names every form, asking which part that waits chooses for itself",
+            ),
+            (
+                "luminus_checker/src/steps.rs free decided",
+                "a match that names every form, asking which part that waits is decided where its definition ends",
+            ),
+            (
+                "luminus_checker/src/tuples.rs free tuple_of_its_fields",
+                "a match that names every form, asking which field is a bare name",
+            ),
+            (
+                "luminus_checker/src/statements.rs free takes_its_type",
+                "a match that names every form, asking which takes its type from where it stands",
+            ),
         ],
     ),
     // A part walked later is marked through the search's index, which
@@ -1897,6 +2005,114 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/signatures.rs method default",
                 "a default `= _` is found",
+            ),
+            (
+                "luminus_checker/src/call.rs free bare",
+                "a match that names every form, asking which entry is a bare name",
+            ),
+            (
+                "luminus_checker/src/definition.rs free body",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/definition.rs free signature",
+                "a match that names every form, asking which declared type is a function type",
+            ),
+            (
+                "luminus_checker/src/definition.rs free stated_parameters",
+                "a match that names every form, asking which head names the type and which result calls it",
+            ),
+            (
+                "luminus_checker/src/ends.rs free finished",
+                "a match that names every form, asking which part constructs and what a part nothing types is",
+            ),
+            (
+                "luminus_checker/src/expression.rs free initialized",
+                "a match that names every form, asking which part is a constructor of `Content`",
+            ),
+            (
+                "luminus_checker/src/expression.rs free named_member",
+                "a match that names every form, asking which operand is a name and its postfixes",
+            ),
+            (
+                "luminus_checker/src/expression.rs free operand",
+                "a match that names every form, asking which head of an operand is `Self`, a name or a local",
+            ),
+            (
+                "luminus_checker/src/functions.rs free form",
+                "a match that names every form, asking which is a function, its type or a lambda of no binder",
+            ),
+            (
+                "luminus_checker/src/local.rs free function",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/measure.rs free binder_names",
+                "a match that names every form, asking which binds names, a function or a lambda",
+            ),
+            (
+                "luminus_checker/src/measure.rs free function_body",
+                "a match that names every form, asking which is a function or a lambda, for its body",
+            ),
+            (
+                "luminus_checker/src/measure.rs free own_function",
+                "a match that names every form, asking which is a function or a lambda of bare binders",
+            ),
+            (
+                "luminus_checker/src/measure.rs free tests_of",
+                "a match that names every form, asking which is a loop or a function and which call names it",
+            ),
+            (
+                "luminus_checker/src/measure.rs free walk_fueled",
+                "a match that names every form, asking which function writes a label",
+            ),
+            (
+                "luminus_checker/src/operators.rs free is_literal",
+                "a match that names every form, asking which operand is a literal or a constructor",
+            ),
+            (
+                "luminus_checker/src/operators.rs free leaves",
+                "a match that names every form, asking which is an operation of one level: any other is a leaf",
+            ),
+            (
+                "luminus_checker/src/operators.rs free takes_its_type",
+                "a match that names every form, asking which is an operation whose operands each take their type",
+            ),
+            (
+                "luminus_checker/src/paths.rs free hands_on",
+                "a match that names every form, asking which value hands on the ends of the part it stands at the end of",
+            ),
+            (
+                "luminus_checker/src/places.rs free body_binders",
+                "a match that names every form, asking which binds names around a body",
+            ),
+            (
+                "luminus_checker/src/some.rs free formed",
+                "a match that names every form, asking which is the former of a `type`, bare or applied",
+            ),
+            (
+                "luminus_checker/src/starts.rs free constructor_entries",
+                "a match that names every form, asking which is a constructor called with its entries",
+            ),
+            (
+                "luminus_checker/src/starts.rs free is_uninitialized",
+                "a match that names every form, asking which is the constructor `Uninitialized`",
+            ),
+            (
+                "luminus_checker/src/steps.rs free chooses",
+                "a match that names every form, asking which part that waits chooses for itself",
+            ),
+            (
+                "luminus_checker/src/steps.rs free decided",
+                "a match that names every form, asking which part that waits is decided where its definition ends",
+            ),
+            (
+                "luminus_checker/src/tuples.rs free tuple_of_its_fields",
+                "a match that names every form, asking which field is a bare name",
+            ),
+            (
+                "luminus_checker/src/expression.rs free infer_form",
+                "a match that names every form: a `_` goes to `infer_other`, which walks it",
             ),
         ],
     ),

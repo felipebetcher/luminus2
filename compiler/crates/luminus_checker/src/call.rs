@@ -104,7 +104,27 @@ fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Name>
     match entries {
         Entries::Values => match statement.expression(value) {
             Expression::Name(name) => Some(name),
-            _ => None,
+            Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         },
         Entries::Patterns => statement.pattern(value).bare(),
     }

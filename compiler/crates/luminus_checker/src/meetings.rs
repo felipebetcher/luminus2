@@ -440,7 +440,9 @@ pub(crate) fn end<'s>(
                     let typed = check.variable(Fresh::NEW, local)?;
                     luminus_checker_tokens::checked::checked(check, node, typed, expected)
                 }
-                _ => crate::statements::block_value(check, node, None, Some(expected)),
+                crate::paths::Given::Part(_) | crate::paths::Given::Nothing => {
+                    crate::statements::block_value(check, node, None, Some(expected))
+                }
             },
         };
     }
@@ -581,7 +583,9 @@ pub(crate) fn broken<'s>(
             match tuple_asked(check, reach, meeting)? || reach == Reach::Refuted {
                 true => match named_value(check, node, None, asked)? {
                     crate::paths::Given::Named(local) => EndValue::Named(local),
-                    _ => return Err(luminus_rules::Wrong::malformed().into()),
+                    crate::paths::Given::Part(_) | crate::paths::Given::Nothing => {
+                        return Err(luminus_rules::Wrong::malformed().into());
+                    }
                 },
                 false => EndValue::Part(crate::statements::block_value(
                     check,
@@ -760,7 +764,17 @@ fn named_value(
     })?;
     match named.walked() {
         Value::Local(local) => Ok(crate::paths::Given::Named(local)),
-        _ => Err(luminus_rules::Wrong::malformed().into()),
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

@@ -216,7 +216,7 @@ pub(crate) fn by_binders(
         match luminus_checker_asking::unify::converted_at_last(check, one, other)? {
             different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
-            waits => answer = check.and(answer, waits),
+            waits @ Conversion::Blocked(_) => answer = check.and(answer, waits),
         }
         let variable = check.bind(&mut declared)?;
         luminus_checker_asking::unify::give_fitted(check, &mut expected, variable)?;

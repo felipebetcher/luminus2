@@ -111,7 +111,9 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
         luminus_checker_state::resolve::Resolved::Own(_) => true,
         luminus_checker_state::resolve::Resolved::Stands(_) => run.names().defines(written),
-        _ => false,
+        luminus_checker_state::resolve::Resolved::Local(_)
+        | luminus_checker_state::resolve::Resolved::Root
+        | luminus_checker_state::resolve::Resolved::Outside => false,
     };
     if !of_file {
         return;

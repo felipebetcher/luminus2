@@ -566,10 +566,23 @@ impl Rows {
                     luminus_rules::Held::Ghost if alone != held => {
                         Some(luminus_rules::terms::Class::Ghost)
                     }
-                    _ => None,
+                    luminus_rules::Held::Free
+                    | luminus_rules::Held::Linear
+                    | luminus_rules::Held::Tracked
+                    | luminus_rules::Held::Ghost => None,
                 }
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         // Where the value is written: the scrutinee, or the statement of
         // the rows, for a field a split bound.
@@ -777,7 +790,9 @@ impl Rows {
                 ..
             } => (Some(fields), One::FieldOnly),
             Pattern::Apart { fields, .. } => (Some(fields), One::Field),
-            _ => (None, One::Field),
+            Pattern::Binder { .. } | Pattern::Alternatives { .. } | Pattern::Error => {
+                (None, One::Field)
+            }
         };
         let callee = builds(check, self.places[place].type_)?;
         let read = read_entries(
@@ -844,7 +859,9 @@ impl Rows {
                         .find(|test| test.place == field)
                         .and_then(|test| match statement.pattern(test.pattern) {
                             form @ Pattern::Binder { name, .. } => form.alias().or(name),
-                            form => form.alias(),
+                            form @ (Pattern::Apart { .. }
+                            | Pattern::Alternatives { .. }
+                            | Pattern::Error) => form.alias(),
                         })
                 })
             })
@@ -885,7 +902,17 @@ impl Rows {
         for ((level, binding), sign) in bindings.into_iter().zip(&signs) {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
-                _ => return Err(Wrong::malformed().into()),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::malformed().into()),
             };
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
@@ -917,7 +944,17 @@ impl Rows {
         for (level, binding) in bindings {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
-                _ => return Err(Wrong::malformed().into()),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -997,7 +1034,17 @@ impl Rows {
             run.enter(written, *field);
             let type_ = match field {
                 Value::Local(local) => check.local_type(*local),
-                _ => return Err(Wrong::malformed().into()),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -1099,7 +1146,9 @@ impl Rows {
                     Kind::Through(count) => {
                         self.through(check, &mut writing, &rows, place, pattern, count)?
                     }
-                    _ => self.open(check, &mut writing, &rows, place, pattern)?,
+                    Kind::Record | Kind::Variant(..) => {
+                        self.open(check, &mut writing, &rows, place, pattern)?
+                    }
                 };
                 let (writing, body) =
                     luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
@@ -1284,7 +1333,10 @@ impl Rows {
                     head: Head::Constructor(name),
                     ..
                 } => name.map(|name| statement.text(name)),
-                _ => {
+                Pattern::Binder { .. }
+                | Pattern::Apart { .. }
+                | Pattern::Alternatives { .. }
+                | Pattern::Error => {
                     return Err(check.state.error_found_by(
                         Code::TypeMismatch,
                         "syntax.md#application",
@@ -1544,7 +1596,7 @@ impl Rows {
             .into_iter()
             .filter_map(|(gives, reached)| match gives {
                 Gives::Body(body) if reached.live > 1 => Some((body, reached)),
-                _ => None,
+                Gives::Body(_) | Gives::Rest => None,
             })
             .collect();
         shared.sort_by_key(|(body, _)| body.index());
@@ -1755,7 +1807,17 @@ impl Rows {
         for &(_, _, value) in names {
             stands_for.push(match value {
                 Value::Local(local) => Some(local),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             });
         }
         for &handed in carried {
@@ -2331,7 +2393,17 @@ impl Rows {
             let level = writing.entered(check, written, binding);
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
-                _ => return Err(Wrong::malformed().into()),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::malformed().into()),
             };
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
@@ -2540,7 +2612,7 @@ fn opens(check: &mut Walking<'_>, type_: Value, pattern: Node, of_tuple: bool) -
             head: Head::Constructor(name),
             ..
         } => name.map(|name| statement.text(name)),
-        _ => None,
+        Pattern::Binder { .. } | Pattern::Alternatives { .. } | Pattern::Error => None,
     };
     let (of, known) = match luminus_checker_asking::shapes::called(
         check,
@@ -2708,7 +2780,10 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 check, type_, &values,
             )?))
         }
-        _ => Ok(None),
+        Pattern::Binder { .. }
+        | Pattern::Apart { .. }
+        | Pattern::Alternatives { .. }
+        | Pattern::Error => Ok(None),
     }
 }
 

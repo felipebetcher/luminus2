@@ -294,7 +294,23 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
                 Expression::Constructor { .. }
             )
         }
-        _ => false,
+        Expression::Name(_)
+        | Expression::Literal { .. }
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => false,
     }
 }
 
@@ -451,7 +467,11 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
     let statement = check.state.statement();
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
-        _ => value,
+        Marking::Plain
+        | Marking::Sort(..)
+        | Marking::Kind(..)
+        | Marking::Constant(_)
+        | Marking::Holding { .. } => value,
     };
     let in_front = check
         .token_frames()
@@ -484,7 +504,11 @@ fn member_or_function(
         ByName::Type => {
             let (class, form) = match marking(statement, value) {
                 Marking::Type(class, operand) => (Some(class), operand),
-                _ => (None, value),
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Kind(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => (None, value),
             };
             crate::local::type_(check, name, class, form)
         }
@@ -560,7 +584,10 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     name: None,
                     alias: None,
                 } if others.is_empty() => bind(check, None, None, value).map(|_| ()),
-                _ => {
+                Pattern::Binder { .. }
+                | Pattern::Apart { .. }
+                | Pattern::Alternatives { .. }
+                | Pattern::Error => {
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
                     let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
@@ -583,7 +610,10 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
         StatementForm::Write { name, steps, value } => {
             crate::writes::write(check, item, name, steps, value)
         }
-        _ => Err(not_built(
+        StatementForm::Definition { .. }
+        | StatementForm::Declaration { .. }
+        | StatementForm::External { .. }
+        | StatementForm::Error => Err(not_built(
             check,
             item,
             "this statement in a block",
@@ -613,10 +643,18 @@ fn binds_a_name(source: Statement<'_>, item: Node) -> Option<(Name, Option<Node>
                     name: Some(name),
                     alias: None,
                 } => Some((name, None, value)),
-                _ => None,
+                Pattern::Binder { .. }
+                | Pattern::Apart { .. }
+                | Pattern::Alternatives { .. }
+                | Pattern::Error => None,
             }
         }
-        _ => None,
+        StatementForm::Declaration { .. }
+        | StatementForm::External { .. }
+        | StatementForm::Binding { .. }
+        | StatementForm::Write { .. }
+        | StatementForm::Expression(_)
+        | StatementForm::Error => None,
     }
 }
 
@@ -706,7 +744,10 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
                 fields,
                 alias: None,
             } => (Ok(fields), value),
-            _ => return Ok(false),
+            Pattern::Binder { .. }
+            | Pattern::Apart { .. }
+            | Pattern::Alternatives { .. }
+            | Pattern::Error => return Ok(false),
         },
         _ => return Ok(false),
     };
@@ -926,7 +967,11 @@ pub(crate) fn bind_with<'s>(
     // does.
     let (constant, value) = match marking(check.state.statement(), value) {
         Marking::Constant(operand) => (true, operand),
-        _ => (constant, value),
+        Marking::Plain
+        | Marking::Sort(..)
+        | Marking::Kind(..)
+        | Marking::Type(..)
+        | Marking::Holding { .. } => (constant, value),
     };
     // Where nothing runs, `constant` changes nothing.
     let constant = constant && check.position_here().in_code();

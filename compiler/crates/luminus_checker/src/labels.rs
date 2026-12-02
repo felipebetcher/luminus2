@@ -209,7 +209,17 @@ pub(crate) fn label<'s>(
                             value: value.type_(),
                             label: match binding.name() {
                                 Value::Local(local) => Some((local, outer)),
-                                _ => None,
+                                Value::Sort(..)
+                                | Value::FunctionType(_)
+                                | Value::Function(_)
+                                | Value::Rigid(_)
+                                | Value::TupleType(_)
+                                | Value::Tuple(_)
+                                | Value::Unknown(_)
+                                | Value::Neutral(_)
+                                | Value::Suspended(_)
+                                | Value::Over(_)
+                                | Value::Literal(_) => None,
                             },
                             depth,
                             meeting: None,

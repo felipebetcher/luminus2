@@ -182,7 +182,13 @@ pub(crate) fn called_frame_array<'s>(
         .iter()
         .map(|postfix| match postfix {
             luminus_reduced::Postfix::Field(name) => Some(*name),
-            _ => None,
+            luminus_reduced::Postfix::Call(_)
+            | luminus_reduced::Postfix::Dereference
+            | luminus_reduced::Postfix::Pointer
+            | luminus_reduced::Postfix::Break
+            | luminus_reduced::Postfix::Index(_)
+            | luminus_reduced::Postfix::Constructor
+            | luminus_reduced::Postfix::Error => None,
         })
         .collect::<Option<Vec<Name>>>()
     else {
@@ -653,7 +659,9 @@ pub(crate) fn field_of(
     let field = luminus_rules::FieldAt::new(fields.constructor, position as u32);
     let cell = match check.field_cell(of, field)? {
         luminus_rules::FieldCell::None => return Ok(Field::Content(position as u32, at)),
-        cell => cell_type(check, of, field, cell)?,
+        cell @ (luminus_rules::FieldCell::Type(_) | luminus_rules::FieldCell::Mentions) => {
+            cell_type(check, of, field, cell)?
+        }
     };
     let _ = node;
     let Some(pointer) = luminus_checker_tokens::moves::memory_value(check, Role::Pointer, &[cell])?

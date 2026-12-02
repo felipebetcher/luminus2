@@ -66,7 +66,18 @@ pub(crate) fn binder(
     };
     Ok(match check.weak_head(sort)? {
         Value::Sort(Some(Class::Tracked), _) => Some((position, unknown)),
-        _ => None,
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => None,
     })
 }
 
@@ -106,7 +117,7 @@ pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Ty
     let type_ = check.local_type(local);
     match check.held(None, type_, Holding::Linear)? {
         Holding::Tracked => through(check, local, &[], type_),
-        _ => Ok(None),
+        Holding::Free | Holding::Linear | Holding::Ghost => Ok(None),
     }
 }
 

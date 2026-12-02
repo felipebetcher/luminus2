@@ -1552,7 +1552,7 @@ fn signature<'s>(
             // An invariant left out is found, as a binder with `= _` is.
             Place::Invariant(at) => Ok(match source.default(check, at, asked)? {
                 DefaultPart::Written => DefaultPart::Found,
-                other => other,
+                other @ (DefaultPart::Found | DefaultPart::Given(_)) => other,
             }),
         },
         |check, position, local| match layout.place(position) {
@@ -1660,7 +1660,7 @@ fn entry_invariants<'s>(
                 None => Ok(DefaultPart::Written),
                 Some(at) => Ok(match source.default(check, at, asked)? {
                     DefaultPart::Written => DefaultPart::Found,
-                    other => other,
+                    other @ (DefaultPart::Found | DefaultPart::Given(_)) => other,
                 }),
             },
             |check, position, local| match written.get(position) {

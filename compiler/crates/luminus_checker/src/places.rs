@@ -91,7 +91,11 @@ impl Step {
             Postfix::Field(name) => Some(Self::Field(name)),
             Postfix::Index(index) => Some(Self::Index(index)),
             Postfix::Dereference => Some(Self::Dereference),
-            _ => None,
+            Postfix::Call(_)
+            | Postfix::Pointer
+            | Postfix::Break
+            | Postfix::Constructor
+            | Postfix::Error => None,
         }
     }
 }
@@ -1004,7 +1008,51 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
         match statement.kind(at) {
             NodeKind::Index => return true,
             NodeKind::Block => {}
-            _ => work.extend(statement.children(at)),
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Literal
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => work.extend(statement.children(at)),
         }
     }
     false
@@ -1095,10 +1143,32 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
             luminus_reduced::Expression::Function { binders, .. } => binders
                 .filter_map(|binder| match statement.binder(binder) {
                     luminus_reduced::BinderForm::Binder { name, .. } => Some(name),
-                    _ => None,
+                    luminus_reduced::BinderForm::Given { .. }
+                    | luminus_reduced::BinderForm::Variadic
+                    | luminus_reduced::BinderForm::Error => None,
                 })
                 .collect(),
-            _ => Vec::new(),
+            luminus_reduced::Expression::Name(_)
+            | luminus_reduced::Expression::Literal { .. }
+            | luminus_reduced::Expression::Hole
+            | luminus_reduced::Expression::Sort
+            | luminus_reduced::Expression::SelfValue
+            | luminus_reduced::Expression::SelfType
+            | luminus_reduced::Expression::Constructor { .. }
+            | luminus_reduced::Expression::Marked { .. }
+            | luminus_reduced::Expression::Operand { .. }
+            | luminus_reduced::Expression::TupleType { .. }
+            | luminus_reduced::Expression::Tuple { .. }
+            | luminus_reduced::Expression::List { .. }
+            | luminus_reduced::Expression::Array { .. }
+            | luminus_reduced::Expression::Block { .. }
+            | luminus_reduced::Expression::Type { .. }
+            | luminus_reduced::Expression::FunctionType { .. }
+            | luminus_reduced::Expression::Lambda { .. }
+            | luminus_reduced::Expression::Match { .. }
+            | luminus_reduced::Expression::Loop { .. }
+            | luminus_reduced::Expression::Operation { .. }
+            | luminus_reduced::Expression::Error => Vec::new(),
         },
         NodeKind::Lambda => match statement.expression(parent) {
             luminus_reduced::Expression::Lambda { parameters, .. } => {
@@ -1108,9 +1178,73 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
                 }
                 names
             }
-            _ => Vec::new(),
+            luminus_reduced::Expression::Name(_)
+            | luminus_reduced::Expression::Literal { .. }
+            | luminus_reduced::Expression::Hole
+            | luminus_reduced::Expression::Sort
+            | luminus_reduced::Expression::SelfValue
+            | luminus_reduced::Expression::SelfType
+            | luminus_reduced::Expression::Constructor { .. }
+            | luminus_reduced::Expression::Marked { .. }
+            | luminus_reduced::Expression::Operand { .. }
+            | luminus_reduced::Expression::TupleType { .. }
+            | luminus_reduced::Expression::Tuple { .. }
+            | luminus_reduced::Expression::List { .. }
+            | luminus_reduced::Expression::Array { .. }
+            | luminus_reduced::Expression::Block { .. }
+            | luminus_reduced::Expression::Type { .. }
+            | luminus_reduced::Expression::Function { .. }
+            | luminus_reduced::Expression::FunctionType { .. }
+            | luminus_reduced::Expression::Match { .. }
+            | luminus_reduced::Expression::Loop { .. }
+            | luminus_reduced::Expression::Operation { .. }
+            | luminus_reduced::Expression::Error => Vec::new(),
         },
-        _ => Vec::new(),
+        NodeKind::Error
+        | NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::External
+        | NodeKind::Binding
+        | NodeKind::Write
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Attribute
+        | NodeKind::Name
+        | NodeKind::Literal
+        | NodeKind::Hole
+        | NodeKind::Sort
+        | NodeKind::SelfValue
+        | NodeKind::SelfType
+        | NodeKind::Constructor
+        | NodeKind::Marked
+        | NodeKind::Operand
+        | NodeKind::Call
+        | NodeKind::Field
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index
+        | NodeKind::ConstructorStep
+        | NodeKind::Entry
+        | NodeKind::Binders
+        | NodeKind::Binder
+        | NodeKind::Given
+        | NodeKind::Variadic
+        | NodeKind::Tuple
+        | NodeKind::List
+        | NodeKind::Array
+        | NodeKind::Block
+        | NodeKind::Type
+        | NodeKind::ConstructorDeclaration
+        | NodeKind::FunctionType
+        | NodeKind::Match
+        | NodeKind::Branch
+        | NodeKind::Loop
+        | NodeKind::Product
+        | NodeKind::Sum
+        | NodeKind::Comparison
+        | NodeKind::Alternatives
+        | NodeKind::As => Vec::new(),
     };
     let uses = check
         .of_statement

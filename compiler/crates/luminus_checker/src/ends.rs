@@ -242,7 +242,14 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         let writer = check.writer();
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
-            _ => writer.solution(entry.unknown).is_some(),
+            Purpose::Late
+            | Purpose::Hole
+            | Purpose::Binder { .. }
+            | Purpose::Token { .. }
+            | Purpose::Made
+            | Purpose::Part
+            | Purpose::Place { .. }
+            | Purpose::Left => writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
         let late = check.asking().is_late(entry.unknown);
@@ -270,7 +277,13 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let part = match entry.role {
         Purpose::Part => check.entry_type(unknown),
         Purpose::Place { of } => Some(of),
-        _ => None,
+        Purpose::Late
+        | Purpose::Hole
+        | Purpose::Binder { .. }
+        | Purpose::Token { .. }
+        | Purpose::Made
+        | Purpose::Left
+        | Purpose::Kind => None,
     };
     let run = &mut check.below.state;
     // The part is read in its own statement, which an unknown of an
@@ -284,7 +297,28 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         let constructed = match statement.expression(node) {
             Expression::Operand { primary, .. } if constructs(primary) => Some(primary),
             _ if constructs(node) => Some(node),
-            _ => None,
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => None,
         };
         // A constructor whose type expected waited to the end: where a
         // type is expected and is no `type` known, the fault is that of a
@@ -312,7 +346,27 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
             };
             let name = match statement.expression(constructed) {
                 Expression::Constructor { name } => name.map(|name| statement.text(name)),
-                _ => None,
+                Expression::Name(_)
+                | Expression::Literal { .. }
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::FunctionType { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => None,
             };
             let type_text = luminus_checker_report::printer::printed_in(check, expected, unknown);
             return Err(luminus_checker_tokens::called::unknown_constructor_of(
@@ -328,7 +382,27 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 Code::CannotInfer,
                 "nothing gives the type of this function: write the types of its binders",
             ),
-            _ => (
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => (
                 Code::CannotInfer,
                 "nothing gives the type this reads: write it",
             ),
