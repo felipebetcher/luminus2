@@ -3,10 +3,12 @@
 //! region.
 
 use luminus_structures::Stacks;
-use luminus_terms::{Bound, Class, TermBuilder};
+use luminus_terms::{
+    Binder, Bound, Class, ConstructorNumber, Default, Kind, Member, Target, Term, TermBuilder,
+};
 use luminus_values::evaluate::State;
-use luminus_values::limits::Bounds;
-use luminus_values::value::{Environment, Follows, Region, Value};
+use luminus_values::limits::{Bounds, Wrong};
+use luminus_values::value::{Arguments, Environment, Follows, Mention, Region, RigidNode, Value};
 
 /// Whoever reads values and keeps nothing beside the region.
 struct KeepsNothing;
@@ -123,4 +125,214 @@ fn a_chain_of_bindings_is_evaluated_in_a_loop() {
         sort_class(&mut state, &builder, result),
         Some(Some(Class::Proposition))
     );
+}
+
+/// A block of constructors: `Box = type (T: Type) { Empty(T), Full(T,
+/// value: T) }`, `Unit = type { Only }`, `Alias = Unit` and a constructor
+/// `Aliased` of `Unit` whose type is written through `Alias`.
+struct Constructors {
+    builder: TermBuilder<'static>,
+    boxed: Member,
+    full: Member,
+    unit: Member,
+    only: Member,
+    aliased: Member,
+}
+
+fn binder(type_: Term) -> Binder {
+    Binder {
+        type_,
+        name: None,
+        mark: None,
+        constant: false,
+        default: Default::Written,
+    }
+}
+
+fn constructors() -> Constructors {
+    let mut builder = TermBuilder::new();
+    let [boxed, empty, full, unit, only, alias, aliased] = [(); 7].map(|()| builder.reserve());
+    let parameter = builder.bind();
+    let type_ = builder.sort(None, None).term();
+    let box_type = builder.function_type(Kind::Erased, &[(parameter, binder(type_))], type_);
+    builder.former(boxed, box_type, 1, None);
+    // `Empty(T: Type): Box(T)`.
+    let parameter = builder.bind();
+    let at = builder.variable(parameter).term();
+    let mention = builder.mention(Target::Own(boxed), None);
+    let result = builder.application(mention, &[at]).term();
+    let empty_type = builder.function_type(Kind::Erased, &[(parameter, binder(type_))], result);
+    builder.constructor(empty, boxed, empty_type, Some("Empty"));
+    // `Full(T: Type, value: T): Box(T)`.
+    let parameter = builder.bind();
+    let at = builder.variable(parameter).term();
+    let value = builder.bind();
+    let mention = builder.mention(Target::Own(boxed), None);
+    let result = builder.application(mention, &[at]).term();
+    let full_type = builder.function_type(
+        Kind::Erased,
+        &[(parameter, binder(type_)), (value, binder(at))],
+        result,
+    );
+    builder.constructor(full, boxed, full_type, Some("Full"));
+    builder.former(unit, type_, 0, None);
+    let itself = builder.mention(Target::Own(unit), None);
+    builder.constructor(only, unit, itself, Some("Only"));
+    builder.define(alias, type_, itself);
+    let through = builder.mention(Target::Own(alias), None);
+    builder.constructor(aliased, unit, through, Some("Aliased"));
+    Constructors {
+        builder,
+        boxed,
+        full,
+        unit,
+        only,
+        aliased,
+    }
+}
+
+fn mention(state: &mut State<'static>, builder: &TermBuilder<'static>, member: Member) -> Mention {
+    let root = state.root();
+    state
+        .mention_of(builder, root, Target::Own(member), None)
+        .unwrap()
+}
+
+/// A run of `count` values, each a sort.
+fn run(state: &mut State<'static>, builder: &mut TermBuilder<'static>, count: u32) -> Arguments {
+    let sort = builder.sort(None, None).term();
+    let root = state.root();
+    let value = state
+        .evaluate(builder, root, sort, Environment::EMPTY)
+        .unwrap();
+    let run = state.values().reserve(count as usize);
+    for position in 0..count {
+        state.values().give(run, position, value);
+    }
+    run
+}
+
+/// A constructor at its parameters and its fields is that constructor
+/// applied, its parameters apart from its fields.
+#[test]
+fn a_constructor_at_its_parameters_and_fields_is_constructed() {
+    let Constructors {
+        mut builder, full, ..
+    } = constructors();
+    let mut state = state();
+    let full = mention(&mut state, &builder, full);
+    let arguments = run(&mut state, &mut builder, 2);
+    let value = state
+        .member_at(&builder, RigidNode::new(full, Some(arguments)))
+        .unwrap();
+    let node = value.constructor_applied(state.region()).unwrap();
+    assert_eq!(node.parameters().count(), 1);
+    assert_eq!(node.fields().count(), 1);
+}
+
+/// A constructor at a run that is not its parameters and its fields is
+/// refused: one short of its fields, one past them, and one short of its
+/// parameters.
+#[test]
+fn a_constructor_at_another_count_is_refused() {
+    let Constructors {
+        mut builder, full, ..
+    } = constructors();
+    let mut state = state();
+    let full = mention(&mut state, &builder, full);
+    for count in [0, 1, 3] {
+        let arguments = run(&mut state, &mut builder, count);
+        assert!(matches!(
+            state.member_at(&builder, RigidNode::new(full, Some(arguments))),
+            Err(Wrong::Malformed(_))
+        ));
+    }
+}
+
+/// A constructor that takes binders is, alone, a function: a member
+/// applied, as a declared function is.
+#[test]
+fn a_constructor_that_takes_binders_is_alone_a_member() {
+    let Constructors { builder, full, .. } = constructors();
+    let mut state = state();
+    let full = mention(&mut state, &builder, full);
+    let value = state
+        .member_at(&builder, RigidNode::new(full, None))
+        .unwrap();
+    assert!(matches!(value, Value::Rigid(_)));
+}
+
+/// A constructor of no binder is, alone, that constructor applied to
+/// nothing, and at a run of any value it is refused.
+#[test]
+fn a_constructor_of_no_binder_is_constructed_alone() {
+    let Constructors {
+        mut builder, only, ..
+    } = constructors();
+    let mut state = state();
+    let only = mention(&mut state, &builder, only);
+    let value = state
+        .member_at(&builder, RigidNode::new(only, None))
+        .unwrap();
+    let node = value.constructor_applied(state.region()).unwrap();
+    assert_eq!(node.arguments().count(), 0);
+    let arguments = run(&mut state, &mut builder, 1);
+    assert!(matches!(
+        state.member_at(&builder, RigidNode::new(only, Some(arguments))),
+        Err(Wrong::Malformed(_))
+    ));
+}
+
+/// A constructor whose type is written through a definition is refused
+/// where its value is made, not read as one of no binder: the machine
+/// opens nothing there to read what the type is.
+#[test]
+fn a_constructor_typed_through_a_definition_is_refused() {
+    let Constructors {
+        builder, aliased, ..
+    } = constructors();
+    let mut state = state();
+    let aliased = mention(&mut state, &builder, aliased);
+    assert!(matches!(
+        state.member_at(&builder, RigidNode::new(aliased, None)),
+        Err(Wrong::Malformed(_))
+    ));
+}
+
+/// A member that is no constructor is a member applied, alone or at a
+/// run: a former among them.
+#[test]
+fn a_member_that_is_no_constructor_is_a_member_applied() {
+    let Constructors {
+        mut builder, boxed, ..
+    } = constructors();
+    let mut state = state();
+    let boxed = mention(&mut state, &builder, boxed);
+    let arguments = run(&mut state, &mut builder, 1);
+    for arguments in [None, Some(arguments)] {
+        let value = state
+            .member_at(&builder, RigidNode::new(boxed, arguments))
+            .unwrap();
+        assert!(matches!(value, Value::Rigid(_)));
+    }
+}
+
+/// The constructor of a number of a `type` applied is made the same way,
+/// and refused at a run that is not its parameters and its fields.
+#[test]
+fn a_constructor_by_its_number_is_refused_at_another_count() {
+    let Constructors {
+        mut builder, unit, ..
+    } = constructors();
+    let mut state = state();
+    let unit = RigidNode::new(mention(&mut state, &builder, unit), None);
+    let value = state
+        .constructed(&builder, unit, ConstructorNumber::ONLY, Arguments::NONE)
+        .unwrap();
+    assert!(value.constructor_applied(state.region()).is_some());
+    let arguments = run(&mut state, &mut builder, 1);
+    assert!(matches!(
+        state.constructed(&builder, unit, ConstructorNumber::ONLY, arguments),
+        Err(Wrong::Malformed(_))
+    ));
 }

@@ -303,7 +303,7 @@ impl<'s> Converting<'s> {
         }
         Ok(Some(Constructed::Whole(self.evaluating(
             |machine, work| machine.member_at(work, RigidNode::new(written, Some(arguments))),
-        ))))
+        )?)))
     }
 
     /// A cast between two function types, called: `called` is the

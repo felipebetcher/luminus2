@@ -782,7 +782,7 @@ impl<'s> Check<'s> {
                     };
                     let unsigned = self.evaluating(|machine, work| {
                         machine.member_at(work, RigidNode::new(unsigned, None))
-                    });
+                    })?;
                     [unsigned, variables[0]]
                 }
             };

@@ -875,9 +875,10 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
-                "luminus_values/src/evaluate.rs method member_at",
-                "the one maker of a value a member heads: a constructor at its arguments, or of \
-                 no binder alone, is its node, never a rigid value",
+                "luminus_values/src/evaluate.rs method constructor_shape",
+                "the one reader of what a constructor applied holds, which the one maker of its \
+                 node takes (`ConstructedNode::new`): a constructor at its arguments, or of no \
+                 binder alone, is its node, never a rigid value",
             ),
             (
                 "luminus_values/src/evaluate.rs method former_of",

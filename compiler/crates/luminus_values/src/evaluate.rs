@@ -200,6 +200,35 @@ impl Standing {
     const AFTER_ALL: Self = Self { forming: None };
 }
 
+/// What the declaration of a constructor says its applications hold: its
+/// number, the parameters of its type and its fields. Only
+/// `State::constructor_shape` makes one, so a node of a constructor
+/// applied is made from what its declaration says
+/// (`ConstructedNode::new`).
+#[derive(Clone, Copy, Debug)]
+pub struct ConstructorShape {
+    number: ConstructorNumber,
+    parameters: u32,
+    fields: u32,
+}
+
+impl ConstructorShape {
+    #[must_use]
+    pub fn number(self) -> ConstructorNumber {
+        self.number
+    }
+
+    #[must_use]
+    pub fn parameters(self) -> u32 {
+        self.parameters
+    }
+
+    #[must_use]
+    pub fn fields(self) -> u32 {
+        self.fields
+    }
+}
+
 /// What is known of the kind of a function type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kinding {
@@ -2673,7 +2702,7 @@ impl<'s> State<'s> {
             let fields = self.region.reserve(2);
             self.region.give(fields.start, held);
             self.region.give(fields.start + 1, value);
-            let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)));
+            let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)))?;
             self.region.give(given.start + position as u32, cell);
         }
         let list = match repeated {
@@ -2844,7 +2873,7 @@ impl<'s> State<'s> {
             {
                 return Ok(value);
             }
-            let value = self.member_at(work, RigidNode::new(mention, None));
+            let value = self.member_at(work, RigidNode::new(mention, None))?;
             if shared {
                 // Over a neutral kept before the member was written.
                 self.region.mentions.insert_since(key, value, usize::MAX);
@@ -2865,48 +2894,113 @@ impl<'s> State<'s> {
     }
 
     /// The value of a member at its arguments, or alone: a constructor at
-    /// a run of arguments, or one of no binder alone, is that constructor
-    /// applied (`ConstructedNode`), its parameters apart from its fields;
-    /// any other member, and a constructor that takes binders alone, as a
-    /// function is, is a member applied (`RigidNode`). Every value a member
-    /// heads is made here or by `constructed`, so no constructor applied is
-    /// a rigid value. A constructor at fewer arguments than its type has
-    /// parameters, which no rule writes, stays the member applied as
-    /// written. O(1).
-    pub fn member_at(&mut self, work: &TermBuilder<'s>, member: RigidNode) -> Value {
-        let global = member.global();
-        let Some(Declaration::Constructor { type_, number, .. }) = self.declaration(work, global)
-        else {
-            return self.region.rigid(member);
-        };
-        let Some(former) = self.former_of(work, global) else {
-            return self.region.rigid(member);
-        };
-        let Ok(parameters) = self.parameters(work, former) else {
-            return self.region.rigid(member);
+    /// a run of its arguments, or one of no binder alone, is that
+    /// constructor applied (`ConstructedNode`), its parameters apart from
+    /// its fields; any other member, and a constructor that takes binders
+    /// alone, as a function is, is a member applied (`RigidNode`). Every
+    /// value a member heads is made here or by `constructed`, so no
+    /// constructor applied is a rigid value. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a constructor whose declaration cannot be read, and
+    /// for one at a run that is not its parameters and its fields.
+    pub fn member_at(&mut self, work: &TermBuilder<'s>, member: RigidNode) -> Result<Value, Wrong> {
+        let Some(shape) = self.constructor_shape(work, member.mention)? else {
+            return Ok(self.region.rigid(member));
         };
         let arguments = match member.arguments {
             Some(arguments) => arguments,
             // A constructor that takes binders is a function alone.
-            None if parameters > 0
-                || matches!(
-                    self.form(work, member.mention.reading(), type_),
-                    Form::FunctionType { .. }
-                ) =>
-            {
-                return self.region.rigid(member);
+            None if shape.parameters > 0 || shape.fields > 0 => {
+                return Ok(self.region.rigid(member));
             }
             None => Arguments::NONE,
         };
-        if arguments.count < parameters {
-            return self.region.rigid(member);
+        let node = crate::value::ConstructedNode::new(member.mention, shape, arguments);
+        Ok(self.region.constructed(node.ok_or(Wrong::malformed())?))
+    }
+
+    /// What the declaration of a member says its applications hold, where
+    /// it is a constructor; none for any other member. Its type is read as
+    /// written, since the machine opens nothing here: a function type of
+    /// every binder, or its former, alone or at its indices, for one of no
+    /// binder. The rule of a constructor refuses one this does not read
+    /// (`luminus_typing`, `declarations.rs`, `constructor`). O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where its former is no `type`, its type has fewer
+    /// binders than its former has parameters, or its type is written
+    /// otherwise, as through a definition.
+    pub fn constructor_shape(
+        &mut self,
+        work: &TermBuilder<'s>,
+        mention: Mention,
+    ) -> Result<Option<ConstructorShape>, Wrong> {
+        let global = mention.global();
+        let Some(Declaration::Constructor { type_, number, .. }) = self.declaration(work, global)
+        else {
+            return Ok(None);
+        };
+        let former = self.former_of(work, global).ok_or(Wrong::malformed())?;
+        let parameters = self.parameters(work, former)?;
+        let reading = mention.reading();
+        // The binders, and the member a type of no binder is headed by.
+        let (binders, head) = match self.form(work, reading, type_) {
+            Form::FunctionType { binders, .. } => (binders.len(), None),
+            Form::Mention(target, _) => (0, Some(target)),
+            Form::Application { function, .. } => match self.form(work, reading, function.term()) {
+                Form::Mention(target, _) => (0, Some(target)),
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Err(Wrong::malformed()),
+            },
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => return Err(Wrong::malformed()),
+        };
+        if let Some(target) = head {
+            let named = self.resolve(work, reading, target);
+            if !self.same_global(named, former) {
+                return Err(Wrong::malformed());
+            }
         }
-        self.region.constructed(crate::value::ConstructedNode {
-            mention: member.mention,
+        let fields = u32::try_from(binders)
+            .ok()
+            .and_then(|binders| binders.checked_sub(parameters))
+            .ok_or(Wrong::malformed())?;
+        Ok(Some(ConstructorShape {
             number,
-            arguments,
             parameters,
-        })
+            fields,
+        }))
     }
 
     /// The one value of a member that never unfolds as a mention reads
@@ -3002,7 +3096,7 @@ impl<'s> State<'s> {
                         arguments: Some(arguments),
                         ..node
                     },
-                )))
+                )?))
             }
             stuck @ (Value::Sort(..)
             | Value::FunctionType(_)
@@ -3111,7 +3205,7 @@ impl<'s> State<'s> {
             Value::Rigid(handle) => self.region.rigids[handle.0],
             Value::Constructed(constructed) => {
                 let node = self.region.constructeds[constructed.0];
-                return Ok(Some((node.number, node.fields())));
+                return Ok(Some((node.number(), node.fields())));
             }
             Value::Literal(_) => return self.constructor_parts(value),
             Value::Sort(..)
@@ -3164,7 +3258,7 @@ impl<'s> State<'s> {
             self.region
                 .give(arguments.start + parameters + position as u32, *field);
         }
-        Ok(self.member_at(work, RigidNode::new(constructor, Some(arguments))))
+        self.member_at(work, RigidNode::new(constructor, Some(arguments)))
     }
 
     /// The value of a constructor a value is written with, with its

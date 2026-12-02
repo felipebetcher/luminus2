@@ -114,7 +114,11 @@ one another.
   Every value a member heads is made by `State::member_at`, which reads
   the declaration, or by `constructed`, so a constructor at its
   arguments, or one of no binder alone, is never a rigid value; a
-  constructor that takes binders is one alone, a function.
+  constructor that takes binders is one alone, a function. The node has
+  one maker, `ConstructedNode::new`, which takes what the declaration
+  says (`ConstructorShape`, made only by `State::constructor_shape`) and
+  refuses a run that is not the parameters and the fields; a declaration
+  it cannot read is refused, never read as a member applied.
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.

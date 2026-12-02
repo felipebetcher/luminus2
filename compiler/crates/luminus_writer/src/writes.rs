@@ -358,19 +358,14 @@ impl<'s> Writing<'s> {
         };
         let parameters = self.state().parameters(self.work(), former.global())?;
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
-            // A constructor with no binder is its value.
-            let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
-            let value = fields.is_empty().then(|| {
-                self.evaluating(|machine, work| {
-                    machine.member_at(
-                        work,
-                        crate::value::RigidNode::new(
-                            constructor,
-                            (given.count() > 0).then_some(given),
-                        ),
-                    )
-                })
-            });
+            // A constructor with no binder is its value, at no run: what
+            // its former is given are its indices.
+            let value = match fields.is_empty() {
+                true => Some(self.evaluating(|machine, work| {
+                    machine.member_at(work, crate::value::RigidNode::new(constructor, None))
+                })?),
+                false => None,
+            };
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
                 value,

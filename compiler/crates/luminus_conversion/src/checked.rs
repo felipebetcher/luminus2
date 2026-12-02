@@ -101,7 +101,7 @@ impl<'s> Converting<'s> {
                                 work,
                                 crate::value::RigidNode::new(node.mention(), Some(arguments)),
                             )
-                        })
+                        })?
                     }
                     None => value,
                 }

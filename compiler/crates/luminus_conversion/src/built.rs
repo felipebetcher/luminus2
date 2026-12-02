@@ -34,6 +34,7 @@ use luminus_terms::{ConstructorNumber, Polarity};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// Whether a value of a type can be built.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -60,8 +61,8 @@ impl<'s> Property<'s> for CanBeBuilt {
         Built::Yes
     }
 
-    fn cycle(&self, _: &mut Converting<'s>, _: RigidNode) -> Built {
-        Built::Never
+    fn cycle(&self, _: &mut Converting<'s>, _: RigidNode) -> Result<Built, Wrong> {
+        Ok(Built::Never)
     }
 
     fn leaf(

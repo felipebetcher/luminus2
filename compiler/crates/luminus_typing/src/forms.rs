@@ -1655,7 +1655,7 @@ impl<'s> Typing<'s> {
                         work,
                         crate::value::RigidNode::new(constructor.mention(), Some(given)),
                     )
-                }),
+                })?,
                 None => self.state_mut().values().tuple(given),
             };
             let before = self.state().region().refined();

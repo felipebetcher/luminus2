@@ -288,7 +288,12 @@ impl<'s> State<'s> {
     }
 
     /// The constructor of that number of the type a former applied is,
-    /// over a run of arguments.
+    /// over a run of its parameters and then its fields.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the type has no such constructor, or the run is
+    /// not its parameters and its fields.
     pub fn constructed(
         &mut self,
         work: &TermBuilder<'s>,
@@ -299,16 +304,11 @@ impl<'s> State<'s> {
         let mention = self
             .constructor_mention(work, former.mention, number)
             .ok_or(Wrong::malformed())?;
-        let parameters = self.parameters(work, former.global())?;
-        if arguments.count < parameters {
-            return Err(Wrong::malformed());
-        }
-        Ok(self.region.constructed(crate::value::ConstructedNode {
-            mention,
-            number,
-            arguments,
-            parameters,
-        }))
+        let shape = self
+            .constructor_shape(work, mention)?
+            .ok_or(Wrong::malformed())?;
+        let node = crate::value::ConstructedNode::new(mention, shape, arguments);
+        Ok(self.region.constructed(node.ok_or(Wrong::malformed())?))
     }
 
     /// A run of these values.

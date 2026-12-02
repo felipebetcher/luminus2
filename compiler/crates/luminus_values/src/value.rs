@@ -743,16 +743,37 @@ impl RigidNode {
 /// and then its fields, and where the fields begin, which the maker
 /// reads off the type and no reader adds. A constructor of no binder is
 /// one at an empty run; one that takes binders is a function until it is
-/// given them all, a member alone (`RigidNode`).
+/// given them all, a member alone (`RigidNode`). Only `new` makes one,
+/// from what the declaration says (`ConstructorShape`), so the run holds
+/// exactly the parameters and the fields.
 #[derive(Clone, Copy, Debug)]
 pub struct ConstructedNode {
-    pub(crate) mention: Mention,
-    pub(crate) number: ConstructorNumber,
+    mention: Mention,
+    number: ConstructorNumber,
+    /// Written only by `new` and by the collection, which slides the run
+    /// (`collect.rs`).
     pub(crate) arguments: Arguments,
-    pub(crate) parameters: u32,
+    parameters: u32,
 }
 
 impl ConstructedNode {
+    /// The constructor of that shape at a run of its parameters and then
+    /// its fields; none where the run holds another count.
+    #[must_use]
+    pub(crate) fn new(
+        mention: Mention,
+        shape: crate::evaluate::ConstructorShape,
+        arguments: Arguments,
+    ) -> Option<Self> {
+        let binders = shape.parameters().checked_add(shape.fields())?;
+        (arguments.count == binders).then_some(Self {
+            mention,
+            number: shape.number(),
+            arguments,
+            parameters: shape.parameters(),
+        })
+    }
+
     #[inline]
     #[must_use]
     pub fn mention(&self) -> Mention {

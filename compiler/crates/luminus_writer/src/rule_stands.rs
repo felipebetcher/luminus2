@@ -874,7 +874,7 @@ impl<'s> Writing<'s> {
             .ok_or(Wrong::malformed())?;
         Ok(self.evaluating(|machine, work| {
             machine.member_at(work, crate::value::RigidNode::new(constructor, None))
-        }))
+        })?)
     }
 
     /// Whether the type of each condition of a rule is a proposition;

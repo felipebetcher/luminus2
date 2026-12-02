@@ -388,7 +388,7 @@ impl<'s> Converting<'s> {
                 let given = self.given(telescope);
                 let left = self.evaluating(|machine, work| machine.applied(work, left, given))?;
                 let right = self.evaluating(|machine, work| machine.applied(work, right, given))?;
-                Ok(self.equal_at(former, result, left, right))
+                Ok(self.equal_at(former, result, left, right)?)
             }
             _ => Ok(result),
         }
@@ -461,7 +461,7 @@ impl<'s> Converting<'s> {
                     work,
                     constructor.at(given.filter(|given| given.count() > 0)),
                 )
-            }),
+            })?,
             None => self.state_mut().values().tuple(match given {
                 Some(given) => given.skipping(before).ok_or(Wrong::malformed())?,
                 None => Arguments::NONE,

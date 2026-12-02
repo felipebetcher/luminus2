@@ -474,7 +474,7 @@ impl<'s> Typing<'s> {
         };
         let value = self.evaluating(|machine, work| {
             machine.member_at(work, crate::value::RigidNode::new(mention, arguments))
-        });
+        })?;
         match self
             .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
             .map_err(whole)?
@@ -539,8 +539,12 @@ impl<'s> Typing<'s> {
     /// at an index for each binder the former has beyond them. `levels`
     /// holds the level of the sort of each of its binders: the `type` is
     /// at least at the level of every field, its parameters not counting.
+    /// What a value of it applied holds is read off its declaration
+    /// (`State::constructor_shape`), which must count the binders its
+    /// type has.
     fn constructor(
         &mut self,
+        constructor: Member,
         type_: Term,
         former: Member,
         levels: &[luminus_conversion::level::Found],
@@ -567,9 +571,11 @@ impl<'s> Typing<'s> {
             | Value::Over(_)
             | Value::Literal(_) => None,
         };
+        let mut takes = 0;
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
                 let mut own = self.telescope(type_)?;
+                takes = own.count();
                 if own.count() < stated {
                     return Err(Wrong::ConstructorResult.into());
                 }
@@ -606,6 +612,16 @@ impl<'s> Typing<'s> {
         let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
         if !self.is_former_at(result, former, &parameters, binders)? {
             return Err(Wrong::ConstructorResult.into());
+        }
+        let constructor =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(constructor)));
+        let mention = self.state_mut().by_rule(constructor)?;
+        match self.evaluating(|machine, work| machine.constructor_shape(work, mention)) {
+            Ok(Some(shape)) if shape.parameters() + shape.fields() == takes => {}
+            Ok(_) | Err(luminus_values::limits::Wrong::Malformed(_)) => {
+                return Err(Wrong::ConstructorResult.into());
+            }
+            Err(wrong) => return Err(wrong.into()),
         }
         let sort = match &mut of_former {
             Some(of_former) => {
@@ -684,7 +700,7 @@ impl InAttempt<Forming> {
         let former = self.read(check)?.former;
         check.write_constructor(member, former, type_, name);
         let levels = check.field_levels_of(type_.term);
-        check.constructor(type_.term, former, &levels)
+        check.constructor(member, type_.term, former, &levels)
     }
 
     /// The former has its last constructor: its class is final, and the

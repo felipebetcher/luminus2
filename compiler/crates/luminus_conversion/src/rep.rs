@@ -89,7 +89,7 @@ impl<'s> Converting<'s> {
         };
         let rep = self.evaluating(|machine, work| {
             machine.member_at(work, RigidNode::new(member.mention(), None))
-        });
+        })?;
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
         };

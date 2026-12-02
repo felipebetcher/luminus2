@@ -652,7 +652,7 @@ impl<'s> Converting<'s> {
                         self.nested(|check| check.result(&other))?,
                     )
                 };
-                Ok(self.equal_at(former, sort, of_one, of_other))
+                self.equal_at(former, sort, of_one, of_other)
             }
             Part::Index { constructor } => {
                 let (one, other) = match (
@@ -674,7 +674,7 @@ impl<'s> Converting<'s> {
                 };
                 let one = self.index_equation(former, left, one)?;
                 let other = self.index_equation(former, right, other)?;
-                Ok(self.equal_at(former, sort, one, other))
+                self.equal_at(former, sort, one, other)
             }
             Part::Related => {
                 let given = given.ok_or(Wrong::malformed())?;
@@ -688,7 +688,7 @@ impl<'s> Converting<'s> {
                 let (x, y) = (value(self, 3)?, value(self, 4)?);
                 let one = self.classes_one(left, [x, y], None)?;
                 let other = self.classes_one(right, [x, y], Some(left))?;
-                Ok(self.equal_at(former, sort, one, other))
+                self.equal_at(former, sort, one, other)
             }
         }
     }
@@ -841,7 +841,7 @@ impl<'s> Converting<'s> {
                 } else {
                     self.cast_value(of_y, of_x, y)
                 };
-                equations.push(self.equal_at(former, of_x, x, seen));
+                equations.push(self.equal_at(former, of_x, x, seen)?);
             }
             self.give(&mut one, x)?;
             self.give(&mut other, y)?;
@@ -900,7 +900,7 @@ impl<'s> Converting<'s> {
         let mention = self.mentioned_here(equivalent, node.mention().reading())?;
         Ok(self.evaluating(|machine, work| {
             machine.member_at(work, RigidNode::new(mention, Some(arguments)))
-        }))
+        })?)
     }
 
     /// The tuple type of propositions with no names: their conjunction.
@@ -956,7 +956,7 @@ impl<'s> Converting<'s> {
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
-                let of = self.evaluating(|machine, work| machine.member_at(work, type_));
+                let of = self.evaluating(|machine, work| machine.member_at(work, type_))?;
                 let row = self.classes_one(of, values, None)?;
                 return Ok(Some(Row::Type(row)));
             }
@@ -1040,7 +1040,7 @@ impl<'s> Converting<'s> {
             } else {
                 self.cast_value(before, after, one)
             };
-            let equal = self.equal_at(former, after, seen, other);
+            let equal = self.equal_at(former, after, seen, other)?;
             self.state_mut().values().give(types, field, equal);
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
@@ -1179,7 +1179,7 @@ impl<'s> Converting<'s> {
             to,
             left,
             right,
-        ))))
+        )?)))
     }
 
     /// The row of two values of any other declared former with a view:
@@ -1284,7 +1284,7 @@ impl<'s> Converting<'s> {
             system,
             left,
             right,
-        ))))
+        )?)))
     }
 
     /// `(to: function (p: left) -> right, back: function (q: right) ->
@@ -1544,15 +1544,19 @@ impl<'s> Converting<'s> {
     }
 
     /// `Equal(of, left, right)`, of the former another equality is of.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the former is no `type` of three binders.
     pub(crate) fn equal_at(
         &mut self,
         former: RigidNode,
         of: Value,
         left: Value,
         right: Value,
-    ) -> Value {
+    ) -> Result<Value, Wrong> {
         let arguments = self.values(&[of, left, right]);
-        self.evaluating(|machine, work| machine.member_at(work, former.at(Some(arguments))))
+        Ok(self.evaluating(|machine, work| machine.member_at(work, former.at(Some(arguments))))?)
     }
 
     /// A run of values of the region.

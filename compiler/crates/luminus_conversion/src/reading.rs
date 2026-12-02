@@ -3045,7 +3045,7 @@ impl<'s> Converting<'s> {
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
             let value = self.evaluating(|machine, work| {
                 machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
-            });
+            })?;
             let negated = self.member_called(global, &[value])?;
             let mut reader = Reader::new(Some(global));
             let mut read = |check: &mut Self, member, at, sort| {
@@ -3196,7 +3196,7 @@ impl<'s> Converting<'s> {
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
             let value = self.evaluating(|machine, work| {
                 machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
-            });
+            })?;
             let mut reader = Reader::new(Some(global));
             // A value whose top is zero is where no quotient reads it.
             let value_top = self.member_called(top, &[value])?;
@@ -3396,7 +3396,7 @@ impl<'s> Converting<'s> {
             let rest = match layer.rest() {
                 None => constant(Integer::ONE),
                 Some(rest) => {
-                    let part = nodes_of(self, of, rest);
+                    let part = nodes_of(self, of, rest)?;
                     match self.nested(|check| check.read_number(reader, part, Sort::Natural))? {
                         Ok(rest) => rest,
                         Err(unread) => return Ok(Some(Err(unread))),
@@ -3428,7 +3428,7 @@ impl<'s> Converting<'s> {
                     .argument(fields, position)
                     .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, field)?;
-                let part = nodes_of(self, field_type, field);
+                let part = nodes_of(self, field_type, field)?;
                 match self.nested(|check| check.read_number(reader, part, Sort::Natural))? {
                     Ok(part) => add(&mut read, part, &Integer::ONE),
                     Err(unread) => return Ok(Some(Err(unread))),
@@ -3493,7 +3493,7 @@ impl<'s> Converting<'s> {
                     }
                     let run = self.values(&[part]);
                     let part_depth = self
-                        .evaluating(|machine, work| machine.member_at(work, node.at(Some(run))));
+                        .evaluating(|machine, work| machine.member_at(work, node.at(Some(run))))?;
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };

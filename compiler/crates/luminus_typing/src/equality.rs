@@ -244,7 +244,7 @@ impl Parts for Ap {
                     check.evaluating(|machine, work| machine.applied(work, applied, given))
                 };
                 let (at_one, at_other) = (at(one)?, at(other)?);
-                let type_ = check.equal_at(equality.former, sort, at_one, at_other);
+                let type_ = check.equal_at(equality.former, sort, at_one, at_other)?;
                 check.leave();
                 let [family, left, right] = parts;
                 let family = check.here_inferred(&family)?;

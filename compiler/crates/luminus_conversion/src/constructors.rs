@@ -348,7 +348,7 @@ impl<'s> Converting<'s> {
                 work,
                 RigidNode::new(constructor, (given.count() > 0).then_some(given)),
             )
-        });
+        })?;
         Ok(Constructed {
             value,
             type_,

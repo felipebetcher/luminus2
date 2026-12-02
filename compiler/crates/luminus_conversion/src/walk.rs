@@ -243,9 +243,13 @@ pub trait Property<'s> {
     /// The answer of a `type` met again inside its own reading: by
     /// default the assumption, the identity of `join`. A property whose
     /// least answer is not that identity says it here.
-    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Self::Answer {
+    ///
+    /// # Errors
+    ///
+    /// What making the value of the `type` refuses.
+    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Result<Self::Answer, Wrong> {
         let _ = (check, node);
-        self.assumed()
+        Ok(self.assumed())
     }
 
     /// The answer the parts of a shape are joined to: by default the
@@ -695,7 +699,7 @@ impl<'s> Converting<'s> {
                 && self.walked_again(property, arguments, made, node)?
             {
                 self.walking.leaned = self.walking.leaned.min(at);
-                return Ok(property.cycle(self, node));
+                return Ok(property.cycle(self, node)?);
             }
         }
         let depth = self.walking.inside.len();

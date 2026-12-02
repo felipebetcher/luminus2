@@ -248,7 +248,13 @@ pub trait ConvertingForRules<'s> {
     fn equality(&mut self, type_: Value) -> Result<Option<Equality>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).equality(type_)
     }
-    fn equal_at(&mut self, former: RigidNode, of: Value, left: Value, right: Value) -> Value {
+    fn equal_at(
+        &mut self,
+        former: RigidNode,
+        of: Value,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).equal_at(former, of, left, right)
     }
     fn values(&mut self, values: &[Value]) -> Arguments {
