@@ -141,7 +141,20 @@ pub(crate) fn inferable<R: Read + ?Sized>(reader: &R, term: Term) -> Result<Infe
                 Some(solution) => at = solution,
                 None => return Ok(Inferable(term)),
             },
-            _ => return Ok(Inferable(term)),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Application { .. }
+            | Form::TupleType { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. } => return Ok(Inferable(term)),
         }
     }
 }

@@ -240,7 +240,23 @@ impl Sharer {
                 }
                 (Vec::new(), 0)
             }
-            _ => self.children(node),
+            Tag::Variable
+            | Tag::Unknown
+            | Tag::Application
+            | Tag::FunctionType
+            | Tag::Function
+            | Tag::Branch
+            | Tag::Sequence
+            | Tag::TupleType
+            | Tag::Tuple
+            | Tag::Projection
+            | Tag::Cast
+            | Tag::Ap
+            | Tag::Number
+            | Tag::List
+            | Tag::Offset
+            | Tag::Decided
+            | Tag::Primitive => self.children(node),
         };
         Open {
             from,
@@ -274,7 +290,23 @@ impl Sharer {
         match node.tag() {
             Tag::Mention | Tag::Sort => key.push(u32::from(node.payload != 0)),
             _ if length == 0 => key.push(node.payload),
-            _ => {
+            Tag::Variable
+            | Tag::Unknown
+            | Tag::Application
+            | Tag::FunctionType
+            | Tag::Function
+            | Tag::Branch
+            | Tag::Sequence
+            | Tag::TupleType
+            | Tag::Tuple
+            | Tag::Projection
+            | Tag::Cast
+            | Tag::Ap
+            | Tag::Number
+            | Tag::List
+            | Tag::Offset
+            | Tag::Decided
+            | Tag::Primitive => {
                 let start = node.payload as usize;
                 key.extend_from_slice(&self.from.extra[start..start + length]);
                 for &child in &open.children {

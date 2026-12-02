@@ -369,6 +369,10 @@ const DECIDERS: &[Decider] = &[
                 "the role read back from the bytes of a block",
             ),
             (
+                "luminus_terms/src/form.rs method of",
+                "a match that names every role, asking which judgment one is",
+            ),
+            (
                 "luminus_values/src/numbers.rs method computed_call",
                 "a match that names every role, asking which a call computes",
             ),

@@ -1014,7 +1014,64 @@ impl Judgment {
         match known {
             Known::Judged(Self::Depth) => None,
             Known::Judged(judgment) => Some(judgment),
-            _ => None,
+            Known::Unit
+            | Known::Empty
+            | Known::Equal { .. }
+            | Known::Equivalent
+            | Known::Quotient { .. }
+            | Known::Fractional
+            | Known::Divisible
+            | Known::Shelled
+            | Known::Instance { .. }
+            | Known::Depth { .. }
+            | Known::Nodes { .. }
+            | Known::Former { .. }
+            | Known::Allocates
+            | Known::StaticAddress
+            | Known::AtOffset
+            | Known::Retype
+            | Known::Outer
+            | Known::Packing { .. }
+            | Known::FromBits { .. }
+            | Known::Lane
+            | Known::VectorLiteral
+            | Known::Layout
+            | Known::Rep { .. }
+            | Known::RepWord { .. }
+            | Known::Computes { .. }
+            | Known::Gives
+            | Known::Natural
+            | Known::Integer { .. }
+            | Known::List
+            | Known::Content
+            | Known::Effects
+            | Known::Event
+            | Known::Exited
+            | Known::Result
+            | Known::Replicate
+            | Known::ArrayLength
+            | Known::Obligations { .. }
+            | Known::Waited { .. }
+            | Known::Progressed
+            | Known::StaticCell
+            | Known::Frame
+            | Known::EndCell
+            | Known::Held
+            | Known::Sign
+            | Known::Width
+            | Known::FixedInteger { .. }
+            | Known::Part
+            | Known::Rational
+            | Known::Fraction { .. }
+            | Known::FractionLaw { .. }
+            | Known::Operation { .. }
+            | Known::NumberOf { .. }
+            | Known::View
+            | Known::ViewOf { .. }
+            | Known::Opened
+            | Known::Mask { .. }
+            | Known::Device
+            | Known::Instruction(_) => None,
         }
     }
 
@@ -1022,6 +1079,10 @@ impl Judgment {
     /// known name is: the judgment of its former, and `Splits` of
     /// `Fractional` (`language/proofs.md`, `Splits`).
     #[must_use]
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other role is the judgment `of` gives, which names each"
+    )]
     pub fn instanced_by(known: Known) -> Option<Self> {
         match known {
             Known::Fractional => Some(Self::Splits),
@@ -1168,7 +1229,56 @@ impl Known {
             Self::Replicate => (Stating::Replicate, None),
             Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),
             Self::ViewOf { former, .. } => (Stating::View, Some(former)),
-            _ => return None,
+            Self::Unit
+            | Self::Empty
+            | Self::Equal { .. }
+            | Self::Equivalent
+            | Self::Quotient { .. }
+            | Self::Judged(_)
+            | Self::Fractional
+            | Self::Divisible
+            | Self::Shelled
+            | Self::Depth { .. }
+            | Self::Nodes { .. }
+            | Self::Former { .. }
+            | Self::Allocates
+            | Self::StaticAddress
+            | Self::AtOffset
+            | Self::Retype
+            | Self::Outer
+            | Self::Lane
+            | Self::VectorLiteral
+            | Self::Rep { .. }
+            | Self::Computes { .. }
+            | Self::Gives
+            | Self::Natural
+            | Self::Integer { .. }
+            | Self::List
+            | Self::Content
+            | Self::Effects
+            | Self::Event
+            | Self::Exited
+            | Self::Result
+            | Self::ArrayLength
+            | Self::Obligations { .. }
+            | Self::Waited { .. }
+            | Self::Progressed
+            | Self::StaticCell
+            | Self::Frame
+            | Self::EndCell
+            | Self::Held
+            | Self::Sign
+            | Self::Width
+            | Self::FixedInteger { .. }
+            | Self::Part
+            | Self::Rational
+            | Self::Operation { .. }
+            | Self::NumberOf { .. }
+            | Self::View
+            | Self::Opened
+            | Self::Mask { .. }
+            | Self::Device
+            | Self::Instruction(_) => return None,
         })
     }
 }
