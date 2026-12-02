@@ -3317,7 +3317,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted
