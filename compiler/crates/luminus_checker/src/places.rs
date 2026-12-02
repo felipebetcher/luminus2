@@ -68,7 +68,7 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node, NodeKind, Postfix};
+use luminus_reduced::{Name, Node, NodeKind};
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::layer::Walking;
@@ -77,28 +77,7 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 
 /// A step of a path, as written.
-#[derive(Clone, Copy)]
-pub(crate) enum Step {
-    Field(Name),
-    Index(Node),
-    Dereference,
-}
-
-impl Step {
-    /// The step a postfix is; none for a postfix that ends a place.
-    pub(crate) fn of(postfix: Postfix<'_>) -> Option<Self> {
-        match postfix {
-            Postfix::Field(name) => Some(Self::Field(name)),
-            Postfix::Index(index) => Some(Self::Index(index)),
-            Postfix::Dereference => Some(Self::Dereference),
-            Postfix::Call(_)
-            | Postfix::Pointer
-            | Postfix::Break
-            | Postfix::Constructor
-            | Postfix::Error => None,
-        }
-    }
-}
+pub(crate) use luminus_reduced::Step;
 
 /// Where a place starts.
 pub(crate) enum Root {

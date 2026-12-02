@@ -66,7 +66,9 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{BinderForm, Expression, Name, Node, Postfix, Statement, StatementForm};
+use luminus_reduced::{
+    BinderForm, Expression, Name, Naming, Node, Postfix, Statement, StatementForm,
+};
 use luminus_rules::terms::{
     Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
 };
@@ -2142,9 +2144,9 @@ fn stated_parameters(
     // Whether the head of a result names the type: `Self`, or its label
     // where no binder in scope at the result, around the `type`, among
     // its parameters or among the fields of the constructor, has its name.
-    let names_the_type = |head: Node, fields: &[Node]| match statement.expression(head) {
-        Expression::SelfType => true,
-        Expression::Name(written) => {
+    let names_the_type = |head: Node, fields: &[Node]| match statement.expression(head).named() {
+        Some(Naming::SelfType) => true,
+        Some(Naming::Name(written)) => {
             let written = statement.text(written);
             label == Some(written)
                 && check.state.find(written).is_none()
@@ -2153,26 +2155,7 @@ fn stated_parameters(
                     .chain(fields)
                     .any(|binder| name(*binder) == Some(written))
         }
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => false,
+        Some(Naming::SelfValue) | None => false,
     };
     let has_default = |binder: Node| {
         matches!(

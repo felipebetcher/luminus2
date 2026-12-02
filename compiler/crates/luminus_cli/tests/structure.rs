@@ -1025,14 +1025,6 @@ const DECIDERS: &[Decider] = &[
                 "a match that names every form, asking which part is a constructor of `Content`",
             ),
             (
-                "luminus_checker/src/expression.rs free named_member",
-                "a match that names every form, asking which operand is a name and its postfixes",
-            ),
-            (
-                "luminus_checker/src/expression.rs free operand",
-                "a match that names every form, asking which head of an operand is `Self`, a name or a local",
-            ),
-            (
                 "luminus_checker/src/functions.rs free form",
                 "a match that names every form, asking which is a function, its type or a lambda of no binder",
             ),
@@ -1115,10 +1107,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_state/src/attributes.rs method definition",
                 "a match that names every form, asking which definition is a function or a `type`",
-            ),
-            (
-                "luminus_checker_state/src/resolve.rs free path_of",
-                "a match that names every form, asking which is a name and its fields",
             ),
         ],
     ),
@@ -2078,14 +2066,6 @@ const DECIDERS: &[Decider] = &[
                 "a match that names every form, asking which part is a constructor of `Content`",
             ),
             (
-                "luminus_checker/src/expression.rs free named_member",
-                "a match that names every form, asking which operand is a name and its postfixes",
-            ),
-            (
-                "luminus_checker/src/expression.rs free operand",
-                "a match that names every form, asking which head of an operand is `Self`, a name or a local",
-            ),
-            (
                 "luminus_checker/src/functions.rs free form",
                 "a match that names every form, asking which is a function, its type or a lambda of no binder",
             ),
@@ -2168,10 +2148,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_state/src/attributes.rs method definition",
                 "a match that names every form, asking which definition is a function or a `type`",
-            ),
-            (
-                "luminus_checker_state/src/resolve.rs free path_of",
-                "a match that names every form, asking which is a name and its fields",
             ),
         ],
     ),

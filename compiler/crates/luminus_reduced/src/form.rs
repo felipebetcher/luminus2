@@ -175,20 +175,69 @@ pub enum Expression<'file> {
     Error,
 }
 
-impl Expression<'_> {
+/// What a primary names: a name, `self` or `Self`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Naming {
+    Name(Name),
+    /// `self`, the function in whose body it stands.
+    SelfValue,
+    /// `Self`, the `type` in whose body it stands.
+    SelfType,
+}
+
+impl<'file> Expression<'file> {
+    /// What an expression names, where it is a name, `self` or `Self`.
+    #[must_use]
+    pub fn named(self) -> Option<Naming> {
+        match self {
+            Self::Name(name) => Some(Naming::Name(name)),
+            Self::SelfValue => Some(Naming::SelfValue),
+            Self::SelfType => Some(Naming::SelfType),
+            Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
     /// The name an expression is, where it is a bare name.
     #[must_use]
     pub fn name(self) -> Option<Name> {
+        match self.named() {
+            Some(Naming::Name(name)) => Some(name),
+            Some(Naming::SelfValue | Naming::SelfType) | None => None,
+        }
+    }
+
+    /// The primary of an operand and the postfixes after it, where the
+    /// expression is an operand.
+    #[must_use]
+    pub fn operand(self) -> Option<(Node, Children<'file>)> {
         match self {
-            Self::Name(name) => Some(name),
-            Self::Literal { .. }
+            Self::Operand { primary, postfixes } => Some((primary, postfixes)),
+            Self::Name(_)
+            | Self::Literal { .. }
             | Self::Hole
             | Self::Sort
             | Self::SelfValue
             | Self::SelfType
             | Self::Constructor { .. }
             | Self::Marked { .. }
-            | Self::Operand { .. }
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::List { .. }
@@ -220,6 +269,73 @@ pub enum Postfix<'file> {
     /// operand is a `Field`.
     Constructor,
     Error,
+}
+
+/// A step along a place, as written: a field, an index, `.dereference`.
+#[derive(Clone, Copy)]
+pub enum Step {
+    Field(Name),
+    Index(Node),
+    Dereference,
+}
+
+/// What a postfix does to the place before it.
+#[derive(Clone, Copy)]
+pub enum OfPlace {
+    /// A step along it.
+    Step(Step),
+    /// `.pointer`: its address.
+    Pointer,
+}
+
+impl<'file> Postfix<'file> {
+    /// The name of the field a postfix reads, where it reads one.
+    #[must_use]
+    pub fn field(self) -> Option<Name> {
+        match self.of_place() {
+            Some(OfPlace::Step(Step::Field(name))) => Some(name),
+            Some(OfPlace::Step(Step::Index(_) | Step::Dereference) | OfPlace::Pointer) | None => {
+                None
+            }
+        }
+    }
+
+    /// What a postfix does to the place before it, where it reads one; none
+    /// for a postfix that reads the value as it stands.
+    #[must_use]
+    pub fn of_place(self) -> Option<OfPlace> {
+        match self {
+            Self::Field(name) => Some(OfPlace::Step(Step::Field(name))),
+            Self::Index(index) => Some(OfPlace::Step(Step::Index(index))),
+            Self::Dereference => Some(OfPlace::Step(Step::Dereference)),
+            Self::Pointer => Some(OfPlace::Pointer),
+            Self::Call(_) | Self::Break | Self::Constructor | Self::Error => None,
+        }
+    }
+
+    /// The step a postfix takes along a place, where it takes one.
+    #[must_use]
+    pub fn step(self) -> Option<Step> {
+        match self.of_place() {
+            Some(OfPlace::Step(step)) => Some(step),
+            Some(OfPlace::Pointer) | None => None,
+        }
+    }
+
+    /// The entries a postfix calls with, where it is a call.
+    #[must_use]
+    pub fn call(self) -> Option<Children<'file>> {
+        match self {
+            Self::Call(entries) => Some(entries),
+            Self::Field(_)
+            | Self::Dereference
+            | Self::Pointer
+            | Self::Break
+            | Self::Index(_)
+            | Self::Constructor
+            | Self::Error => None,
+        }
+    }
 }
 
 /// What a pattern that takes a value apart takes it apart by.
@@ -499,6 +615,21 @@ impl<'file> Statement<'file> {
             | NodeKind::As => Some(StatementForm::Expression(node)),
         };
         form.unwrap_or(StatementForm::Error)
+    }
+
+    /// The name and the fields of an expression that is nothing but a
+    /// path, `name` or `name.field.field`; none for any other.
+    #[must_use]
+    pub fn path(self, node: Node) -> Option<(Name, Vec<Name>)> {
+        let expression = self.expression(node);
+        let Some((primary, postfixes)) = expression.operand() else {
+            return expression.name().map(|name| (name, Vec::new()));
+        };
+        let name = self.expression(primary).name()?;
+        let fields = postfixes
+            .map(|postfix| self.postfix(postfix).field())
+            .collect::<Option<Vec<Name>>>()?;
+        Some((name, fields))
     }
 
     /// The attribute a child of the attributes of a statement is.

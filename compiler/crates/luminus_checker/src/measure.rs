@@ -286,7 +286,7 @@ fn tests_of(
     check: &mut Walking<'_>,
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
-    use luminus_reduced::{Expression, NodeKind, Postfix, StatementForm};
+    use luminus_reduced::{Expression, Naming, NodeKind, StatementForm};
     let statement = check.state.statement();
     let stands_for = &check
         .statement_walk
@@ -327,37 +327,15 @@ fn tests_of(
     let calls_it = |part: luminus_reduced::Node| {
         let mut work = vec![part];
         while let Some(at) = work.pop() {
-            if let Expression::Operand {
-                primary,
-                mut postfixes,
-            } = statement.expression(at)
-                && match statement.expression(primary) {
-                    Expression::Name(written) => Some(statement.text(written)) == name,
-                    Expression::SelfValue => by_self,
-                    Expression::Literal { .. }
-                    | Expression::Hole
-                    | Expression::Sort
-                    | Expression::SelfType
-                    | Expression::Constructor { .. }
-                    | Expression::Marked { .. }
-                    | Expression::Operand { .. }
-                    | Expression::TupleType { .. }
-                    | Expression::Tuple { .. }
-                    | Expression::List { .. }
-                    | Expression::Array { .. }
-                    | Expression::Block { .. }
-                    | Expression::Type { .. }
-                    | Expression::Function { .. }
-                    | Expression::FunctionType { .. }
-                    | Expression::Lambda { .. }
-                    | Expression::Match { .. }
-                    | Expression::Loop { .. }
-                    | Expression::Operation { .. }
-                    | Expression::Error => false,
+            if let Some((primary, mut postfixes)) = statement.expression(at).operand()
+                && match statement.expression(primary).named() {
+                    Some(Naming::Name(written)) => Some(statement.text(written)) == name,
+                    Some(Naming::SelfValue) => by_self,
+                    Some(Naming::SelfType) | None => false,
                 }
                 && postfixes
                     .next()
-                    .is_some_and(|first| matches!(statement.postfix(first), Postfix::Call(_)))
+                    .is_some_and(|first| statement.postfix(first).call().is_some())
             {
                 return true;
             }

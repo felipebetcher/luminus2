@@ -955,7 +955,7 @@ pub(crate) fn write<'s>(
         let steps: Vec<Postfix<'s>> = steps.into_iter().skip(taken).collect();
         let mut subjects: Vec<Subject> = steps.iter().map(|_| check.subject()).collect();
         for step in steps {
-            let step = crate::places::Step::of(step).ok_or(luminus_rules::Wrong::malformed())?;
+            let step = step.step().ok_or(luminus_rules::Wrong::malformed())?;
             let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
             place.steps.push((step, subject));
         }
@@ -1030,19 +1030,7 @@ fn address_named<'s>(
     name: Name,
     steps: &[Postfix<'s>],
 ) -> Stopping<Option<(luminus_rules::Typed, usize)>> {
-    let fields: Vec<Name> = steps
-        .iter()
-        .map_while(|step| match step {
-            Postfix::Field(field) => Some(*field),
-            Postfix::Call(_)
-            | Postfix::Dereference
-            | Postfix::Pointer
-            | Postfix::Break
-            | Postfix::Index(_)
-            | Postfix::Constructor
-            | Postfix::Error => None,
-        })
-        .collect();
+    let fields: Vec<Name> = steps.iter().map_while(|step| step.field()).collect();
     let reached = match luminus_checker_state::resolve::path(check, name, &fields)? {
         Some((luminus_names::names::Stands::Member(block, member), taken)) => {
             Some((block, *member, taken))

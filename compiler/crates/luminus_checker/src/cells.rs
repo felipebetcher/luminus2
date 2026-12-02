@@ -166,8 +166,7 @@ pub(crate) fn called_frame_array<'s>(
     )>,
 > {
     let statement = check.state.statement();
-    let luminus_reduced::Expression::Operand { primary, postfixes } = statement.expression(value)
-    else {
+    let Some((primary, postfixes)) = statement.expression(value).operand() else {
         return Ok(None);
     };
     let Some(head) = statement.expression(primary).name() else {
@@ -175,21 +174,15 @@ pub(crate) fn called_frame_array<'s>(
     };
     let postfixes: Vec<luminus_reduced::Postfix<'s>> =
         postfixes.map(|node| statement.postfix(node)).collect();
-    let Some((luminus_reduced::Postfix::Call(entries), fields)) = postfixes.split_last() else {
+    let Some((entries, fields)) = postfixes
+        .split_last()
+        .and_then(|(last, fields)| last.call().zip(Some(fields)))
+    else {
         return Ok(None);
     };
     let Some(fields) = fields
         .iter()
-        .map(|postfix| match postfix {
-            luminus_reduced::Postfix::Field(name) => Some(*name),
-            luminus_reduced::Postfix::Call(_)
-            | luminus_reduced::Postfix::Dereference
-            | luminus_reduced::Postfix::Pointer
-            | luminus_reduced::Postfix::Break
-            | luminus_reduced::Postfix::Index(_)
-            | luminus_reduced::Postfix::Constructor
-            | luminus_reduced::Postfix::Error => None,
-        })
+        .map(|postfix| postfix.field())
         .collect::<Option<Vec<Name>>>()
     else {
         return Ok(None);
@@ -210,7 +203,7 @@ pub(crate) fn called_frame_array<'s>(
     };
     Ok(callee
         .filter(|(block, member)| is_frame_array(check, block, *member))
-        .map(|(block, member)| (block, member, *entries)))
+        .map(|(block, member)| (block, member, entries)))
 }
 
 /// The walk of a call of `alloca` by the rule of a call, which reads its

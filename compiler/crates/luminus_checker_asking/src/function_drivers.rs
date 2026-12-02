@@ -9,7 +9,7 @@
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_reduced::{BinderForm, Expression, Node, Postfix};
+use luminus_reduced::{BinderForm, Expression, Node};
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
@@ -75,7 +75,7 @@ pub fn argument_holes(
                 let first = pending.len();
                 pending.push((primary, false));
                 for postfix in postfixes {
-                    let Postfix::Call(entries) = statement.postfix(postfix) else {
+                    let Some(entries) = statement.postfix(postfix).call() else {
                         continue;
                     };
                     let values = entries

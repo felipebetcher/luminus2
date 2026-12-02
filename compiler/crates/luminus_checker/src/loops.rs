@@ -66,7 +66,7 @@
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Expression, Name, Node, NodeKind, Postfix};
+use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
 
 use crate::expression::{call_with, check_against};
@@ -185,9 +185,7 @@ pub(crate) fn is_jump(check: &Walking<'_>, node: Node) -> bool {
 /// it, which a call of the loop would leave (`FunctionBody`).
 pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
     let statement = check.state.statement();
-    let Expression::Operand { primary, postfixes } = statement.expression(node) else {
-        return None;
-    };
+    let (primary, postfixes) = statement.expression(node).operand()?;
     let name = statement.expression(primary).name()?;
     let of = reached(check, statement.text(name))?;
     let postfixes: Vec<Postfix<'s>> = postfixes
@@ -235,7 +233,10 @@ pub(crate) fn comes_back<'s>(
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
     let nothing_runs = check.position_here().nothing_runs();
-    let ([Postfix::Call(entries)], true) = (postfixes, nothing_runs) else {
+    let ([only], true) = (postfixes, nothing_runs) else {
+        return Ok(None);
+    };
+    let Some(entries) = only.call() else {
         return Ok(None);
     };
     let Some(of) = reached(check, name) else {
@@ -259,9 +260,9 @@ pub(crate) fn comes_back<'s>(
     let call = match head {
         Some(head) => {
             let path = crate::loop_heads::path(check, node, head)?;
-            call_on_path(check, node, (head, path, Some(*entries)))?
+            call_on_path(check, node, (head, path, Some(entries)))?
         }
-        None => call_loop(check, node, of, Some(*entries))?,
+        None => call_loop(check, node, of, Some(entries))?,
     };
     if !meeting.is_none_or(|meeting| crate::meetings::gives_tuple(check, meeting)) {
         return Ok(Some(call));

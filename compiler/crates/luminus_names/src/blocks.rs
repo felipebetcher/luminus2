@@ -55,7 +55,8 @@ use luminus_structures::{Map, Set};
 
 use crate::names::At;
 use luminus_reduced::{
-    BinderForm, Children, Expression, Head, Name, Node, Pattern, Postfix, Statement, StatementForm,
+    BinderForm, Children, Expression, Head, Name, Node, OfPlace, Pattern, Postfix, Statement,
+    StatementForm, Step,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -227,19 +228,21 @@ pub struct Addressing {
 fn addressing(statement: Statement<'_>, steps: impl Iterator<Item = Node>) -> Option<Addressing> {
     let mut fields = Vec::new();
     for step in steps {
-        match statement.postfix(step) {
-            Postfix::Field(name) => fields.push(name),
-            Postfix::Pointer | Postfix::Index(_) => {
+        match statement.postfix(step).of_place() {
+            Some(OfPlace::Step(Step::Field(name))) => fields.push(name),
+            Some(OfPlace::Pointer) => {
                 return Some(Addressing {
                     fields,
-                    indexed: matches!(statement.postfix(step), Postfix::Index(_)),
+                    indexed: false,
                 });
             }
-            Postfix::Call(_)
-            | Postfix::Dereference
-            | Postfix::Break
-            | Postfix::Constructor
-            | Postfix::Error => return None,
+            Some(OfPlace::Step(Step::Index(_))) => {
+                return Some(Addressing {
+                    fields,
+                    indexed: true,
+                });
+            }
+            Some(OfPlace::Step(Step::Dereference)) | None => return None,
         }
     }
     None
@@ -533,8 +536,9 @@ fn walk_with<'s>(
                     }
                     work.push(Work::Expression(value));
                     for step in steps {
-                        if let Postfix::Index(index) = statement.postfix(step) {
-                            work.push(Work::Expression(index));
+                        match statement.postfix(step).step() {
+                            Some(Step::Index(index)) => work.push(Work::Expression(index)),
+                            Some(Step::Field(_) | Step::Dereference) | None => {}
                         }
                     }
                 }
@@ -837,16 +841,7 @@ pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritt
                 let steps = postfixes
                     .into_iter()
                     .flatten()
-                    .map_while(|postfix| match statement.postfix(postfix) {
-                        Postfix::Field(name) => Some(name),
-                        Postfix::Call(_)
-                        | Postfix::Dereference
-                        | Postfix::Pointer
-                        | Postfix::Break
-                        | Postfix::Index(_)
-                        | Postfix::Constructor
-                        | Postfix::Error => None,
-                    })
+                    .map_while(|postfix| statement.postfix(postfix).field())
                     .collect();
                 paths.push(PathWritten {
                     statement: index as u32,

@@ -75,7 +75,7 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
-use luminus_reduced::{Children, Expression, Name, Node, Postfix};
+use luminus_reduced::{Children, Expression, Name, Naming, Node, Postfix};
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Subject, Typed, Value,
@@ -88,7 +88,7 @@ use crate::ends::Settled;
 use crate::front::{self, named};
 use crate::functions::{Awaited, Before, function, lambda};
 use crate::layer::Walking;
-use crate::places::{Place, Root, Step as PlaceStep};
+use crate::places::{Place, Root};
 use crate::statements::block;
 use crate::steps::Step;
 use crate::steps::postpone;
@@ -765,70 +765,13 @@ fn named_member<'s>(
     node: Node,
 ) -> Stopping<Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)>> {
     let statement = check.state.statement();
-    let (head, postfixes) = match statement.expression(node) {
-        Expression::Name(head) => (head, None),
-        Expression::Operand { primary, postfixes } => match statement.expression(primary) {
-            Expression::Name(head) => (head, Some(postfixes)),
-            Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => return Ok(None),
-        },
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => return Ok(None),
+    let Some((head, fields)) = statement.path(node) else {
+        return Ok(None);
     };
-    let Some(postfixes) = postfixes else {
+    if fields.is_empty() {
         let run = &mut check.below.state;
         let written = run.statement().text(head);
         return Ok(luminus_checker_state::resolve::member_named(run, written));
-    };
-    let mut fields = Vec::new();
-    for postfix in postfixes {
-        match statement.postfix(postfix) {
-            Postfix::Field(name) => fields.push(name),
-            Postfix::Call(_)
-            | Postfix::Dereference
-            | Postfix::Pointer
-            | Postfix::Break
-            | Postfix::Index(_)
-            | Postfix::Constructor
-            | Postfix::Error => return Ok(None),
-        }
     }
     Ok(
         match luminus_checker_state::resolve::path(check, head, &fields)? {
@@ -1567,16 +1510,7 @@ pub(crate) fn operand<'s>(
     if let Some(head) = primary_name {
         let fields: Vec<Name> = postfixes
             .iter()
-            .map_while(|postfix| match postfix {
-                Postfix::Field(name) => Some(*name),
-                Postfix::Call(_)
-                | Postfix::Dereference
-                | Postfix::Pointer
-                | Postfix::Break
-                | Postfix::Index(_)
-                | Postfix::Constructor
-                | Postfix::Error => None,
-            })
+            .map_while(|postfix| postfix.field())
             .collect();
         if let Some((stands, taken)) = luminus_checker_state::resolve::path(check, head, &fields)? {
             postfixes.drain(..taken);
@@ -1615,11 +1549,12 @@ pub(crate) fn operand<'s>(
         _ => crate::operators::Read::Value,
     };
     // `decide(P)` where no `decide` is in scope (`decide.rs`).
-    if let (None, Some(name), [Postfix::Call(entries)]) = (
+    if let (None, Some(name), [only]) = (
         callee,
         primary_name,
         postfixes.clone().collect::<Vec<_>>().as_slice(),
-    ) && statement.text(name) == "decide"
+    ) && let Some(entries) = only.call()
+        && statement.text(name) == "decide"
         && matches!(
             luminus_checker_state::resolve::resolve(&check.state, statement.text(name), false),
             luminus_checker_state::resolve::Resolved::Outside
@@ -1636,11 +1571,10 @@ pub(crate) fn operand<'s>(
     // A call of `alloca` where code runs is the cell of a local with an
     // address, with no name, bound in front of its statement: the root of
     // the path it heads (`cells.rs`, `frame_array`).
-    let frame_array = match (callee, postfixes.peek()) {
-        (Some((block, member)), Some(Postfix::Call(entries)))
+    let frame_array = match (callee, postfixes.peek().and_then(|next| next.call())) {
+        (Some((block, member)), Some(entries))
             if crate::cells::is_frame_array(check, block, member) =>
         {
-            let entries = *entries;
             postfixes.next();
             let subject = subjects.pop().expect("one subject for each postfix");
             let walk = crate::cells::frame_array_call(block, member, entries, node, Some(subject));
@@ -1648,10 +1582,10 @@ pub(crate) fn operand<'s>(
         }
         _ => None,
     };
-    let operation = match (callee, postfixes.peek()) {
+    let operation = match (callee, postfixes.peek().and_then(|next| next.call())) {
         _ if frame_array.is_some() => None,
-        (Some((block, member)), Some(Postfix::Call(entries))) => {
-            crate::operators::operation_called(check, node, block, member, *entries, read)?
+        (Some((block, member)), Some(entries)) => {
+            crate::operators::operation_called(check, node, block, member, entries, read)?
         }
         _ => None,
     };
@@ -1659,18 +1593,18 @@ pub(crate) fn operand<'s>(
     // `Self` inside a `type` a block binds is applied to the locals it
     // closes over first.
     // So is the label of a `type` that closes over locals.
-    let closed = match statement.expression(primary) {
-        Expression::SelfType => check
+    let closed = match statement.expression(primary).named() {
+        Some(Naming::SelfType) => check
             .statement_walk
             .self_closed()
             .cloned()
             .zip(check.state.self_type()),
-        Expression::SelfValue => check
+        Some(Naming::SelfValue) => check
             .statement_walk
             .self_value_closed()
             .cloned()
             .zip(check.state.self_value()),
-        Expression::Name(name)
+        Some(Naming::Name(name))
             if check.statement_walk.self_value_closed().is_some()
                 && check
                     .statement_walk
@@ -1680,32 +1614,13 @@ pub(crate) fn operand<'s>(
         {
             Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
         }
-        Expression::Name(name) => crate::local::label(check, statement.text(name))
+        Some(Naming::Name(name)) => crate::local::label(check, statement.text(name))
             .and_then(|label| label.closed.zip(Some(label.former))),
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+        None => None,
     };
     if let Some((closed, former)) = closed
-        && let Some(Postfix::Call(entries)) = postfixes.peek()
+        && let Some(entries) = postfixes.peek().and_then(|next| next.call())
     {
-        let entries = *entries;
         postfixes.next();
         let subject = subjects.pop().expect("one subject for each postfix");
         let typed =
@@ -1732,15 +1647,9 @@ pub(crate) fn operand<'s>(
             if reached.is_none()
                 && frame_array.is_none()
                 && operation.is_none()
-                && matches!(
-                    postfixes.peek(),
-                    Some(
-                        Postfix::Field(_)
-                            | Postfix::Index(_)
-                            | Postfix::Dereference
-                            | Postfix::Pointer
-                    )
-                ) =>
+                && postfixes
+                    .peek()
+                    .is_some_and(|next| next.of_place().is_some()) =>
         {
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
@@ -1768,15 +1677,9 @@ pub(crate) fn operand<'s>(
                 && reached.is_none()
                 && frame_array.is_none()
                 && operation.is_none()
-                && matches!(
-                    postfixes.peek(),
-                    Some(
-                        Postfix::Field(_)
-                            | Postfix::Index(_)
-                            | Postfix::Dereference
-                            | Postfix::Pointer
-                    )
-                ) =>
+                && postfixes
+                    .peek()
+                    .is_some_and(|next| next.of_place().is_some()) =>
         {
             match luminus_checker_asking::heads::local_of(check, statement.text(name)) {
                 Some((Value::Local(local), _)) => Some(local),
@@ -1800,28 +1703,29 @@ pub(crate) fn operand<'s>(
         (None, None, Some((block, member)), _) => Root::Value(
             luminus_checker_state::resolve::member(check, block, member)?,
         ),
-        (None, None, None, Some((name, written))) => Root::Value(match postfixes.peek() {
-            Some(Postfix::Call(entries)) => {
-                let entries = *entries;
-                postfixes.next();
-                let subject = subjects.pop().expect("one subject for each postfix");
-                crate::local::called(check, node, written, Some(entries), subject)?
-            }
-            // A `type` stands alone for the type at the locals it closes
-            // over.
-            _ if crate::local::find(check, written).is_some_and(|local| local.former) => {
-                let subject = check.subject();
-                crate::local::called(check, node, written, None, subject)?
-            }
-            _ => return Err(crate::local::not_called(check, name)),
-        }),
+        (None, None, None, Some((name, written))) => {
+            Root::Value(match postfixes.peek().and_then(|next| next.call()) {
+                Some(entries) => {
+                    postfixes.next();
+                    let subject = subjects.pop().expect("one subject for each postfix");
+                    crate::local::called(check, node, written, Some(entries), subject)?
+                }
+                // A `type` stands alone for the type at the locals it closes
+                // over.
+                _ if crate::local::find(check, written).is_some_and(|local| local.former) => {
+                    let subject = check.subject();
+                    crate::local::called(check, node, written, None, subject)?
+                }
+                _ => return Err(crate::local::not_called(check, name)),
+            })
+        }
         (None, None, None, None) => Root::Value(infer(check, primary)?),
     };
     let mut root = root;
     let mut steps = Vec::new();
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
-        if let Some(step) = PlaceStep::of(postfix) {
+        if let Some(step) = postfix.step() {
             steps.push((step, subject));
             continue;
         }
@@ -1859,13 +1763,12 @@ pub(crate) fn operand<'s>(
                 };
                 let (typed, _) = before_the_postfix(check, (node, primary), place, None, read)?;
                 let typed = named(check, node, subject.began(), typed)?;
-                let entries = match postfixes.next_if(|next| matches!(next, Postfix::Call(_))) {
-                    Some(Postfix::Call(entries)) => {
-                        subjects.pop();
-                        Some(entries)
-                    }
-                    _ => None,
-                };
+                let entries = postfixes
+                    .next_if(|next| next.call().is_some())
+                    .and_then(Postfix::call);
+                if entries.is_some() {
+                    subjects.pop();
+                }
                 let type_ = former_applied(check, primary, typed)?;
                 construct(check, node, type_, Which::Name(None), entries)?
             }
@@ -2591,25 +2494,10 @@ fn refined_path<'s>(
     scrutinee: Node,
 ) -> Stopping<Option<luminus_rules::Local>> {
     let statement = check.state.statement();
-    let Expression::Operand { primary, postfixes } = statement.expression(scrutinee) else {
+    let Some((head, steps)) = statement.path(scrutinee) else {
         return Ok(None);
     };
-    let Expression::Name(head) = statement.expression(primary) else {
-        return Ok(None);
-    };
-    let mut steps = Vec::new();
-    for postfix in postfixes.map(|postfix| statement.postfix(postfix)) {
-        match postfix {
-            Postfix::Field(name) => steps.push(statement.text(name)),
-            Postfix::Call(_)
-            | Postfix::Dereference
-            | Postfix::Pointer
-            | Postfix::Break
-            | Postfix::Index(_)
-            | Postfix::Constructor
-            | Postfix::Error => return Ok(None),
-        }
-    }
+    let steps: Vec<&str> = steps.into_iter().map(|step| statement.text(step)).collect();
     if steps.is_empty()
         || !check
             .token_frames()

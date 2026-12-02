@@ -30,7 +30,7 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Expression, Name, Node, Postfix};
+use luminus_reduced::{Name, Node};
 use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Typed, Value};
 
@@ -267,54 +267,6 @@ pub fn no_field(
     )
 }
 
-/// The name at the head of a node that is nothing but a path, and the
-/// names of its steps: `name`, or `name.step.step`.
-fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Name, Vec<Name>)> {
-    let statement = run.statement;
-    match statement.expression(node) {
-        Expression::Name(name) => Some((name, Vec::new())),
-        Expression::Operand { primary, postfixes } => {
-            let Expression::Name(name) = statement.expression(primary) else {
-                return None;
-            };
-            let mut steps = Vec::new();
-            for postfix in postfixes {
-                match statement.postfix(postfix) {
-                    Postfix::Field(step) => steps.push(step),
-                    Postfix::Call(_)
-                    | Postfix::Dereference
-                    | Postfix::Pointer
-                    | Postfix::Break
-                    | Postfix::Index(_)
-                    | Postfix::Constructor
-                    | Postfix::Error => return None,
-                }
-            }
-            Some((name, steps))
-        }
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
-    }
-}
-
 /// What a name at the head of an operand comes to through the fields
 /// that follow it, where the name is a root or a module: what the path
 /// stands for, and how many of the fields it took. None where the name
@@ -350,7 +302,7 @@ pub fn path<'s>(
 /// member. None for any other value, which is checked_block as a value.
 pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&'s Stands>> {
     let run = &check.state;
-    let Some((head, steps)) = path_of(run, value) else {
+    let Some((head, steps)) = run.statement.path(value) else {
         return Ok(None);
     };
     let written = run.statement.text(head);
