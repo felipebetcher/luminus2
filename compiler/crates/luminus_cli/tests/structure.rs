@@ -716,6 +716,10 @@ const DECIDERS: &[Decider] = &[
                 "a match that names every judgment: each walks the type of a part, but where the part is erased",
             ),
             (
+                "luminus_conversion/src/judgment.rs method definition_agrees",
+                "a match that names every judgment: only `Plain` and `NoSize` stand for a definition the rules compute",
+            ),
+            (
                 "luminus_conversion/src/judgment.rs method constructors_read",
                 "a match that names every judgment: which read the constructors of a `type`",
             ),

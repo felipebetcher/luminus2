@@ -180,6 +180,8 @@ impl<'s> Converting<'s> {
             | Known::Exited
             | Known::Result
             | Known::Replicate
+            | Known::Whole
+            | Known::SizeOf
             | Known::ArrayLength
             | Known::Obligations { .. }
             | Known::Waited { .. }

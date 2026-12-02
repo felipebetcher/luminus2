@@ -174,6 +174,10 @@ impl<'s> Typing<'s> {
                 places[place] = true;
             }
         }
+        // What the walk is trusted to prove, computed where it can be.
+        if holds {
+            self.definition_agrees(judgment, part)?;
+        }
         let places = (0..types.len()).filter(|&place| places[place]).collect();
         Ok(holds.then_some(places))
     }

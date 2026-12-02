@@ -900,7 +900,11 @@ The block in work is the check's writer (`Check::work`).
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
   the formers of the judgments (`Judged`: `Objective`, `Splits`,
   `Capturable` and `NoMask` declared, `NoSize` and `Plain` defined, whose
-  definition the judgment is trusted to prove) and `Computes`, the
+  definition the judgment is trusted to prove, and which the rule of a
+  decided judgment checks against what that definition computes where
+  the layout of the type is closed, `whole` (`Whole`) and `size_of`
+  (`SizeOf`) of it, a fault where they differ: `definition_agrees`) and
+  `Computes`, the
   instance of a judgment at a former (`Instance`), whose type is the
   binders of the former in order, each of the former's type and given to
   it as itself, then premises, each a judgment at a type or a

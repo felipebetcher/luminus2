@@ -252,7 +252,9 @@ impl<'s> Converting<'s> {
             | Stating::Law(_)
             | Stating::Packing { .. }
             | Stating::Layout
-            | Stating::Replicate => match self.known_name(found).and_then(Known::stating) {
+            | Stating::Replicate
+            | Stating::Whole
+            | Stating::SizeOf => match self.known_name(found).and_then(Known::stating) {
                 Some((stated, Some(target))) if stated == stating => {
                     Some(self.companion(found, target)?)
                 }

@@ -436,6 +436,19 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// Whether a member stated `whole` or `size_of` is a definition,
+    /// which the rules compute where they trust the walk of a judgment of
+    /// memory to prove its definition (`Converting::definition_agrees`).
+    /// There it only refuses, so a member of the wrong shape costs a fault
+    /// and lets nothing pass; its type is the role's expected type,
+    /// checked where the role is declared.
+    fn is_definition(&self, global: Global) -> bool {
+        self.state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+    }
+
     fn known_holds(&mut self, global: Global, known: Known) -> Rule<bool> {
         Ok(match known {
             Known::Instance { judgment, former } => {
@@ -563,6 +576,7 @@ impl<'s> Check<'s> {
             Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
             Known::Replicate => self.is_replicate(global)?,
+            Known::Whole | Known::SizeOf => self.is_definition(global),
             Known::Frame => self.is_frame(global)?,
             Known::StaticCell => self.is_static_cell(global)?,
             Known::Obligations { list } => {

@@ -220,6 +220,11 @@ pub enum Wrong {
     /// A member stated to be a name the rules know has not the shape
     /// the rule reads (`known.rs`).
     KnownShape,
+    /// The walk of a judgment of memory the rules trust to prove its
+    /// definition holds at a type where the definition computes otherwise
+    /// (`Converting::definition_agrees`): a fault of the rules, refused
+    /// where it would be trusted.
+    JudgedAgainstDefinition,
     /// A number stands at a type that is neither the `Natural` nor an
     /// integer type of a closed sign and width.
     NoNumber,

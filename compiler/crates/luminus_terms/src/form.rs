@@ -653,6 +653,14 @@ pub enum Known {
     /// which an array that repeats an item a count that is no closed
     /// number is (`language/values.md`, Lists and arrays).
     Replicate,
+    /// `whole(layout)`, a definition of a `Layout` to a `Bool`: whether
+    /// the bytes of a value give all of it, which the rules compute where
+    /// they trust the walk of `Plain` to prove its definition.
+    Whole,
+    /// `size_of(layout)`, a definition of a `Layout` to a `Natural`: the
+    /// bytes of a layout, which the rules compute where they trust the
+    /// walk of `NoSize` to prove its definition.
+    SizeOf,
     /// `array_length(T, n, a)`, a declared function of three binders,
     /// the last an erased `Array(T, n)`, to an `Equal` at its second:
     /// the length of the cells of an array, which a list seen as an
@@ -961,6 +969,8 @@ impl Known {
             Self::Result => Self::Result,
             Self::ArrayLength => Self::ArrayLength,
             Self::Replicate => Self::Replicate,
+            Self::Whole => Self::Whole,
+            Self::SizeOf => Self::SizeOf,
             Self::StaticCell => Self::StaticCell,
             Self::Frame => Self::Frame,
             Self::EndCell => Self::EndCell,
@@ -1056,6 +1066,8 @@ impl Judgment {
             | Known::Exited
             | Known::Result
             | Known::Replicate
+            | Known::Whole
+            | Known::SizeOf
             | Known::ArrayLength
             | Known::Obligations { .. }
             | Known::Waited { .. }
@@ -1180,13 +1192,19 @@ pub enum Stating {
     /// A law of the fraction member it names.
     Law(LawKind),
     /// `pack` (`packs`) or `unpack` of the `Unaligned` former it names.
-    Packing { packs: bool },
+    Packing {
+        packs: bool,
+    },
     /// `layout`, which names no member: what lays a type out, asked of
     /// each binder that runs and at each copy (`copies.rs`).
     Layout,
     /// `replicate`, which names no member: the list an array that
     /// repeats an item is (`Known::Replicate`).
     Replicate,
+    /// `whole` and `size_of`, which name no member: what the definition
+    /// of a judgment of memory computes (`Known::Whole`, `SizeOf`).
+    Whole,
+    SizeOf,
 }
 
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
@@ -1246,6 +1264,8 @@ impl Known {
             }
             Self::Layout => AskedBy::Stating(Stating::Layout, None),
             Self::Replicate => AskedBy::Stating(Stating::Replicate, None),
+            Self::Whole => AskedBy::Stating(Stating::Whole, None),
+            Self::SizeOf => AskedBy::Stating(Stating::SizeOf, None),
             Self::Instance { judgment, former } => {
                 AskedBy::Stating(Stating::Instance(judgment), Some(former))
             }

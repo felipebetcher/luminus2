@@ -76,7 +76,11 @@
 //! tag, a type with no tag whose indices tell its constructors apart
 //! (not whole, `language/proofs.md`, `Valid`) and none built fail, as
 //! zerocopy's `FromBytes` and bytemuck's `AnyBitPattern` ask a type with
-//! a value. So neither says of a shape what its layout does not. A declared former of class `free` or `linear` answers by
+//! a value. So neither says of a shape what its layout does not. And
+//! where the walk of either holds at a type whose layout is closed, the
+//! rule of a decided judgment computes what its definition states,
+//! `whole` or `size_of` of the layout, and refuses where it differs, a
+//! fault of the rules (`definition_agrees`), O(the nodes of the layout). A declared former of class `free` or `linear` answers by
 //! its instance, so one with no instance has a byte and is not plain:
 //! the integer types and `Byte` are plain by theirs, a `Pointer` has
 //! none. `NoMask` holds where no `tracked` former without an instance is
@@ -139,7 +143,7 @@ use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarit
 use luminus_work::for_rules::WorkForRules;
 
 use crate::class::Answer;
-use crate::enumerations::BoundForm;
+use crate::enumerations::{Bool, BoundForm};
 
 use crate::goals::GoalHead;
 use crate::known::Premise;
@@ -1261,5 +1265,65 @@ impl<'s> Converting<'s> {
             return Err(Wrong::malformed().into());
         }
         Ok(DepthBinder::Bound)
+    }
+}
+
+impl<'s> Converting<'s> {
+    /// That what the definition of a judgment of memory computes at a type
+    /// agrees with its walk, where the walk holds: `Plain(T)` gives a
+    /// `Valid` at `T`, which holds `whole(layout(T)) == .Yes`, and
+    /// `NoSize(T)` says `size_of(layout(T)) == 0`. The rules trust the walk
+    /// to prove the definition (`luminus_rules`, `known.rs`), so a walk
+    /// that holds where the definition computes otherwise would prove
+    /// `Empty`: it is a fault of the rules, refused where the walk would be
+    /// trusted. Where the layout or the computation stops at a variable,
+    /// or the run plays no `layout`, `whole` or `size_of`, nothing is
+    /// asked, since this only refuses. O(the nodes of the layout), a step
+    /// each.
+    ///
+    /// # Errors
+    ///
+    /// `JudgedAgainstDefinition`, and the bound of the check.
+    pub fn definition_agrees(&mut self, judgment: Judgment, type_: Value) -> Result<(), Wrong> {
+        let stating = match judgment {
+            Judgment::Plain => luminus_terms::Stating::Whole,
+            Judgment::NoSize => luminus_terms::Stating::SizeOf,
+            Judgment::Objective
+            | Judgment::Splits
+            | Judgment::Capturable
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => return Ok(()),
+        };
+        let Some(layout) = self.layout_member()? else {
+            return Ok(());
+        };
+        let Some((_, reader)) = self.stated_mention(stating, None)? else {
+            return Ok(());
+        };
+        let layout = self.evaluating(|machine, work| machine.member_at(work, layout))?;
+        let arguments = self.state_mut().run_of(&[type_]);
+        let laid = self.evaluating(|machine, work| machine.applied(work, layout, arguments))?;
+        let arguments = self.state_mut().run_of(&[laid]);
+        let computed = self.evaluating(|machine, work| machine.applied(work, reader, arguments))?;
+        let computed = self.weak_head(computed)?;
+        let agrees = match judgment {
+            Judgment::Plain => self
+                .evaluating(|machine, work| machine.constructor_of(work, computed))?
+                .is_none_or(|node| node.number() == Bool::Yes.number()),
+            Judgment::NoSize => self
+                .closed_natural(computed)?
+                .is_none_or(|words| words.iter().all(|&word| word == 0)),
+            Judgment::Objective
+            | Judgment::Splits
+            | Judgment::Capturable
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => true,
+        };
+        match agrees {
+            true => Ok(()),
+            false => Err(Wrong::JudgedAgainstDefinition),
+        }
     }
 }

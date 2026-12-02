@@ -140,7 +140,8 @@ only way to make one, and the block a finished one is frozen into.
   `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), `Content` and `array_length`
-  (`ArrayLength`), `replicate` (`Replicate`), `layout` (`Layout`), `rep`
+  (`ArrayLength`), `replicate` (`Replicate`), `whole` and `size_of`
+  (`Whole`, `SizeOf`), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
   range of an array and one at another type (`AtOffset`, `Retype`), the
