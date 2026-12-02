@@ -13,8 +13,11 @@
 //! nothing set for a walk is left set after it, and nothing put back
 //! was not put.
 //!
-//! **What comes back is what was there.** `put` gives what it replaced,
-//! and `put_back` puts that, not a value made again from it.
+//! **What comes back is what was there.** `put` gives what stood before
+//! the walk, and `put_back` puts that, not a value made again from it.
+//! Most settings replace it; one changed by the walk itself, as the
+//! names a block's statements bind (`checker.rs`, `NamesOfBlock`), puts
+//! nothing and only puts back.
 //!
 //! Cost: O(1) beside the walk, each put and each put back.
 
@@ -22,8 +25,8 @@
 pub struct Bracket(());
 
 /// Something a walk sets for its own extent, in the layer `L` over the
-/// source `'s`: `put` sets it and gives what was there before, which
-/// `put_back` puts back.
+/// source `'s`: `put` sets it, or leaves it to the walk, and gives what
+/// was there before, which `put_back` puts back.
 pub trait Setting<'s, L> {
     /// What was there before the walk.
     type Before;

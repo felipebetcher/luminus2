@@ -5301,8 +5301,13 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
 /// and every reader asks it (`compiler/CLAUDE.md`, A defect that recurs).
 /// A test for one variant by `matches!`, `if let`, `while let` or
 /// `let ... else` says "no" in silence for a variant added later, and for
-/// a value not known yet: it fails here outside the modules of its enum,
-/// each variant with the question that answers it. The third column names
+/// a value not known yet. A test for a variant listed here fails outside
+/// the modules of its enum, with the question that answers it. Every
+/// variant is listed of `Elimination`, `LiteralNode`, `RowNode`,
+/// `EliminationShape`, `Form`, `SequenceStatement`, `Declaration` and the
+/// enums of the reduced form; of `Value`, the `Head` of values, `Shape`,
+/// `HeadShape` and `LiteralShape` only some, and a test for another of
+/// their variants passes here. The third column names
 /// those modules, and the crates where the name means another enum; the
 /// driver of a finished term reads a form by a pattern that names every
 /// part (`the_driver_names_every_part_of_a_form`). The

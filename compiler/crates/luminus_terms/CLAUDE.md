@@ -82,11 +82,17 @@ only way to make one, and the block a finished one is frozen into.
   hypotheses, and the branch states the type of each, under the names
   before it. A binding by a pattern with `else` is a case with a rest,
   whose motive is the type of its sequence under a name nothing reads.
-  So the two are one eliminator, a reader of a case at a cursor takes
-  both alike (`Form::case_at`, `CaseAt`), and asks what takes a
-  constructor in one place (`CaseAt::taker`: its own branch, the
-  default, the rest, or nothing). A map holds the branches a writer
-  gives, one for each constructor (`ArmsBound`, `TakeBound`), and a
+  So the two are one eliminator. A reader that needs only the case
+  takes both alike at a cursor (`Form::case_at`, `CaseAt`), and asks
+  what takes a constructor in one place (`CaseAt::taker`: its own
+  branch, the default, the rest, or nothing). A reader that also needs
+  what stands around the case has one entry for each form and shares
+  one function after them: evaluation (`luminus_values`, `evaluate.rs`
+  and `reads.rs`), the shape of a value (`luminus_typing`, `shape.rs`),
+  the rule of the case (`matching.rs`, `eliminate` and
+  `take_statement`) and the copy of an instance (`luminus_rules`,
+  `copies.rs`). A map holds the branches a writer gives, one for each
+  constructor (`ArmsBound`, `TakeBound`), and a
   sequence of many bindings is one node.
   A former states how many of its binders are parameters, and the
   width of the tag `tag(W)` fixes, one of four (`TagWidth`). A tuple type holds its

@@ -1077,8 +1077,11 @@ pub enum LiteralNode {
 }
 
 /// The values a list literal holds: each item, or one item taken a
-/// closed number of times above zero, read one copy at a time (`[e; n]`
-/// at an array, `language/values.md`, Lists and arrays).
+/// closed number of times, read one copy at a time (`[e; n]` at an
+/// array, `language/values.md`, Lists and arrays). The type allows a
+/// count of zero; its two makers keep it above zero, each making an
+/// empty `Each` where none would be left (`evaluate.rs`, `array_at`;
+/// `numbers.rs`, `constructor_parts`).
 #[derive(Clone, Copy, Debug)]
 pub enum ListItems {
     Each(Arguments),

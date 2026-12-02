@@ -188,9 +188,13 @@ refuses: that is read in a round.
 `luminus_cli/tests/structure.rs` holds what the code must keep: every
 recursion of the compiler that passes no guard of depth, with its bound,
 and every integer constant, said a bound or a tuning. A new one fails
-there until it is listed with its reason. A variant of the reduced form
-asked by `matches!`, `if let` or `let ... else` outside its crate fails
-there too: it asks the method beside the enum.
+there until it is listed with its reason. A variant the test lists
+(`QUESTIONS`), asked by `matches!`, `if let`, `while let` or `let ...
+else` outside the modules of its enum, fails there too: it asks the
+method beside the enum. Every variant is listed of the reduced form, of
+the forms and declarations of terms, of the nodes of literals and rows
+and of what takes a value or a shape apart; of `Value`, the `Head` of
+values, `Shape`, `HeadShape` and `LiteralShape` only some.
 
 ## The test of meetings
 

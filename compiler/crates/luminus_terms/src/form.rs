@@ -3277,8 +3277,13 @@ impl<'t> Case<'t> {
     /// with the offset of its place: the value taken apart, the motive,
     /// the proof of a quotient or zero, then the record of its arms
     /// (`read_arms`). With a proof, the arms are the one pair of the one
-    /// constructor and no default. The one decoder of the record of a
-    /// `match` (`store.rs`); none where the words hold none. O(1).
+    /// constructor and no default. The one function that makes a `Case`
+    /// of the record of a `match` (`store.rs`); none where the words hold
+    /// none. Four others walk the same words by their offsets and make no
+    /// `Case`, so a change of the layout changes them too: `arms_record`
+    /// (`builder.rs`) writes them, `copy_arms` and `arms_words`
+    /// (`block.rs`) and `arms_children` and `record_length` (`share.rs`)
+    /// read them. O(1).
     pub(crate) fn read(words: &'t [u32], at: usize, offsets: Offsets<'t>) -> Option<Self> {
         let &[scrutinee, motive, respects] = words.get(at..at + 3)? else {
             return None;

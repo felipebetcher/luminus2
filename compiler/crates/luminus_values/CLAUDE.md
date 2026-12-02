@@ -119,9 +119,11 @@ one another.
   value stands is a grouping (`blocking`, `Blocking`): whole, on a
   variable (with the variable or the neutral, `StuckOn`), on an
   unknown, not forced; a reader matches it naming each
-  group, so a variant is weighed once, in the method, and a group added
-  at every reader. The head of a neutral and what takes it apart are
-  asked the same way (`Head::local`, `definition`, `cast`, `member`,
+  group, so a variant added is weighed once, in `blocking`, and a group
+  added at every reader. A view of one variant is not a grouping: a
+  variant added is weighed once in each view, and at no reader, which
+  takes the view's "none" for it. The head of a neutral and what takes
+  it apart are asked the same way (`Head::local`, `definition`, `cast`, `member`,
   `unknown`, `unopened`, `join`; `Elimination::arguments`, `case`,
   `projection`, `address`).
 - A constructor at its arguments has a node of its own

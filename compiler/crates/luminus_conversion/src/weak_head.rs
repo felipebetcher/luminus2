@@ -6,11 +6,13 @@
 //! answers yes, it answers no, or it is not known yet, since an unknown
 //! not solved stands at it or was met on the way to it. The third is
 //! `Refusal::Stuck` on the side of `Rule` no answer is on, so `?` passes
-//! it up and a reader that would take it for "no" names it
-//! (`settled_head`, `function_type_at_head`, `tuple_type_at_head`,
-//! `sort_at_head`). This is Agda's `Blocked` and `NotBlocked`
-//! (`Reduce.hs`, `ifBlocked`), with no `ignoreBlocking`: nothing here
-//! makes a `bool` of a wait.
+//! it up. `settled_head` asks it, and so do the three views over it
+//! (`function_type_at_head`, `tuple_type_at_head`, `sort_at_head`); a
+//! reader asks one of these to have the third answer. This is Agda's
+//! `Blocked` and `NotBlocked` (`Reduce.hs`, `ifBlocked`). A reader of
+//! `weak_head` that then reads a view of the value as it stands
+//! (`Value::function_type`, `tuple_type`, `sort_parts`) has two answers,
+//! and reads an unknown at the head as "no".
 //!
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.

@@ -195,18 +195,22 @@ open on a path that returns early.
 
 **What is entered is left.** A flag, a field or a place a walk sets for
 its own extent is a setting (`luminus_checker_state`, `setting.rs`),
-put and put back by one bracket, `with`, whatever the walk answers, and
-by nothing else: the fields of the statement in work (`layer.rs`,
-`SelfFunction`, `Body` and the others), what `self` names and the names
-a block binds to modules (`luminus_checker_state`, `checker.rs`,
-`SelfValue`, `NamesOfBlock`), a statement read apart
-(`statement_apart`), where the walk stands (`Surroundings`), where the
+put and put back by one bracket, `with`, whatever the walk answers: the
+fields of the statement in work (`layer.rs`, `SelfFunction`, `Body` and
+the others), what `self` names and the names a block binds to modules
+(`luminus_checker_state`, `checker.rs`, `SelfValue`, `NamesOfBlock`,
+which puts nothing, since the block's statements bind the names, and
+puts back the version that stood as the block began), a statement read
+apart (`statement_apart`), where the walk stands (`Surroundings`), where the
 search stands (`path_index.rs`, `StandingAt`), the end of a statement
 and of a definition (`unknowns.rs`, `StatementEnding`; `Finishing`), a
 sequence lent to a block (`statements.rs`, `Lent`) and the closure
 asking the arithmetic (`luminus_checker_search`, `layer.rs`,
 `Closing`). Settings set together are a tuple, put in order and put
-back the last first. A part in work is a frame pushed and
+back the last first. One field is saved and put back by hand, not by a
+setting: the budget of the question in work, which the outermost goal
+makes and puts back to none after it (`luminus_checker_search`,
+`deciders.rs`, `searching`). A part in work is a frame pushed and
 popped by one closure (`luminus_checker_state`, `context.rs`, `framed`;
 `layer::framed` of each layer, `in_front::in_sequence`,
 `environment::within`, `asking::call_in_work`), and the sequence in
