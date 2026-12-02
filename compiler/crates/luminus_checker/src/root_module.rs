@@ -542,6 +542,6 @@ enum Asked {
 pub(crate) fn leaves_main(check: &Walking<'_>, depth: usize) -> bool {
     check
         .of_statement
-        .main_body
+        .main_body()
         .is_some_and(|body| depth <= body)
 }

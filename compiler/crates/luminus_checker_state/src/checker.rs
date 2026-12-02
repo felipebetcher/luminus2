@@ -1501,14 +1501,83 @@ impl<'s> CheckerState<'s> {
     }
 }
 
+/// Runs `walk` with `self` naming `member`, and names what it named
+/// before again after, on every path.
+pub fn with_self_value<'s, L: CheckerLayer<'s>, T>(
+    check: &mut L,
+    member: Option<Member>,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    let state = &mut check.checker().state;
+    let before = state.self_value();
+    state.name_self_value(member);
+    let answer = walk(check);
+    check.checker().state.name_self_value(before);
+    answer
+}
+
+/// Runs `walk`, which may name another member by `Self`, and names what
+/// it named before again after, on every path.
+pub fn with_self_type<'s, L: CheckerLayer<'s>, T>(
+    check: &mut L,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    let before = check.checker().state.self_type();
+    let answer = walk(check);
+    check.checker().state.name_self_type(before);
+    answer
+}
+
+/// Runs `walk`, which may bind names to modules (a block's statements),
+/// and brings the names bound to modules back to those that stood before
+/// after, on every path, what `self` and `Self` name staying as they are.
+pub fn with_aliases<'s, L: CheckerLayer<'s>, T>(
+    check: &mut L,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    let aliases = check.checker().state.surrounding;
+    let answer = walk(check);
+    check.checker().state.return_to_aliases(aliases);
+    answer
+}
+
+/// Runs `walk` in `statement`, a statement apart from the one in work,
+/// with nothing of it in work: what lives for it is new, `self` and
+/// `Self` name nothing, and the parts in work are set aside. The
+/// statement in work, what lives for it, where the walk stood and its
+/// parts come back after, on every path: a declaration read against the
+/// expected type of its role (`luminus_checker`, `expected_types.rs`).
+pub fn in_statement_apart<'s, L: CheckerLayer<'s>, T>(
+    check: &mut L,
+    statement: Statement<'s>,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    let parts = check.set_aside(Parts::Apart);
+    let run = &mut check.checker().state;
+    let statement = std::mem::replace(&mut run.statement, statement);
+    let of_statement = std::mem::take(&mut run.of_statement);
+    let surrounding = run.surrounding;
+    run.surrounding = run.version_with(|surrounding| {
+        (surrounding.self_value, surrounding.self_type) = (None, None);
+    });
+    let answer = walk(check);
+    let run = &mut check.checker().state;
+    run.statement = statement;
+    run.of_statement = of_statement;
+    run.surrounding = surrounding;
+    check.bring_back(parts);
+    answer
+}
+
 /// Runs `end` where the definition in work ends (`luminus_checker`, `ends.rs`,
 /// `finish`): what is still open there is open for good, so a rule that
 /// refuses for an unknown says it cannot be inferred
-/// (`luminus_checker_report`, `blame.rs`), and not past it.
+/// (`luminus_checker_report`, `blame.rs`), and not past it. What held
+/// before holds again after, on every path.
 pub fn finishing<'s, L: CheckerLayer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
-    check.checker().state.finishing = true;
+    let before = std::mem::replace(&mut check.checker().state.finishing, true);
     let answer = end(check);
-    check.checker().state.finishing = false;
+    check.checker().state.finishing = before;
     answer
 }
 
@@ -1578,11 +1647,6 @@ impl<'s> CheckerState<'s> {
         &self.own
     }
 
-    /// The version of what the walk stands under (`Surrounding`).
-    pub fn surrounding(&self) -> u32 {
-        self.surrounding
-    }
-
     /// The member `self` names where the walk stands.
     pub fn self_value(&self) -> Option<Member> {
         self.surrounding_in_force().self_value
@@ -1591,22 +1655,6 @@ impl<'s> CheckerState<'s> {
     /// The member `Self` names where the walk stands.
     pub fn self_type(&self) -> Option<Member> {
         self.surrounding_in_force().self_type
-    }
-
-    /// Stands where `self` and `Self` name nothing, the names bound to
-    /// modules as they are; the version it stood in, which `stand_in`
-    /// comes back to.
-    pub fn stand_with_no_selves(&mut self) -> u32 {
-        let before = self.surrounding;
-        self.surrounding = self.version_with(|surrounding| {
-            (surrounding.self_value, surrounding.self_type) = (None, None);
-        });
-        before
-    }
-
-    /// Stands in a version of what the walk stood under.
-    pub fn stand_in(&mut self, version: u32) {
-        self.surrounding = version;
     }
 
     /// What `self` and `Self` name in a version of what the walk stands
@@ -1766,34 +1814,23 @@ impl<'s> CheckerState<'s> {
         self.statement_index = index;
     }
 
-    /// Reads another text as the statement in work, its place aside; the
-    /// statement before.
-    pub fn replace_statement(&mut self, statement: Statement<'s>) -> Statement<'s> {
-        std::mem::replace(&mut self.statement, statement)
-    }
-
-    /// What lives for the statement in work, replaced; what it was.
-    pub fn replace_of_statement(&mut self, of_statement: OfStatement<'s>) -> OfStatement<'s> {
-        std::mem::replace(&mut self.of_statement, of_statement)
-    }
-
-    /// The member `self` names from here; the one it named.
-    pub fn name_self_value(&mut self, member: Option<Member>) -> Option<Member> {
-        let before = self.self_value();
+    /// The member `self` names from here to the end of the statement in
+    /// work, whose start names none again: what a definition names
+    /// (`luminus_checker`, `definition.rs`). A walk that names another for
+    /// its own extent goes through `with_self_value`.
+    pub fn name_self_value(&mut self, member: Option<Member>) {
         self.surrounding = self.version_with(|surrounding| surrounding.self_value = member);
-        before
     }
 
-    /// The member `Self` names from here; the one it named.
-    pub fn name_self_type(&mut self, member: Option<Member>) -> Option<Member> {
-        let before = self.self_type();
+    /// The member `Self` names from here to the end of what names it
+    /// around, `with_self_type` or the start of the statement.
+    pub fn name_self_type(&mut self, member: Option<Member>) {
         self.surrounding = self.version_with(|surrounding| surrounding.self_type = member);
-        before
     }
 
     /// The names bound to modules come back to those of a version they
     /// stood at, what `self` and `Self` name staying as they are.
-    pub fn return_to_aliases(&mut self, version: u32) {
+    fn return_to_aliases(&mut self, version: u32) {
         let stood = &self.surroundings[version as usize];
         let now = self.surrounding_in_force();
         if (stood.self_value, stood.self_type) == (now.self_value, now.self_type) {

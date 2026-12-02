@@ -117,29 +117,46 @@ fn block_in<'s>(
         // around the block.
         let since = Since::begin(check);
         let depth = check.state.scope().len();
-        let lent = lend(check, true);
-        let written = leave(check, node, value, Leaves::Block(depth), expected);
-        lend(check, lent);
+        let written = lent(check, |check| {
+            leave(check, node, value, Leaves::Block(depth), expected)
+        });
         luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
         return written;
     }
-    let run = &check.below.state;
-    let depth = run.scope().len();
-    // A name the block binds to a module is bound to the end of the
-    // block.
-    let aliases = run.surrounding();
+    let depth = check.state.scope().len();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
     writing.ends = crate::writes::ends_at(check, node);
     check.push_frame(Front::Writing(writing));
-    let mut walked = Ok(());
-    // A path that leaves the body of `main` leaves what `main` may leave
-    // (`root_module.rs`, `left`).
-    let around_main = match starts {
-        true => check.of_statement.main_body.replace(depth),
-        false => check.of_statement.main_body,
+    // A name the block binds to a module is bound to the end of the
+    // block. A path that leaves the body of `main` leaves what `main` may
+    // leave (`root_module.rs`, `left`).
+    let walked = luminus_checker_state::checker::with_aliases(check, |check| {
+        check.with(
+            |set| {
+                if starts {
+                    set.main_body(Some(depth));
+                }
+            },
+            |check| statements_and_value(check, (node, depth), (items, owed), value),
+        )
+    });
+    let Front::Writing(writing) = check.pop_frame::<Front>()? else {
+        return Err(luminus_rules::Wrong::malformed().into());
     };
+    writing.finish(check, depth, walked?)
+}
+
+/// The statements of a block in its front, then its value, which leaves
+/// it to `depth` (`block_in`).
+fn statements_and_value<'s>(
+    check: &mut Walking<'s>,
+    (node, depth): (Node, usize),
+    (items, owed): (Vec<Node>, Vec<Name>),
+    value: Option<Node>,
+) -> Stopping<Typed> {
+    let mut walked = Ok(());
     if !owed.is_empty() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
@@ -179,18 +196,12 @@ fn block_in<'s>(
     };
     // The block's value leaves it, and the cells it bound end on the way
     // (`paths.rs`).
-    let walked = walked.map_err(Stop::from).and_then(|()| {
+    walked.map_err(Stop::from).and_then(|()| {
         let since = Since::begin(check);
         let written = leave(check, node, value, Leaves::Block(depth), expected)?;
         luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
         Ok(written)
-    });
-    check.of_statement.main_body = around_main;
-    check.state.return_to_aliases(aliases);
-    let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    writing.finish(check, depth, walked?)
+    })
 }
 
 /// Whether a type is the unit, where that is known: none where it waits,
@@ -232,8 +243,18 @@ fn statement_begins(
     });
 }
 
-/// Says whether the sequence in work is lent to a block with no
-/// statement of its own (`Writing::lent`), and gives what it said before.
+/// Runs `walk` with the sequence in work lent to a block with no
+/// statement of its own (`Writing::lent`), and says again what was said
+/// before after, on every path.
+fn lent<'s, T>(check: &mut Walking<'s>, walk: impl FnOnce(&mut Walking<'s>) -> T) -> T {
+    let before = lend(check, true);
+    let answer = walk(check);
+    lend(check, before);
+    answer
+}
+
+/// Says whether the sequence in work is lent (`lent`), and gives what
+/// it said before.
 fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
     check
         .change_last_frame::<Front, bool>(|front| {
@@ -334,7 +355,7 @@ pub(crate) fn block_value(
             // The body of a lambda with an environment closes it before
             // its end meets the result, which may be of its type
             // (`environment.rs`).
-            if check.of_statement.body == Some(node) {
+            if check.of_statement.body() == Some(node) {
                 crate::environment::closes(check)?;
             }
             let weak = check.weak_head(expected.type_())?;

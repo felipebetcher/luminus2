@@ -251,7 +251,7 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let binders: Vec<Node> = binders.collect();
             tuple_type(check, &binders)
         }
-        Expression::SelfType if check.of_statement.self_closed.is_some() => {
+        Expression::SelfType if check.of_statement.self_closed().is_some() => {
             let subject = check.subject();
             crate::local::self_called(check, node, None, subject)
         }
@@ -266,7 +266,7 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let join = crate::loops::self_join(check).ok_or(luminus_rules::Wrong::malformed())?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
-        Expression::SelfValue if check.of_statement.self_value_closed.is_some() => {
+        Expression::SelfValue if check.of_statement.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
             crate::local::member_at(check, node, (member, &closed), None, subject)
@@ -291,7 +291,7 @@ fn self_with_closed(
     check
         .state
         .self_value()
-        .zip(check.of_statement.self_value_closed.clone())
+        .zip(check.of_statement.self_value_closed().cloned())
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
@@ -1167,9 +1167,9 @@ pub(crate) fn lifted_member<'s>(
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
     let member = crate::definition::reserve(check, at_node(node));
-    let self_value = check.state.name_self_value(None);
-    let walked = luminus_rules::Typing::member_inside(check, member, walk);
-    check.state.name_self_value(self_value);
+    let walked = luminus_checker_state::checker::with_self_value(check, None, |check| {
+        luminus_rules::Typing::member_inside(check, member, walk)
+    });
     let writer = &mut check.below.rules;
     match walked {
         Ok((signature, type_, function)) => {
@@ -1282,12 +1282,12 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Type
     }
     // The label of the function of the definition in work names the
     // definition, as `self` does there, where no binder hides it.
-    if let Some((label, member)) = check.of_statement.self_label
+    if let Some((label, member)) = check.of_statement.self_label()
         && label == written
         && check.state.find(written).is_none()
     {
         crate::root_module::named_inside(check, member, at_name(name));
-        if check.of_statement.self_value_closed.is_some() {
+        if check.of_statement.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
             return crate::local::member_at(check, node, (member, &closed), None, subject);
@@ -1498,19 +1498,19 @@ pub(crate) fn operand<'s>(
     let closed = match statement.expression(primary) {
         Expression::SelfType => check
             .of_statement
-            .self_closed
-            .clone()
+            .self_closed()
+            .cloned()
             .zip(check.state.self_type()),
         Expression::SelfValue => check
             .of_statement
-            .self_value_closed
-            .clone()
+            .self_value_closed()
+            .cloned()
             .zip(check.state.self_value()),
         Expression::Name(name)
-            if check.of_statement.self_value_closed.is_some()
+            if check.of_statement.self_value_closed().is_some()
                 && check
                     .of_statement
-                    .self_label
+                    .self_label()
                     .is_some_and(|(label, _)| label == statement.text(name))
                 && check.state.find(statement.text(name)).is_none() =>
         {

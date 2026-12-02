@@ -1659,49 +1659,53 @@ fn walk_fueled<'s>(
         luminus_reduced::Expression::Function { name, .. } => name,
         _ => None,
     };
-    let run = &mut check.below.state;
-    run.name_self_value(Some(again.member));
-    check.of_statement.self_label = label.map(|label| (statement.text(label), again.member));
+    let label = label.map(|label| (statement.text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
-    let walked = luminus_rules::Typing::member_inside(check, again.fueled, |check, awaited, _| {
-        let expected = check
-            .as_expected(&again.typed)
-            .map_err(luminus_checker_state::checker::Stop::from)?;
-        luminus_rules::Typing::definition_walk(check, |check| {
-            luminus_checker_asking::function_drivers::function_driven(
-                check,
-                (expected, Some(awaited)),
-                None,
-                count,
-                |check, position| {
-                    names
-                        .get(position)
-                        .copied()
-                        .flatten()
-                        .map(|name| check.rules.name(name))
-                },
-                |check, position, local, mark| match names.get(position) {
-                    Some(name) => check.state.enter(*name, local),
-                    None => {
-                        binder_entered(check, local);
-                        check.state.enter_marked(None, local, mark);
-                    }
-                },
-                |check, _, asked| {
-                    crate::loops::function_body(check, |check| {
-                        luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                            crate::loops::body(check, body, asked)
+    let walk = |check: &mut Walking<'s>| {
+        luminus_rules::Typing::member_inside(check, again.fueled, |check, awaited, _| {
+            let expected = check
+                .as_expected(&again.typed)
+                .map_err(luminus_checker_state::checker::Stop::from)?;
+            luminus_rules::Typing::definition_walk(check, |check| {
+                luminus_checker_asking::function_drivers::function_driven(
+                    check,
+                    (expected, Some(awaited)),
+                    None,
+                    count,
+                    |check, position| {
+                        names
+                            .get(position)
+                            .copied()
+                            .flatten()
+                            .map(|name| check.rules.name(name))
+                    },
+                    |check, position, local, mark| match names.get(position) {
+                        Some(name) => check.state.enter(*name, local),
+                        None => {
+                            binder_entered(check, local);
+                            check.state.enter_marked(None, local, mark);
+                        }
+                    },
+                    |check, _, asked| {
+                        crate::loops::function_body(check, |check| {
+                            luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
+                                crate::loops::body(check, body, asked)
+                            })
                         })
-                    })
-                },
-            )
+                    },
+                )
+            })
         })
-    });
-    let run = &mut check.below.state;
-    run.name_self_value(None);
-    check.of_statement.self_label = None;
-    walked
+    };
+    luminus_checker_state::checker::with_self_value(check, Some(again.member), |check| {
+        check.with(
+            |set| {
+                set.self_label(label);
+            },
+            walk,
+        )
+    })
 }
 
 /// A definition of a cycle walked again, rewritten in a statement of its

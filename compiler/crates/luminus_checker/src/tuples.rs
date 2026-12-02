@@ -29,7 +29,7 @@ use luminus_checker_tokens::checked::checked;
 /// argument is a field with no name. The scope is left as it was found.
 pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
     let holes = check.of_statement.signature_holes.len();
-    let binders = &if check.of_statement.result_parameters.is_some() {
+    let binders = &if check.of_statement.result_parameters().is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)

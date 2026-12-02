@@ -193,6 +193,20 @@ takes a stack of them that a closure ends (`attempts`); the raw attempt
 is private to `luminus_checker_state`, `checker.rs`, so none is left
 open on a path that returns early.
 
+**What is entered is left.** A flag or a part of the scope a walk sets
+for its own extent is set by a closure that puts back what was there
+before, on every path, and by nothing else: the fields of the statement
+in work (`Walking::with`), what `self` and `Self` name and the names
+bound to modules (`luminus_checker_state`, `checker.rs`,
+`with_self_value`, `with_self_type`, `with_aliases`), a statement read
+apart (`in_statement_apart`), where the search stands (`path_index.rs`,
+`standing_at`), the end of a statement and of a definition
+(`unknowns.rs`, `ending`; `finishing`), a sequence lent to a block
+(`statements.rs`, `lent`) and the closure asking the arithmetic
+(`Searching::while_closing`). What a definition names, from its start to
+the end of its statement, whose start names nothing again, is set by
+`name_definition` and `name_self_value`.
+
 **Visibility** is two lookups and nothing else. A name of another module
 is read through `Module::field` (`luminus_names`, `names.rs`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A

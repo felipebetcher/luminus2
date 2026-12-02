@@ -296,7 +296,7 @@ pub(crate) struct Reader {
 /// the goal, then the closure of the equations in scope.
 pub(crate) fn equal(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
-    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.closing {
+    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.is_closing() {
         return Ok(arithmetic);
     }
     Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
@@ -411,7 +411,7 @@ pub(crate) fn of_atoms(
     held: &mut crate::held::Held,
     stepping: &mut crate::conditional::Stepping,
 ) -> Stopping<Of> {
-    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.closing {
+    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.is_closing() {
         return Ok(Of::default());
     }
     let hypotheses = &held.hypotheses().to_vec();
@@ -3159,8 +3159,7 @@ fn numbers_equal(
     )?
     .0;
     // The arithmetic alone: the closure in work asks it.
-    let closing = std::mem::replace(&mut check.closing, true);
-    let decided = (|| {
+    let decided = check.while_closing(|check| {
         let Pair {
             held,
             asked,
@@ -3175,8 +3174,7 @@ fn numbers_equal(
         }
         let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
         crate::decided::from_given(check, goal, &known).map(Some)
-    })();
-    check.closing = closing;
+    });
     let Some(deciders::Quietly::Proved(proof)) = decided? else {
         return Ok(None);
     };
@@ -3228,8 +3226,7 @@ fn numbers_apart(
     else {
         return Ok(false);
     };
-    let closing = std::mem::replace(&mut check.closing, true);
-    let decided = (|| {
+    check.while_closing(|check| {
         let Pair {
             held,
             asked,
@@ -3241,9 +3238,7 @@ fn numbers_apart(
             return Ok(false);
         }
         held.refutes(check, asked, goal)
-    })();
-    check.closing = closing;
-    decided
+    })
 }
 
 /// The steps written so far, and the place each step of the closure's

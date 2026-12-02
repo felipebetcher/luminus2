@@ -292,18 +292,6 @@ impl Unknowns {
         woken == Woken::AtStatementEnd && !self.ending && self.attempts == 0
     }
 
-    /// A statement ends: what was held is taken up from here on. Whether
-    /// one was ending already, for `ended`.
-    pub fn ends(&mut self) -> bool {
-        std::mem::replace(&mut self.ending, true)
-    }
-
-    /// The end of a statement is over: what is woken is held again where
-    /// none was ending before.
-    pub fn ended(&mut self, was: bool) {
-        self.ending = was;
-    }
-
     /// How many unknowns the block made so far: the number of the next.
     pub fn made(&self) -> usize {
         self.entries.len()
@@ -679,4 +667,17 @@ pub fn next_ready(
 pub fn clear_ready(check: &mut Checker<'_>) {
     told(check);
     crate::checker::unknowns(check).clear_ready();
+}
+
+/// Runs `end` where a statement ends: what was held is taken up from
+/// there on, and is held again after where none was ending before, on
+/// every path (`luminus_checker_asking`, `unify.rs`, `at_an_end`).
+pub fn ending<'s, L: crate::layer::CheckerLayer<'s>, T>(
+    check: &mut L,
+    end: impl FnOnce(&mut L) -> T,
+) -> T {
+    let was = std::mem::replace(&mut crate::checker::unknowns(check.checker()).ending, true);
+    let answer = end(check);
+    crate::checker::unknowns(check.checker()).ending = was;
+    answer
 }

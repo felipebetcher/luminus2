@@ -135,7 +135,10 @@ pub(crate) fn read_after<'s>(
 ) -> Stopping<Vec<&'s str>> {
     let run = &mut check.below.state;
     let statement = run.statement();
-    let body = check.of_statement.body.unwrap_or_else(|| statement.root());
+    let body = check
+        .of_statement
+        .body()
+        .unwrap_or_else(|| statement.root());
     let (places, parents) = check
         .of_statement
         .name_places
@@ -742,7 +745,7 @@ pub(crate) fn writing_part<'s>(
     (expected, meets): (Option<Expected>, bool),
     walk: impl FnOnce(&mut Walking<'s>, Expected) -> Stopping<Typed>,
 ) -> Stopping<Option<Typed>> {
-    if ends_at(check, node).is_some() || check.of_statement.body == Some(node) {
+    if ends_at(check, node).is_some() || check.of_statement.body() == Some(node) {
         return Ok(None);
     }
     // A part that jumps out of itself is the entry of a label, whose body

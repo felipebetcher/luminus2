@@ -1998,16 +1998,14 @@ fn define_ahead(
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
     let run = &mut check.below.state;
     run.name_self_value(Some(member));
-    check.of_statement.self_function = own_function(run.statement(), value);
-    check.of_statement.self_label = check
-        .of_statement
-        .self_function
-        .and_then(|function| match run.statement().expression(function) {
-            Expression::Function {
-                name: Some(label), ..
-            } => Some((run.statement().text(label), member)),
-            _ => None,
-        });
+    let function = own_function(run.statement(), value);
+    let label = function.and_then(|function| match run.statement().expression(function) {
+        Expression::Function {
+            name: Some(label), ..
+        } => Some((run.statement().text(label), member)),
+        _ => None,
+    });
+    check.of_statement.name_definition(function, label);
     defining(check, member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
@@ -2114,7 +2112,9 @@ fn definition_of<'s>(
             let (run, writer) = check.below.state_and_rules();
             writer.declare(reserved, signature)?;
             run.name_self_value(Some(reserved));
-            check.of_statement.self_label = label.map(|label| (label, reserved));
+            check
+                .of_statement
+                .name_label(label.map(|label| (label, reserved)));
             defining(check, reserved);
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);

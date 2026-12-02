@@ -2240,10 +2240,12 @@ pub(crate) fn function_body<'s, T>(
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    let outer = check.of_statement.body.replace(body);
-    let walked = check_against(check, body, result);
-    check.of_statement.body = outer;
-    walked
+    check.with(
+        |set| {
+            set.body(Some(body));
+        },
+        |check| check_against(check, body, result),
+    )
 }
 
 /// A function written in a body that calls itself, in work: the join

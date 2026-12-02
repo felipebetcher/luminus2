@@ -982,10 +982,7 @@ pub fn at_an_end<'s, L: crate::layer::ReachesAsking<'s>, T>(
     check: &mut L,
     end: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    let was = luminus_checker_state::checker::unknowns(check.asking()).ends();
-    let ended = end(check);
-    luminus_checker_state::checker::unknowns(check.asking()).ended(was);
-    ended
+    luminus_checker_state::unknowns::ending(check, end)
 }
 
 /// Where a statement began among the unknowns and the walks that no end

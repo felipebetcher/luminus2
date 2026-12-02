@@ -121,7 +121,7 @@ pub(crate) struct OfStatement<'s> {
     /// next start in the scope: a bare name of that result names one, and
     /// the binders of that result take it (`signatures.rs`,
     /// `SourceBinders`).
-    pub(crate) result_parameters: Option<usize>,
+    result_parameters: Option<usize>,
     /// The part in work each block, `match` or loop ends, by its node
     /// (`writes.rs`, `hand_on`).
     pub(crate) ends_at: TrailedMap<Node, usize>,
@@ -131,32 +131,212 @@ pub(crate) struct OfStatement<'s> {
     /// The function that is the value of a definition whose type is
     /// stated apart: `self` names the definition inside it, as it does
     /// in a function whose signature gives the type.
-    pub(crate) self_function: Option<Node>,
+    self_function: Option<Node>,
     /// Where the body of `main` of a root module begins in the scope: a
     /// path that leaves it to there or below leaves `main`, and leaves
     /// what `main` may leave (`root_module.rs`, `left`).
-    pub(crate) main_body: Option<usize>,
+    main_body: Option<usize>,
     /// The label of the function that is the value of the definition in
     /// work, which names the definition anywhere in its body, inside a
     /// lambda or a function written there too (`language/syntax.md`,
     /// Recursion).
-    pub(crate) self_label: Option<(&'s str, Member)>,
+    self_label: Option<(&'s str, Member)>,
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
-    pub(crate) self_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
+    self_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
     /// The binders `self` and the label are applied to first, inside a
     /// function a block binds that is a member of its own (`local.rs`).
-    pub(crate) self_value_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
+    self_value_closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
     /// What the statement in work does with its locals (`luminus_names`, `blocks.rs`,
     /// `uses`), read when first asked.
     pub(crate) uses: Option<luminus_names::blocks::Uses<'s>>,
     /// The body of the function in work, while it is walked.
-    pub(crate) body: Option<Node>,
+    body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
     /// of its token, read when first asked (`writes.rs`, `read_after`).
     pub(crate) name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
+}
+
+type Items = Vec<luminus_checker_asking::function_drivers::Item>;
+
+/// What a walk reads of the statement in work that a walk around it may
+/// have set for its own extent (`Walking::with`).
+impl<'s> OfStatement<'s> {
+    pub(crate) fn result_parameters(&self) -> Option<usize> {
+        self.result_parameters
+    }
+
+    /// Takes where the binders of the result written next start: the
+    /// binders of that result read it once (`signatures.rs`,
+    /// `SourceBinders`).
+    pub(crate) fn take_result_parameters(&mut self) -> Option<usize> {
+        self.result_parameters.take()
+    }
+
+    pub(crate) fn self_function(&self) -> Option<Node> {
+        self.self_function
+    }
+
+    pub(crate) fn main_body(&self) -> Option<usize> {
+        self.main_body
+    }
+
+    pub(crate) fn self_label(&self) -> Option<(&'s str, Member)> {
+        self.self_label
+    }
+
+    pub(crate) fn self_closed(&self) -> Option<&Items> {
+        self.self_closed.as_ref()
+    }
+
+    pub(crate) fn self_value_closed(&self) -> Option<&Items> {
+        self.self_value_closed.as_ref()
+    }
+
+    pub(crate) fn body(&self) -> Option<Node> {
+        self.body
+    }
+
+    /// What `self` and its label name in the definition the statement in
+    /// work gives, from here to the end of the statement, whose start
+    /// names nothing again (`definition.rs`). A walk that names another
+    /// for its own extent goes through `Walking::with`.
+    pub(crate) fn name_definition(
+        &mut self,
+        function: Option<Node>,
+        label: Option<(&'s str, Member)>,
+    ) {
+        self.self_function = function;
+        self.self_label = label;
+    }
+
+    /// What the label names, from here to the end of the statement, as
+    /// `name_definition`.
+    pub(crate) fn name_label(&mut self, label: Option<(&'s str, Member)>) {
+        self.self_label = label;
+    }
+}
+
+/// What a field of the statement in work held before a walk set it for
+/// its own extent (`Walking::with`), to put back.
+enum Before<'s> {
+    ResultParameters(Option<usize>),
+    SelfFunction(Option<Node>),
+    MainBody(Option<usize>),
+    SelfLabel(Option<(&'s str, Member)>),
+    SelfClosed(Option<Items>),
+    SelfValueClosed(Option<Items>),
+    Body(Option<Node>),
+}
+
+/// The fields of the statement in work a walk sets for its own extent,
+/// each by a method that keeps what it held (`Walking::with`); only that
+/// bracket lends one.
+pub(crate) struct Setting<'a, 's> {
+    of: &'a mut OfStatement<'s>,
+    before: Vec<Before<'s>>,
+}
+
+impl<'s> Setting<'_, 's> {
+    /// Where the binders of the function type whose result is written
+    /// next start in the scope.
+    pub(crate) fn result_parameters(&mut self, at: Option<usize>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.result_parameters, at);
+        self.before.push(Before::ResultParameters(before));
+        self
+    }
+
+    /// The function `self` names the definition inside.
+    pub(crate) fn self_function(&mut self, function: Option<Node>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.self_function, function);
+        self.before.push(Before::SelfFunction(before));
+        self
+    }
+
+    /// Where the body of `main` begins in the scope.
+    pub(crate) fn main_body(&mut self, depth: Option<usize>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.main_body, depth);
+        self.before.push(Before::MainBody(before));
+        self
+    }
+
+    /// The label of the function that names the definition.
+    pub(crate) fn self_label(&mut self, label: Option<(&'s str, Member)>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.self_label, label);
+        self.before.push(Before::SelfLabel(before));
+        self
+    }
+
+    /// The binders `Self` is applied to first.
+    pub(crate) fn self_closed(&mut self, closed: Option<Items>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.self_closed, closed);
+        self.before.push(Before::SelfClosed(before));
+        self
+    }
+
+    /// The binders `self` and the label are applied to first.
+    pub(crate) fn self_value_closed(&mut self, closed: Option<Items>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.self_value_closed, closed);
+        self.before.push(Before::SelfValueClosed(before));
+        self
+    }
+
+    /// The body of the function in work.
+    pub(crate) fn body(&mut self, body: Option<Node>) -> &mut Self {
+        let before = std::mem::replace(&mut self.of.body, body);
+        self.before.push(Before::Body(before));
+        self
+    }
+}
+
+impl<'s> Walking<'s> {
+    /// Runs `walk` with the fields of the statement in work `set` sets,
+    /// and puts back what each held after, the last set first, on every
+    /// path: a field set for the extent of a walk is set here and nowhere
+    /// else. O(the fields set).
+    pub(crate) fn with<T>(
+        &mut self,
+        set: impl FnOnce(&mut Setting<'_, 's>),
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let mut setting = Setting {
+            of: &mut self.of_statement,
+            before: Vec::new(),
+        };
+        set(&mut setting);
+        let before = setting.before;
+        let answer = walk(self);
+        let of = &mut self.of_statement;
+        for before in before.into_iter().rev() {
+            match before {
+                Before::ResultParameters(at) => of.result_parameters = at,
+                Before::SelfFunction(function) => of.self_function = function,
+                Before::MainBody(depth) => of.main_body = depth,
+                Before::SelfLabel(label) => of.self_label = label,
+                Before::SelfClosed(closed) => of.self_closed = closed,
+                Before::SelfValueClosed(closed) => of.self_value_closed = closed,
+                Before::Body(body) => of.body = body,
+            }
+        }
+        answer
+    }
+}
+
+/// Runs `walk` in `statement`, a statement apart from the one in work,
+/// with nothing of either in work (`luminus_checker_state`, `checker.rs`,
+/// `in_statement_apart`), and what lives for the statement in work of
+/// the walk new: all of it comes back after, on every path.
+pub(crate) fn in_statement_apart<'s, T>(
+    check: &mut Walking<'s>,
+    statement: luminus_reduced::Statement<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> T,
+) -> T {
+    let of_statement = std::mem::take(&mut check.of_statement);
+    let answer = luminus_checker_state::checker::in_statement_apart(check, statement, walk);
+    check.of_statement = of_statement;
+    answer
 }
 
 /// A change the walk made in place to one of its own tables, as what
@@ -281,11 +461,9 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
             signature_holes,
             body,
             defining,
-            // Set where the statement starts, bracketed on every path
-            // (`local.rs`), or read once of the source.
+            // Set for the extent of a walk by `with`, which puts each back
+            // on every path, or for the statement by `name_definition`.
             self_function: _,
-            // Set where the body of `main` begins and taken back where it
-            // ends, on every path (`statements.rs`, `block_in`).
             main_body: _,
             self_label: _,
             self_closed: _,

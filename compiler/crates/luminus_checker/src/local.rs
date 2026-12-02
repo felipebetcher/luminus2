@@ -317,26 +317,17 @@ pub(crate) fn function(
             } => Some(check.state.statement().text(label)),
             _ => None,
         };
-        let run = &mut check.below.state;
-        let around = (
-            run.name_self_value(Some(member)),
-            check.of_statement.self_function.replace(node),
-            std::mem::replace(
-                &mut check.of_statement.self_label,
-                label.map(|label| (label, member)),
-            ),
-            check.of_statement.self_value_closed.replace(prefix.clone()),
-        );
-        let written = function_member(check, member, node, prefix, signature);
-        let self_value;
-        (
-            self_value,
-            check.of_statement.self_function,
-            check.of_statement.self_label,
-            check.of_statement.self_value_closed,
-        ) = around;
-        check.state.name_self_value(self_value);
-        written
+        let closed = prefix.clone();
+        luminus_checker_state::checker::with_self_value(check, Some(member), |check| {
+            check.with(
+                |set| {
+                    set.self_function(Some(node))
+                        .self_label(label.map(|label| (label, member)))
+                        .self_value_closed(Some(closed));
+                },
+                |check| function_member(check, member, node, prefix, signature),
+            )
+        })
     });
     written.map(|_| ())
 }
@@ -497,16 +488,22 @@ fn former_over_locals(
     check: &mut Walking<'_>,
     (name, at, class, node): (Option<Name>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
-    let self_type = check.state.self_type();
-    let written = over_locals(check, (name, node, true), |check, prefix| {
-        let around = check.of_statement.self_closed.replace(prefix.clone());
-        let written =
-            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()));
-        check.of_statement.self_closed = around;
-        written
-    });
-    check.state.name_self_type(self_type);
-    written
+    luminus_checker_state::checker::with_self_type(check, |check| {
+        over_locals(check, (name, node, true), |check, prefix| {
+            check.with(
+                |set| {
+                    set.self_closed(Some(prefix.clone()));
+                },
+                |check| {
+                    crate::definition::type_in_block(
+                        check,
+                        (at, class, node),
+                        (&prefix, name.is_none()),
+                    )
+                },
+            )
+        })
+    })
 }
 
 /// Writes a member at the top of the block, over the locals the node
@@ -713,7 +710,11 @@ pub(crate) fn self_called<'s>(
 ) -> Stopping<Typed> {
     let run = &check.below.state;
     let former = run.self_type().ok_or(luminus_rules::Wrong::malformed())?;
-    let closed = check.of_statement.self_closed.clone().unwrap_or_default();
+    let closed = check
+        .of_statement
+        .self_closed()
+        .cloned()
+        .unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
 }
 

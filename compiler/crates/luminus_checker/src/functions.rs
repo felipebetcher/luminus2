@@ -385,9 +385,6 @@ pub(crate) fn function_read<'s>(
         unsettled,
     } = signature;
     let depth = check.state.scope().len();
-    // `self` inside a function written in a body is no name of the
-    // definition around it, and names it again once the function ends.
-    let outer_self = check.state.self_value();
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     // The body reads the signature only once its statement is settled.
     let signature = match before {
@@ -409,15 +406,13 @@ pub(crate) fn function_read<'s>(
         }
         Before::Nothing => unsettled.settle(check, signature)?.walked(),
     };
-    if declare_none && check.of_statement.self_function != Some(node) {
-        check.state.name_self_value(None);
-    }
+    // `self` inside a function written in a body is no name of the
+    // definition around it, and names it again once the function ends.
+    let names_nothing = declare_none && check.of_statement.self_function() != Some(node);
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
-    let recursive = declare_none
-        && check.of_statement.self_function != Some(node)
-        && crate::loops::calls_itself(check, label, Some(body));
+    let recursive = names_nothing && crate::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
@@ -430,53 +425,56 @@ pub(crate) fn function_read<'s>(
         })
         .collect();
     // The function is of the kind of the type its signature writes.
-    let function = check
-        .function_of(Fresh::NEW, &signature, binders.len(), awaited)
-        .map_err(Stop::from);
-    let function = function.and_then(|step| {
-        driven(
-            check,
-            step,
-            |_, _| None,
-            |check, position, local, mark| {
-                // A binder that stands for a local closed over is named
-                // by its level inside the member (`local.rs`).
-                if let Item::Closed(index, _) = binders[position] {
-                    let level = luminus_checker_state::checker::next_level(check.state.scope());
-                    check.closed_at(index as usize, level);
-                }
-                let run = &mut check.below.state;
-                run.enter_marked(names[position], local, mark);
-                stand_at(check, at_node(binders[position].node()));
-            },
-            |check, _, result| {
-                // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value> = check.state.scope()[depth..]
-                    .iter()
-                    .map(|entry| entry.local)
-                    .collect();
-                crate::loops::function_body(check, |check| {
-                    luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                        match recursive {
-                            true => crate::loops::local_recursion(
-                                check,
-                                node,
-                                label.map(|label| statement.text(label)),
-                                (type_, &names, &locals),
-                                body,
-                                result,
-                            ),
-                            false => crate::loops::body(check, body, result),
-                        }
+    let walk = |check: &mut Walking<'s>| {
+        let function = check
+            .function_of(Fresh::NEW, &signature, binders.len(), awaited)
+            .map_err(Stop::from);
+        function.and_then(|step| {
+            driven(
+                check,
+                step,
+                |_, _| None,
+                |check, position, local, mark| {
+                    // A binder that stands for a local closed over is named
+                    // by its level inside the member (`local.rs`).
+                    if let Item::Closed(index, _) = binders[position] {
+                        let level = luminus_checker_state::checker::next_level(check.state.scope());
+                        check.closed_at(index as usize, level);
+                    }
+                    let run = &mut check.below.state;
+                    run.enter_marked(names[position], local, mark);
+                    stand_at(check, at_node(binders[position].node()));
+                },
+                |check, _, result| {
+                    // Its binders are the entries of the scope from `depth` on.
+                    let locals: Vec<Value> = check.state.scope()[depth..]
+                        .iter()
+                        .map(|entry| entry.local)
+                        .collect();
+                    crate::loops::function_body(check, |check| {
+                        luminus_checker_tokens::in_front::body(check, (result, None), |check| {
+                            match recursive {
+                                true => crate::loops::local_recursion(
+                                    check,
+                                    node,
+                                    label.map(|label| statement.text(label)),
+                                    (type_, &names, &locals),
+                                    body,
+                                    result,
+                                ),
+                                false => crate::loops::body(check, body, result),
+                            }
+                        })
                     })
-                })
-            },
-        )
-    });
+                },
+            )
+        })
+    };
+    let function = match names_nothing {
+        true => luminus_checker_state::checker::with_self_value(check, None, walk),
+        false => walk(check),
+    };
     check.state.leave(depth);
-    if declare_none {
-        check.state.name_self_value(outer_self);
-    }
     Ok(Written {
         typed: function?,
         type_,

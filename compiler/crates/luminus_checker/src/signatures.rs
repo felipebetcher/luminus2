@@ -57,7 +57,7 @@ impl<'a> SourceBinders<'a> {
     pub(crate) fn new(check: &mut Walking<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.of_statement.result_parameters.take(),
+            parameters: check.of_statement.take_result_parameters(),
         }
     }
 
@@ -308,13 +308,15 @@ pub(crate) fn binders_to<'s>(
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
         |check, _| {
-            check.of_statement.result_parameters = Some(depth);
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
             let since = luminus_checker_asking::unify::Since::begin(check);
-            let result = result(check);
-            check.of_statement.result_parameters.take();
-            let result = result?;
+            let result = check.with(
+                |set| {
+                    set.result_parameters(Some(depth));
+                },
+                result,
+            )?;
             luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)
         },

@@ -23,8 +23,8 @@ pub struct Searching<'s> {
     pub(crate) below: Asking<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the
-    /// closure again.
-    pub(crate) closing: bool,
+    /// closure again. Set by `while_closing` alone.
+    closing: bool,
     /// What the outermost goal the driver asks may still spend, with
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
@@ -92,6 +92,22 @@ pub struct Mark {
 }
 
 impl<'s> Searching<'s> {
+    /// Whether the closure of decided equality is asking the arithmetic
+    /// (`while_closing`).
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing
+    }
+
+    /// Runs `ask` as the closure of decided equality asking the
+    /// arithmetic, and says again what was said before after, on every
+    /// path.
+    pub(crate) fn while_closing<T>(&mut self, ask: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.closing, true);
+        let answer = ask(self);
+        self.closing = before;
+        answer
+    }
+
     pub fn new(below: Asking<'s>) -> Self {
         Self {
             below,

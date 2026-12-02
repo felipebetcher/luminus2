@@ -408,9 +408,9 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
     // A token the block binds is used only inside it, and every use there
     // is on the path to its end: the search reads it so, and not where
     // the step stood, where the path ends before the block's own uses.
-    let stood = luminus_checker_state::path_index::stand_at(check, None);
-    let live = luminus_checker_asking::unify::live_held(check);
-    luminus_checker_state::path_index::stand_back(check, stood);
+    let live = luminus_checker_state::path_index::standing_at(check, None, |check| {
+        luminus_checker_asking::unify::live_held(check)
+    });
     let mut left: Vec<Held> = live?
         .into_iter()
         .filter(|(position, _)| *position >= depth)

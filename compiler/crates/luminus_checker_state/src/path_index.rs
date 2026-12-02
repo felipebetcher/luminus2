@@ -56,7 +56,7 @@
 //! wrote, below.
 //!
 //! The one thing set around a question is where the search stands
-//! (`stand_at`): no account, but the point it is asked at, the mark of a
+//! (`standing_at`, a closure): no account, but the point it is asked at, the mark of a
 //! part walked later, for the one search answered there (`luminus_checker_tokens`, `stages.rs`,
 //! `token`).
 //!
@@ -457,15 +457,16 @@ pub fn later(check: &mut Checker<'_>) -> Later {
     later
 }
 
-/// Where the search in work stands from here: at the event where a
-/// `Later` marked the part it fills (`Later::stands_at`), or, with none,
-/// where the walk stands. The answer is where it stood, to stand there
-/// again.
-pub fn stand_at(check: &mut Checker<'_>, at: Option<u32>) -> Option<u32> {
-    std::mem::replace(&mut check.state.index.standing_at, at)
-}
-
-/// Stands the search where `stand_at` answered it stood.
-pub fn stand_back(check: &mut Checker<'_>, stood: Option<u32>) {
-    check.state.index.standing_at = stood;
+/// Runs `walk` with the search standing at the event where a `Later`
+/// marked the part it fills (`Later::stands_at`), or, with none, where
+/// the walk stands; it stands where it stood again after, on every path.
+pub fn standing_at<'s, L: crate::layer::CheckerLayer<'s>, T>(
+    check: &mut L,
+    at: Option<u32>,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    let stood = std::mem::replace(&mut check.checker().state.index.standing_at, at);
+    let answer = walk(check);
+    check.checker().state.index.standing_at = stood;
+    answer
 }

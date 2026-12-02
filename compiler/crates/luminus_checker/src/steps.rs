@@ -266,7 +266,7 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
-fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
+fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::unknowns(check).step_mut(kept);
     let at = waiting.place;
     let what = match waiting.what {
@@ -306,17 +306,17 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
             // Moves, and the tokens a call of a loop is given, are found
             // where their request stood: the search reads the path to
             // there, not to where the body of the loop ended.
-            let stood = matches!(
+            let where_requested = matches!(
                 step,
                 Taken::Tokens(TokensStep::Moves(_)) | Taken::Walk(Step::Turn { .. })
-            )
-            .then(|| luminus_checker_state::path_index::stand_at(check, stands_at));
-            let outcome =
-                in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed));
-            if let Some(stood) = stood {
-                luminus_checker_state::path_index::stand_back(check, stood);
+            );
+            let take_up = |check: &mut Walking<'s>| {
+                in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed))
+            };
+            match where_requested {
+                true => luminus_checker_state::path_index::standing_at(check, stands_at, take_up),
+                false => take_up(check),
             }
-            outcome
         })
     });
     let (outcome, gave) = match resumed.and_then(|resumed| resumed) {

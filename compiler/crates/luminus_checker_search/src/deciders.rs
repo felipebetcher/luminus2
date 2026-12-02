@@ -1401,7 +1401,7 @@ fn proved_from(
 ) -> Stopping<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
-    let further = !check.closing
+    let further = !check.is_closing()
         && match answer {
             Answer::Fails(_) => true,
             Answer::NotMine | Answer::Waits(_) => when == When::Last,
@@ -1863,7 +1863,7 @@ fn refuted(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
         within: goal.within.clone(),
     };
     let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
-    if matches!(arithmetic, Answer::Proved(_)) || check.closing {
+    if matches!(arithmetic, Answer::Proved(_)) || check.is_closing() {
         return Ok(arithmetic);
     }
     Ok(first_failure(

@@ -408,7 +408,7 @@ fn valued(
         Given::Part(typed) => typed,
         Given::Nothing => crate::statements::block_value(check, node, None, expected)?,
     };
-    if check.of_statement.body == Some(node)
+    if check.of_statement.body() == Some(node)
         && !check.is_unreached()
         && luminus_checker_asking::unify::never_built_here(check)?.is_none()
         && !luminus_checker_asking::unify::live_held(check)?.is_empty()

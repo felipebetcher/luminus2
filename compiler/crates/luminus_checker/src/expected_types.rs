@@ -6,7 +6,6 @@
 //! Time: the walk of the text and one conversion for each part.
 
 use crate::layer::Walking;
-use luminus_checker_state::checker::Parts;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -87,25 +86,20 @@ pub(crate) fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let walk_of_statement = std::mem::take(&mut check.of_statement);
-        let parts = luminus_checker_state::layer::CheckerLayer::set_aside(check, Parts::Apart);
-        let run = &mut check.below.state;
-        let statement = run.replace_statement(statement);
-        let of_statement = run.replace_of_statement(Default::default());
-        let surrounding = run.stand_with_no_selves();
-        check.reading_role = Some(Reading {
-            role,
-            member,
-            missing: None,
+        let (fits, missing) = crate::layer::in_statement_apart(check, statement, |check| {
+            check.reading_role = Some(Reading {
+                role,
+                member,
+                missing: None,
+            });
+            let first = luminus_checker_state::checker::unknowns(check).made();
+            let fits = compared(check, node, declared, first, part.is_some());
+            let missing = check
+                .reading_role
+                .take()
+                .and_then(|reading| reading.missing);
+            (fits, missing)
         });
-        let first = luminus_checker_state::checker::unknowns(check).made();
-        let fits = compared(check, node, declared, first, part.is_some());
-        let missing = check
-            .reading_role
-            .take()
-            .and_then(|reading| reading.missing);
-        check.of_statement = walk_of_statement;
-        let run = &mut check.below.state;
         // A text that is not checked, but for a role it reads that
         // the run does not play, is a fault of the table, whatever the
         // declaration is: none.
@@ -118,10 +112,6 @@ pub(crate) fn part_fits(
             Err(Stop::Refusal(refused)) if refused.is_bound() => Err(refused.into()),
             Err(Stop::Reported | Stop::Refusal(_)) => Ok(Some(false)),
         };
-        run.replace_statement(statement);
-        run.replace_of_statement(of_statement);
-        run.stand_in(surrounding);
-        luminus_checker_state::layer::CheckerLayer::bring_back(check, parts);
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp((
             fits?, missing,
         )))
