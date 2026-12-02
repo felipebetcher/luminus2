@@ -42,7 +42,7 @@ pub fn taken_up(check: &mut Tokens<'_>, kept: u32) -> Stopping<()> {
     else {
         return luminus_checker_asking::woken::taken_up(check, kept);
     };
-    luminus_checker_state::checker::unknowns(check).settle(kept);
+    luminus_checker_state::checker::unknowns(check).mark_answered(kept);
     check.nested(|check| woken(check, unknown, ended))
 }
 
@@ -285,14 +285,14 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         let standing = luminus_checker_state::path_index::StandingAt(later.stands_at());
         let settled = luminus_checker_state::setting::with(check, standing, |check| {
             match ending {
-                Ending::Statement => crate::settled(check, node, type_),
+                Ending::Statement => crate::answer_at_end(check, node, type_),
                 Ending::Scope
                 | Ending::Stands
                 | Ending::Woken
                 | Ending::Taken
                 | Ending::Definition => {
                     luminus_checker_state::checker::attempt(check, |check| {
-                        Ok(match crate::settled(check, node, type_) {
+                        Ok(match crate::answer_at_end(check, node, type_) {
                             Ok(Some(settled)) => {
                                 luminus_checker_state::checker::Tried::Kept(settled)
                             }
@@ -329,15 +329,15 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             return Ok(Staged::Solved);
         };
         let (value, path) = match settled {
-            crate::Settled::Token(local, path) => {
+            crate::AnswerAtEnd::Token(local, path) => {
                 let mut value = Value::Local(local);
                 for &field in &path {
                     value = check.field_of(value, field)?;
                 }
                 (value, Some((local, path)))
             }
-            crate::Settled::Fact(value) => (value, None),
-            crate::Settled::Refuted => {
+            crate::AnswerAtEnd::Fact(value) => (value, None),
+            crate::AnswerAtEnd::Refuted => {
                 return luminus_checker_search::deciders::contradicted(check, unknown, type_, at)
                     .map(Staged::from);
             }
@@ -647,7 +647,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
         };
         match compared {
             Ok(AtLast::Discharged) => {
-                luminus_checker_state::checker::unknowns(check).settle(kept as u32);
+                luminus_checker_state::checker::unknowns(check).mark_answered(kept as u32);
                 drain(check)?;
             }
             Ok(AtLast::Waits(on)) => {
@@ -662,7 +662,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
                 // meets them, which is why a comparison is kept.
                 if blames && on.is_some_and(|on| check.asking().is_late(on)) {
                     let unknowns = luminus_checker_state::checker::unknowns(check);
-                    unknowns.settle(kept as u32);
+                    unknowns.mark_answered(kept as u32);
                     check
                         .asking()
                         .compared_late(luminus_checker_state::checker::LateComparison {

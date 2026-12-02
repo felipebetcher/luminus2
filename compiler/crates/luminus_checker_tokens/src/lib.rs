@@ -933,7 +933,7 @@ pub(crate) enum Found {
 /// What answers a request that waited, at the end of its statement. What
 /// answers it may not be known until an unknown is solved: it waits on
 /// it (`Stop::Waits`).
-pub(crate) enum Settled {
+pub(crate) enum AnswerAtEnd {
     /// A token: the local and the fields read of it.
     Token(Local, Vec<u32>),
     /// A fact, which no use counts.
@@ -945,18 +945,18 @@ pub(crate) enum Settled {
 
 /// Answers a request that waited, at the end of its statement, where it
 /// stands, with no move: what answers it, or none where it still waits.
-pub(crate) fn settled(
+pub(crate) fn answer_at_end(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
-) -> Stopping<Option<Settled>> {
+) -> Stopping<Option<AnswerAtEnd>> {
     match find(check, node, type_, false)? {
-        Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
-        Found::Fact(value) => Ok(Some(Settled::Fact(value))),
+        Found::Token(held) => Ok(Some(AnswerAtEnd::Token(held.local, held.path))),
+        Found::Fact(value) => Ok(Some(AnswerAtEnd::Fact(value))),
         Found::Deferred { on, .. } => Err(luminus_checker_state::checker::waits(on)),
         Found::Refuted(_) => {
             refuted_arguments(check, node, type_)?;
-            Ok(Some(Settled::Refuted))
+            Ok(Some(AnswerAtEnd::Refuted))
         }
         Found::AtItsStatementEnd | Found::Built | Found::Missing(_) => Ok(None),
     }

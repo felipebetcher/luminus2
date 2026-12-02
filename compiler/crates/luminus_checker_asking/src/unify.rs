@@ -875,7 +875,7 @@ pub(crate) fn owed_compared(
                 // the definition ends.
                 Some(&(_, None)) => {}
                 None => {
-                    unknowns.settle(kept);
+                    unknowns.mark_answered(kept);
                 }
             }
             Ok(())

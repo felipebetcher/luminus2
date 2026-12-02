@@ -388,7 +388,7 @@ impl<'s> Walking<'s> {
     }
 
     /// Takes a walk kept, to take it up: a walk is taken up once, and an
-    /// attempt given up does not give it back (`Unknowns::settle`).
+    /// attempt given up does not give it back (`Unknowns::mark_answered`).
     pub(crate) fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }

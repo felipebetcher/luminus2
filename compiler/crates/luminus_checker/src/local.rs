@@ -398,7 +398,7 @@ fn function_member<'s>(
                     check,
                     node,
                     (
-                        crate::functions::Before::Settled(&mut declare),
+                        crate::functions::Before::DeclareOnceEnded(&mut declare),
                         Some(awaited),
                     ),
                     signature,

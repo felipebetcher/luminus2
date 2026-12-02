@@ -67,7 +67,7 @@ pub(crate) enum Before<'a, 's> {
     /// The member it is the whole value of, told its type once what the
     /// signature leaves open is filled as at the end of a statement: a
     /// member a block binds (`local.rs`).
-    Settled(Declare<'a, 's>),
+    DeclareOnceEnded(Declare<'a, 's>),
 }
 
 /// What a function the source writes is of the member in work, each
@@ -447,7 +447,7 @@ pub(crate) fn function_read<'s>(
         unsettled,
     } = signature;
     let depth = check.state.scope().len();
-    let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
+    let declare_none = !matches!(before, Before::Declare(_) | Before::DeclareOnceEnded(_));
     // The body reads the signature only once its statement is settled.
     let signature = match before {
         // The member is told its type where its definition finishes, which
@@ -459,7 +459,7 @@ pub(crate) fn function_read<'s>(
             declare(check, &signature)?;
             signature
         }
-        Before::Settled(declare) => {
+        Before::DeclareOnceEnded(declare) => {
             unsettled.end(check)?;
             declare(check, &signature)?;
             signature

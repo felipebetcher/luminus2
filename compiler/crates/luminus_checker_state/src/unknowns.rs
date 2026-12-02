@@ -213,7 +213,7 @@ pub enum Waits {
 
 enum Undo {
     /// A step that waited, answered since, with what it was.
-    Settled(u32, Waits),
+    Answered(u32, Waits),
     /// The list an unknown held before it was woken.
     Woke(Unknown, Option<u32>),
     /// A step linked to an unknown, with the list the unknown held and
@@ -493,7 +493,7 @@ impl Unknowns {
     /// An attempt given up makes it wait again, as it takes back what the
     /// answer solved: a step answered only inside the attempt is not
     /// lost.
-    pub fn settle(&mut self, kept: u32) -> Waits {
+    pub fn mark_answered(&mut self, kept: u32) -> Waits {
         let what = std::mem::replace(&mut self.steps[kept as usize].what, Waits::Done);
         if self.attempts > 0 {
             // A walk taken up is consumed where it is taken up.
@@ -507,7 +507,7 @@ impl Unknowns {
                 Waits::Walk(_) | Waits::Tokens(_) | Waits::Done => None,
             };
             if let Some(again) = again {
-                self.trail.push(Undo::Settled(kept, again));
+                self.trail.push(Undo::Answered(kept, again));
             }
         }
         what
@@ -578,7 +578,7 @@ impl Unknowns {
                     self.steps[step as usize].next = next;
                 }
                 Undo::Made(unknown) => self.entries[unknown.index()].waiting = None,
-                Undo::Settled(kept, what) => self.steps[kept as usize].what = what,
+                Undo::Answered(kept, what) => self.steps[kept as usize].what = what,
             }
         }
         self.steps.truncate(mark.steps);
