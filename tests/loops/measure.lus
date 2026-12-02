@@ -50,6 +50,54 @@ search = function (count: Natural, key: Natural) -> Natural {
     }
 };
 
+// A test taken apart through a name is the test: a name bound to it, and
+// the name a row gives its whole scrutinee (`syntax.md`, Refinement).
+by_bound_name = function (count: Natural, key: Natural) -> Natural {
+    lower: Natural = 0;
+    upper = count;
+    loop again {
+        below = lower < upper;
+        match below {
+            .Yes {
+                mid = lower + half(upper - lower);
+                match mid < key {
+                    .Yes {
+                        mutable lower = mid + 1;
+                        again()
+                    }
+                    .No {
+                        mutable upper = mid;
+                        again()
+                    }
+                }
+            }
+            .No { lower }
+        }
+    }
+};
+by_row_name = function (count: Natural, key: Natural) -> Natural {
+    lower: Natural = 0;
+    upper = count;
+    loop again {
+        match lower < upper {
+            below {
+                .Yes = below else { .No { lower } };
+                mid = lower + half(upper - lower);
+                match mid < key {
+                    .Yes {
+                        mutable lower = mid + 1;
+                        again()
+                    }
+                    .No {
+                        mutable upper = mid;
+                        again()
+                    }
+                }
+            }
+        }
+    }
+};
+
 // Every call goes down, each under its own branch.
 two_calls = function (n: Natural) -> Natural {
     m = n;

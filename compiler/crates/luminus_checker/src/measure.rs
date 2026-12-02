@@ -52,8 +52,9 @@
 //!
 //! **The candidates** are read in the scope of each definition's type, in
 //! the order of `values.md`: for each test `a < b` that a `match` or a
-//! binding with `else` takes apart, with a side that does not call it (a
-//! side that leaves by `name.break()` does not),
+//! binding with `else` takes apart, as written or through a name that
+//! stands for it, with a side that does not call it (a side that leaves
+//! by `name.break()` does not),
 //! `truncated_difference(b, a)`, of their numbers at an unsigned type,
 //! where both operands walk where the fuel's type stands (a literal, a
 //! binder of the head, a value over them; one that reads a local of the
@@ -275,14 +276,24 @@ pub(crate) fn fueled_type<'s>(
 /// The tests `a < b` of the body of a loop or of a function that a
 /// `match` or a binding with `else` takes apart, with a side that does
 /// not call it, in the order written: the operands of each, `a` and
-/// `b`. A `loop`, a function or a lambda inside it has tests of its own.
-/// O(the nodes of the body).
+/// `b`. A value taken apart is the value it stands for, where it is a
+/// name bound to one (`luminus_names`, `blocks.rs`, `Uses::stands_for`),
+/// so a test written once and taken apart through a name is one test,
+/// where the body computes it. A `loop`, a function or a lambda inside it
+/// has tests of its own. O(the nodes of the body).
 fn tests_of(
-    check: &Walking<'_>,
+    check: &mut Walking<'_>,
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
     use luminus_reduced::{Expression, NodeKind, Postfix, StatementForm};
     let statement = check.state.statement();
+    let stands_for = &check
+        .of_statement
+        .uses
+        .get_or_insert_with(|| luminus_names::blocks::uses(statement))
+        .stands_for;
+    let taken_apart =
+        |value: luminus_reduced::Node| stands_for.get(&value).copied().unwrap_or(value);
     // The name that calls it, and for a function `self` too.
     let (body, name, by_self) = match statement.expression(node) {
         Expression::Loop { name, body, .. } => (body, Some(name), false),
@@ -315,9 +326,14 @@ fn tests_of(
         }
         false
     };
+    // Each test with the node of its value; a test is read where the
+    // walk reaches that node, so a name bound to one outside the body
+    // gives none.
     let mut found = Vec::new();
+    let mut walked = luminus_structures::Set::default();
     let mut work = vec![body];
     while let Some(at) = work.pop() {
+        walked.insert(at);
         match statement.kind(at) {
             NodeKind::Function | NodeKind::FunctionType | NodeKind::Lambda | NodeKind::Loop => {
                 continue;
@@ -327,10 +343,10 @@ fn tests_of(
                     scrutinee,
                     branches,
                 } = statement.expression(at)
-                    && let Some(test) = less(statement, scrutinee)
+                    && let Some(test) = less(statement, taken_apart(scrutinee))
                     && branches.clone().any(|branch| !calls_it(branch))
                 {
-                    found.push(test);
+                    found.push((taken_apart(scrutinee), test));
                 }
             }
             NodeKind::Block => {
@@ -342,11 +358,11 @@ fn tests_of(
                             exits: Some(exits),
                             ..
                         } = statement.statement(item)
-                            && let Some(test) = less(statement, value)
+                            && let Some(test) = less(statement, taken_apart(value))
                             && (exits.clone().any(|exit| !calls_it(exit))
                                 || !items[place + 1..].iter().any(|rest| calls_it(*rest)))
                         {
-                            found.push(test);
+                            found.push((taken_apart(value), test));
                         }
                     }
                 }
@@ -355,9 +371,11 @@ fn tests_of(
         }
         work.extend(statement.children(at));
     }
-    // The tests in the order the source writes them.
-    found.sort_by_key(|(below, _)| statement.origin().start(*below));
-    found
+    // The tests in the order the source writes them, each once.
+    found.retain(|(value, _)| walked.contains(value));
+    found.sort_by_key(|(value, _)| (statement.origin().start(*value), value.index()));
+    found.dedup_by_key(|(value, _)| *value);
+    found.into_iter().map(|(_, test)| test).collect()
 }
 
 /// The operands of `a < b`, or of `b > a`, where an expression is one.
