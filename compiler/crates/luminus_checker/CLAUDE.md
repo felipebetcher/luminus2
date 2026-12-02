@@ -234,9 +234,10 @@ a role, a variant of `Role` (`luminus_names`, `role_table.rs`), read by one look
 (`luminus_checker_state`, `roles.rs`). A
 declaration under `std` plays one by `#[role(name)]` (`luminus_checker_state`, `attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015
-(`definition.rs`, `state_role`), and a form whose role the run lacks is
+(`definition.rs`, `state_role`, which states what the row of the role
+says the rules know it as), and a form whose role the run lacks is
 LUS1004, naming the form. A role the checker writes into terms carries
-the type it is read at, as source text beside its variant, and a
+the type it is read at, as source text in its row, and a
 declaration of another type is LUS1015 at its attribute (`expected_types.rs`,
 `fits_expected`). A call the checker writes fills a written binder by
 its place and a binder with a default by its name

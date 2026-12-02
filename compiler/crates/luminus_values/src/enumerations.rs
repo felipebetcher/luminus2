@@ -11,8 +11,8 @@
 //! never by a bare number.
 //!
 //! The role that declares each type checks that its constructors are
-//! these names in this order (`luminus_checker_state`, `roles.rs`,
-//! `constructor_names`): a library that reorders them, renames one or
+//! these names in this order (`luminus_names`, `role_table.rs`, the row
+//! of the role, read by `names_fit`): a library that reorders them, renames one or
 //! adds one is refused where it declares them (LUS1015), and no answer
 //! follows the order in which it lists them. Where their shapes differ
 //! too, the shape at these numbers is checked by the rule of the role

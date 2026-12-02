@@ -1060,12 +1060,15 @@ role is a variant of one enum, `Role`, looked up in one place
 of a scope is searched, so a file that binds the role's name to
 something else changes no role. The run knows the one declaration of
 each role from the syntax before it checks anything, and loads every
-module of roles; each module keeps the roles its blocks play. A
-declaration is checked where it plays its role, by each reader it has: a
-`Known` by its rule when the block states it, and a role the
-checker writes into terms against the type it writes it at, written
-once beside its variant as source text whose names are roles
-(`expected_types.rs`, `fits_expected`).
+module of roles; each module keeps the roles its blocks play. What the
+compiler reads of a role is written once, in its row of the table
+(`luminus_names`, `role_table.rs`, `roles!`), and each reader asks the
+row. A declaration is checked where it plays its role, by each reader
+its row gives it: a `Known` by its rule when the block states it, a
+role the checker writes into terms against the type it writes it at,
+source text whose names are roles (`expected_types.rs`,
+`fits_expected`), and the constructors of its type by their names in
+their order; a row with none does not compile.
 
 ## Classes and the count of uses
 

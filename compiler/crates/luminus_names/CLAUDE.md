@@ -41,5 +41,8 @@ their methods, and a record a run passes along has its fields open.
   by an earlier block of the file or a module below it (`shape`, never a
   module it does not reach); and the one function that answers each.
 - `role_table`: the roles the compiler reads (`Role`, one closed list
-  written by `roles!` with the type each is read at), and the run's
-  table of their declarations (`Roles`, `declared`).
+  written by `roles!`, a row for each with every fact the compiler reads
+  of it: the type it is read at, what the rules know it as, how the
+  rules read the constructors of its type and the operator a call of it
+  is written as), and the run's table of their declarations (`Roles`,
+  `declared`).

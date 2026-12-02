@@ -28,7 +28,10 @@ why nothing can.
   judgement of the design, which a review makes.
 - **The general case.** A declaration of the library is named in one
   table, `roles!` (`luminus_names`, `role_table.rs`), and a role's
-  expected type is checked at its attribute. A constructor of the library
+  expected type is checked at its attribute. Every fact the compiler
+  reads of a role is a column of its row, so no reader names the roles
+  it answers none for, and a row no reader checks where its role is
+  declared does not compile. A constructor of the library
   the rules read or build by its place is read through one table of
   names (`luminus_rules`, `enumerations.rs`), which the role of its type
   checks the library against, and the structure test that each table is
