@@ -1548,9 +1548,11 @@ pub(crate) fn operand<'s>(
         ));
     }
     let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
+    // The name the operand starts with, where its primary is one.
+    let primary_name = statement.expression(primary).name();
     // The name of a loop in work stands only as a jump, at an end of
     // the loop (`paths.rs`, `leave`).
-    if let Expression::Name(head) = statement.expression(primary)
+    if let Some(head) = primary_name
         && crate::loops::loop_named(check, statement.text(head)).is_some()
     {
         let name = statement.text(head);
@@ -1562,7 +1564,7 @@ pub(crate) fn operand<'s>(
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.
     let mut reached = None;
-    if let Expression::Name(head) = statement.expression(primary) {
+    if let Some(head) = primary_name {
         let fields: Vec<Name> = postfixes
             .iter()
             .map_while(|postfix| match postfix {
@@ -1597,14 +1599,14 @@ pub(crate) fn operand<'s>(
     let mut postfixes = postfixes.into_iter().peekable();
     // A call of the function of an operation on its operands alone is
     // the operation (`operators.rs`, `operation_called`).
-    let callee = match (reached, statement.expression(primary)) {
+    let callee = match (reached, primary_name) {
         (Some(reached), _) => Some(reached),
-        (None, Expression::Name(name)) => {
+        (None, Some(name)) => {
             let run = &mut check.below.state;
             let written = run.statement().text(name);
             luminus_checker_state::resolve::member_named(run, written)
         }
-        _ => None,
+        (None, None) => None,
     };
     // A tuple pattern names the whole of what the call gives only where
     // nothing follows it.
@@ -1613,9 +1615,9 @@ pub(crate) fn operand<'s>(
         _ => crate::operators::Read::Value,
     };
     // `decide(P)` where no `decide` is in scope (`decide.rs`).
-    if let (None, Expression::Name(name), [Postfix::Call(entries)]) = (
+    if let (None, Some(name), [Postfix::Call(entries)]) = (
         callee,
-        statement.expression(primary),
+        primary_name,
         postfixes.clone().collect::<Vec<_>>().as_slice(),
     ) && statement.text(name) == "decide"
         && matches!(
@@ -1718,38 +1720,15 @@ pub(crate) fn operand<'s>(
             "syntax.md#inductive-types",
         ));
     }
-    let local = match statement.expression(primary) {
-        Expression::Name(name) => {
-            let written = statement.text(name);
-            crate::local::find(check, written).map(|_| (name, written))
-        }
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
-    };
+    let local = primary_name.and_then(|name| {
+        let written = statement.text(name);
+        crate::local::find(check, written).map(|_| (name, written))
+    });
     // A constant that a step or `.pointer` follows is the root of a place
     // in read-only static data (`language/values.md`, The address of a
     // constant).
-    let constant = match statement.expression(primary) {
-        Expression::Name(name)
+    let constant = match primary_name {
+        Some(name)
             if reached.is_none()
                 && frame_array.is_none()
                 && operation.is_none()
@@ -1779,33 +1758,12 @@ pub(crate) fn operand<'s>(
                 }
             }
         }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+        Some(_) | None => None,
     };
     // A local of the scope that a step or `.pointer` follows is the root
     // of a place (`places.rs`).
-    let head = match statement.expression(primary) {
-        Expression::Name(name)
+    let head = match primary_name {
+        Some(name)
             if local.is_none()
                 && reached.is_none()
                 && frame_array.is_none()
@@ -1825,28 +1783,7 @@ pub(crate) fn operand<'s>(
                 _ => None,
             }
         }
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+        Some(_) | None => None,
     };
     let root = match (head, operation, reached, local) {
         _ if let Some(at) = frame_array => Root::Local(at),

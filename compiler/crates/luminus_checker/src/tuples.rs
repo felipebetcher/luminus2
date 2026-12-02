@@ -8,7 +8,7 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{Expression, Node};
+use luminus_reduced::Node;
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
@@ -121,30 +121,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
-        let bare = match statement.expression(form.value) {
-            Expression::Name(name) => Some(name),
-            Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
-        };
+        let bare = statement.expression(form.value).name();
         let Some(name) = form.name.or(bare) else {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,

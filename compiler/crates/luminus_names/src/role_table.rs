@@ -47,7 +47,7 @@
 //! attributes of a file), and `Roles::new` O(the roles declared), keeping
 //! the row each answers alone.
 
-use luminus_reduced::{Expression, Statement, StatementForm};
+use luminus_reduced::{Statement, StatementForm};
 use luminus_rules::enumerations;
 use luminus_rules::terms::{
     FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table, Target,
@@ -729,7 +729,8 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
                 continue;
             };
             let entry = statement.entry(argument);
-            if let (None, Expression::Name(name)) = (entry.name, statement.expression(entry.value))
+            if entry.name.is_none()
+                && let Some(name) = statement.expression(entry.value).name()
                 && let Some(role) = Role::of_name(statement.text(name))
             {
                 roles.push((role, index as u32));

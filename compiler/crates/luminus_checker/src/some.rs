@@ -65,7 +65,7 @@ pub(crate) fn formed<'s>(
         Expression::Operand {
             primary,
             mut postfixes,
-        } if matches!(statement.expression(primary), Expression::Name(_)) => {
+        } if statement.expression(primary).name().is_some() => {
             match (
                 postfixes.next().map(|first| statement.postfix(first)),
                 postfixes.next(),
@@ -98,7 +98,7 @@ pub(crate) fn formed<'s>(
     };
     // Only a name that is in scope is asked what it is: any other is
     // said by the walk that reads the expression as written.
-    if let Expression::Name(name) = statement.expression(primary) {
+    if let Some(name) = statement.expression(primary).name() {
         let written = statement.text(name);
         let run = &check.below.state;
         let now = run.statement_index();

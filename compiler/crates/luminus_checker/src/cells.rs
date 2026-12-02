@@ -170,7 +170,7 @@ pub(crate) fn called_frame_array<'s>(
     else {
         return Ok(None);
     };
-    let luminus_reduced::Expression::Name(head) = statement.expression(primary) else {
+    let Some(head) = statement.expression(primary).name() else {
         return Ok(None);
     };
     let postfixes: Vec<luminus_reduced::Postfix<'s>> =

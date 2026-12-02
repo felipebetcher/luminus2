@@ -188,9 +188,7 @@ pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
         return None;
     };
-    let Expression::Name(name) = statement.expression(primary) else {
-        return None;
-    };
+    let name = statement.expression(primary).name()?;
     let of = reached(check, statement.text(name))?;
     let postfixes: Vec<Postfix<'s>> = postfixes
         .map(|postfix| statement.postfix(postfix))

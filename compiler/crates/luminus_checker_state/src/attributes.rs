@@ -434,7 +434,7 @@ pub fn read(
             Reading::Instance => read.instance = Some(node),
             Reading::Depth => {
                 let entry = statement.entry(arguments[0]);
-                let Expression::Name(binder) = statement.expression(entry.value) else {
+                let Some(binder) = statement.expression(entry.value).name() else {
                     unreachable!("the argument of `depth` is a name")
                 };
                 read.depth = Some((node, binder));
@@ -493,9 +493,7 @@ pub fn read(
                     .iter()
                     .filter_map(|&argument| {
                         let entry = statement.entry(argument);
-                        let Expression::Name(value) = statement.expression(entry.value) else {
-                            return None;
-                        };
+                        let value = statement.expression(entry.value).name()?;
                         let polarity = match statement.text(value) {
                             "contained" => Polarity::Contained,
                             "positive" => Polarity::Positive,
@@ -597,29 +595,11 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         .iter()
         .map(|&node| statement.entry(node))
         .collect();
-    let name = |node: Node| match statement.expression(node) {
-        Expression::Name(token) => Some(statement.text(token)),
-        Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+    let name = |node: Node| {
+        statement
+            .expression(node)
+            .name()
+            .map(|name| statement.text(name))
     };
     let one_of = |node: Node, names: &[&str]| name(node).is_some_and(|text| names.contains(&text));
     match shape {

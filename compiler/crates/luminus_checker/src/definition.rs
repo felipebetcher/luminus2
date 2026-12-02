@@ -2232,10 +2232,10 @@ fn stated_parameters(
         // parameter with a default that the result leaves out is found
         // there, and counts as repeated.
         let is_name = |entry: Node, parameter: Node| {
-            matches!(
-                statement.expression(statement.entry(entry).value),
-                Expression::Name(written) if name(parameter) == Some(statement.text(written))
-            )
+            statement
+                .expression(statement.entry(entry).value)
+                .name()
+                .is_some_and(|written| name(parameter) == Some(statement.text(written)))
         };
         let mut positional = entries
             .iter()

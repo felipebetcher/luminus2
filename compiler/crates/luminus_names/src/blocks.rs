@@ -263,7 +263,7 @@ impl<'s> Writes<'s> {
         hidden: &Hidden<'_, '_>,
         value: Node,
     ) -> (Node, Vec<Name>) {
-        if let Expression::Name(name) = statement.expression(value)
+        if let Some(name) = statement.expression(value).name()
             && let Some(binder) = hidden.binder(statement.text(name))
             && let Some(stood) = self.stands.get(&binder)
         {
@@ -573,40 +573,17 @@ fn walk_with<'s>(
                     }
                     Expression::Marked { operand, .. } => work.push(Work::Expression(operand)),
                     Expression::Operand { primary, postfixes } => {
-                        let head = match statement.expression(primary) {
-                            Expression::Name(name) if hidden.mentions(statement.text(name)) => {
-                                Some(name)
-                            }
-                            Expression::Name(_)
-                            | Expression::Literal { .. }
-                            | Expression::Hole
-                            | Expression::Sort
-                            | Expression::SelfValue
-                            | Expression::SelfType
-                            | Expression::Constructor { .. }
-                            | Expression::Marked { .. }
-                            | Expression::Operand { .. }
-                            | Expression::TupleType { .. }
-                            | Expression::Tuple { .. }
-                            | Expression::List { .. }
-                            | Expression::Array { .. }
-                            | Expression::Block { .. }
-                            | Expression::Type { .. }
-                            | Expression::Function { .. }
-                            | Expression::FunctionType { .. }
-                            | Expression::Lambda { .. }
-                            | Expression::Match { .. }
-                            | Expression::Loop { .. }
-                            | Expression::Operation { .. }
-                            | Expression::Error => None,
-                        };
+                        let head = statement
+                            .expression(primary)
+                            .name()
+                            .filter(|name| hidden.mentions(statement.text(*name)));
                         if let Some(name) = head
                             && found(statement.text(name), At::Text(name.text()), Some(postfixes))
                         {
                             return true;
                         }
                         if let Some(writes) = &mut writes
-                            && let Expression::Name(name) = statement.expression(primary)
+                            && let Some(name) = statement.expression(primary).name()
                             && let Some(binder) = hidden.binder(statement.text(name))
                             && let Some(path) = addressing(statement, postfixes)
                         {

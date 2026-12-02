@@ -175,6 +175,37 @@ pub enum Expression<'file> {
     Error,
 }
 
+impl Expression<'_> {
+    /// The name an expression is, where it is a bare name.
+    #[must_use]
+    pub fn name(self) -> Option<Name> {
+        match self {
+            Self::Name(name) => Some(name),
+            Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+}
+
 /// What follows a primary in an operand, or a name in a write.
 #[derive(Clone, Copy)]
 pub enum Postfix<'file> {

@@ -1005,10 +1005,6 @@ const DECIDERS: &[Decider] = &[
                 "the walk of what a statement mentions, which reads no mark",
             ),
             (
-                "luminus_checker/src/call.rs free bare",
-                "a match that names every form, asking which entry is a bare name",
-            ),
-            (
                 "luminus_checker/src/definition.rs free body",
                 "a match that names every form, asking which function writes a label",
             ),
@@ -1103,10 +1099,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/steps.rs free decided",
                 "a match that names every form, asking which part that waits is decided where its definition ends",
-            ),
-            (
-                "luminus_checker/src/tuples.rs free tuple_of_its_fields",
-                "a match that names every form, asking which field is a bare name",
             ),
             (
                 "luminus_checker/src/statements.rs free takes_its_type",
@@ -2066,10 +2058,6 @@ const DECIDERS: &[Decider] = &[
                 "a default `= _` is found",
             ),
             (
-                "luminus_checker/src/call.rs free bare",
-                "a match that names every form, asking which entry is a bare name",
-            ),
-            (
                 "luminus_checker/src/definition.rs free body",
                 "a match that names every form, asking which function writes a label",
             ),
@@ -2164,10 +2152,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/steps.rs free decided",
                 "a match that names every form, asking which part that waits is decided where its definition ends",
-            ),
-            (
-                "luminus_checker/src/tuples.rs free tuple_of_its_fields",
-                "a match that names every form, asking which field is a bare name",
             ),
             (
                 "luminus_checker/src/expression.rs free infer_form",

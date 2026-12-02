@@ -493,12 +493,7 @@ fn gap(
     // The type of the test is what an operand that is a name reads, which
     // for a local with a cell is its content; else of the first that
     // walks. The other operand is walked at it.
-    let is_name = |node| {
-        matches!(
-            statement.expression(node),
-            luminus_reduced::Expression::Name(_)
-        )
-    };
+    let is_name = |node| statement.expression(node).name().is_some();
     let first_below = is_name(below) || !is_name(above);
     let (first, second) = if first_below {
         (below, above)

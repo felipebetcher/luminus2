@@ -45,7 +45,7 @@
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{Expression, Name, Node, Statement};
+use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
 
@@ -102,30 +102,7 @@ pub(crate) enum One {
 /// The name an entry is, where it is a bare name.
 fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Name> {
     match entries {
-        Entries::Values => match statement.expression(value) {
-            Expression::Name(name) => Some(name),
-            Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
-        },
+        Entries::Values => statement.expression(value).name(),
         Entries::Patterns => statement.pattern(value).bare(),
     }
 }
