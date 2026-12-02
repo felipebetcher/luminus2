@@ -2320,6 +2320,24 @@ impl Values<'_> {
 }
 
 impl Region {
+    /// The member a neutral's head calls, by its mention: a definition,
+    /// or a member with no body at its arguments; none for any other
+    /// head. O(1).
+    #[must_use]
+    pub fn member_called(&self, head: Head) -> Option<Mention> {
+        match head {
+            Head::Definition(mention) => Some(mention),
+            Head::Member(rigid) => Some(self.rigids[rigid.0].mention()),
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => None,
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self {

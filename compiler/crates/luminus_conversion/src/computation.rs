@@ -248,20 +248,8 @@ impl<'s> Converting<'s> {
             | Value::Literal(_) => return None,
         };
         let head = self.state().region()[neutral].head();
-        let tree = match head {
-            Head::Definition(mention) => self.tree_of(mention.global(), conditional)?,
-            Head::Member(rigid) => {
-                let global = self.state().region()[rigid].global();
-                self.tree_of(global, conditional)?
-            }
-            Head::Local(_)
-            | Head::Unknown(_)
-            | Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Unopened(_)
-            | Head::Join(..) => return None,
-        };
+        let called = self.state().region().member_called(head)?;
+        let tree = self.tree_of(called.global(), conditional)?;
         let mut eliminations = Vec::new();
         loop {
             let node = self.state().region()[neutral];
@@ -736,17 +724,11 @@ impl<'s> Converting<'s> {
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
     pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
-        let global = match self.state().region()[neutral].head() {
-            Head::Definition(mention) => mention.global(),
-            Head::Member(rigid) => self.state().region()[rigid].global(),
-            Head::Local(_)
-            | Head::Unknown(_)
-            | Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Unopened(_)
-            | Head::Join(..) => return false,
+        let head = self.state().region()[neutral].head();
+        let Some(called) = self.state().region().member_called(head) else {
+            return false;
         };
+        let global = called.global();
         self.has_rules(global).is_some()
     }
 

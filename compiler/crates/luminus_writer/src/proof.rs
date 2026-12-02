@@ -279,18 +279,13 @@ impl<'s> Writing<'s> {
         let mention = match value.application(self.state().region()) {
             Some(node) => node.mention(),
             None => match value {
-                Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                    crate::value::Head::Definition(mention) => mention,
-                    // A member with no body, at its arguments.
-                    crate::value::Head::Member(rigid) => self.state().region()[rigid].mention(),
-                    crate::value::Head::Local(_)
-                    | crate::value::Head::Unknown(_)
-                    | crate::value::Head::Cast(_)
-                    | crate::value::Head::Ap(_)
-                    | crate::value::Head::Decided(_)
-                    | crate::value::Head::Unopened(_)
-                    | crate::value::Head::Join(..) => return Ok(None),
-                },
+                Value::Neutral(neutral) => {
+                    let head = self.state().region()[neutral].head();
+                    match self.state().region().member_called(head) {
+                        Some(mention) => mention,
+                        None => return Ok(None),
+                    }
+                }
                 // A member applied is read above.
                 Value::Rigid(_)
                 | Value::Constructed(_)

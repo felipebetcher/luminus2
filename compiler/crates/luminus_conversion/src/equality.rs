@@ -100,9 +100,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::undecided::Conversion;
-use crate::value::{
-    Arguments, Environment, Global, Head, LiteralNode, Part, RigidNode, RowNode, Value,
-};
+use crate::value::{Arguments, Environment, Global, LiteralNode, Part, RigidNode, RowNode, Value};
 use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -1221,17 +1219,13 @@ impl<'s> Converting<'s> {
         // `View(T, N)`.
         let mention = match instance {
             Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                Head::Member(rigid) => self.state().region()[rigid].mention(),
-                Head::Definition(mention) => mention,
-                Head::Local(_)
-                | Head::Unknown(_)
-                | Head::Cast(_)
-                | Head::Ap(_)
-                | Head::Decided(_)
-                | Head::Unopened(_)
-                | Head::Join(..) => return Err(Wrong::malformed()),
-            },
+            Value::Neutral(neutral) => {
+                let head = self.state().region()[neutral].head();
+                match self.state().region().member_called(head) {
+                    Some(mention) => mention,
+                    None => return Err(Wrong::malformed()),
+                }
+            }
             Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)

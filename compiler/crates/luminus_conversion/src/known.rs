@@ -101,17 +101,13 @@ impl<'s> Converting<'s> {
         // Its type at the reading the block states it read it under.
         let mention = match instance {
             Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                Head::Member(rigid) => self.state().region()[rigid].mention(),
-                Head::Definition(mention) => mention,
-                Head::Local(_)
-                | Head::Unknown(_)
-                | Head::Cast(_)
-                | Head::Ap(_)
-                | Head::Decided(_)
-                | Head::Unopened(_)
-                | Head::Join(..) => return Err(Wrong::malformed().into()),
-            },
+            Value::Neutral(neutral) => {
+                let head = self.state().region()[neutral].head();
+                match self.state().region().member_called(head) {
+                    Some(mention) => mention,
+                    None => return Err(Wrong::malformed().into()),
+                }
+            }
             Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)
