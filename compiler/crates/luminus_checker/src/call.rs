@@ -404,7 +404,7 @@ pub(crate) fn hole(
 ) -> Stopping<Typed> {
     // A `_` of a signature is the binder made for it.
     let of_signature = check
-        .of_statement
+        .statement_walk
         .signature_holes
         .iter()
         .rev()

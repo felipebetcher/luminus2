@@ -193,24 +193,29 @@ takes a stack of them that a closure ends (`attempts`); the raw attempt
 is private to `luminus_checker_state`, `checker.rs`, so none is left
 open on a path that returns early.
 
-**What is entered is left.** A flag or a part of the scope a walk sets
-for its own extent is set by a closure that puts back what was there
-before, on every path, and by nothing else: the fields of the statement
-in work (`Walking::with`), what `self` and `Self` name and the names
-bound to modules (`luminus_checker_state`, `checker.rs`,
-`with_self_value`, `with_self_type`, `with_aliases`), a statement read
-apart (`in_statement_apart`), where the search stands (`path_index.rs`,
-`standing_at`), the end of a statement and of a definition
-(`unknowns.rs`, `ending`; `finishing`), a sequence lent to a block
-(`statements.rs`, `lent`) and the closure asking the arithmetic
-(`Searching::while_closing`). A part in work is a frame pushed and
+**What is entered is left.** A flag, a field or a place a walk sets for
+its own extent is a setting (`luminus_checker_state`, `setting.rs`),
+put and put back by one bracket, `with`, whatever the walk answers, and
+by nothing else: the fields of the statement in work (`layer.rs`,
+`SelfFunction`, `Body` and the others), what `self` names and the names
+a block binds to modules (`luminus_checker_state`, `checker.rs`,
+`SelfValue`, `NamesOfBlock`), a statement read apart
+(`statement_apart`), where the walk stands (`Surroundings`), where the
+search stands (`path_index.rs`, `StandingAt`), the end of a statement
+and of a definition (`unknowns.rs`, `StatementEnding`; `Finishing`), a
+sequence lent to a block (`statements.rs`, `Lent`) and the closure
+asking the arithmetic (`luminus_checker_search`, `layer.rs`,
+`Closing`). Settings set together are a tuple, put in order and put
+back the last first. A part in work is a frame pushed and
 popped by one closure (`luminus_checker_state`, `context.rs`, `framed`;
 `layer::framed` of each layer, `in_front::in_sequence`,
 `environment::within`, `asking::call_in_work`), and the sequence in
 front is taken and put back by one (`in_front::with_sequence`). Only the
-frames that outlive the function that pushes them are pushed by name, in
-the module that owns each: the fuel (`measure.rs`), the end of a part in
-work (`writes.rs`, `ends_begun`) and the label of a `type` (`local.rs`).
+frames that outlive the function that pushes them are pushed by name,
+each push giving a `PushedFrame` of its kind that only its pop takes
+(`luminus_checker_state`, `context.rs`): the fuel (`measure.rs`,
+`begins`), the end of a part in work (`writes.rs`, `ends_begun`) and the
+label of a `type` (`local.rs`, `label_kept`).
 What a definition names, from its start to
 the end of its statement, whose start names nothing again, is set by
 `name_definition` and `name_self_value`.

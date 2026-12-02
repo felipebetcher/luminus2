@@ -23,7 +23,7 @@ pub struct Searching<'s> {
     pub(crate) below: Asking<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the
-    /// closure again. Set by `while_closing` alone.
+    /// closure again. Set by `Closing` alone.
     closing: bool,
     /// What the outermost goal the driver asks may still spend, with
     /// every goal asked while it is: one budget for the whole question
@@ -63,6 +63,13 @@ luminus_checker_state::logs! {
     hole_fails: TrailedMap<Unknown, crate::deciders::Failing>,
 }
 
+luminus_checker_state::field_setting!(
+    /// The closure of decided equality asks the arithmetic, for the
+    /// extent of a walk (`luminus_checker_state`, `setting.rs`).
+    pub(crate) Closing(bool) for ['s] Searching<'s>,
+    |check| &mut check.closing
+);
+
 /// The budgets of one question of the driver of deciders, spent by the
 /// goal asked and by every goal asked while it is: the questions proof
 /// by cases asks (`Limits::splits`, `cases.rs`) and the operations of
@@ -93,19 +100,9 @@ pub struct Mark {
 
 impl<'s> Searching<'s> {
     /// Whether the closure of decided equality is asking the arithmetic
-    /// (`while_closing`).
+    /// (`Closing`).
     pub(crate) fn is_closing(&self) -> bool {
         self.closing
-    }
-
-    /// Runs `ask` as the closure of decided equality asking the
-    /// arithmetic, and says again what was said before after, on every
-    /// path.
-    pub(crate) fn while_closing<T>(&mut self, ask: impl FnOnce(&mut Self) -> T) -> T {
-        let before = std::mem::replace(&mut self.closing, true);
-        let answer = ask(self);
-        self.closing = before;
-        answer
     }
 
     pub fn new(below: Asking<'s>) -> Self {

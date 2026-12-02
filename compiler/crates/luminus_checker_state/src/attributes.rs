@@ -316,12 +316,12 @@ impl Ahead {
 /// unfolds only on closed arguments.
 pub fn carried(check: &mut Checker<'_>, ahead: Ahead) {
     if let Some(factor) = ahead.budget {
-        check.state.of_statement.budget = Some(factor);
+        check.state.statement_facts.budget = Some(factor);
         let limits = check.state.admissions.limits().times(factor.get());
         check.within(limits);
     }
     if ahead.only_when_closed {
-        check.state.of_statement.only_when_closed = true;
+        check.state.statement_facts.only_when_closed = true;
     }
 }
 
@@ -440,7 +440,7 @@ pub fn read(
                 read.depth = Some((node, binder));
             }
             Reading::OnlyWhenClosed => {
-                check.state.of_statement.only_when_closed = true;
+                check.state.statement_facts.only_when_closed = true;
                 read.ahead.only_when_closed = true;
             }
             Reading::Tag => {
@@ -514,7 +514,7 @@ pub fn read(
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")
                 };
-                check.state.of_statement.budget = Some(factor);
+                check.state.statement_facts.budget = Some(factor);
                 let limits = check.state.admissions.limits().times(factor.get());
                 check.within(limits);
                 read.ahead.budget = Some(factor);

@@ -86,7 +86,8 @@ pub(crate) fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let (fits, missing) = crate::layer::in_statement_apart(check, statement, |check| {
+        let apart = crate::layer::statement_apart(statement);
+        let (fits, missing) = luminus_checker_state::setting::with(check, apart, |check| {
             check.reading_role = Some(Reading {
                 role,
                 member,

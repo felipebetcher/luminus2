@@ -756,13 +756,13 @@ fn named_value(
     value: Option<Node>,
     asked: Expected,
 ) -> Stopping<crate::paths::Given> {
-    let named = crate::ends::settled(check, |check| match value {
+    let named = crate::ends::ended(check, |check| match value {
         Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_())),
         None => crate::statements::bind_walked_value(check, node, &mut |check| {
             crate::statements::block_value(check, node, None, Some(asked))
         }),
     })?;
-    match named.walked() {
+    match named {
         Value::Local(local) => Ok(crate::paths::Given::Named(local)),
         Value::Sort(..)
         | Value::FunctionType(_)

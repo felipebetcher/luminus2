@@ -84,6 +84,7 @@ use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
     Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name, node as at_node,
 };
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
 use luminus_checker_state::roles::own;
@@ -133,7 +134,7 @@ pub(crate) fn statement_ends(
             luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
             debug_assert!(
                 check.state.said().len() > diagnostics
-                    || check.state.of_statement().mentions_untyped().is_some(),
+                    || check.state.statement_facts().mentions_untyped().is_some(),
                 "a statement that fails says why"
             );
             return walked;
@@ -1192,7 +1193,7 @@ fn module_pattern<'s>(
 /// `declared` on and on the member it defined, which the rules read.
 fn state_budget(check: &mut Walking<'_>, declared: usize) {
     let (run, writer) = check.below.state_and_rules();
-    let Some(budget) = run.of_statement().budget() else {
+    let Some(budget) = run.statement_facts().budget() else {
         return;
     };
     let members: Vec<Member> = writer
@@ -1201,7 +1202,7 @@ fn state_budget(check: &mut Walking<'_>, declared: usize) {
         .skip(declared)
         .take(run.places().len() - declared)
         .collect();
-    for member in members.into_iter().chain(check.of_statement.defining) {
+    for member in members.into_iter().chain(check.statement_walk.defining) {
         writer.state_budget(member, budget);
     }
 }
@@ -3010,7 +3011,7 @@ fn state_role(
 fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
     luminus_checker_state::roles::rows_told(check);
     let run = &mut check.below.state;
-    match (outcome, run.of_statement().mentions_untyped()) {
+    match (outcome, run.statement_facts().mentions_untyped()) {
         (Err(stop), Some((mentions, failure))) => {
             check.logs.not_checked.push(NotChecked {
                 name: name.to_owned(),
@@ -3186,7 +3187,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         | Expression::Operation { .. }
         | Expression::Error => None,
     });
-    check.of_statement.name_definition(function, label);
+    check.statement_walk.name_definition(function, label);
     defining(check, member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
@@ -3222,8 +3223,8 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
 /// walked: the one place the attribute reaches the member it stands
 /// before (`luminus_checker_state`, `attributes.rs`).
 fn defining(check: &mut Walking<'_>, member: Member) {
-    check.of_statement.defining = Some(member);
-    if check.state.of_statement().only_when_closed() {
+    check.statement_walk.defining = Some(member);
+    if check.state.statement_facts().only_when_closed() {
         check.rules.state_only_when_closed(member);
     }
 }
@@ -3302,7 +3303,7 @@ fn definition_of<'s>(
             writer.declare(reserved, signature)?;
             run.name_self_value(Some(reserved));
             check
-                .of_statement
+                .statement_walk
                 .name_label(label.map(|label| (label, reserved)));
             defining(check, reserved);
             let type_ = check.value(signature)?;
@@ -3486,8 +3487,8 @@ pub(crate) fn type_in_block(
 /// `closed` holds the locals it closes over, and whether nothing binds
 /// it: such a `type` belongs to no module, so every module may write its
 /// constructors and none is `public` (LUS0005).
-fn type_over(
-    check: &mut Walking<'_>,
+fn type_over<'s>(
+    check: &mut Walking<'s>,
     written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
@@ -3495,32 +3496,28 @@ fn type_over(
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let labelled = |check: &Walking<'_>| {
-        check
-            .frames
-            .innermost::<crate::local::TypeLabel<'_>>()
-            .map(|(at, _)| at)
-    };
-    let around = labelled(check);
+    let mut label = None;
     let outcome = type_labelled(
         check,
         written,
-        first,
+        (first, &mut label),
         constructors,
         declaration,
         closed,
         tag,
     );
-    if labelled(check) != around {
-        crate::local::label_left(check)?;
+    if let Some(label) = label {
+        crate::local::label_left(check, label)?;
     }
     outcome
 }
 
-fn type_labelled(
-    check: &mut Walking<'_>,
+/// A `type`, whose label, once its former is declared, is held in
+/// `label_kept` for `type_over` to pop, whatever it answers after.
+fn type_labelled<'s>(
+    check: &mut Walking<'s>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
-    first: usize,
+    (first, label_kept): (usize, &mut Option<PushedFrame<crate::local::TypeLabel<'s>>>),
     constructors: &mut Vec<Constructor>,
     (ahead, declared_at): (Option<Member>, Option<(Value, At)>),
     (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
@@ -3575,7 +3572,7 @@ fn type_labelled(
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        crate::local::label_kept(check, label);
+        *label_kept = Some(crate::local::label_kept(check, label));
     }
     check.below.state.declare_former(former);
 

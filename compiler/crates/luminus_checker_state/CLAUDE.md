@@ -21,7 +21,9 @@ What is written about a module is in the `//!` header of its file.
   the fronts, the statements open, the fuels, the calls and the
   lambdas' environments (`luminus_checker_tokens`), and the ends, loops, functions that
   call themselves, labelled `type`s and bodies (`luminus_checker`); each kind
-  found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`).
+  found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`);
+  a frame that outlives the function that pushes it is ended by the
+  value its push gives (`PushedFrame`).
 - `checker`: the bottom layer, the rules' check and the checker's own
   state side by side (`Checker`: `rules` and `state`), why a step gives
   no answer (`Stop`: reported, refused, or a wait, which `?` passes up,
@@ -62,6 +64,10 @@ What is written about a module is in the `//!` header of its file.
   check of a declaration against its role's expected type, and the one
   finder of a call of the member that plays a role (`library_call`),
   read through bindings, rigid or waiting.
+- `setting`: what a walk sets for its own extent, a field of any layer
+  or where the walk stands, and puts back after: one bracket (`with`),
+  the only code that puts a setting and puts it back, several as a
+  tuple, the last put first back.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `unknowns`: the unknowns of the block in work, what waits on each, a

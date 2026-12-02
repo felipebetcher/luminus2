@@ -346,7 +346,7 @@ pub(crate) fn close<'s>(
                 let mut walk = move |check: &mut Walking<'s>| {
                     crate::refreezing::frozen_again(check, node, thawed.address, thawed.former)
                 };
-                crate::ends::settled(check, |check| {
+                crate::ends::ended(check, |check| {
                     crate::statements::bind_walked(check, node, &mut walk)
                 })?;
             }
@@ -430,7 +430,7 @@ fn valued(
         Given::Part(typed) => typed,
         Given::Nothing => crate::statements::block_value(check, node, None, expected)?,
     };
-    if check.of_statement.body() == Some(node)
+    if check.statement_walk.body() == Some(node)
         && !check.is_unreached()
         && luminus_checker_asking::unify::never_built_here(check)?.is_none()
         && !luminus_checker_asking::unify::live_held(check)?.is_empty()
@@ -508,10 +508,10 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     };
     // What the value's statement leaves open is answered before the
     // scope it reads closes.
-    let named = crate::ends::settled(check, |check| {
+    let named = crate::ends::ended(check, |check| {
         crate::statements::bind_unnamed(check, value, type_)
     })?;
-    match named.walked() {
+    match named {
         Value::Local(local) => Ok(Given::Named(local)),
         Value::Sort(..)
         | Value::FunctionType(_)

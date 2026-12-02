@@ -875,7 +875,7 @@ pub(crate) fn owed_compared(
                 // the definition ends.
                 Some(&(_, None)) => {}
                 None => {
-                    unknowns.settle(kept);
+                    unknowns.mark_answered(kept);
                 }
             }
             Ok(())
@@ -1004,7 +1004,11 @@ pub fn at_an_end<'s, L: crate::layer::ReachesAsking<'s>, T>(
     check: &mut L,
     end: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    luminus_checker_state::unknowns::ending(check, end)
+    luminus_checker_state::setting::with(
+        check,
+        luminus_checker_state::unknowns::StatementEnding(true),
+        end,
+    )
 }
 
 /// Where a statement began among the unknowns and the walks that no end

@@ -111,7 +111,7 @@ fn handed_to_label<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let (places, _) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     let end = |node: Node| crate::writes::end(statement, node);
@@ -229,11 +229,12 @@ pub(crate) fn label<'s>(
                     );
                     // The entry is a body of its own, where what it binds in front
                     // stands.
-                    let entry =
-                        luminus_checker_tokens::in_front::body(check, (own, Some(ends)), |check| {
-                            check_against(check, node, own)
-                        });
-                    end_ends(check)?;
+                    let entry = luminus_checker_tokens::in_front::body(
+                        check,
+                        (own, Some(ends.place())),
+                        |check| check_against(check, node, own),
+                    );
+                    end_ends(check, ends)?;
                     let entry = entry?;
                     let parameters =
                         label_ended(check, &mut writing.sequence, binding, entry, &names)?;

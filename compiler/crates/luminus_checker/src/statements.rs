@@ -30,11 +30,11 @@ use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, Statement
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
-use crate::ends::{Settled, settled};
+use crate::ends::ended;
 use crate::expression::{check_against, infer, not_built, operand, written_type};
 use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
-use luminus_checker_asking::unify::{Since, unknown_at};
+use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Refused, Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::roles::role_mention;
@@ -43,6 +43,7 @@ use luminus_checker_tokens::called::{no_value, refuted_body};
 use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Writing;
+use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
 use luminus_names::role_table::Role;
@@ -115,13 +116,12 @@ fn block_in<'s>(
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
-        let since = Since::begin(check);
         let depth = check.state.scope().len();
-        let written = lent(check, |check| {
-            leave(check, node, value, Leaves::Block(depth), expected)
+        return settled_in_scope(check, |check| {
+            luminus_checker_state::setting::with(check, Lent(true), |check| {
+                leave(check, node, value, Leaves::Block(depth), expected)
+            })
         });
-        luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
-        return written;
     }
     let depth = check.state.scope().len();
     // The block is a front: a part of a statement, or of its value, that
@@ -133,15 +133,12 @@ fn block_in<'s>(
     // leave (`root_module.rs`, `left`).
     let (writing, walked) =
         luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
-            luminus_checker_state::checker::with_aliases(check, |check| {
-                check.with(
-                    |set| {
-                        if starts {
-                            set.main_body(Some(depth));
-                        }
-                    },
-                    |check| statements_and_value(check, (node, depth), (items, owed), value),
-                )
+            let names = (
+                luminus_checker_state::checker::NamesOfBlock,
+                starts.then_some(crate::layer::MainBody(Some(depth))),
+            );
+            luminus_checker_state::setting::with(check, names, |check| {
+                statements_and_value(check, (node, depth), (items, owed), value)
             })
         })?;
     writing.finish(check, depth, walked?)
@@ -159,10 +156,9 @@ fn statements_and_value<'s>(
     if !owed.is_empty() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        walked = settled(check, |check| {
+        walked = ended(check, |check| {
             crate::places::binder_cells(check, node, &owed)
         })
-        .map(Settled::walked)
         .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
     }
     for item in items {
@@ -172,8 +168,7 @@ fn statements_and_value<'s>(
         let first = check.state.scope().len();
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        walked = settled(check, |check| statement(check, item))
-            .map(Settled::walked)
+        walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`paths.rs`).
@@ -196,10 +191,9 @@ fn statements_and_value<'s>(
     // The block's value leaves it, and the cells it bound end on the way
     // (`paths.rs`).
     walked.map_err(Stop::from).and_then(|()| {
-        let since = Since::begin(check);
-        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
-        luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
-        Ok(written)
+        settled_in_scope(check, |check| {
+            leave(check, node, value, Leaves::Block(depth), expected)
+        })
     })
 }
 
@@ -242,17 +236,24 @@ fn statement_begins(
     });
 }
 
-/// Runs `walk` with the sequence in work lent to a block with no
-/// statement of its own (`Writing::lent`), and says again what was said
-/// before after, on every path.
-fn lent<'s, T>(check: &mut Walking<'s>, walk: impl FnOnce(&mut Walking<'s>) -> T) -> T {
-    let before = lend(check, true);
-    let answer = walk(check);
-    lend(check, before);
-    answer
+/// Whether the sequence in work is lent to a block with no statement of
+/// its own (`Writing::lent`), for the extent of a walk
+/// (`luminus_checker_state`, `setting.rs`).
+struct Lent(bool);
+
+impl<'s> luminus_checker_state::setting::Setting<'s, Walking<'s>> for Lent {
+    type Before = bool;
+
+    fn put(self, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) -> bool {
+        lend(check, self.0)
+    }
+
+    fn put_back(before: bool, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) {
+        lend(check, before);
+    }
 }
 
-/// Says whether the sequence in work is lent (`lent`), and gives what
+/// Says whether the sequence in work is lent (`Lent`), and gives what
 /// it said before.
 fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
     check
@@ -364,7 +365,7 @@ pub(crate) fn block_value(
             // The body of a lambda with an environment closes it before
             // its end meets the result, which may be of its type
             // (`environment.rs`).
-            if check.of_statement.body() == Some(node) {
+            if check.statement_walk.body() == Some(node) {
                 crate::environment::closes(check)?;
             }
             let weak = check.weak_head(expected.type_())?;
@@ -519,7 +520,7 @@ fn member_or_function(
             let mut signature = Some(signature);
             let mut walk = |check: &mut Walking<'_>| {
                 let signature = signature.take().ok_or(luminus_rules::Wrong::malformed())?;
-                crate::expression::infer_function(check, value, signature)
+                crate::expression::infer_function(check, value, signature.in_body())
             };
             let (_, binding) = bind_with(check, Some(name), None, value, Some(&mut walk))?;
             addressed(check, item, name, binding)
@@ -977,7 +978,7 @@ pub(crate) fn bind_with<'s>(
     let constant = constant && check.position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
-    let binding = settled(check, |check| {
+    let binding = ended(check, |check| {
         let declaring = check.bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
@@ -985,8 +986,7 @@ pub(crate) fn bind_with<'s>(
             Some(Declared::Held(_)) | None => None,
         };
         Ok(declaring.answer(check, written)?)
-    })?
-    .walked();
+    })?;
     check.statements_made += 1;
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
     // A part that jumps out of itself, with the rest of its sequence

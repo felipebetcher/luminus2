@@ -9,7 +9,7 @@
 //! scope, a key staying a key and any other an erased binder. Its
 //! signature is read once, where it is written, and that reading decides
 //! (`read`): the member's declared type is it written back with those
-//! binders before its own (`Signature::over_locals`), whatever its types
+//! binders before its own (`SettledSignature::over_locals`), whatever its types
 //! hold, a block or a `match` among them. It is
 //! lambda lifting (Johnsson, "Lambda lifting: transforming programs to
 //! recursive equations", 1985; recalled, not read). Lean's auxiliary
@@ -66,12 +66,13 @@ use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::expression::call_with;
-use crate::functions::Signature;
+use crate::functions::SettledSignature;
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{
-    Parts, Stop, Stopping, Surroundings, elsewhere, name as at_name, node as at_node,
+    Parts, Stop, Stopping, Surroundings, name as at_name, node as at_node,
 };
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
 use luminus_names::names::At;
 
@@ -121,8 +122,8 @@ pub(crate) struct LocalMember<'s> {
 /// is written (`functions::signature`): a member of its own, or a
 /// function in the body.
 pub(crate) enum Function {
-    Member(Signature),
-    InBody(Signature),
+    Member(SettledSignature),
+    InBody(SettledSignature),
 }
 
 /// Reads the signature of a function a block binds by name where code
@@ -292,7 +293,7 @@ pub(crate) fn function(
     check: &mut Walking<'_>,
     name: Name,
     node: Node,
-    signature: Signature,
+    signature: SettledSignature,
 ) -> Stopping<()> {
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
@@ -339,15 +340,14 @@ pub(crate) fn function(
             | Expression::Error => None,
         };
         let closed = prefix.clone();
-        luminus_checker_state::checker::with_self_value(check, Some(member), |check| {
-            check.with(
-                |set| {
-                    set.self_function(Some(node))
-                        .self_label(label.map(|label| (label, member)))
-                        .self_value_closed(Some(closed));
-                },
-                |check| function_member(check, member, node, prefix, signature),
-            )
+        let names = (
+            luminus_checker_state::checker::SelfValue(Some(member)),
+            crate::layer::SelfFunction(Some(node)),
+            crate::layer::SelfLabel(label.map(|label| (label, member))),
+            crate::layer::SelfValueClosed(Some(closed)),
+        );
+        luminus_checker_state::setting::with(check, names, |check| {
+            function_member(check, member, node, prefix, signature)
         })
     });
     written.map(|_| ())
@@ -355,15 +355,21 @@ pub(crate) fn function(
 
 /// Keeps the label of a `type` in work as a part in work of the walk
 /// from here, for the rest of its declaration: it outlives the function
-/// that pushes it (`luminus_checker_state`, `context.rs`, `push_kept`),
-/// and `label_left` pops it, in this module alone.
-pub(crate) fn label_kept<'s>(check: &mut Walking<'s>, label: TypeLabel<'s>) {
-    check.frames.push_kept(label);
+/// that pushes it, and `label_left` pops it, which alone takes what this
+/// gives (`luminus_checker_state`, `context.rs`, `PushedFrame`).
+pub(crate) fn label_kept<'s>(
+    check: &mut Walking<'s>,
+    label: TypeLabel<'s>,
+) -> PushedFrame<TypeLabel<'s>> {
+    check.frames.push_kept(label)
 }
 
-/// The label `label_kept` kept last is left.
-pub(crate) fn label_left(check: &mut Walking<'_>) -> Result<(), luminus_rules::Wrong> {
-    check.frames.pop_kept::<TypeLabel<'_>>().map(drop)
+/// The label `kept` stands for is left.
+pub(crate) fn label_left<'s>(
+    check: &mut Walking<'s>,
+    kept: PushedFrame<TypeLabel<'s>>,
+) -> Result<(), luminus_rules::Wrong> {
+    check.frames.pop_kept(kept).map(drop)
 }
 
 /// The function of a member a block binds, over the binders of `prefix`.
@@ -372,7 +378,7 @@ fn function_member<'s>(
     member: Member,
     node: Node,
     prefix: Vec<luminus_checker_asking::function_drivers::Item>,
-    signature: Signature,
+    signature: SettledSignature,
 ) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
@@ -392,7 +398,7 @@ fn function_member<'s>(
                     check,
                     node,
                     (
-                        crate::functions::Before::Settled(&mut declare),
+                        crate::functions::Before::DeclareOnceEnded(&mut declare),
                         Some(awaited),
                     ),
                     signature,
@@ -522,20 +528,12 @@ fn former_over_locals(
     check: &mut Walking<'_>,
     (name, at, class, node): (Option<Name>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
-    luminus_checker_state::checker::with_self_type(check, |check| {
-        over_locals(check, (name, node, true), |check, prefix| {
-            check.with(
-                |set| {
-                    set.self_closed(Some(prefix.clone()));
-                },
-                |check| {
-                    crate::definition::type_in_block(
-                        check,
-                        (at, class, node),
-                        (&prefix, name.is_none()),
-                    )
-                },
-            )
+    // What `Self` names inside is put back with the rest of where the
+    // walk stood, as the member is written elsewhere (`over_locals`).
+    over_locals(check, (name, node, true), |check, prefix| {
+        let closed = crate::layer::SelfClosed(Some(prefix.clone()));
+        luminus_checker_state::setting::with(check, closed, |check| {
+            crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()))
         })
     })
 }
@@ -612,11 +610,17 @@ fn over_locals<'s>(
     // The writer stands at the top, under no refinement, as the rules
     // put it (`Check::at_top`).
     let written = luminus_rules::Typing::at_top(check, |check| {
-        elsewhere(check, top, |check| {
-            for label in labels.into_iter().rev() {
-                label_kept(check, label);
+        luminus_checker_state::setting::with(check, top, |check| {
+            let kept: Vec<PushedFrame<TypeLabel<'s>>> = labels
+                .into_iter()
+                .rev()
+                .map(|label| label_kept(check, label))
+                .collect();
+            let written = write(check, prefix);
+            for kept in kept.into_iter().rev() {
+                label_left(check, kept)?;
             }
-            write(check, prefix)
+            written
         })
     });
     let run = &mut check.below.state;
@@ -745,7 +749,7 @@ pub(crate) fn self_called<'s>(
     let run = &check.below.state;
     let former = run.self_type().ok_or(luminus_rules::Wrong::malformed())?;
     let closed = check
-        .of_statement
+        .statement_walk
         .self_closed()
         .cloned()
         .unwrap_or_default();

@@ -3,8 +3,8 @@
 //! the block: the `match`es whose ends meet, the constructors of the
 //! block and where they were written, the members the blocks bind by
 //! name and what they close over, the shapes of the `type`s nothing
-//! binds, what lives for the statement in work, and the walks that
-//! wait.
+//! binds, what the walk holds for the statement in work, and the walks
+//! that wait.
 //!
 //! **An attempt.** `mark_own` names each field and how it comes back: a
 //! table changed in place by its trail, a list that only grows by its
@@ -59,8 +59,8 @@ pub(crate) struct Walking<'s> {
     pub(crate) reading_role: Option<crate::expected_types::Reading>,
     /// What the walk appends over the block.
     pub(crate) logs: Logs,
-    /// What lives for the statement in work.
-    pub(crate) of_statement: OfStatement<'s>,
+    /// What the walk holds for the statement in work.
+    pub(crate) statement_walk: StatementWalk<'s>,
     /// What undoes each change the walk made in place to its own tables
     /// while an attempt is open (`Change`).
     changes: Trail<Change>,
@@ -113,10 +113,12 @@ pub(crate) struct Walked {
     pub(crate) fields: TrailedMap<Member, Written>,
 }
 
-/// What lives for the statement in work, of the walk: `statement_starts_own` makes it
-/// anew, so nothing of it outlives its statement.
+/// What the walk holds for the statement in work, beside what the state
+/// read of it (`luminus_checker_state`, `checker.rs`, `StatementFacts`):
+/// `statement_starts_own` makes it anew, so nothing of it outlives its
+/// statement.
 #[derive(Default)]
-pub(crate) struct OfStatement<'s> {
+pub(crate) struct StatementWalk<'s> {
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one, and
     /// the binders of that result take it (`signatures.rs`,
@@ -162,8 +164,8 @@ pub(crate) struct OfStatement<'s> {
 type Items = Vec<luminus_checker_asking::function_drivers::Item>;
 
 /// What a walk reads of the statement in work that a walk around it may
-/// have set for its own extent (`Walking::with`).
-impl<'s> OfStatement<'s> {
+/// have set for its own extent (`luminus_checker_state`, `setting.rs`).
+impl<'s> StatementWalk<'s> {
     pub(crate) fn result_parameters(&self) -> Option<usize> {
         self.result_parameters
     }
@@ -202,7 +204,7 @@ impl<'s> OfStatement<'s> {
     /// What `self` and its label name in the definition the statement in
     /// work gives, from here to the end of the statement, whose start
     /// names nothing again (`definition.rs`). A walk that names another
-    /// for its own extent goes through `Walking::with`.
+    /// for its own extent is given its setting (`SelfFunction`, `SelfLabel`).
     pub(crate) fn name_definition(
         &mut self,
         function: Option<Node>,
@@ -219,110 +221,60 @@ impl<'s> OfStatement<'s> {
     }
 }
 
-/// What a field of the statement in work held before a walk set it for
-/// its own extent (`Walking::with`), to put back.
-enum Before<'s> {
-    ResultParameters(Option<usize>),
-    SelfFunction(Option<Node>),
-    MainBody(Option<usize>),
-    SelfLabel(Option<(&'s str, Member)>),
-    SelfClosed(Option<Items>),
-    SelfValueClosed(Option<Items>),
-    Body(Option<Node>),
+/// A field of the statement in work set for the extent of a walk
+/// (`luminus_checker_state`, `setting.rs`), and only so.
+macro_rules! statement_setting {
+    ($(#[$meta:meta])* $name:ident$(<$lifetime:lifetime>)?($value:ty), $field:ident) => {
+        luminus_checker_state::field_setting!(
+            $(#[$meta])*
+            pub(crate) $name$(<$lifetime>)?($value) for ['s] Walking<'s>,
+            |check| &mut check.statement_walk.$field
+        );
+    };
 }
 
-/// The fields of the statement in work a walk sets for its own extent,
-/// each by a method that keeps what it held (`Walking::with`); only that
-/// bracket lends one.
-pub(crate) struct Setting<'a, 's> {
-    of: &'a mut OfStatement<'s>,
-    before: Vec<Before<'s>>,
-}
-
-impl<'s> Setting<'_, 's> {
+statement_setting!(
     /// Where the binders of the function type whose result is written
     /// next start in the scope.
-    pub(crate) fn result_parameters(&mut self, at: Option<usize>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.result_parameters, at);
-        self.before.push(Before::ResultParameters(before));
-        self
-    }
-
+    ResultParameters(Option<usize>),
+    result_parameters
+);
+statement_setting!(
     /// The function `self` names the definition inside.
-    pub(crate) fn self_function(&mut self, function: Option<Node>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.self_function, function);
-        self.before.push(Before::SelfFunction(before));
-        self
-    }
-
+    SelfFunction(Option<Node>),
+    self_function
+);
+statement_setting!(
     /// Where the body of `main` begins in the scope.
-    pub(crate) fn main_body(&mut self, depth: Option<usize>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.main_body, depth);
-        self.before.push(Before::MainBody(before));
-        self
-    }
-
+    MainBody(Option<usize>),
+    main_body
+);
+statement_setting!(
     /// The label of the function that names the definition.
-    pub(crate) fn self_label(&mut self, label: Option<(&'s str, Member)>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.self_label, label);
-        self.before.push(Before::SelfLabel(before));
-        self
-    }
-
+    SelfLabel<'s>(Option<(&'s str, Member)>),
+    self_label
+);
+statement_setting!(
     /// The binders `Self` is applied to first.
-    pub(crate) fn self_closed(&mut self, closed: Option<Items>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.self_closed, closed);
-        self.before.push(Before::SelfClosed(before));
-        self
-    }
-
+    SelfClosed(Option<Items>),
+    self_closed
+);
+statement_setting!(
     /// The binders `self` and the label are applied to first.
-    pub(crate) fn self_value_closed(&mut self, closed: Option<Items>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.self_value_closed, closed);
-        self.before.push(Before::SelfValueClosed(before));
-        self
-    }
-
+    SelfValueClosed(Option<Items>),
+    self_value_closed
+);
+statement_setting!(
     /// The body of the function in work.
-    pub(crate) fn body(&mut self, body: Option<Node>) -> &mut Self {
-        let before = std::mem::replace(&mut self.of.body, body);
-        self.before.push(Before::Body(before));
-        self
-    }
-}
-
-impl<'s> Walking<'s> {
-    /// Runs `walk` with the fields of the statement in work `set` sets,
-    /// and puts back what each held after, the last set first, on every
-    /// path: a field set for the extent of a walk is set here and nowhere
-    /// else. O(the fields set).
-    pub(crate) fn with<T>(
-        &mut self,
-        set: impl FnOnce(&mut Setting<'_, 's>),
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let mut setting = Setting {
-            of: &mut self.of_statement,
-            before: Vec::new(),
-        };
-        set(&mut setting);
-        let before = setting.before;
-        let answer = walk(self);
-        let of = &mut self.of_statement;
-        for before in before.into_iter().rev() {
-            match before {
-                Before::ResultParameters(at) => of.result_parameters = at,
-                Before::SelfFunction(function) => of.self_function = function,
-                Before::MainBody(depth) => of.main_body = depth,
-                Before::SelfLabel(label) => of.self_label = label,
-                Before::SelfClosed(closed) => of.self_closed = closed,
-                Before::SelfValueClosed(closed) => of.self_value_closed = closed,
-                Before::Body(body) => of.body = body,
-            }
-        }
-        answer
-    }
-}
+    Body(Option<Node>),
+    body
+);
+luminus_checker_state::field_setting!(
+    /// All the walk holds for the statement in work, new for a statement
+    /// read apart (`statement_apart`).
+    pub(crate) WholeStatementWalk<'s>(StatementWalk<'s>) for ['s] Walking<'s>,
+    |check| &mut check.statement_walk
+);
 
 /// Runs `walk` with `frame` a part in work of the walk, popped once
 /// `walk` answers, on every path (`luminus_checker_state`, `context.rs`,
@@ -339,19 +291,21 @@ pub(crate) fn framed<'s, K: luminus_checker_state::context::Framed<'s, WalkFrame
     luminus_checker_state::context::framed(check, frames, frame, walk)
 }
 
-/// Runs `walk` in `statement`, a statement apart from the one in work,
-/// with nothing of either in work (`luminus_checker_state`, `checker.rs`,
-/// `in_statement_apart`), and what lives for the statement in work of
-/// the walk new: all of it comes back after, on every path.
-pub(crate) fn in_statement_apart<'s, T>(
-    check: &mut Walking<'s>,
-    statement: luminus_reduced::Statement<'s>,
-    walk: impl FnOnce(&mut Walking<'s>) -> T,
-) -> T {
-    let of_statement = std::mem::take(&mut check.of_statement);
-    let answer = luminus_checker_state::checker::in_statement_apart(check, statement, walk);
-    check.of_statement = of_statement;
-    answer
+/// A walk in `statement`, a statement apart from the one in work, with
+/// nothing of either in work (`luminus_checker_state`, `setting.rs`):
+/// what the walk holds for the statement in work is new, as what the
+/// state read of it is (`luminus_checker_state`, `checker.rs`,
+/// `StatementApart`), and all of it is put back after.
+pub(crate) fn statement_apart(
+    statement: luminus_reduced::Statement<'_>,
+) -> (
+    WholeStatementWalk<'_>,
+    luminus_checker_state::checker::StatementApart<'_>,
+) {
+    (
+        WholeStatementWalk(StatementWalk::default()),
+        luminus_checker_state::checker::StatementApart(statement),
+    )
 }
 
 /// A change the walk made in place to one of its own tables, as what
@@ -396,7 +350,7 @@ impl<'s> Walking<'s> {
             meetings: Meetings::default(),
             reading_role: None,
             logs: Logs::default(),
-            of_statement: OfStatement::default(),
+            statement_walk: StatementWalk::default(),
             changes: Trail::new(),
             kept: Vec::new(),
             frames: Context::default(),
@@ -434,7 +388,7 @@ impl<'s> Walking<'s> {
     }
 
     /// Takes a walk kept, to take it up: a walk is taken up once, and an
-    /// attempt given up does not give it back (`Unknowns::settle`).
+    /// attempt given up does not give it back (`Unknowns::mark_answered`).
     pub(crate) fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }
@@ -465,12 +419,12 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
             meetings,
             reading_role,
             logs,
-            of_statement,
+            statement_walk,
             changes,
             kept,
             frames,
         } = self;
-        let OfStatement {
+        let StatementWalk {
             result_parameters,
             ends_at,
             signature_holes,
@@ -485,7 +439,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
             self_value_closed: _,
             uses: _,
             name_places: _,
-        } = of_statement;
+        } = statement_walk;
         Mark {
             result_parameters: *result_parameters,
             frames: frames.mark(),
@@ -510,7 +464,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         self.fields.commit(mark.fields);
         self.meetings.commit(mark.meetings);
         self.logs.keep(mark.logs);
-        self.of_statement.ends_at.commit(mark.ends_at);
+        self.statement_walk.ends_at.commit(mark.ends_at);
         self.changes.commit(mark.changes);
     }
 
@@ -519,7 +473,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         self.fields.back(mark.fields);
         self.meetings.back(mark.meetings);
         self.logs.truncate(mark.logs);
-        self.of_statement.ends_at.back(mark.ends_at);
+        self.statement_walk.ends_at.back(mark.ends_at);
         let closed = &mut self.closed;
         self.changes.back(mark.changes, |change| match change {
             Change::ClosedLevel { index, before } => {
@@ -533,12 +487,12 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         self.shapes.truncate(mark.shapes);
         self.closed.truncate(mark.closed);
         self.local_members.truncate(mark.local_members);
-        self.of_statement
+        self.statement_walk
             .signature_holes
             .truncate(mark.signature_holes);
-        self.of_statement.body = mark.body;
-        self.of_statement.defining = mark.defining;
-        self.of_statement.result_parameters = mark.result_parameters;
+        self.statement_walk.body = mark.body;
+        self.statement_walk.defining = mark.defining;
+        self.statement_walk.result_parameters = mark.result_parameters;
     }
 
     /// The parts in work where they are `Apart`, and always where the
@@ -550,7 +504,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
     ) -> (Option<Context<'s, WalkFrame<'s>>>, Option<usize>) {
         (
             matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames)),
-            self.of_statement.result_parameters.take(),
+            self.statement_walk.result_parameters.take(),
         )
     }
 
@@ -561,14 +515,14 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
         if let Some(frames) = frames {
             self.frames = frames;
         }
-        self.of_statement.result_parameters = result_parameters;
+        self.statement_walk.result_parameters = result_parameters;
     }
 
     /// Starts a statement with nothing in scope and nothing waiting
     /// (`CheckerLayer::start_statement`): what lives for the one before is
     /// gone.
     fn statement_starts_own(&mut self) {
-        self.of_statement = OfStatement::default();
+        self.statement_walk = StatementWalk::default();
         self.kept.clear();
         self.frames = Context::default();
     }

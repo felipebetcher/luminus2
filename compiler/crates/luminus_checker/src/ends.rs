@@ -4,14 +4,14 @@
 //!
 //! **A statement is settled before what it walked is read.** A statement
 //! begun is an `Unsettled`, which only `Unsettled::begin` makes and its
-//! end takes, once; the end hands on what the statement walked as a
-//! `Settled`, which nothing else makes. So the order is in the types: a
-//! step that reads a value as its statement left it, as the rows of a
-//! `match` take their scrutinee apart (`expression.rs`, `case_on`), takes a
-//! `Settled`, and no path hands it one whose end did not run. Most
-//! statements are walked and ended in one place, by the bracket
-//! `settled`; a signature holds its `Unsettled` until the body reads it
-//! (`functions.rs`, `Signature`). This is evidence of a fact that does
+//! end takes, once. Most statements are walked and ended in one place,
+//! by a bracket: `ended`, which gives what the statement walked, or
+//! `settled`, which hands it on as a `Settled`, which nothing else
+//! makes, for a step that reads a value as its statement left it, as the
+//! rows of a `match` take their scrutinee apart (`expression.rs`,
+//! `case_on`): it takes a `Settled`, and no path hands it one whose end
+//! did not run. A signature holds its `Unsettled` until the body reads
+//! it (`functions.rs`, `Signature`). This is evidence of a fact that does
 //! not go back, as rustc's `ErrorGuaranteed`: an attempt given up takes
 //! back the value with its statement.
 //!
@@ -70,7 +70,9 @@
 //! (`Hypotheses`). Then the decider of the goal's head, through one
 //! driver (`luminus_checker_search`, `deciders.rs`). A type
 //! written under binders that close before their statement ends, and the
-//! value of a block, are answered while their scope stands. The signature
+//! value of a block, are answered while their scope stands, once they
+//! are walked (`luminus_checker_tokens`, `stages.rs`, `settled_in_scope`).
+//! The signature
 //! of a function written with its body, compared first with the type
 //! expected of the function, and the written type of a binding, are each
 //! ended so before what they type is read (`functions.rs`, `Before`).
@@ -102,7 +104,8 @@ use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
 
 /// Walks `walk` as a statement of its own and ends it (`Unsettled`): what
-/// it walked comes out only once the statement is settled.
+/// it walked comes out only once the statement is settled, as a
+/// `Settled` for the step that asks for one.
 pub(crate) fn settled<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
@@ -112,12 +115,24 @@ pub(crate) fn settled<'s, T>(
     unsettled.settle(check, walked)
 }
 
+/// As `settled`, where no step asks what was walked as its statement
+/// left it: what it walked, once the statement ended.
+pub(crate) fn ended<'s, T>(
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Stopping<T> {
+    let unsettled = Unsettled::begin(check);
+    let walked = walk(check)?;
+    unsettled.end(check)?;
+    Ok(walked)
+}
+
 /// A statement begun whose end has not run: where it began among the
-/// unknowns and the walks. Only `begin` makes one, and `settle` takes it,
-/// so a statement is ended once; it is not `Clone`. One dropped leaves
-/// its unknowns to the end of the statement around it, or of the
-/// definition.
-#[must_use = "a statement begun is ended by `settle`"]
+/// unknowns and the walks. Only `begin` makes one, and `settle` or `end`
+/// takes it, so a statement is ended once; it is not `Clone`. One
+/// dropped (`left_open`) leaves its unknowns to the end of the statement
+/// around it, or of the definition.
+#[must_use = "a statement begun is ended by `settle` or `end`"]
 pub(crate) struct Unsettled {
     since: Since,
 }
@@ -133,8 +148,13 @@ impl Unsettled {
     /// Ends the statement and hands on what it walked, which nothing could
     /// read as settled before.
     pub(crate) fn settle<T>(self, check: &mut Walking<'_>, walked: T) -> Stopping<Settled<T>> {
-        settle_statement(check, self.since)?;
+        self.end(check)?;
         Ok(Settled(walked))
+    }
+
+    /// Ends the statement, where no step asks what it walked as it left it.
+    pub(crate) fn end(self, check: &mut Walking<'_>) -> Stopping<()> {
+        settle_statement(check, self.since)
     }
 
     /// Leaves what the statement made to the end around it, of the
@@ -144,11 +164,11 @@ impl Unsettled {
 
 /// What a statement walked, once the end of that statement ran: what it
 /// fixes where it ends (the requests that wait for that end, the
-/// defaults, a lambda's environment) is fixed in it. Only `Unsettled::settle`
-/// makes one, and `and_then` one of what is read of it after, so a step
-/// that takes one, as the rows of a `match` take the scrutinee
-/// (`expression.rs`, `case_on`), cannot be handed a value whose statement
-/// is still open.
+/// defaults, a lambda's environment) is fixed in it. Only
+/// `Unsettled::settle` makes one, and `read_in_cell` the tag read through
+/// an address of one, so a step that takes one, as the rows of a `match`
+/// take the scrutinee (`expression.rs`, `case_on`), cannot be handed a
+/// value whose statement is still open.
 pub(crate) struct Settled<T>(T);
 
 impl<T> Settled<T> {
@@ -162,17 +182,52 @@ impl<T> Settled<T> {
         &self.0
     }
 
-    /// What is read of the value after its statement ended, which is
-    /// settled as the value is.
-    pub(crate) fn and_then<U>(self, read: impl FnOnce(T) -> Stopping<U>) -> Stopping<Settled<U>> {
-        read(self.0).map(Settled)
-    }
-
     /// The end of the statement, where a step that reads the value may
     /// force what it waits on (`luminus_checker_tokens`, `stages.rs`,
     /// `Boundary`).
     pub(crate) fn boundary(&self) -> Boundary {
         Boundary::statement_ends()
+    }
+}
+
+impl Settled<luminus_rules::Typed> {
+    /// The scrutinee its statement walked, named where it began
+    /// (`front.rs`, `named_with_its_type`), and its value. Whether the
+    /// part needs a statement in front is read off what the part calls,
+    /// which the end may fix, so it is named after the end; and binding it
+    /// in front may make unknowns of its own, so the naming is a statement
+    /// of its own, ended before the name is handed on.
+    pub(crate) fn named(
+        self,
+        check: &mut Walking<'_>,
+        scrutinee: luminus_reduced::Node,
+        began: luminus_rules::Began,
+    ) -> Stopping<Settled<crate::expression::Scrutinee>> {
+        let unsettled = Unsettled::begin(check);
+        let named = crate::front::named_with_its_type(check, scrutinee, began, self.0)?;
+        let value = check.value(&named)?;
+        unsettled.settle(check, (named, value))
+    }
+}
+
+impl Settled<crate::expression::Scrutinee> {
+    /// The scrutinee of a `match` on an address, read in the cell it
+    /// points at, in place of the address: `tag`, the value there read
+    /// for its tag, and that value (`tags.rs`, `in_cell`), which the rows
+    /// take apart; and the address given up, its value and its type. The
+    /// one write after a statement ended that is settled as what it
+    /// replaces, with no end of its own: the tag is read through the token
+    /// found at the address, which leaves nothing open.
+    pub(crate) fn read_in_cell(
+        self,
+        check: &mut Walking<'_>,
+        (tag, value): (luminus_rules::Typed, Value),
+    ) -> Stopping<(Self, (Value, Value))> {
+        let (typed, _) = self.0;
+        let address = (check.value(&typed)?, typed.type_());
+        check.given_up(typed);
+        let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
+        Ok((Settled((tag, value)), address))
     }
 }
 
@@ -419,7 +474,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
 pub(crate) fn finish(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // A declared type finishes before its body is walked: the body is
     // not at its end once this is done.
-    luminus_checker_state::checker::finishing(check, |check| {
+    let finishing = luminus_checker_state::checker::Finishing(true);
+    luminus_checker_state::setting::with(check, finishing, |check| {
         at_an_end(check, |check| finished(check, first))
     })
 }

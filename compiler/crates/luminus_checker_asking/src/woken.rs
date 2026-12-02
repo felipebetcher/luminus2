@@ -42,7 +42,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
         }
         Waits::Kind(ref question) => {
             let (question, place) = (question.clone(), waiting.place);
-            luminus_checker_state::checker::unknowns(check).settle(kept);
+            luminus_checker_state::checker::unknowns(check).mark_answered(kept);
             let asked = check.kind_asked(question);
             asked.map_err(|refusal| blame(check, refusal.into(), place))
         }

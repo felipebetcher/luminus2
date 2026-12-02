@@ -156,7 +156,7 @@ pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
     let run = &mut check.below.state;
     let statement = run.statement();
     let (_, parents) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     parents[node.index()]
@@ -692,8 +692,10 @@ pub(crate) fn loop_<'s>(
         .copied()
         .filter(|handed| !handed.token && !handed.cell)
         .collect();
-    let (ends, own) = match inherited {
-        Some(ends) => (ends, None),
+    // The part in work the loop's end ends: one around it, or its own,
+    // which it ends once its body is walked.
+    let (ends, own_ends, own) = match inherited {
+        Some(ends) => (ends, None, None),
         None => {
             let value = match expected {
                 Some(expected) => expected,
@@ -705,7 +707,7 @@ pub(crate) fn loop_<'s>(
             let (meeting, result) =
                 crate::meetings::begin(check, node, (handed.0.clone(), named.clone()), value)?;
             let depth = check.state.scope().len();
-            let ends = crate::writes::ends_begun(
+            let own_ends = crate::writes::ends_begun(
                 check,
                 Ends {
                     result,
@@ -718,7 +720,7 @@ pub(crate) fn loop_<'s>(
                     tails: Vec::new(),
                 },
             );
-            (ends, Some((value, meeting)))
+            (own_ends.place(), Some(own_ends), Some((value, meeting)))
         }
     };
     let walked = join_point(
@@ -740,8 +742,8 @@ pub(crate) fn loop_<'s>(
         let call = call_loop_at_entry(check, node, join, (&written, &carried), found)?;
         Ok((call, tuple))
     });
-    if own.is_some() {
-        end_ends(check)?;
+    if let Some(own_ends) = own_ends {
+        end_ends(check, own_ends)?;
     }
     let (call, tuple) = walked?;
     let Some((value, meeting)) = own else {
@@ -878,9 +880,11 @@ fn join_in<'s>(
     };
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
-    if let (Some(made), Value::Local(join)) = (made, binding.name()) {
-        crate::measure::begins(check, join, layout.fuel_at(), made);
-    }
+    let fuel = if let (Some(made), Value::Local(join)) = (made, binding.name()) {
+        Some(crate::measure::begins(check, join, layout.fuel_at(), made))
+    } else {
+        None
+    };
     let (in_work, function) = crate::layer::framed(check, in_work, |check, _| {
         let inside = check.state.scope().len();
         let level = WriterLevel::now(check);
@@ -947,8 +951,8 @@ fn join_in<'s>(
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
-            if fueled {
-                crate::measure::given_up(check)?;
+            if let Some(fuel) = fuel {
+                crate::measure::given_up(check, fuel)?;
             }
             return Err(stop);
         }
@@ -956,17 +960,16 @@ fn join_in<'s>(
     let calls = check.join_calls()?;
     let place = check.state.place(at_node(node));
     let mut waits = false;
-    let order = match (unbounded, fueled) {
-        (true, _) => Ok(None),
-        (false, true) => {
-            crate::measure::ends(check, &calls, place, crate::measure::Recursion::Loop).map(
-                |(order, waited)| {
-                    waits = waited;
-                    Some(order)
-                },
-            )
+    let order = match (unbounded, fuel) {
+        (_, Some(fuel)) => {
+            let what = crate::measure::Recursion::Loop;
+            crate::measure::ends(check, fuel, &calls, place, what).map(|(order, waited)| {
+                waits = waited;
+                Some(order)
+            })
         }
-        (false, false) => match luminus_checker_state::termination::join_order(&calls, place) {
+        (true, None) => Ok(None),
+        (false, None) => match luminus_checker_state::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
             None => Err(check.state.error_found_by(
                 Code::CannotProveItEnds,
@@ -1633,7 +1636,7 @@ fn entry_invariants<'s>(
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
-    let settled = crate::ends::settled(check, |check| {
+    let ended = crate::ends::ended(check, |check| {
         let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
             check,
             count,
@@ -1712,7 +1715,7 @@ fn entry_invariants<'s>(
         })?;
         Ok((shape, whole))
     })?;
-    let (shape, whole) = settled.walked();
+    let (shape, whole) = ended;
     let Value::Local(whole) = whole else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -2183,7 +2186,7 @@ pub(crate) fn used_once_in_rest<'s>(
     let run = &mut check.below.state;
     let statement = run.statement();
     let (places, parents) = check
-        .of_statement
+        .statement_walk
         .name_places
         .get_or_insert_with(|| places_of(statement));
     let mut at = node;
@@ -2241,12 +2244,9 @@ pub(crate) fn function_body<'s, T>(
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    check.with(
-        |set| {
-            set.body(Some(body));
-        },
-        |check| check_against(check, body, result),
-    )
+    luminus_checker_state::setting::with(check, crate::layer::Body(Some(body)), |check| {
+        check_against(check, body, result)
+    })
 }
 
 /// A function written in a body that calls itself, in work: the join
@@ -2353,9 +2353,7 @@ fn recursive_join<'s>(
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
-    if let Some(made) = made {
-        crate::measure::begins(check, join, fuel_at, made);
-    }
+    let fuel = made.map(|made| crate::measure::begins(check, join, fuel_at, made));
     let expected = binding.expected();
     let recursive = Recursive { label, join, depth };
     let (_, function) = crate::layer::framed(check, recursive, |check, _| {
@@ -2388,19 +2386,21 @@ fn recursive_join<'s>(
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
-            if fueled {
-                crate::measure::given_up(check)?;
+            if let Some(fuel) = fuel {
+                crate::measure::given_up(check, fuel)?;
             }
             return Err(stop);
         }
     };
     let calls = check.join_calls()?;
     let place = check.state.place(at_node(node));
-    let order = match fueled {
+    let order = match fuel {
         // A function in a body is no loop: none of its calls waits.
-        true => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Function)
-            .map(|(order, _)| order),
-        false => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
+        Some(fuel) => {
+            let what = crate::measure::Recursion::Function;
+            crate::measure::ends(check, fuel, &calls, place, what).map(|(order, _)| order)
+        }
+        None => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
             check.state.error(
                 Code::RecursionNotStructural,
                 at_node(node),

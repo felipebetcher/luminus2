@@ -5062,8 +5062,8 @@ fn integer_constants(text: &str) -> Vec<String> {
 
 /// Every table the checker keeps across steps of the walk, the
 /// fields of each layer (`CheckerState`, `Asking`, `Searching`,
-/// `Tokens`, `Walking`), of each `OfStatement`
-/// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
+/// `Tokens`, `Walking`), of what the state reads and the walk holds of
+/// the statement in work (`StatementFacts`, `StatementWalk`) and `Logs`, and of the two indices that are a `Map`, a `Set` or a
 /// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
 /// read, `luminus_checker_state`, `kept.rs`), or no answer and what it is. A
@@ -5110,7 +5110,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an attempt given up takes back what it entered",
     ),
     (
-        "luminus_checker/src/layer.rs OfStatement ends_at",
+        "luminus_checker/src/layer.rs StatementWalk ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
@@ -5244,7 +5244,8 @@ fn every_table_of_the_checker_is_listed() {
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         for (owner, opening) in [
             ("CheckerState", "struct CheckerState<'s>"),
-            ("OfStatement", "struct OfStatement<'s>"),
+            ("StatementFacts", "struct StatementFacts<'s>"),
+            ("StatementWalk", "struct StatementWalk<'s>"),
             ("Asking", "struct Asking<'s>"),
             ("Searching", "struct Searching<'s>"),
             ("Tokens", "struct Tokens<'s>"),

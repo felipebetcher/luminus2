@@ -97,6 +97,7 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_checker_state::checker::Reading as _;
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
@@ -288,7 +289,7 @@ fn tests_of(
     use luminus_reduced::{Expression, NodeKind, Postfix, StatementForm};
     let statement = check.state.statement();
     let stands_for = &check
-        .of_statement
+        .statement_walk
         .uses
         .get_or_insert_with(|| luminus_names::blocks::uses(statement))
         .stands_for;
@@ -659,19 +660,25 @@ fn role_member<'s>(
 }
 
 /// The body of a join point with a fuel begins: its calls are kept from
-/// here on.
-pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
+/// here on, in its fuel, which outlives the function: `given_up` or
+/// `ends` pops it after the body.
+pub(crate) fn begins(
+    check: &mut Walking<'_>,
+    join: Local,
+    position: usize,
+    made: Made,
+) -> PushedFrame<Fuel> {
     check.fueled(join, position);
     check.push_fuel(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
-    });
+    })
 }
 
 /// The body of a join point with a fuel failed: its fuel, which `begins`
 /// pushed, is popped with no measure read.
-pub(crate) fn given_up(check: &mut Walking<'_>) -> Stopping<()> {
-    check.pop_fuel()?;
+pub(crate) fn given_up(check: &mut Walking<'_>, fuel: PushedFrame<Fuel>) -> Stopping<()> {
+    check.pop_fuel(fuel)?;
     Ok(())
 }
 
@@ -760,11 +767,12 @@ impl Recursion {
 /// loop is written.
 pub(crate) fn ends(
     check: &mut Walking<'_>,
+    fuel: PushedFrame<Fuel>,
     calls: &[Box<[Passed]>],
     place: Place,
     what: Recursion,
 ) -> Stopping<(Vec<u32>, bool)> {
-    let fuel = check.pop_fuel()?;
+    let fuel = check.pop_fuel(fuel)?;
     let measured = &fuel.members[0];
     let waits = measured
         .calls
@@ -1709,9 +1717,9 @@ fn in_statement<'s>(
     let statement = statements[index as usize];
     let run = &mut check.below.state;
     if run.statement_index() != index {
-        check.of_statement.uses = None;
-        check.of_statement.name_places = None;
-        check.of_statement.ends_at.clear();
+        check.statement_walk.uses = None;
+        check.statement_walk.name_places = None;
+        check.statement_walk.ends_at.clear();
     }
     run.stand_in_statement(statement, index);
     statement
@@ -1848,14 +1856,11 @@ fn walk_fueled<'s>(
             })
         })
     };
-    luminus_checker_state::checker::with_self_value(check, Some(again.member), |check| {
-        check.with(
-            |set| {
-                set.self_label(label);
-            },
-            walk,
-        )
-    })
+    let names = (
+        luminus_checker_state::checker::SelfValue(Some(again.member)),
+        crate::layer::SelfLabel(label),
+    );
+    luminus_checker_state::setting::with(check, names, walk)
 }
 
 /// A definition of a cycle walked again, rewritten in a statement of its
@@ -1874,7 +1879,7 @@ fn rewritten<'s>(
     let run = &mut check.below.state;
     let diagnostics = run.said().len();
     let declared = run.places().len();
-    check.of_statement.defining = Some(again.member);
+    check.statement_walk.defining = Some(again.member);
     let first_unknown = luminus_checker_state::checker::unknowns(check).made();
     let names = &again.names;
     let count = again.position;

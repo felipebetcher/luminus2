@@ -17,7 +17,7 @@ use crate::waiting::{Claim, Postponed, TokensStep};
 use luminus_checker_asking::layer::Asking;
 use luminus_checker_search::layer::Searching;
 use luminus_checker_state::checker::{Checker, Parts};
-use luminus_checker_state::context::{Context, Framed};
+use luminus_checker_state::context::{Context, Framed, PushedFrame};
 use luminus_checker_state::layer::Reaches;
 use luminus_checker_state::logs::Appended;
 
@@ -209,13 +209,17 @@ impl<'s> Tokens<'s> {
     /// Pushes a part in work of this layer that outlives the function
     /// that pushes it (`Context::push_kept`): the fuel of a measure, which
     /// its end reads after the body (`luminus_checker`, `measure.rs`).
-    pub fn push_fuel(&mut self, fuel: crate::fuel::Fuel) -> usize {
+    pub fn push_fuel(&mut self, fuel: crate::fuel::Fuel) -> PushedFrame<crate::fuel::Fuel> {
         self.frames.push_kept(fuel)
     }
 
-    /// Pops the fuel `push_fuel` pushed, at the top (`Context::pop_kept`).
-    pub fn pop_fuel(&mut self) -> Result<crate::fuel::Fuel, luminus_rules::Wrong> {
-        self.frames.pop_kept()
+    /// Pops the fuel `push_fuel` pushed, which `kept` stands for
+    /// (`Context::pop_kept`).
+    pub fn pop_fuel(
+        &mut self,
+        kept: PushedFrame<crate::fuel::Fuel>,
+    ) -> Result<crate::fuel::Fuel, luminus_rules::Wrong> {
+        self.frames.pop_kept(kept)
     }
 
     /// Changes the part in work at a place (`Context::change`).

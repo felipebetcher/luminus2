@@ -177,10 +177,6 @@ What fails now: the class order).
   level to find, where the rules check it (`matching.rs`, a constant
   motive). `function (x: ghost match pick(n) { .A { Unit } .B { u64 } })`
   is refused the same way.
-- `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
-  standing unapplied: a proposition among the binders that nothing fills is
-  LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
-  says LUS3001.
 - `memory/uninitialized_as_a_value.lus`, `empty`. values.md, Lists and
   arrays, and memory.md, A cell and its content: `[.Uninitialized; n]` is
   allowed, and is nothing at run time (compilation.md, Values). The

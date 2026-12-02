@@ -42,7 +42,7 @@ pub fn taken_up(check: &mut Tokens<'_>, kept: u32) -> Stopping<()> {
     else {
         return luminus_checker_asking::woken::taken_up(check, kept);
     };
-    luminus_checker_state::checker::unknowns(check).settle(kept);
+    luminus_checker_state::checker::unknowns(check).mark_answered(kept);
     check.nested(|check| woken(check, unknown, ended))
 }
 
@@ -282,34 +282,32 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         // nothing where nothing answers: a part that waited on its type,
         // as a lambda's environment, answers it (`luminus_checker`, `environment.rs`), and
         // what is left is said where the definition ends.
-        let settled =
-            luminus_checker_state::path_index::standing_at(check, later.stands_at(), |check| {
-                match ending {
-                    Ending::Statement => crate::settled(check, node, type_),
-                    Ending::Scope
-                    | Ending::Stands
-                    | Ending::Woken
-                    | Ending::Taken
-                    | Ending::Definition => {
-                        luminus_checker_state::checker::attempt(check, |check| {
-                            Ok(match crate::settled(check, node, type_) {
-                                Ok(Some(settled)) => {
-                                    luminus_checker_state::checker::Tried::Kept(settled)
-                                }
-                                // It still waits: kept again (`stages`).
-                                Err(wait @ Stop::Waits(_)) => return Err(wait),
-                                Ok(None) | Err(_) => {
-                                    luminus_checker_state::checker::Tried::GivenUp(())
-                                }
-                            })
+        let standing = luminus_checker_state::path_index::StandingAt(later.stands_at());
+        let settled = luminus_checker_state::setting::with(check, standing, |check| {
+            match ending {
+                Ending::Statement => crate::answer_at_end(check, node, type_),
+                Ending::Scope
+                | Ending::Stands
+                | Ending::Woken
+                | Ending::Taken
+                | Ending::Definition => {
+                    luminus_checker_state::checker::attempt(check, |check| {
+                        Ok(match crate::answer_at_end(check, node, type_) {
+                            Ok(Some(settled)) => {
+                                luminus_checker_state::checker::Tried::Kept(settled)
+                            }
+                            // It still waits: kept again (`stages`).
+                            Err(wait @ Stop::Waits(_)) => return Err(wait),
+                            Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
                         })
-                        .map(|tried| match tried {
-                            luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
-                            luminus_checker_state::checker::Tried::GivenUp(()) => None,
-                        })
-                    }
+                    })
+                    .map(|tried| match tried {
+                        luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
+                        luminus_checker_state::checker::Tried::GivenUp(()) => None,
+                    })
                 }
-            });
+            }
+        });
         let Some(settled) = settled? else {
             // A tuple of tokens, as the type of an environment, is built
             // where the request stood, each field found as a binder left
@@ -331,15 +329,15 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             return Ok(Staged::Solved);
         };
         let (value, path) = match settled {
-            crate::Settled::Token(local, path) => {
+            crate::AnswerAtEnd::Token(local, path) => {
                 let mut value = Value::Local(local);
                 for &field in &path {
                     value = check.field_of(value, field)?;
                 }
                 (value, Some((local, path)))
             }
-            crate::Settled::Fact(value) => (value, None),
-            crate::Settled::Refuted => {
+            crate::AnswerAtEnd::Fact(value) => (value, None),
+            crate::AnswerAtEnd::Refuted => {
                 return luminus_checker_search::deciders::contradicted(check, unknown, type_, at)
                     .map(Staged::from);
             }
@@ -573,11 +571,29 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
     Ok(matches!(answered, Tried::Kept(())))
 }
 
+/// Walks `walk`, a part written under binders that close before its
+/// statement ends, and then runs the stages that read the scope over
+/// the unknowns it made (`Ending::Scope`): a hypothesis among those
+/// binders answers while they are in scope. The unknowns stay for the
+/// end of their statement. A walk that stops is not ended: its statement
+/// fails, and nothing more of it is asked, as where a statement ends
+/// (`luminus_checker`, `ends.rs`, `settled`). The one end of the
+/// hypotheses of a part: where it begins and where it ends are not
+/// written apart. O(the unknowns the part made) for each stage, beside
+/// `walk` and what each solution wakes.
+pub fn settled_in_scope<'s, L: crate::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
+    walk: impl FnOnce(&mut L) -> Stopping<T>,
+) -> Stopping<T> {
+    let since = Since::begin(check.asking());
+    let walked = walk(check)?;
+    settle_hypotheses(check.tokens(), since)?;
+    Ok(walked)
+}
+
 /// Runs the stages that read the scope over the unknowns made since
-/// `since` (`Ending::Scope`): where a type is written under binders that
-/// close before its statement ends, its hypotheses are found while they
-/// are in scope. The unknowns stay for the end of their statement.
-pub fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
+/// `since` (`settled_in_scope`).
+fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
@@ -631,7 +647,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
         };
         match compared {
             Ok(AtLast::Discharged) => {
-                luminus_checker_state::checker::unknowns(check).settle(kept as u32);
+                luminus_checker_state::checker::unknowns(check).mark_answered(kept as u32);
                 drain(check)?;
             }
             Ok(AtLast::Waits(on)) => {
@@ -646,7 +662,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
                 // meets them, which is why a comparison is kept.
                 if blames && on.is_some_and(|on| check.asking().is_late(on)) {
                     let unknowns = luminus_checker_state::checker::unknowns(check);
-                    unknowns.settle(kept as u32);
+                    unknowns.mark_answered(kept as u32);
                     check
                         .asking()
                         .compared_late(luminus_checker_state::checker::LateComparison {
