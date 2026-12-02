@@ -43,6 +43,10 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
 /// A stop said at the place blamed where the walk goes on past it: a
 /// refusal is said and a report was, and the walk goes on; a wait passes
 /// up (`blame`). A way of `Reading` (`luminus_checker_state`).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a report passes up whole, a wait among them"
+)]
 pub fn blamed<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,

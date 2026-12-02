@@ -516,9 +516,42 @@ impl<R: Read> Printer<'_, R> {
                 Form::Application { arguments, .. } if arguments.len() == 1 => {
                     self.fields_of_type(arguments.get(0))
                 }
-                _ => None,
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => None,
             },
-            _ => None,
+            Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         };
         fields
             .and_then(|fields| fields.get(field as usize).cloned().flatten())
@@ -547,10 +580,40 @@ impl<R: Read> Printer<'_, R> {
             },
             Form::Application { function, .. } => match self.terms.form(function.term()) {
                 Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
-                _ => None,
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => None,
             },
             Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
-            _ => None,
+            Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         }
     }
 
@@ -558,11 +621,43 @@ impl<R: Read> Printer<'_, R> {
     fn head(&self, type_: Term) -> Option<Target> {
         let head = match self.terms.form(type_) {
             Form::Application { function, .. } => function.term(),
-            _ => type_,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => type_,
         };
         match self.terms.form(head) {
             Form::Mention(target, _) => Some(target),
-            _ => None,
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         }
     }
 
@@ -578,11 +673,42 @@ impl<R: Read> Printer<'_, R> {
                 );
             }
             Form::Application { function, .. } => function.term(),
-            _ => type_,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => type_,
         };
         match self.terms.form(head) {
             Form::Mention(target, _) => self.naming.fields(FieldsOf::Former(target)),
-            _ => None,
+            Form::Variable(_)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => None,
         }
     }
 
@@ -969,7 +1095,23 @@ impl<'a> Reader<'a> {
         let type_ = self.declaration(member)?.type_();
         Some(match self.form(type_) {
             Form::FunctionType { result, .. } => result,
-            _ => type_,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => type_,
         })
     }
 
@@ -978,7 +1120,23 @@ impl<'a> Reader<'a> {
         let result = self.result_of(member)?;
         let head = match self.form(result) {
             Form::Application { function, .. } => function.term(),
-            _ => result,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => result,
         };
         let Form::Mention(target, _) = self.form(head) else {
             return None;
@@ -1026,7 +1184,22 @@ impl<'a> Reader<'a> {
                 );
             }
             Form::Application { function, .. } => function.term(),
-            _ => type_,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => type_,
         };
         let Form::Mention(target, _) = self.form(head) else {
             return None;
@@ -1293,7 +1466,22 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                 primitive: Primitive::FieldAddress { address, .. } | Primitive::View { address, .. },
                 ..
             } => vec![(address.term(), 0)],
-            _ => Vec::new(),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => Vec::new(),
         };
         for (read, under) in read {
             if let Form::Variable(index) = writer.form(read)
@@ -1372,7 +1560,23 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
                 )
             })
             .collect(),
-        _ => Vec::new(),
+        Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => Vec::new(),
     }
 }
 
@@ -1524,7 +1728,23 @@ pub fn mismatch<'s, C: Says<'s>>(
                     .binders
                     .get(index)
                     .and_then(|(_, name)| name.clone()),
-                _ => None,
+                Form::Variable(_)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => None,
             };
             if let Some(name) = name {
                 message = Message::new(
@@ -1765,7 +1985,290 @@ pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
         Role::PartFraction | Role::RationalFraction => return Some("/"),
         Role::Before => return Some("<"),
         Role::BeforeOrSame => return Some("<="),
-        _ => {}
+        Role::Unit
+        | Role::Empty
+        | Role::Equal
+        | Role::Equivalent
+        | Role::Quotient
+        | Role::Objective
+        | Role::Splits
+        | Role::Capturable
+        | Role::NoSize
+        | Role::Plain
+        | Role::NoMask
+        | Role::OneValue
+        | Role::Depth
+        | Role::Nodes
+        | Role::Computes
+        | Role::Gives
+        | Role::Natural
+        | Role::Integer
+        | Role::Bool
+        | Role::List
+        | Role::StaticCell
+        | Role::Obligations
+        | Role::ThreadId
+        | Role::FirstThread
+        | Role::Bound
+        | Role::InvariantKind
+        | Role::Mask
+        | Role::Signal
+        | Role::Device
+        | Role::Sign
+        | Role::Width
+        | Role::FixedInteger
+        | Role::Part
+        | Role::Rational
+        | Role::NaturalSum
+        | Role::TruncatedDifference
+        | Role::Half
+        | Role::QuotientCount
+        | Role::RemainderCount
+        | Role::NaturalProduct
+        | Role::PowerOfTwo
+        | Role::NaturalLessOrEqual
+        | Role::SignedDifference
+        | Role::NaturalOf
+        | Role::IntegerOf
+        | Role::NaturalTotalQuotient
+        | Role::NaturalTotalRemainder
+        | Role::IntegerTotalQuotient
+        | Role::IntegerTotalRemainder
+        | Role::FlooredQuotient
+        | Role::Modulo
+        | Role::IntegerMinimum
+        | Role::IntegerMaximum
+        | Role::Frozen
+        | Role::Thread
+        | Role::Array
+        | Role::Shell
+        | Role::NamedPiece
+        | Role::Option
+        | Role::Effects
+        | Role::Event
+        | Role::Exited
+        | Role::Result
+        | Role::Access
+        | Role::Fractional
+        | Role::Freezable
+        | Role::Divisible
+        | Role::Shelled
+        | Role::Forgettable
+        | Role::Sliceable
+        | Role::Reinterpretable
+        | Role::EqualContentsGiveEqualArrays
+        | Role::Opened
+        | Role::Fence
+        | Role::Load
+        | Role::Store
+        | Role::CompareExchange
+        | Role::ReadModifyWrite
+        | Role::RiseLoad
+        | Role::RiseStore
+        | Role::SequentialLoad
+        | Role::SequentialStore
+        | Role::SequentialCompareExchange
+        | Role::SequentialReadModifyWrite
+        | Role::Resolve
+        | Role::WaitsOn
+        | Role::Observe
+        | Role::Observed
+        | Role::Waited
+        | Role::Observable
+        | Role::Progress
+        | Role::Progressed
+        | Role::Pointer
+        | Role::Byte
+        | Role::Unaligned
+        | Role::Pack
+        | Role::Unpack
+        | Role::Float
+        | Role::Precision
+        | Role::LayoutOf
+        | Role::Layout
+        | Role::Scalar
+        | Role::Allocate
+        | Role::Read
+        | Role::MoveOut
+        | Role::Write
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual
+        | Role::TokenBounded
+        | Role::TokensApart
+        | Role::TokensAgree
+        | Role::BelowFrozen
+        | Role::Placed
+        | Role::View
+        | Role::ViewEqual
+        | Role::ViewDiffer
+        | Role::ViewNotDiffer
+        | Role::ViewInRange
+        | Role::ViewInjective
+        | Role::Symmetry
+        | Role::Transitivity
+        | Role::Congruence
+        | Role::Not
+        | Role::Decision
+        | Role::Content
+        | Role::ArrayLength
+        | Role::Frame
+        | Role::FrameCell
+        | Role::Alloca
+        | Role::Held
+        | Role::EndCell
+        | Role::Text
+        | Role::TextOf
+        | Role::TextAddress
+        | Role::TextFrozen
+        | Role::ConstantAddress
+        | Role::ConstantFrozen
+        | Role::ReadAt
+        | Role::MoveOutAt
+        | Role::WriteAt
+        | Role::IndexOf
+        | Role::AtCell
+        | Role::AtOffset
+        | Role::Outer
+        | Role::Retype
+        | Role::Full
+        | Role::Filled
+        | Role::DecideNot
+        | Role::Accessible
+        | Role::EveryNaturalIsAccessible
+        | Role::NaturalFirstPairsAreAccessible
+        | Role::Length
+        | Role::Append
+        | Role::Take
+        | Role::Drop
+        | Role::Update
+        | Role::Contents
+        | Role::ContentAt
+        | Role::FilledCells
+        | Role::Solid
+        | Role::ValueWithoutArrayIsFilled
+        | Role::PrependKeepsCellsFilled
+        | Role::Lexicographic
+        | Role::Replicate
+        | Role::NaturalDifference
+        | Role::NaturalQuotient
+        | Role::NaturalRemainder
+        | Role::NaturalLess
+        | Role::IntegerSum
+        | Role::IntegerNegation
+        | Role::IntegerDifference
+        | Role::IntegerProduct
+        | Role::IntegerQuotient
+        | Role::IntegerRemainder
+        | Role::IntegerLess
+        | Role::IntegerLessOrEqual
+        | Role::Absurd
+        | Role::Convert
+        | Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::FixedIntegerMinimum
+        | Role::FixedIntegerMaximum
+        | Role::FixedIntegerLess
+        | Role::FixedIntegerLessOrEqual
+        | Role::PartQuotient
+        | Role::PartInverse
+        | Role::PartSum
+        | Role::PartProduct
+        | Role::PartLess
+        | Role::PartLessOrEqual
+        | Role::PartTop
+        | Role::PartBottom
+        | Role::PartHalf
+        | Role::PartRest
+        | Role::PartTopIsPositive
+        | Role::PartBottomIsPositive
+        | Role::PartFractionKeepsRatio
+        | Role::PartsOfEqualCrossProductsAreEqual
+        | Role::RationalTop
+        | Role::RationalBottom
+        | Role::RationalSum
+        | Role::RationalProduct
+        | Role::RationalNegation
+        | Role::RationalDivided
+        | Role::RationalInverse
+        | Role::RationalDifference
+        | Role::RationalLess
+        | Role::RationalLessOrEqual
+        | Role::RationalBottomIsPositive
+        | Role::RationalFractionKeepsRatio
+        | Role::RationalsOfEqualCrossProductsAreEqual
+        | Role::DecideNaturalLess
+        | Role::DecideNaturalLessOrEqual
+        | Role::DecideNaturalEqual
+        | Role::DecideIntegerLess
+        | Role::DecideIntegerLessOrEqual
+        | Role::DecideIntegerEqual
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::DecidePartLess
+        | Role::DecidePartLessOrEqual
+        | Role::DecidePartEqual
+        | Role::FromBits
+        | Role::FloatLiteral
+        | Role::Vector
+        | Role::LaneCount
+        | Role::Lane
+        | Role::Splat
+        | Role::Insert
+        | Role::Rep
+        | Role::RepCells
+        | Role::FixedIntegerBytes
+        | Role::AddressRep
+        | Role::Valid
+        | Role::Kept
+        | Role::ToBytes
+        | Role::CellsAsArray
+        | Role::Bounded
+        | Role::HeldBounded
+        | Role::BytesOf
+        | Role::Number
+        | Role::Piece
+        | Role::AddressAs
+        | Role::FromNumbers
+        | Role::Numbers
+        | Role::NumbersAtReadAsInteger
+        | Role::NumberAt
+        | Role::NumberAtReadsAsByte
+        | Role::Whole
+        | Role::SizeOf
+        | Role::BitsOf
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::Same
+        | Role::DecideBefore
+        | Role::DecideBeforeOrSame
+        | Role::DecideSame
+        | Role::DecideNotSame
+        | Role::Order
+        | Role::DecidableOrder
+        | Role::DecidableEquality
+        | Role::Addition
+        | Role::Monoid
+        | Role::Subtraction
+        | Role::Multiplication
+        | Role::Division
+        | Role::Remainder
+        | Role::Less
+        | Role::LessOrEqual
+        | Role::Minimum
+        | Role::Maximum
+        | Role::SumOf
+        | Role::DifferenceOf
+        | Role::ProductOf
+        | Role::QuotientOf
+        | Role::RemainderOf => {}
     }
     FUNCTIONS
         .into_iter()
@@ -1848,6 +2351,14 @@ pub fn called_as_it_stands<'s>(
     let weak = check.weak_head(value)?;
     Ok(match check.shape(weak)?.0 {
         Shape::Rigid(mentioned, arguments) => Some((mentioned, arguments)),
-        _ => None,
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Local(_)
+        | Shape::Unknown { .. }
+        | Shape::Neutral(_)
+        | Shape::Literal(_) => None,
     })
 }

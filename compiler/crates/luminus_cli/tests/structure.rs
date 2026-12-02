@@ -286,6 +286,14 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_report/src/usage.rs free text",
                 "its message",
             ),
+            (
+                "luminus_checker_report/src/usage.rs free note",
+                "a match that names every fault, asking what its other place says",
+            ),
+            (
+                "luminus_checker_report/src/usage.rs free report",
+                "a match that names every fault, asking which a mark does not fit and which fix writes `ghost` in place of `tracked`",
+            ),
         ],
     ),
     // A call that is no term where nothing runs is the rules' (rule 6):
@@ -1510,6 +1518,34 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_report/src/printer.rs method term",
                 "the printer writes each form as text and decides nothing of it",
             ),
+            (
+                "luminus_checker_report/src/printer.rs free local_names",
+                "a match that names every form of a term, asking which takes a value apart, for the names it binds",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs free mismatch",
+                "a match that names every form of a term, asking which is a mention, for the names of its binders",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method fields_of_type",
+                "a match that names every form of a term, asking which type is a tuple type or a former, for the names of its fields",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method former_of_result",
+                "a match that names every form of a term, asking which result is a former, bare or applied",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method head",
+                "a match that names every form of a term, asking which type is a former, bare or applied",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method pointed_field_name",
+                "a match that names every form of a term, asking which type of a pointer is a former applied, for the name of a field",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method type_at_hand",
+                "a match that names every form of a term, asking which value has its type at hand",
+            ),
         ],
     ),
     (
@@ -1523,6 +1559,38 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_report/src/printer.rs method term",
                 "the printer writes each form as text and decides nothing of it",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs free binders_of",
+                "a match that names every form of a term, asking which declared type is a function type, for its binders",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs free local_names",
+                "a match that names every form of a term, asking which takes a value apart, for the names it binds",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs free mismatch",
+                "a match that names every form of a term, asking which is a mention, for the names of its binders",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method former_of_result",
+                "a match that names every form of a term, asking which result is a former, bare or applied",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method head",
+                "a match that names every form of a term, asking which type is a former, bare or applied",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method pointed_field_name",
+                "a match that names every form of a term, asking which type of a pointer is a former applied, for the name of a field",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method result_of",
+                "a match that names every form of a term, asking which type is a function type, for its result",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method type_at_hand",
+                "a match that names every form of a term, asking which value has its type at hand",
             ),
         ],
     ),

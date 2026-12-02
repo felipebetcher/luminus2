@@ -297,7 +297,48 @@ fn note(kind: FaultKind) -> &'static str {
         FaultKind::StepWhereOpened
         | FaultKind::InstructionNotAdmitted
         | FaultKind::ObservationOutsideStep => "the `Opened` held here was given here",
-        _ => "the branch that ends here does not use it",
+        FaultKind::BranchesDisagree
+        | FaultKind::Copied
+        | FaultKind::PartLeft
+        | FaultKind::ErasedUsed
+        | FaultKind::TokenWhereValueRuns
+        | FaultKind::Captured
+        | FaultKind::CaptureOfFactNotObjective
+        | FaultKind::ErasedFunctionRuns
+        | FaultKind::NothingToLookAt
+        | FaultKind::LeftOutWhereItRuns
+        | FaultKind::HoleWhereItRuns
+        | FaultKind::NoTermWhereNothingRuns
+        | FaultKind::CalledThroughNotKnown
+        | FaultKind::CalledThroughMayNotEnd
+        | FaultKind::MarkDoesNotFit
+        | FaultKind::MarkInsideChangesClass
+        | FaultKind::FieldNotObjective
+        | FaultKind::DataOutOfProof
+        | FaultKind::QuotientRead
+        | FaultKind::TrackedOnFree
+        | FaultKind::CountedInGhostFunction
+        | FaultKind::ClassDoesNotBelong
+        | FaultKind::BareType
+        | FaultKind::DeclaredValueNothingGives
+        | FaultKind::DefaultWhereItRuns
+        | FaultKind::Waits
+        | FaultKind::NotClosed
+        | FaultKind::Stuck
+        | FaultKind::CheckerMemoryEscapes
+        | FaultKind::UndecidedPath
+        | FaultKind::ChosenInProgram
+        | FaultKind::ConstantUsedOnce
+        | FaultKind::JoinCaptured
+        | FaultKind::JoinNotCalled
+        | FaultKind::MayNotEndErased
+        | FaultKind::UnboundedOwes
+        | FaultKind::StaticElsewhere
+        | FaultKind::NotInHand
+        | FaultKind::LookedNotHeld
+        | FaultKind::LookedTwice
+        | FaultKind::OpenedPassed
+        | FaultKind::NoLayout => "the branch that ends here does not use it",
     }
 }
 
@@ -425,7 +466,52 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     FaultKind::MarkDoesNotFit => {
                         "`{type}` is of the class `{class}`, which cannot have this mark"
                     }
-                    _ => {
+                    FaultKind::UsedTwice
+                    | FaultKind::NeverUsed
+                    | FaultKind::BranchesDisagree
+                    | FaultKind::Copied
+                    | FaultKind::PartLeft
+                    | FaultKind::ErasedUsed
+                    | FaultKind::TokenWhereValueRuns
+                    | FaultKind::Captured
+                    | FaultKind::CaptureOfFactNotObjective
+                    | FaultKind::ErasedFunctionRuns
+                    | FaultKind::NothingToLookAt
+                    | FaultKind::LeftOutWhereItRuns
+                    | FaultKind::HoleWhereItRuns
+                    | FaultKind::NoTermWhereNothingRuns
+                    | FaultKind::CalledThroughNotKnown
+                    | FaultKind::CalledThroughMayNotEnd
+                    | FaultKind::MarkInsideChangesClass
+                    | FaultKind::FieldNotObjective
+                    | FaultKind::DataOutOfProof
+                    | FaultKind::QuotientRead
+                    | FaultKind::TrackedOnFree
+                    | FaultKind::CountedInGhostFunction
+                    | FaultKind::ClassDoesNotBelong
+                    | FaultKind::BareType
+                    | FaultKind::DeclaredValueNothingGives
+                    | FaultKind::DefaultWhereItRuns
+                    | FaultKind::Waits
+                    | FaultKind::NotClosed
+                    | FaultKind::Stuck
+                    | FaultKind::CheckerMemoryEscapes
+                    | FaultKind::UndecidedPath
+                    | FaultKind::ChosenInProgram
+                    | FaultKind::ConstantUsedOnce
+                    | FaultKind::JoinCaptured
+                    | FaultKind::JoinNotCalled
+                    | FaultKind::MayNotEndErased
+                    | FaultKind::UnboundedOwes
+                    | FaultKind::StaticElsewhere
+                    | FaultKind::NotInHand
+                    | FaultKind::LookedNotHeld
+                    | FaultKind::LookedTwice
+                    | FaultKind::StepWhereOpened
+                    | FaultKind::OpenedPassed
+                    | FaultKind::InstructionNotAdmitted
+                    | FaultKind::ObservationOutsideStep
+                    | FaultKind::NoLayout => {
                         "a mark inside a type holds a value as the class of the type does: `{type}` is of the class `{class}`, and this mark changes it"
                     }
                 };
@@ -464,7 +550,52 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
             let at = Place::new(place.statement(), At::First(node));
             let replacement = match fault.kind {
                 FaultKind::TrackedOnFree => "ghost".to_owned(),
-                _ => format!("ghost {first}"),
+                FaultKind::UsedTwice
+                | FaultKind::NeverUsed
+                | FaultKind::BranchesDisagree
+                | FaultKind::Copied
+                | FaultKind::PartLeft
+                | FaultKind::ErasedUsed
+                | FaultKind::TokenWhereValueRuns
+                | FaultKind::Captured
+                | FaultKind::CaptureOfFactNotObjective
+                | FaultKind::ErasedFunctionRuns
+                | FaultKind::NothingToLookAt
+                | FaultKind::LeftOutWhereItRuns
+                | FaultKind::HoleWhereItRuns
+                | FaultKind::NoTermWhereNothingRuns
+                | FaultKind::CalledThroughNotKnown
+                | FaultKind::CalledThroughMayNotEnd
+                | FaultKind::MarkDoesNotFit
+                | FaultKind::MarkInsideChangesClass
+                | FaultKind::FieldNotObjective
+                | FaultKind::DataOutOfProof
+                | FaultKind::QuotientRead
+                | FaultKind::CountedInGhostFunction
+                | FaultKind::ClassDoesNotBelong
+                | FaultKind::BareType
+                | FaultKind::DeclaredValueNothingGives
+                | FaultKind::DefaultWhereItRuns
+                | FaultKind::Waits
+                | FaultKind::NotClosed
+                | FaultKind::Stuck
+                | FaultKind::CheckerMemoryEscapes
+                | FaultKind::UndecidedPath
+                | FaultKind::ChosenInProgram
+                | FaultKind::ConstantUsedOnce
+                | FaultKind::JoinCaptured
+                | FaultKind::JoinNotCalled
+                | FaultKind::MayNotEndErased
+                | FaultKind::UnboundedOwes
+                | FaultKind::StaticElsewhere
+                | FaultKind::NotInHand
+                | FaultKind::LookedNotHeld
+                | FaultKind::LookedTwice
+                | FaultKind::StepWhereOpened
+                | FaultKind::OpenedPassed
+                | FaultKind::InstructionNotAdmitted
+                | FaultKind::ObservationOutsideStep
+                | FaultKind::NoLayout => format!("ghost {first}"),
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
