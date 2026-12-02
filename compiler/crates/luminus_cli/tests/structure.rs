@@ -2956,7 +2956,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
 /// (`luminus_checker_tokens`, `stages.rs`, `Boundary`): each maker by the
 /// places the text names it for, so a step at none of them cannot force
 /// what it reads, and waits. A new maker fails here until it is listed
-/// with the place of the text it stands at.
+/// with the place of the text it stands at. A boundary made in the crate
+/// that owns `Boundary` is private to it (`claim_read`); the others are
+/// made in `luminus_checker`, which no privacy of another crate can
+/// narrow to one module, so this list keeps them.
 const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
     (
         "Boundary::statement_ends(",

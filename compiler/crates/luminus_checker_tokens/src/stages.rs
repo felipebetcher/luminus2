@@ -704,8 +704,9 @@ impl Boundary {
 
     /// A later request reads what an earlier one that waits takes
     /// (`language/tokens.md`, A request that waits): it presses that one,
-    /// and waits for it only where that fixes nothing.
-    pub fn claim_read() -> Self {
+    /// and waits for it only where that fixes nothing. The search for
+    /// tokens alone reads a claim, so only this crate makes it.
+    pub(crate) fn claim_read() -> Self {
         Self(Where::ClaimRead)
     }
 
