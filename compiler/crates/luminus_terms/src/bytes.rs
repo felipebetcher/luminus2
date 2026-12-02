@@ -24,8 +24,9 @@
 //! site an entry or a table names), which is what a writer of another
 //! version would get wrong first, and not each record of a node against
 //! its form, but a primitive's, whose form holds its parts by name
-//! (`store.rs`, `read_primitive`). What the terms say is the rules' to
-//! check.
+//! (`store.rs`, `read_primitive`), and a sequence's and a `match`'s,
+//! whose forms hold each statement and the record of a case
+//! (`sequence_stands`). What the terms say is the rules' to check.
 //!
 //! Time and space: O(the words of the block) each way.
 
@@ -36,16 +37,18 @@ use luminus_structures::{Id, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction, Judgment,
-    Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities, RepWord, Stated,
-    Table as Laid, TagWidth, Target, Term, Termination, Written,
+    Acts, Case, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction,
+    Judgment, Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities,
+    RepWord, Stated, Table as Laid, TagWidth, Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
-use crate::store::{Entry, Node, Store, Tag, pack_target, read_primitive, unpack_target};
+use crate::store::{
+    Entry, Node, Store, Tag, pack_target, read_primitive, sequence_stands, unpack_target,
+};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 12;
+pub const FORMAT: u32 = 13;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -157,12 +160,38 @@ impl Block {
         }
         store.nodes = table;
         store.extra = from.table()?;
-        // A primitive's form reads its parts by name.
+        // A primitive's form reads its parts by name, and a sequence's
+        // its statements and its end.
         for index in 0..store.nodes.len() {
             let node = store.nodes[Id::from_index(index)];
-            if node.tag() == Tag::Primitive
-                && read_primitive(&store.extra, node.payload as usize, Offsets::NONE).is_none()
-            {
+            let start = node.payload as usize;
+            let stands = match node.tag() {
+                Tag::Primitive => read_primitive(&store.extra, start, Offsets::NONE).is_some(),
+                Tag::Sequence => sequence_stands(&store.extra, start),
+                Tag::Match => store
+                    .extra
+                    .get(start..)
+                    .and_then(|words| Case::read(words, 0, Offsets::NONE))
+                    .is_some(),
+                Tag::Variable
+                | Tag::Mention
+                | Tag::Sort
+                | Tag::Unknown
+                | Tag::Application
+                | Tag::FunctionType
+                | Tag::Function
+                | Tag::Branch
+                | Tag::TupleType
+                | Tag::Tuple
+                | Tag::Projection
+                | Tag::Cast
+                | Tag::Ap
+                | Tag::Number
+                | Tag::List
+                | Tag::Offset
+                | Tag::Decided => true,
+            };
+            if !stands {
                 return Err(Unreadable);
             }
         }

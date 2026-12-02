@@ -730,15 +730,16 @@ the shell at the cell, which it looks at and does not take
 `tags.rs`), so each branch refines the value and the access with it, and
 the count reads the `match` as one that looks at a tag in the cell.
 
-A `match` and a binding by a pattern are one form of the core, a case
-(`luminus_terms`, `Case`): a statement of a sequence with a motive and
-a branch for each constructor it names. A `match` is the sequence of
-one case; a binding is a case whose rest, the branch of its pattern's
-constructor, is the rest of its sequence, the other constructors going
-to branches of their own, so a block of such statements is one frame. A
-case that waits is one value (`Elimination::Case`), its sequence
-stopped at it, and two are compared by one rule, whichever they were
-written as.
+A `match` and a binding by a pattern are one eliminator of the core, a
+case (`luminus_terms`, `Case`), with a motive and a branch for each
+constructor it names. A `match` is a case with no rest, a form of its
+own; a binding is a statement of a sequence, a case whose rest, the
+branch of its pattern's constructor, is the rest of its sequence, the
+other constructors going to branches of their own, so a block of such
+statements is one frame. A sequence ends in its result, so a case with
+no rest is never among its statements. A case that waits is one value
+(`Elimination::Case`), its sequence stopped at it or its `match`, and
+two are compared by one rule, whichever they were written as.
 
 The checker writes the rows of the source as that one level of
 constructors: a tree that splits the first place in reading order where

@@ -568,6 +568,7 @@ impl<'s> Converting<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }

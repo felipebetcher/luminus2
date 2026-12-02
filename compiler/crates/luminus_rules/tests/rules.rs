@@ -138,7 +138,6 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
         ],
         default: None,
         respects: None,
-        rest: None,
     });
     let body = builder.function(
         Kind::Erased,
@@ -320,7 +319,6 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
         ],
         default: None,
         respects: None,
-        rest: None,
     });
     let mut check = checked(builder);
     let natural = value_of(&mut check, natural.term());

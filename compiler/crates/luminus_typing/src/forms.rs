@@ -834,10 +834,12 @@ enum Statement {
         count: usize,
     },
     /// A case whose rest is the rest of the sequence, read again from
-    /// its place (`case_read`): how many names its rest binds.
-    Case { count: usize },
-    /// A case with no rest, which no sequence with a result holds.
-    Malformed,
+    /// its place (`case_read`): the constructor of its rest and how many
+    /// names that binds.
+    Case {
+        constructor: ConstructorNumber,
+        count: usize,
+    },
     Join {
         type_: Term,
         value: Term,
@@ -856,7 +858,6 @@ struct CaseRead {
     own: Vec<ConstructorNumber>,
     default: bool,
     respects: bool,
-    rest: Option<(ConstructorNumber, usize)>,
 }
 
 /// A refusal of a rule, as the error of whoever drives it.
@@ -1063,6 +1064,7 @@ impl<'s> Typing<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -1101,6 +1103,7 @@ impl<'s> Typing<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -1254,6 +1257,7 @@ impl<'s> Typing<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Primitive { .. }
@@ -1877,6 +1881,7 @@ impl<'s> Typing<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -1971,6 +1976,7 @@ impl<'s> Typing<'s> {
             | Form::FunctionType { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Projection { .. }
             | Form::Primitive { .. }
@@ -2043,8 +2049,7 @@ impl<'s> Typing<'s> {
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
-            // A `match`: the sequence of one case with no rest.
-            Form::Sequence { result: None, .. } => self.infer_case(term, environment),
+            Form::Match(..) => self.infer_case(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
@@ -2081,6 +2086,7 @@ impl<'s> Typing<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -2109,6 +2115,7 @@ impl<'s> Typing<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -2129,6 +2136,7 @@ impl<'s> Typing<'s> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -2210,6 +2218,7 @@ impl<'s> Typing<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -2472,6 +2481,7 @@ impl<'s> Typing<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -2514,6 +2524,7 @@ impl<'s> Typing<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -2647,21 +2658,18 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// A case of a finished term at a cursor of its sequence, read with
-    /// nothing borrowed: its scrutinee, the body of its motive, the
-    /// constructors with a branch of their own, whether it has a default
-    /// branch and the proof of a quotient, and its rest's constructor and
-    /// how many names that binds. O(the branches).
+    /// A case of a finished term at a cursor of its sequence, or a
+    /// `match` at the cursor of zero, read with nothing borrowed: its
+    /// scrutinee, the body of its motive, the constructors with a branch
+    /// of their own, and whether it has a default branch and the proof
+    /// of a quotient. O(the branches).
     fn case_read(&self, term: Term, cursor: StatementCursor) -> Result<CaseRead, Wrong> {
-        let Form::Sequence { statements, .. } = self.work().form(term) else {
-            return Err(Wrong::malformed());
-        };
-        let Some(case) = statements
-            .read(cursor)
-            .and_then(|(statement, _)| statement.case())
-        else {
-            return Err(Wrong::malformed());
-        };
+        let case = self
+            .work()
+            .form(term)
+            .case_at(cursor.word())
+            .ok_or(Wrong::malformed())?
+            .case();
         let motive = self.work().branch_form(case.motive);
         if motive.names.len() != 1 {
             return Err(Wrong::BinderCount);
@@ -2672,42 +2680,15 @@ impl<'s> Typing<'s> {
             own: case.branches.iter().map(|(number, _)| number).collect(),
             default: case.default.is_some(),
             respects: case.respects.is_some(),
-            rest: case.rest.map(|rest| (rest.constructor, rest.names.len())),
         })
     }
 
-    /// The type of a `match` of a finished term: the sequence of one case
-    /// with no rest.
+    /// The type of a `match` of a finished term.
     #[inline(never)]
     fn infer_case(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let cursor = match self.work().form(term) {
-            Form::Sequence {
-                statements,
-                result: None,
-            } if statements.len() == 1 => statements.start(),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
-        };
+        // A `match` stands at the cursor of zero (`Form::case_at`).
+        let cursor = StatementCursor::MATCH;
         let case = self.case_read(term, cursor)?;
-        if case.rest.is_some() {
-            return Err(Wrong::malformed().into());
-        }
         let subject = self.subject();
         let scrutinee = self.infer(case.scrutinee, environment)?;
         let mut read = Asked::new(usize::from(case.respects));
@@ -2847,15 +2828,12 @@ impl<'s> Typing<'s> {
         cursor: StatementCursor,
         arm: Arm,
     ) -> Result<Option<luminus_terms::Branch>, Wrong> {
-        let Form::Sequence { statements, .. } = self.work().form(term) else {
-            return Err(Wrong::malformed());
-        };
-        let Some(case) = statements
-            .read(cursor)
-            .and_then(|(statement, _)| statement.case())
-        else {
-            return Err(Wrong::malformed());
-        };
+        let case = self
+            .work()
+            .form(term)
+            .case_at(cursor.word())
+            .ok_or(Wrong::malformed())?
+            .case();
         Ok(match arm {
             Arm::Constructor(number) => case.branches.get(number),
             Arm::Default => case.default,
@@ -2897,29 +2875,11 @@ impl<'s> Typing<'s> {
         cursor: StatementCursor,
         inside: Environment,
     ) -> Rule<Typed> {
-        let respects = match self.work().form(term) {
-            Form::Sequence { statements, .. } => match statements.read(cursor) {
-                Some((SequenceStatement::Case(case), _)) => case.respects,
-                _ => None,
-            },
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
-        };
+        let respects = self
+            .work()
+            .form(term)
+            .case_at(cursor.word())
+            .and_then(|case| case.case().respects);
         let Some(proof) = respects else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
@@ -2939,32 +2899,13 @@ impl<'s> Typing<'s> {
         cursor: StatementCursor,
         hypothesis: &Hypothesis<'_>,
     ) -> Rule<Option<Value>> {
-        let rest = match self.work().form(term) {
-            Form::Sequence { statements, .. } => match statements.read(cursor) {
-                Some((SequenceStatement::Case(case), _)) => case
-                    .rest
-                    .filter(|rest| hypothesis.arm == Arm::Constructor(rest.constructor))
-                    .map(|rest| rest.hypotheses),
-                _ => None,
-            },
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
-        };
+        let rest = self
+            .work()
+            .form(term)
+            .case_at(cursor.word())
+            .and_then(luminus_terms::CaseAt::rest)
+            .filter(|rest| hypothesis.arm == Arm::Constructor(rest.constructor))
+            .map(|rest| rest.hypotheses);
         let stated = match rest {
             Some(stated) => stated,
             None => {
@@ -3102,12 +3043,9 @@ impl<'s> Typing<'s> {
                                     entry: value,
                                 },
                             },
-                            // A case with no rest is a sequence of its own.
-                            SequenceStatement::Case(case) => match case.rest {
-                                Some(rest) => Statement::Case {
-                                    count: rest.names.len(),
-                                },
-                                None => Statement::Malformed,
+                            SequenceStatement::Case(_, rest) => Statement::Case {
+                                constructor: rest.constructor,
+                                count: rest.names.len(),
                             },
                         };
                         (statement, next)
@@ -3129,6 +3067,7 @@ impl<'s> Typing<'s> {
                 | Form::Number { .. }
                 | Form::Offset { .. }
                 | Form::List { .. }
+                | Form::Match(..)
                 | Form::Unknown { .. } => None,
             };
             let Some((statement, next)) = read else {
@@ -3189,10 +3128,8 @@ impl<'s> Typing<'s> {
                     let value = self.infer(value, inside)?;
                     self.open_statement(&mut sequence, value, &subject, &vec![None; count])?;
                 }
-                Statement::Malformed => return Err(Wrong::malformed().into()),
-                Statement::Case { count } => {
+                Statement::Case { constructor, count } => {
                     let case = self.case_read(term, cursor)?;
-                    let (constructor, _) = case.rest.ok_or(Wrong::malformed())?;
                     let inside = sequence.inside();
                     let subject = self.subject();
                     let value = self.infer(case.scrutinee, inside)?;
@@ -3231,7 +3168,7 @@ impl<'s> Typing<'s> {
         if sequence.names.given != sequence.names.slots {
             return Err(Wrong::malformed().into());
         }
-        Ok((sequence, result.ok_or(Wrong::malformed())?))
+        Ok((sequence, result))
     }
 
     /// One binder of a function or of a function type of a finished term,
@@ -3316,18 +3253,16 @@ impl<'s> Typing<'s> {
             Form::Tuple { .. } => {
                 return self.nested(|check| check.check_tuple(term, environment, expected));
             }
-            // A `match` has its type found.
-            Form::Sequence {
-                result: Some(_), ..
-            } => {
+            Form::Sequence { .. } => {
                 return self.nested(|check| check.check_sequence(term, environment, expected));
             }
+            // A `match` has its type found.
             Form::Variable(_)
             | Form::Mention(..)
             | Form::Sort(..)
             | Form::FunctionType { .. }
             | Form::Application { .. }
-            | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Projection { .. }
             | Form::Primitive { .. }

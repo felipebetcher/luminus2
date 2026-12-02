@@ -5565,6 +5565,11 @@ const QUESTIONS: &[(&str, &str, &[&str])] = &[
         &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
     ),
     (
+        "Form::Match(",
+        "Form::case",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
         "Form::TupleType {",
         "Form::tuple_type",
         &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],

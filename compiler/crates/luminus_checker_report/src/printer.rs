@@ -43,9 +43,9 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
 use luminus_rules::terms::{
-    Binder, BinderLevel, Block, Case, Class, ConstructorNumber, Declaration, Default, Depth, Ends,
-    Form, Index, Inside, Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement,
-    Target, Term, Unknown,
+    Binder, BinderLevel, Block, CaseAt, Class, ConstructorNumber, Declaration, Default, Depth,
+    Ends, Form, Index, Inside, Kind, Kinded, Member, Named, Opened, Primitive, Read,
+    SequenceStatement, Target, Term, Unknown,
 };
 use luminus_rules::{Arguments, Check, Judged, Reads, Sign, Value, Wrong};
 
@@ -318,16 +318,12 @@ impl<R: Read> Printer<'_, R> {
                 let arguments: Vec<Term> = arguments.iter().collect();
                 self.application(function.term(), &arguments, around, then);
             }
-            Form::Sequence {
-                statements,
-                result: Some(result),
-            } if let Some(value) = self.annotated(statements.iter(), result) => {
+            Form::Sequence { statements, result }
+                if let Some(value) = self.annotated(statements.iter(), result) =>
+            {
                 then.push(Work::Term(value, around));
             }
-            Form::Sequence {
-                statements,
-                result: Some(result),
-            } => {
+            Form::Sequence { statements, result } => {
                 then.push(Work::Text("{ "));
                 let mut bound = 0;
                 for statement in statements.iter() {
@@ -337,14 +333,8 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Unbind(bound));
                 then.push(Work::Text(" }"));
             }
-            // A `match`: the one case with no rest.
-            Form::Sequence {
-                statements,
-                result: None,
-            } => {
-                for statement in statements.iter() {
-                    self.statement(statement, then);
-                }
+            Form::Match(case) => {
+                self.case(CaseAt::Match(case), then);
             }
             Form::TupleType { binders } => {
                 self.binders(binders.len(), |index| binders.get(index), then);
@@ -521,6 +511,7 @@ impl<R: Read> Printer<'_, R> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -539,6 +530,7 @@ impl<R: Read> Printer<'_, R> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -586,6 +578,7 @@ impl<R: Read> Printer<'_, R> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -627,6 +620,7 @@ impl<R: Read> Printer<'_, R> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::Tuple { .. }
             | Form::Projection { .. }
             | Form::Primitive { .. }
@@ -811,7 +805,7 @@ impl<R: Read> Printer<'_, R> {
                 then.extend(bound.into_iter().map(Work::Bind));
                 count
             }
-            SequenceStatement::Case(case) => self.case(case, then),
+            SequenceStatement::Case(case, rest) => self.case(CaseAt::Statement(case, rest), then),
             SequenceStatement::Join {
                 type_,
                 name,
@@ -846,8 +840,9 @@ impl<R: Read> Printer<'_, R> {
     /// default branch after `else`; a binding writes each by its number,
     /// which no way of writing the type of its value changes, and its
     /// default branch with no pattern.
-    fn case(&self, case: Case<'_>, then: &mut Vec<Work>) -> u32 {
-        let constructors = match case.rest {
+    fn case(&self, at: CaseAt<'_>, then: &mut Vec<Work>) -> u32 {
+        let case = at.case();
+        let constructors = match at.rest() {
             None => self.constructor_names(case.scrutinee.term()),
             Some(_) => Vec::new(),
         };
@@ -870,7 +865,7 @@ impl<R: Read> Printer<'_, R> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let rest = case.rest.map(|rest| (rest.constructor, names(rest.names)));
+        let rest = at.rest().map(|rest| (rest.constructor, names(rest.names)));
         match &rest {
             None => {
                 then.push(Work::Text("match "));
@@ -1078,6 +1073,7 @@ impl<'a> Reader<'a> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::Tuple { .. }
             | Form::Projection { .. }
             | Form::Primitive { .. }
@@ -1339,13 +1335,14 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                 let mut before = 0;
                 let mut read = Vec::new();
                 for statement in statements.iter() {
-                    if let Some(case) = statement.case() {
+                    if let Some((case, _)) = statement.case() {
                         read.push((case.scrutinee.term(), before));
                     }
                     before += statement.slots();
                 }
                 read
             }
+            Form::Match(case) => vec![(case.scrutinee.term(), 0)],
             Form::Primitive {
                 primitive: Primitive::FieldAddress { address, .. } | Primitive::View { address, .. },
                 ..

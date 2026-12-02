@@ -16,7 +16,7 @@ pub use builder::{Bound, CaseBound, Detached, JoinEnds, RestBound, TermBuilder, 
 pub use bytes::{FORMAT, Unreadable};
 pub use form::{
     Acts, Arm, AskedBy, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches,
-    Case, Class, ConstructorNumber, Declaration, Default, EachTerm, Ending, Ends, Form,
+    Case, CaseAt, Class, ConstructorNumber, Declaration, Default, EachTerm, Ending, Ends, Form,
     FractionLaw, Giving, Holds, Import, Imports, Inferables, Instruction, Judgment, Kind, Kinded,
     Known, LawKind, Log, Measure, Member, Memory, Never, NumberOf, OfSite, Operation, Polarities,
     Polarity, Primitive, Read, RepWord, Rest, SequenceStatement, Site, Stated, StatementCursor,

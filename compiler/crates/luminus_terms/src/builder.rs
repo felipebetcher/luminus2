@@ -68,10 +68,9 @@ pub enum Bound {
     /// rules infer.
     Open { value: Inferable, count: u32 },
     /// A case whose rest is the rest of the sequence (`form.rs`,
-    /// `Case`): it binds the names of its rest. Its scrutinee is
-    /// inferred. A case with no rest is a sequence of its own
-    /// (`TermBuilder::case`).
-    Case(CaseBound),
+    /// `Case`): it binds the names of its rest. A case with no rest is a
+    /// `match` (`TermBuilder::case`).
+    Case(CaseBound, RestBound),
     /// Binds one name to a join point: `value` is a function that stands
     /// under that name too, and calls itself through it. A label binds
     /// its parameters after its name, and its `value` is the entry, the
@@ -83,8 +82,8 @@ pub enum Bound {
     },
 }
 
-/// A case being written: its branches, each with the number of its
-/// constructor, and its rest.
+/// A case being written: its scrutinee, which the rules infer, its
+/// motive, and its branches, each with the number of its constructor.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CaseBound {
     pub scrutinee: Inferable,
@@ -92,7 +91,6 @@ pub struct CaseBound {
     pub branches: Vec<(ConstructorNumber, Branch)>,
     pub default: Option<Branch>,
     pub respects: Option<Branch>,
-    pub rest: Option<RestBound>,
 }
 
 /// The rest of a case being written: the constructor whose branch it is,
@@ -1158,101 +1156,45 @@ impl<'s> TermBuilder<'s> {
     ///
     /// # Panics
     ///
-    /// When the statements do not bind exactly `names`, and for a case
-    /// with no rest, which `case` writes.
+    /// When the statements do not bind exactly `names`, and when two
+    /// branches of a case are of one constructor.
     pub fn sequence(
         &mut self,
         statements: &[Bound],
         names: &[(Variable, Option<Name>)],
         result: impl Into<Term>,
     ) -> Term {
-        self.sequence_ending(statements, names, Some(result.into()))
-    }
-
-    /// A `match`: the sequence of one case with no rest, and no result.
-    /// O(the branches).
-    ///
-    /// # Panics
-    ///
-    /// When two branches are of one constructor, and for a case with a
-    /// rest.
-    pub fn case(&mut self, case: CaseBound) -> Inferable {
-        assert!(case.rest.is_none(), "a case alone has no rest");
-        Inferable::known(self.sequence_ending(&[Bound::Case(case)], &[], None))
-    }
-
-    /// A sequence, its result, or none where its last statement is a case
-    /// with no rest.
-    fn sequence_ending(
-        &mut self,
-        statements: &[Bound],
-        names: &[(Variable, Option<Name>)],
-        result: Option<Term>,
-    ) -> Term {
-        let ends_in_case = matches!(
-            statements.last(),
-            Some(Bound::Case(CaseBound { rest: None, .. }))
-        );
-        assert!(
-            result.is_none() == ends_in_case,
-            "a sequence has a result, but where it ends in a case with no rest"
-        );
+        let result = result.into();
         self.close(names.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
-        let mut range = result.map_or(0, |result| self.under(result, names.len()));
+        let mut range = self.under(result, names.len());
         self.store.extra.extend([
             count(names.len()),
-            result.map_or(0, |result| result.0.word()),
+            result.0.word(),
             count(statements.len()),
             0,
         ]);
         let mut before = 0;
-        for (position, statement) in statements.iter().enumerate() {
+        for statement in statements {
             match *statement {
-                Bound::Case(CaseBound {
-                    scrutinee,
-                    motive,
-                    ref branches,
-                    default,
-                    respects,
-                    ref rest,
-                }) => {
-                    assert!(
-                        rest.is_some() || position + 1 == statements.len(),
-                        "a case with no rest ends its sequence"
-                    );
-                    let scrutinee = scrutinee.term();
-                    range = range
-                        .max(self.under(scrutinee, before))
-                        .max(self.branch_under(motive, before));
-                    let (fields, constructor, hypotheses) = match rest {
-                        Some(rest) => (rest.count, rest.constructor.0 + 1, &rest.hypotheses[..]),
-                        None => (0, 0, &[][..]),
-                    };
+                Bound::Case(ref case, ref rest) => {
                     self.store.extra.extend([
-                        crate::store::head_word(fields, CASE),
-                        scrutinee.0.word(),
-                        motive.0.word(),
-                        default.map_or(0, |branch| branch.0.word()),
-                        respects.map_or(0, |branch| branch.0.word()),
-                        constructor,
-                        count(hypotheses.len()),
+                        crate::store::head_word(rest.count, CASE),
+                        rest.constructor.0,
+                        count(rest.hypotheses.len()),
                     ]);
-                    for branch in [default, respects].into_iter().flatten() {
-                        range = range.max(self.branch_under(branch, before));
-                    }
-                    range = range.max(self.branches(branches, before));
-                    for (_, name) in &names[before..before + fields as usize] {
+                    range = range.max(self.case_record(case, before));
+                    for (_, name) in &names[before..before + rest.count as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
-                    let first = (before + fields as usize)
-                        .checked_sub(hypotheses.len())
+                    let first = (before + rest.count as usize)
+                        .checked_sub(rest.hypotheses.len())
                         .expect("the hypotheses are among the names");
-                    for (position, type_) in hypotheses.iter().enumerate() {
+                    for (position, type_) in rest.hypotheses.iter().enumerate() {
                         range = range.max(self.under(*type_, first + position));
                         self.store.extra.push(type_.0.word());
                     }
-                    before += fields as usize;
+                    before += rest.count as usize;
                 }
                 Bound::Bind {
                     type_,
@@ -1327,6 +1269,44 @@ impl<'s> TermBuilder<'s> {
         assert!(before == names.len(), "the statements bind the names given");
         self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
         Term(self.large(Tag::Sequence, range, start), 0)
+    }
+
+    /// A `match`: a case with no rest. O(the branches).
+    ///
+    /// # Panics
+    ///
+    /// When two branches are of one constructor.
+    pub fn case(&mut self, case: CaseBound) -> Inferable {
+        let start = self.store.extra.len();
+        let range = self.case_record(&case, 0);
+        Inferable::known(Term(self.large(Tag::Match, range, start), 0))
+    }
+
+    /// Writes the record of a case standing under `before` names of its
+    /// sequence (`Case::read`). The answer is its free range seen from
+    /// outside the sequence.
+    fn case_record(&mut self, case: &CaseBound, before: usize) -> u32 {
+        let CaseBound {
+            scrutinee,
+            motive,
+            ref branches,
+            default,
+            respects,
+        } = *case;
+        let scrutinee = scrutinee.term();
+        let mut range = self
+            .under(scrutinee, before)
+            .max(self.branch_under(motive, before));
+        self.store.extra.extend([
+            scrutinee.0.word(),
+            motive.0.word(),
+            default.map_or(0, |branch| branch.0.word()),
+            respects.map_or(0, |branch| branch.0.word()),
+        ]);
+        for branch in [default, respects].into_iter().flatten() {
+            range = range.max(self.branch_under(branch, before));
+        }
+        range.max(self.branches(branches, before))
     }
 
     fn binding(

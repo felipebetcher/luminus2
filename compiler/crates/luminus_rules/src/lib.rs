@@ -17,8 +17,8 @@ mod termination;
 pub mod terms {
     pub use luminus_terms::arithmetic;
     pub use luminus_terms::{
-        Acts, AskedBy, Binder, BinderLevel, Binders, Block, BranchNames, Case, Checkable, Class,
-        ConstructorNumber, Declaration, Default, Depth, Ending, Ends, Form, FractionLaw,
+        Acts, AskedBy, Binder, BinderLevel, Binders, Block, BranchNames, Case, CaseAt, Checkable,
+        Class, ConstructorNumber, Declaration, Default, Depth, Ending, Ends, Form, FractionLaw,
         FreezeError, Giving, Holds, Index, Inferable, Inside, Instruction, Judgment, Kind, Kinded,
         Known, Log, Measure, Member, Memory, Name, Named, NumberOf, Opened, Operation, Polarities,
         Polarity, Primitive, Read, RepWord, SequenceStatement, Site, Stating, Table, TagWidth,

@@ -9,8 +9,8 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Block, Declaration, Form, Member, OneKind, Place, Primitive, Read, SequenceStatement, Site,
-    Term, Variance,
+    Block, Case, Declaration, Form, Member, OneKind, Place, Primitive, Read, SequenceStatement,
+    Site, Term, Variance,
 };
 
 use crate::Wrong;
@@ -234,6 +234,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                     | Form::Sort(..)
                     | Form::Application { .. }
                     | Form::Sequence { .. }
+                    | Form::Match(..)
                     | Form::TupleType { .. }
                     | Form::Tuple { .. }
                     | Form::Projection { .. }
@@ -300,6 +301,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -365,6 +367,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                     | Form::Function { .. }
                     | Form::Application { .. }
                     | Form::Sequence { .. }
+                    | Form::Match(..)
                     | Form::TupleType { .. }
                     | Form::Tuple { .. }
                     | Form::Projection { .. }
@@ -456,47 +459,53 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         SequenceStatement::Open { value, .. } => {
                             work.push((value.term(), inside, false));
                         }
-                        SequenceStatement::Case(case) => {
-                            work.push((case.scrutinee.term(), inside, false));
-                            // The type of a hypothesis is the type of a
-                            // proof.
-                            work.extend(
-                                statement
-                                    .stated()
-                                    .map(|(type_, _)| (type_, Standing::Irrelevant, false)),
-                            );
-                            let arms = std::iter::once(case.motive)
-                                .chain(case.branches.iter().map(|(_, branch)| branch))
-                                .chain(case.default);
-                            for branch in arms {
-                                let form = block.branch_form(branch);
-                                work.push((form.body, inside, false));
-                                work.extend(
-                                    form.hypotheses
-                                        .iter()
-                                        .map(|type_| (type_, Standing::Irrelevant, false)),
-                                );
-                            }
-                            // The branch that respects the relation is a
-                            // proof whole, the types of its hypotheses with
-                            // its body.
-                            if let Some(respects) = case.respects {
-                                work.extend(
-                                    block
-                                        .branch_form(respects)
-                                        .parts()
-                                        .map(|(part, _)| (part, Standing::Irrelevant, false)),
-                                );
-                            }
+                        SequenceStatement::Case(case, _) => {
+                            let stated = statement.stated().map(|(type_, _)| type_);
+                            case_parts(block, case, stated, inside, &mut work);
                         }
                     }
                 }
-                if let Some(result) = result {
-                    work.push((result, inside, false));
-                }
+                work.push((result, inside, false));
             }
+            Form::Match(case) => case_parts(block, case, std::iter::empty(), inside, &mut work),
         }
     }
     places.resize(block.sites() as usize, None);
     places
+}
+
+/// The parts of a case of a sequence, each with where it stands: the
+/// value it takes apart, the type of each hypothesis of its rest, a
+/// proof's, then its branches.
+fn case_parts(
+    block: &Block,
+    case: Case<'_>,
+    stated: impl Iterator<Item = Term>,
+    inside: Standing,
+    work: &mut Vec<(Term, Standing, bool)>,
+) {
+    work.push((case.scrutinee.term(), inside, false));
+    work.extend(stated.map(|type_| (type_, Standing::Irrelevant, false)));
+    let arms = std::iter::once(case.motive)
+        .chain(case.branches.iter().map(|(_, branch)| branch))
+        .chain(case.default);
+    for branch in arms {
+        let form = block.branch_form(branch);
+        work.push((form.body, inside, false));
+        work.extend(
+            form.hypotheses
+                .iter()
+                .map(|type_| (type_, Standing::Irrelevant, false)),
+        );
+    }
+    // The branch that respects the relation is a proof whole, the types
+    // of its hypotheses with its body.
+    if let Some(respects) = case.respects {
+        work.extend(
+            block
+                .branch_form(respects)
+                .parts()
+                .map(|(part, _)| (part, Standing::Irrelevant, false)),
+        );
+    }
 }

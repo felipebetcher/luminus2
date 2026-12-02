@@ -2207,6 +2207,7 @@ impl<'s> Items {
                     | Form::Function { .. }
                     | Form::Application { .. }
                     | Form::Sequence { .. }
+                    | Form::Match(..)
                     | Form::TupleType { .. }
                     | Form::Tuple { .. }
                     | Form::Projection { .. }
@@ -2242,6 +2243,7 @@ impl<'s> Items {
                     | Form::Function { .. }
                     | Form::Application { .. }
                     | Form::Sequence { .. }
+                    | Form::Match(..)
                     | Form::TupleType { .. }
                     | Form::Tuple { .. }
                     | Form::Projection { .. }

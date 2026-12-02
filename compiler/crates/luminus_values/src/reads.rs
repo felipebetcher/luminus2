@@ -146,10 +146,11 @@ impl<'s> State<'s> {
         match (from, self.form(work, instance, closure.term)) {
             (Some(cursor), Form::Sequence { statements, result }) => {
                 let branch_form = |branch| self.branch_form(work, instance, branch);
+                let cursor = statements.at(cursor);
                 let (mut at, mut before) = (statements.start(), 0);
                 let mut past = false;
                 while let Some((statement, next)) = statements.read(at) {
-                    if at == statements.at(cursor) {
+                    if at == cursor {
                         // The value the case takes apart is its first
                         // part.
                         let mut first = true;
@@ -170,9 +171,18 @@ impl<'s> State<'s> {
                 if !past {
                     return Err(Wrong::malformed());
                 }
-                if let Some(result) = result {
-                    pending.push((result, Inside::ROOT.under(before)));
-                }
+                pending.push((result, Inside::ROOT.under(before)));
+            }
+            // A `match` stands at the cursor of zero, and its value is its
+            // first part.
+            (Some(0), Form::Match(case)) => {
+                let branch_form = |branch| self.branch_form(work, instance, branch);
+                let mut first = true;
+                case.parts(&branch_form, &mut |part, under| {
+                    if !std::mem::take(&mut first) {
+                        pending.push((part, Inside::ROOT.under(under)));
+                    }
+                });
             }
             (Some(_), _) => return Err(Wrong::malformed()),
             (None, _) => pending.push((closure.term, Inside::ROOT)),
@@ -208,6 +218,7 @@ impl<'s> State<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Primitive { .. }

@@ -1661,8 +1661,8 @@ pub enum Elimination {
     Apply(Arguments),
     /// The case that takes the neutral apart: its sequence, stopped at
     /// the case, in the environment of the names bound before it, and the
-    /// cursor of the case. A `match` is a sequence of one case, at the
-    /// first cursor.
+    /// cursor of the case; or a `match`, at the cursor of zero
+    /// (`StatementCursor::MATCH`).
     Case(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),

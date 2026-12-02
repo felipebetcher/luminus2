@@ -381,6 +381,7 @@ impl Shapes<'_> {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }

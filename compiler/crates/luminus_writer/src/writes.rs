@@ -685,7 +685,7 @@ impl<'s> Writing<'s> {
         let node = luminus_work::builder::Fresh::read(term.term(), environment);
         let mut sequence = self.sequence(node, None, 1);
         let binding = self.bind_in_front(&mut sequence, (part, began), None, false)?;
-        let (Some(local), Some((_, Some(result)))) =
+        let (Some(local), Some((_, result))) =
             (binding.local(), self.work().form(term.term()).sequence())
         else {
             return Err(Wrong::malformed().into());

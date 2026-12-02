@@ -445,7 +445,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let Some((_, _, body)) = block.form(body).function() else {
         panic!("the body is a function");
     };
-    let Some((statements, Some(result))) = block.form(body).sequence() else {
+    let Some((statements, result)) = block.form(body).sequence() else {
         panic!("the body of the function is a sequence with a result");
     };
     assert_eq!((statements.len(), statements.slots()), (2, 3));

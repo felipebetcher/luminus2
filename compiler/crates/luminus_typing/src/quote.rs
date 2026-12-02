@@ -1022,7 +1022,7 @@ impl Quote {
                         None => (self.inferring(check, value)?, None),
                     };
                     let shape = (&branches[..], default, respects);
-                    let mut case = self.case_written(check, &arms, (scrutinee, over), shape)?;
+                    let case = self.case_written(check, &arms, (scrutinee, over), shape)?;
                     let Some(taken) = taken else {
                         alone = Some(case);
                         break;
@@ -1039,12 +1039,12 @@ impl Quote {
                         names.push((variable, name.as_ref().map(|name| builder.name(name))));
                     }
                     let types = self.hypotheses(check, &taken.bindings[fields..], &mut names)?;
-                    case.rest = Some(RestBound {
+                    let rest = RestBound {
                         constructor: taken.constructor,
                         count: taken.bindings.len() as u32,
                         hypotheses: types,
-                    });
-                    statements.push(Bound::Case(case));
+                    };
+                    statements.push(Bound::Case(case, rest));
                     continue;
                 }
                 StatementShape::Join {
@@ -1086,8 +1086,8 @@ impl Quote {
                 names.push((variable, name.map(|name| builder.name(&name))));
             }
         }
-        // A case with no rest is a `match`, the sequence of its own: what
-        // a sequence read before it is the sequence it ends.
+        // A case with no rest is a `match`, a term of its own: a sequence
+        // read before it has the `match` for its result.
         if let Some(case) = alone {
             self.bound.truncate(bound);
             let case = Self::builder(check).case(case).term();
@@ -1621,6 +1621,7 @@ impl Quote {
                             | luminus_terms::Form::Function { .. }
                             | luminus_terms::Form::Application { .. }
                             | luminus_terms::Form::Sequence { .. }
+                            | luminus_terms::Form::Match(..)
                             | luminus_terms::Form::TupleType { .. }
                             | luminus_terms::Form::Tuple { .. }
                             | luminus_terms::Form::Projection { .. }
@@ -1872,7 +1873,6 @@ impl Quote {
             branches: written,
             default,
             respects,
-            rest: None,
         })
     }
 

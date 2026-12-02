@@ -726,7 +726,7 @@ impl<'s> Check<'s> {
         let case = self.state().case_at(self.work(), node, cursor)?;
         let in_cell = matches!(
             self.state()
-                .form(self.work(), node.instance(), case.scrutinee.term())
+                .form(self.work(), node.instance(), case.case().scrutinee.term())
                 .primitive(),
             Some((_, Primitive::Tag { .. }))
         );

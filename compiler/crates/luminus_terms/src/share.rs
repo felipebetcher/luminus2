@@ -31,8 +31,8 @@
 //! | application | the function, then the arguments |
 //! | function, function type, tuple type | the body or result, then the type and the default of each binder |
 //! | branch | the body, then the type of each hypothesis |
-//! | `match` | the scrutinee, the motive, the default branch, the branch of the proof, then the branches |
 //! | sequence | the result, then one for each word of the statements |
+//! | `match` | one for each word of its record |
 //! | tuple | the fields |
 //! | projection | the value |
 //! | cast, ap | their four parts |
@@ -256,7 +256,8 @@ impl Sharer {
             | Tag::List
             | Tag::Offset
             | Tag::Decided
-            | Tag::Primitive => self.children(node),
+            | Tag::Primitive
+            | Tag::Match => self.children(node),
         };
         Open {
             from,
@@ -306,7 +307,8 @@ impl Sharer {
             | Tag::List
             | Tag::Offset
             | Tag::Decided
-            | Tag::Primitive => {
+            | Tag::Primitive
+            | Tag::Match => {
                 let start = node.payload as usize;
                 key.extend_from_slice(&self.from.extra[start..start + length]);
                 for &child in &open.children {
@@ -426,15 +428,8 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
                         at += 5 + names;
                     }
                     StatementKind::Case => {
-                        for part in 1..5 {
-                            child(at + part, at + part - 3, false);
-                        }
-                        let hypotheses = extra[at + 6] as usize;
-                        let others = 2 * extra[at + 7] as usize;
-                        for pair in (0..others).step_by(2) {
-                            child(at + 9 + pair, at + 6 + pair, false);
-                        }
-                        let types = at + 8 + others + names;
+                        let hypotheses = extra[at + 2] as usize;
+                        let types = case_children(extra, at + 3, 3, &mut child) + names;
                         for hypothesis in 0..hypotheses {
                             child(types + hypothesis, types + hypothesis - 3, false);
                         }
@@ -445,6 +440,7 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             child(1, 0, false);
             1 + extra[3] as usize
         }
+        Tag::Match => case_children(extra, 0, 0, &mut child),
         Tag::Tuple => {
             let count = extra[0] as usize;
             for field in 0..count {
@@ -503,6 +499,7 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         }
         Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
         Tag::Sequence => 4 + extra[3] as usize,
+        Tag::Match => 5 + 2 * extra[4] as usize,
         Tag::Tuple => 1 + extra[0] as usize,
         Tag::Projection => 2,
         Tag::Number | Tag::Offset => 3 + extra[2] as usize,
@@ -513,4 +510,23 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         // A leaf is its head and its payload.
         Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
     }
+}
+
+/// Gives each child of the record of a case that starts at `at`
+/// (`Case::read`), a word at `at` having the offset `at - shift`, and
+/// answers where the record ends.
+fn case_children(
+    extra: &[u32],
+    at: usize,
+    shift: usize,
+    child: &mut impl FnMut(usize, usize, bool),
+) -> usize {
+    for part in 0..4 {
+        child(at + part, at + part - shift, false);
+    }
+    let pairs = 2 * extra[at + 4] as usize;
+    for pair in (0..pairs).step_by(2) {
+        child(at + 6 + pair, at + 6 + pair - shift, false);
+    }
+    at + 5 + pairs
 }

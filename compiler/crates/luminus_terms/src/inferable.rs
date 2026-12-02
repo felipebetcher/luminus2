@@ -5,9 +5,8 @@
 //! a value and no term; a tuple against a tuple type, since a later field's
 //! type may read an earlier field; and a sequence with a case whose rest
 //! is the rest of the sequence against the type of the sequence, which
-//! the other branches of the case give. Every other form, a sequence that
-//! ends in a case with no rest, a `match`, and a sequence whose result is
-//! one, has its type found. Where the rules find the type of a value,
+//! the other branches of the case give. Every other form, a `match` and a
+//! sequence whose result is one, has its type found. Where the rules find the type of a value,
 //! the function of a call, the value a field is read of, the scrutinee of a
 //! `match`, the value a statement opens or takes apart, the family of an
 //! `ap`, the proof a `cast` reads, a part of a primitive but the items of
@@ -46,7 +45,7 @@
 //! the solutions of unknowns, O(their statements); the rest is O(1), and
 //! an `Inferable` is the `Term` it wraps.
 
-use crate::form::{Case, Form, Read, Term};
+use crate::form::{Form, Read, Term};
 
 /// A term whose type the rules find from it (the top of this module).
 /// Only this crate makes one: a constructor of a form that infers, a read
@@ -120,16 +119,12 @@ pub(crate) fn inferable<R: Read + ?Sized>(reader: &R, term: Term) -> Result<Infe
     loop {
         match reader.form(at) {
             Form::Function { .. } | Form::Tuple { .. } => return Err(term),
-            // A `match`, of the type its motive gives: the one sequence
-            // with no result.
-            Form::Sequence { result: None, .. } => return Ok(Inferable(term)),
-            Form::Sequence {
-                statements,
-                result: Some(result),
-            } => {
+            // A `match`, of the type its motive gives.
+            Form::Match(_) => return Ok(Inferable(term)),
+            Form::Sequence { statements, result } => {
                 if statements
                     .iter()
-                    .any(|statement| matches!(statement.case(), Some(Case { rest: Some(_), .. })))
+                    .any(|statement| statement.case().is_some())
                 {
                     return Err(term);
                 }

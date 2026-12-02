@@ -113,8 +113,9 @@ use luminus_terms::Unknown;
 use std::fmt::Debug;
 
 use luminus_terms::{
-    Among, Binder, Block, BranchForm, Case, ConstructorNumber, Declaration, Depth, Ends, Form,
-    Index, Kind, Kinded, Known, Primitive, Read, SequenceStatement, Site, Statements, Target, Term,
+    Among, Binder, Block, BranchForm, Case, CaseAt, ConstructorNumber, Declaration, Depth, Ends,
+    Form, Index, Kind, Kinded, Known, Primitive, Read, SequenceStatement, Site, Statements, Target,
+    Term,
 };
 
 use std::sync::Arc;
@@ -268,10 +269,11 @@ enum Pending {
     /// that stopped.
     Eliminate(Elimination),
     /// A sequence, `given` of whose names have their values, at the
-    /// statement of a cursor, whose value this is. `reads` says the
-    /// statement takes the value apart. Apart from `Eliminate` so that a
-    /// case that reduces makes no closure in the region. A sequence with
-    /// no names has no frame: a `match`.
+    /// statement of a cursor, whose value this is, or a `match`, whose
+    /// value takes it up. `reads` says the statement takes the value
+    /// apart. Apart from `Eliminate` so that a case that reduces makes no
+    /// closure in the region. A sequence with no names, and a `match`,
+    /// have no frame.
     Statement {
         closure: ClosureNode,
         names: Option<Frame>,
@@ -372,6 +374,7 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
         | Form::Function { .. }
         | Form::Application { .. }
         | Form::Sequence { .. }
+        | Form::Match(..)
         | Form::TupleType { .. }
         | Form::Tuple { .. }
         | Form::Projection { .. }
@@ -939,24 +942,20 @@ impl<'s> State<'s> {
         }
     }
 
-    /// The case at a cursor of the sequence of a closure. O(1).
+    /// The case at a cursor of the sequence of a closure, or the
+    /// `match` a closure is. O(1).
     pub fn case_at<'a>(
         &self,
         work: &'a TermBuilder<'s>,
         closure: ClosureNode,
         cursor: u32,
-    ) -> Result<Case<'a>, Wrong>
+    ) -> Result<CaseAt<'a>, Wrong>
     where
         's: 'a,
     {
-        let Some((statements, _)) = self.form(work, closure.instance, closure.term).sequence()
-        else {
-            return Err(Wrong::malformed());
-        };
-        match statements.read(statements.at(cursor)) {
-            Some((SequenceStatement::Case(case), _)) => Ok(case),
-            _ => Err(Wrong::malformed()),
-        }
+        self.form(work, closure.instance, closure.term)
+            .case_at(cursor)
+            .ok_or(Wrong::malformed())
     }
 
     /// The branch an arm of the case at a cursor of the sequence of a
@@ -1002,6 +1001,7 @@ impl<'s> State<'s> {
             | Form::Sort(..)
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::Tuple { .. }
             | Form::Projection { .. }
             | Form::Primitive { .. }
@@ -1036,6 +1036,7 @@ impl<'s> State<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -1085,7 +1086,7 @@ impl<'s> State<'s> {
     ) -> Result<Value, Wrong> {
         let closure = self.region.closures[stopped.0];
         let case = self.case_at(work, closure, cursor)?;
-        let binds = match (case.rest, case.branches.get(number)) {
+        let binds = match (case.rest(), case.case().branches.get(number)) {
             (Some(rest), _) if rest.constructor == number => {
                 Some(rest.names.len() - rest.hypotheses.len())
             }
@@ -1112,6 +1113,7 @@ impl<'s> State<'s> {
     ) -> Result<(Vec<(ConstructorNumber, usize)>, bool), Wrong> {
         let case = self.case_at(work, closure, cursor)?;
         let mut arms: Vec<(ConstructorNumber, usize)> = case
+            .case()
             .branches
             .iter()
             .map(|(number, branch)| {
@@ -1119,12 +1121,12 @@ impl<'s> State<'s> {
                 (number, form.fields())
             })
             .collect();
-        if let Some(rest) = case.rest {
+        if let Some(rest) = case.rest() {
             let at = arms.partition_point(|(number, _)| *number < rest.constructor);
             let fields = rest.names.len() - rest.hypotheses.len();
             arms.insert(at, (rest.constructor, fields));
         }
-        Ok((arms, case.default.is_some()))
+        Ok((arms, case.case().default.is_some()))
     }
 
     /// The body of an arm of the case at a cursor of the sequence of a
@@ -1840,6 +1842,25 @@ impl<'s> State<'s> {
                 let sequence = (closure, statements, result);
                 return self.sequence_from(work, sequence, frame, 0, None, None);
             }
+            // The value a `match` takes apart is read at once, and the
+            // `match` is taken up with it.
+            Form::Match(case) => {
+                self.pending.push(Pending::Statement {
+                    closure,
+                    names: None,
+                    given: 0,
+                    cursor: 0,
+                    slots: 0,
+                    reads: true,
+                });
+                return Ok(self.held_or_entered(
+                    work,
+                    ClosureNode {
+                        term: case.scrutinee.term(),
+                        ..closure
+                    },
+                ));
+            }
             Form::Number {
                 type_,
                 negative,
@@ -2077,14 +2098,17 @@ impl<'s> State<'s> {
                 cursor,
                 ..
             } => {
-                let Some((statements, result)) =
-                    self.form(work, closure.instance, closure.term).sequence()
-                else {
-                    return Err(Wrong::malformed());
-                };
-                let sequence = (closure, statements, result);
-                let taken = Some(value);
-                self.sequence_from(work, sequence, names, given, Some(cursor), taken)?
+                let form = self.form(work, closure.instance, closure.term);
+                if let Some(case) = form.case() {
+                    self.match_taken(work, closure, case, value)?
+                } else {
+                    let Some((statements, result)) = form.sequence() else {
+                        return Err(Wrong::malformed());
+                    };
+                    let sequence = (closure, statements, result);
+                    let taken = Some(value);
+                    self.sequence_from(work, sequence, names, given, Some(cursor), taken)?
+                }
             }
             Pending::Forced { suspended, since } => {
                 self.region.keep_forced(suspended, value, since);
@@ -2209,7 +2233,7 @@ impl<'s> State<'s> {
     }
 
     /// A frame for the names of a sequence, inside an environment; none
-    /// for a sequence that binds none, a `match`.
+    /// for a sequence that binds none.
     fn names(&mut self, environment: Environment, slots: u32) -> Option<Frame> {
         (slots > 0).then(|| self.region.frame(environment, slots as usize))
     }
@@ -2228,7 +2252,7 @@ impl<'s> State<'s> {
     fn sequence_from(
         &mut self,
         work: &TermBuilder<'s>,
-        (closure, statements, result): (ClosureNode, Statements<'_>, Option<Term>),
+        (closure, statements, result): (ClosureNode, Statements<'_>, Term),
         frame: Option<Frame>,
         mut given: u32,
         cursor: Option<u32>,
@@ -2250,7 +2274,7 @@ impl<'s> State<'s> {
             let written = match statement {
                 SequenceStatement::Bind { value, .. } => value,
                 SequenceStatement::Open { value, .. } => value.term(),
-                SequenceStatement::Case(case) => case.scrutinee.term(),
+                SequenceStatement::Case(case, _) => case.scrutinee.term(),
                 // A join point is its head: nothing of it runs here. A
                 // label's entry is the value of the sequence from here,
                 // and a call of it goes on with the rest.
@@ -2278,12 +2302,8 @@ impl<'s> State<'s> {
                 }
             };
             let Some(value) = taken.take() else {
-                // A statement that binds names for the next is a step; a
-                // case with no rest ends its sequence, a `match`, and is
-                // the step of entering it.
-                if !matches!(statement.case(), Some(Case { rest: None, .. })) {
-                    self.step()?;
-                }
+                // A statement that binds names for the next is a step.
+                self.step()?;
                 let reads = !statement.bind().is_some();
                 self.pending.push(Pending::Statement {
                     closure,
@@ -2320,7 +2340,7 @@ impl<'s> State<'s> {
                     }
                     given += fields;
                 }
-                SequenceStatement::Case(case) => {
+                SequenceStatement::Case(case, rest) => {
                     let (number, fields_given) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
@@ -2333,19 +2353,10 @@ impl<'s> State<'s> {
                             return Ok(Control::Return(self.eliminated(value, waits)?));
                         }
                     };
-                    let Some(rest) = case.rest.filter(|rest| rest.constructor == number) else {
-                        let branch = case
-                            .branch(Arm::Constructor(number))
-                            .ok_or(Wrong::malformed())?;
-                        let form = self.branch_form(work, instance, branch);
-                        return Ok(Control::Enter(self.under_fields(
-                            work,
-                            instance,
-                            form,
-                            inside,
-                            fields_given,
-                        )?));
-                    };
+                    if rest.constructor != number {
+                        let taken = (number, fields_given);
+                        return self.branch_entered(work, instance, case, inside, taken);
+                    }
                     let fields = (rest.names.len() - rest.hypotheses.len()) as u32;
                     let of_fields = fields_given.first(fields).ok_or(Wrong::malformed())?;
                     let frame = frame.ok_or(Wrong::malformed())?;
@@ -2361,7 +2372,6 @@ impl<'s> State<'s> {
             }
             cursor = next;
         }
-        let result = result.ok_or(Wrong::malformed())?;
         if given != slots {
             return Err(Wrong::malformed());
         }
@@ -2372,6 +2382,52 @@ impl<'s> State<'s> {
         }))
     }
 
+    /// A `match` taken up with the value it takes apart: the branch of
+    /// its constructor, or, where the value is of none, the `match`
+    /// stopped as a neutral over it. O(1) beside what the branch computes.
+    fn match_taken(
+        &mut self,
+        work: &TermBuilder<'s>,
+        closure: ClosureNode,
+        case: Case<'_>,
+        value: Value,
+    ) -> Result<Control, Wrong> {
+        match self.taken(work, value)? {
+            Some(taken) => {
+                self.branch_entered(work, closure.instance, case, closure.environment, taken)
+            }
+            None => {
+                let stopped = self.region.closure(closure);
+                let waits = Elimination::Case(stopped, 0);
+                Ok(Control::Return(self.eliminated(value, waits)?))
+            }
+        }
+    }
+
+    /// The branch a case takes for a value of the constructor of a number
+    /// over its fields, entered in the environment of the case: the
+    /// constructor's own, or the default. O(log branches).
+    fn branch_entered(
+        &mut self,
+        work: &TermBuilder<'s>,
+        instance: Instance,
+        case: Case<'_>,
+        environment: Environment,
+        (number, fields): (ConstructorNumber, Arguments),
+    ) -> Result<Control, Wrong> {
+        let branch = case
+            .branch(Arm::Constructor(number))
+            .ok_or(Wrong::malformed())?;
+        let form = self.branch_form(work, instance, branch);
+        Ok(Control::Enter(self.under_fields(
+            work,
+            instance,
+            form,
+            environment,
+            fields,
+        )?))
+    }
+
     /// A sequence that stopped at a case, taken up now that the value the
     /// case takes apart is known. A value that is still of no constructor
     /// leaves the case where it stopped, a neutral over that value, with
@@ -2379,8 +2435,8 @@ impl<'s> State<'s> {
     /// bound before the case are copied into a frame of their own, since
     /// the frame they stand in may be taken up again at another value.
     /// O(those names) beside the statements that follow. A sequence with
-    /// no names, a `match`, is taken up where it stopped, with nothing
-    /// made.
+    /// no names, and a `match`, are taken up where they stopped, with
+    /// nothing made.
     fn sequence_taken_up(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2393,16 +2449,18 @@ impl<'s> State<'s> {
             return Ok(Control::Return(self.eliminated(value, waits)?));
         }
         let node = self.region.closures[stopped.0];
-        let Some((statements, result)) = self.form(work, node.instance, node.term).sequence()
-        else {
-            return Err(Wrong::malformed());
-        };
-        if statements.slots() == 0 {
+        let form = self.form(work, node.instance, node.term);
+        if let Some(case) = form.case() {
+            return self.match_taken(work, node, case, value);
+        }
+        let (statements, result) = form.sequence().ok_or(Wrong::malformed())?;
+        let slots = statements.slots();
+        if slots == 0 {
             let sequence = (node, statements, result);
             return self.sequence_from(work, sequence, None, 0, Some(cursor), Some(value));
         }
         let given = self.names_before(work, node, cursor)?;
-        let (outside, frame) = self.names_copied(node.environment, given, statements.slots())?;
+        let (outside, frame) = self.names_copied(node.environment, given, slots)?;
         let closure = ClosureNode {
             environment: outside,
             ..node
@@ -2498,17 +2556,19 @@ impl<'s> State<'s> {
     }
 
     /// How many names the statements of a sequence bind before the
-    /// statement at a cursor. O(those statements).
+    /// statement at a cursor; none before the case of a `match`. O(those
+    /// statements).
     pub fn names_before(
         &self,
         work: &TermBuilder<'s>,
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<u32, Wrong> {
-        let Some((statements, _)) = self.form(work, sequence.instance, sequence.term).sequence()
-        else {
-            return Err(Wrong::malformed());
-        };
+        let form = self.form(work, sequence.instance, sequence.term);
+        if form.case().is_some() {
+            return Ok(0);
+        }
+        let (statements, _) = form.sequence().ok_or(Wrong::malformed())?;
         let cursor = statements.at(cursor);
         let mut names = 0;
         let mut at = statements.start();
@@ -2631,6 +2691,7 @@ impl<'s> State<'s> {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -2782,7 +2843,8 @@ impl<'s> State<'s> {
             }
             | Form::Cast { .. }
             | Form::Ap { .. }
-            | Form::Sequence { .. } => {
+            | Form::Sequence { .. }
+            | Form::Match(..) => {
                 let closure = ClosureNode {
                     instance,
                     term,
@@ -2949,6 +3011,7 @@ impl<'s> State<'s> {
             | Form::Sort(..)
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }

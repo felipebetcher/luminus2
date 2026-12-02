@@ -2100,7 +2100,6 @@ impl<'s> Split<OfMatch> {
                         branches: written,
                         default: otherwise,
                         respects: respecting,
-                        rest: None,
                     })
                     .term(),
                 None => scrutinee_term.term(),
@@ -2462,18 +2461,20 @@ impl<'s> BindingRest {
                     },
                 ..
             } = *split;
-            sequence.push_written(luminus_terms::Bound::Case(luminus_terms::CaseBound {
-                scrutinee: scrutinee_term,
-                motive: motive_branch.ok_or(Wrong::malformed())?,
-                branches: written,
-                default: otherwise,
-                respects: None,
-                rest: Some(luminus_terms::RestBound {
+            sequence.push_written(luminus_terms::Bound::Case(
+                luminus_terms::CaseBound {
+                    scrutinee: scrutinee_term,
+                    motive: motive_branch.ok_or(Wrong::malformed())?,
+                    branches: written,
+                    default: otherwise,
+                    respects: None,
+                },
+                luminus_terms::RestBound {
                     constructor,
                     count: bound.len() as u32,
                     hypotheses: types,
-                }),
-            }));
+                },
+            ));
         }
         sequence.opened.push(crate::forms::Opened::Taking(Taking {
             before,

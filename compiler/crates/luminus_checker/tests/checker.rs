@@ -376,7 +376,7 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
     let Some((_, _, body)) = block.form(arguments.get(0)).function() else {
         panic!("the argument is a function");
     };
-    let Some((statements, Some(result))) = block.form(body).sequence() else {
+    let Some((statements, result)) = block.form(body).sequence() else {
         panic!("the body written back is a sequence");
     };
     let kinds: Vec<bool> = statements
@@ -452,11 +452,8 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     let Some((_, _, body)) = block.form(body).function() else {
         panic!("a function");
     };
-    let Some((statements, None)) = block.form(body).sequence() else {
+    let Some(case) = block.form(body).case() else {
         panic!("its body is the `match`");
-    };
-    let Some(case) = statements.iter().next().and_then(SequenceStatement::case) else {
-        panic!("a `match` is a case");
     };
     assert_eq!(case.branches.len(), 2);
     assert!(case.default.is_some());
@@ -500,7 +497,7 @@ long = function (option: Option(Color)) -> Color {
     };
     let taken = written
         .iter()
-        .filter(|statement| matches!(statement.case(), Some(case) if case.rest.is_some()))
+        .filter(|statement| statement.case().is_some())
         .count();
     assert_eq!(taken, statements + 1);
 }
@@ -923,7 +920,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                             work.extend([type_, value]);
                         }
                         SequenceStatement::Open { value, .. } => work.push(value.term()),
-                        SequenceStatement::Case(case) => {
+                        SequenceStatement::Case(case, _) => {
                             work.push(case.scrutinee.term());
                             work.extend(statement.stated().map(|(term, _)| term));
                             for branch in case.branches_held() {
@@ -934,7 +931,13 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                         }
                     }
                 }
-                work.extend(result);
+                work.push(result);
+            }
+            Form::Match(case) => {
+                work.push(case.scrutinee.term());
+                for branch in case.branches_held() {
+                    work.extend(block.branch_form(branch).parts().map(|(term, _)| term));
+                }
             }
         }
     }
@@ -1136,6 +1139,7 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
                 .filter(|statement| statement.case().is_some())
                 .count();
         }
+        matches += usize::from(form.case().is_some());
         form.parts(|branch| block.branch_form(branch), &mut |part, _| {
             work.push(part)
         });

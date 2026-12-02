@@ -618,7 +618,6 @@ impl<'s> Writing<'s> {
                         branches: written,
                         default: None,
                         respects: None,
-                        rest: None,
                     })
                     .term())
             }
@@ -652,7 +651,6 @@ impl<'s> Writing<'s> {
                         branches: Vec::new(),
                         default: None,
                         respects: None,
-                        rest: None,
                     })
                     .term())
             }
@@ -774,7 +772,6 @@ impl<'s> Writing<'s> {
             branches: written,
             default: None,
             respects: None,
-            rest: None,
         });
         Ok(builder.application(matched, &arguments).term())
     }

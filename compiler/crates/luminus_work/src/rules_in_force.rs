@@ -173,6 +173,7 @@ fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -319,6 +320,7 @@ impl Rule {
             | Form::FunctionType { .. }
             | Form::Function { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -366,6 +368,7 @@ impl Rule {
                         | Form::Function { .. }
                         | Form::Application { .. }
                         | Form::Sequence { .. }
+                        | Form::Match(..)
                         | Form::TupleType { .. }
                         | Form::Tuple { .. }
                         | Form::Projection { .. }
@@ -436,6 +439,7 @@ impl Rule {
                 | Form::FunctionType { .. }
                 | Form::Function { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }
@@ -535,6 +539,7 @@ impl Rule {
                 | Form::Function { .. }
                 | Form::Application { .. }
                 | Form::Sequence { .. }
+                | Form::Match(..)
                 | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Projection { .. }

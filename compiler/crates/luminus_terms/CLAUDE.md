@@ -65,13 +65,17 @@ only way to make one, and the block a finished one is frozen into.
   branch for all the others; and, on a class of a quotient, the proof
   that its branch gives one value for related values, a branch under
   three names. The last names of a branch are its hypotheses, and the
-  branch states the type of each, under the names before it. A case may
-  have a rest: the branch of one more constructor is the rest of its
-  sequence, whose names are names of the sequence, its hypotheses
-  stated the same way. A `match` is the sequence of one case with no
-  rest, and no result; a binding by a pattern with `else` is a case
-  with a rest, whose motive is the type of its sequence under a name
-  nothing reads. So the two are one form, and a sequence of many
+  branch states the type of each, under the names before it. A case
+  that is a statement of a sequence has a rest: the branch of one more
+  constructor is the rest of its sequence, whose names are names of the
+  sequence, its hypotheses stated the same way
+  (`SequenceStatement::Case`). A case with no rest is a `match`, a form
+  of its own (`Form::Match`), and a sequence ends in its result: so a
+  case with no rest among the statements, and a sequence with no end,
+  cannot be written. A binding by a pattern with `else` is a case with a
+  rest, whose motive is the type of its sequence under a name nothing
+  reads. So the two are one eliminator, a reader of a case at a cursor
+  takes both alike (`Form::case_at`, `CaseAt`), and a sequence of many
   bindings is one node.
   A former states how many of its binders are parameters, and the
   width of the tag `tag(W)` fixes, one of four (`TagWidth`). A tuple type holds its
@@ -220,8 +224,10 @@ only way to make one, and the block a finished one is frozen into.
   (`Block::to_bytes`, `from_bytes`): its tables word for word, each
   import as the number its writer gives it, and no levels, nor the
   paths named for them past every site the terms write
-  (`Block::forget_levels`). The bytes begin with `FORMAT`. No crate of
-  the compiler reads them yet.
+  (`Block::forget_levels`). The bytes begin with `FORMAT`. Bytes whose
+  record of a primitive, a sequence or a `match` its form cannot read
+  whole are refused there, once (`read_primitive`, `sequence_stands`).
+  No crate of the compiler reads them yet.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more.

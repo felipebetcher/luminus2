@@ -4340,6 +4340,7 @@ impl<'s> Converting<'s> {
                                 | luminus_terms::Form::Function { .. }
                                 | luminus_terms::Form::Application { .. }
                                 | luminus_terms::Form::Sequence { .. }
+                                | luminus_terms::Form::Match(..)
                                 | luminus_terms::Form::TupleType { .. }
                                 | luminus_terms::Form::Tuple { .. }
                                 | luminus_terms::Form::Projection { .. }

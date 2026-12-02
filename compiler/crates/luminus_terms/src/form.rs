@@ -63,6 +63,11 @@ impl<'t> Offsets<'t> {
         )
     }
 
+    /// The term of a word, none for the word of none.
+    pub(crate) fn term_at(self, word: u32, ordinal: usize) -> Option<Term> {
+        Id::from_word(word).map(|term| Term(term, self.of(ordinal)))
+    }
+
     pub(crate) fn branch(self, word: u32, ordinal: usize) -> Option<Branch> {
         Id::from_word(word).map(|branch| Branch(branch, self.of(ordinal)))
     }
@@ -1994,13 +1999,15 @@ pub enum Form<'t, U> {
         arguments: Terms<'t>,
     },
     /// Statements that each bind names for those after them, then a
-    /// result under all of them. A sequence whose last statement is a
-    /// case with no rest has no result: its value is that case's. A
-    /// `match` is the sequence of that one statement.
+    /// result under all of them. A case among the statements has a rest
+    /// (`SequenceStatement::Case`).
     Sequence {
         statements: Statements<'t>,
-        result: Option<Term>,
+        result: Term,
     },
+    /// A case with no rest, whose value is the case's: a `match`. It
+    /// binds no name.
+    Match(Case<'t>),
     /// A tuple type: its binders are its fields.
     TupleType {
         binders: Binders<'t>,
@@ -2096,6 +2103,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2121,6 +2129,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2146,6 +2155,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2175,6 +2185,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2204,6 +2215,7 @@ impl<'t, U> Form<'t, U> {
             | Self::FunctionType { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2232,6 +2244,70 @@ impl<'t, U> Form<'t, U> {
             | Self::FunctionType { .. }
             | Self::Function { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The case at a cursor, as `StatementCursor::word` gives it: the
+    /// statement of a sequence there, with its rest, or a `match`, which
+    /// stands at the cursor of zero. None where no case stands there.
+    /// O(1).
+    #[must_use]
+    pub fn case_at(self, cursor: u32) -> Option<CaseAt<'t>> {
+        match self {
+            Self::Sequence { statements, .. } => match statements.read(statements.at(cursor))? {
+                (SequenceStatement::Case(case, rest), _) => Some(CaseAt::Statement(case, rest)),
+                (
+                    SequenceStatement::Bind { .. }
+                    | SequenceStatement::Open { .. }
+                    | SequenceStatement::Join { .. },
+                    _,
+                ) => None,
+            },
+            Self::Match(case) => (cursor == 0).then_some(CaseAt::Match(case)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The case of a `match`. O(1).
+    #[must_use]
+    pub fn case(self) -> Option<Case<'t>> {
+        match self {
+            Self::Match(case) => Some(case),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2248,10 +2324,11 @@ impl<'t, U> Form<'t, U> {
 
     /// The statements and the result of a sequence. O(1).
     #[must_use]
-    pub fn sequence(self) -> Option<(Statements<'t>, Option<Term>)> {
+    pub fn sequence(self) -> Option<(Statements<'t>, Term)> {
         match self {
             Self::Sequence { statements, result } => Some((statements, result)),
-            Self::Variable(..)
+            Self::Match(..)
+            | Self::Variable(..)
             | Self::Mention(..)
             | Self::Sort(..)
             | Self::FunctionType { .. }
@@ -2283,6 +2360,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::Tuple { .. }
             | Self::Projection { .. }
             | Self::Primitive { .. }
@@ -2308,6 +2386,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Projection { .. }
             | Self::Primitive { .. }
@@ -2333,6 +2412,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Primitive { .. }
@@ -2358,6 +2438,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2388,6 +2469,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2417,6 +2499,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2447,6 +2530,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2476,6 +2560,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2501,6 +2586,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2526,6 +2612,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2551,6 +2638,7 @@ impl<'t, U> Form<'t, U> {
             | Self::Function { .. }
             | Self::Application { .. }
             | Self::Sequence { .. }
+            | Self::Match(..)
             | Self::TupleType { .. }
             | Self::Tuple { .. }
             | Self::Projection { .. }
@@ -2619,10 +2707,9 @@ impl<'t, U> Form<'t, U> {
                     statement.parts(&branch_form, &mut |term, under| part(term, before + under));
                     before += statement.slots();
                 }
-                if let Some(result) = result {
-                    part(result, before);
-                }
+                part(result, before);
             }
+            Self::Match(case) => case.parts(&branch_form, part),
             Self::Tuple { fields } => {
                 for field in fields.iter() {
                     part(field, 0);
@@ -2700,6 +2787,7 @@ impl<'t, U> Form<'t, U> {
                 arguments,
             },
             Self::Sequence { statements, result } => Form::Sequence { statements, result },
+            Self::Match(case) => Form::Match(case),
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
@@ -2903,8 +2991,9 @@ pub enum SequenceStatement<'t> {
         value: Inferable,
         names: BranchNames<'t>,
     },
-    /// Takes a value of a `type` apart by its constructor (`Case`).
-    Case(Case<'t>),
+    /// Takes a value of a `type` apart by its constructor (`Case`), the
+    /// branch of one constructor being the rest of the sequence (`Rest`).
+    Case(Case<'t>, Rest<'t>),
     /// Binds one name to a join point: a function of the code around
     /// it, typed in its scope, whose name is never a value
     /// (`language/values.md`, `loop`). The function stands under one
@@ -2916,6 +3005,44 @@ pub enum SequenceStatement<'t> {
         value: Term,
         ends: Ends<'t>,
     },
+}
+
+/// A case where a term holds it, at a cursor of a sequence (`Form::case_at`):
+/// a statement, whose rest is the rest of the sequence, or a `match`.
+#[derive(Clone, Copy, Debug)]
+pub enum CaseAt<'t> {
+    Statement(Case<'t>, Rest<'t>),
+    Match(Case<'t>),
+}
+
+impl<'t> CaseAt<'t> {
+    #[must_use]
+    pub fn case(self) -> Case<'t> {
+        match self {
+            Self::Statement(case, _) | Self::Match(case) => case,
+        }
+    }
+
+    /// The rest of a statement; none for a `match`.
+    #[must_use]
+    pub fn rest(self) -> Option<Rest<'t>> {
+        match self {
+            Self::Statement(_, rest) => Some(rest),
+            Self::Match(_) => None,
+        }
+    }
+
+    /// The branch of an arm, none where the case holds none: the default
+    /// for a constructor with no branch of its own, and none for the
+    /// rest's constructor, whose branch is the rest of the sequence.
+    /// O(log branches).
+    #[must_use]
+    pub fn branch(self, arm: Arm) -> Option<Branch> {
+        match (arm, self.rest()) {
+            (Arm::Constructor(number), Some(rest)) if rest.constructor == number => None,
+            _ => self.case().branch(arm),
+        }
+    }
 }
 
 /// How a join point ends: the positions of its binders that every call
@@ -2933,14 +3060,14 @@ pub enum Ends<'t> {
 /// `match`, and a binding by a pattern with the branches after its
 /// `else`. The motive is the type of the case under one name, the value
 /// taken apart; each branch binds the fields of its constructor, then its
-/// hypotheses. Where the case has a rest, the branch of the rest's
-/// constructor is the rest of the sequence: its names are names of the
-/// sequence, bound by the statement, and what the case learns holds to
-/// the end of the sequence. The type of the sequence where the case
-/// stands is the motive at the value taken apart, and what follows it has
-/// the motive at the rest's constructor over those names, as the branch
-/// of a `match` has. A case with no rest is the last statement of its
-/// sequence, and its value the sequence's.
+/// hypotheses. A case that is a statement has a rest (`Rest`): the
+/// branch of the rest's constructor is the rest of the sequence, its
+/// names are names of the sequence, bound by the statement, and what the
+/// case learns holds to the end of the sequence. The type of the
+/// sequence where the case stands is the motive at the value taken
+/// apart, and what follows it has the motive at the rest's constructor
+/// over those names, as the branch of a `match` has. A case with no rest
+/// is a `match` (`Form::Match`).
 #[derive(Clone, Copy, Debug)]
 pub struct Case<'t> {
     pub scrutinee: Inferable,
@@ -2954,7 +3081,6 @@ pub struct Case<'t> {
     /// the proof that related values give one value, under three names,
     /// two values and the proof that they are related.
     pub respects: Option<Branch>,
-    pub rest: Option<Rest<'t>>,
 }
 
 /// The constructor whose branch is the rest of a case's sequence, and
@@ -2969,10 +3095,10 @@ pub struct Rest<'t> {
     pub hypotheses: Terms<'t>,
 }
 
-impl Case<'_> {
+impl<'t> Case<'t> {
     /// The motive, the branch of each constructor, the default branch,
     /// then the proof of a quotient: every branch the case holds, each
-    /// under the names before the statement.
+    /// under the names before it.
     pub fn branches_held(self) -> impl Iterator<Item = Branch> {
         std::iter::once(self.motive)
             .chain(self.branches.iter().map(|(_, branch)| branch))
@@ -2981,24 +3107,59 @@ impl Case<'_> {
     }
 
     /// The branch of an arm, none where the case holds none: the default
-    /// for a constructor with no branch of its own, and none for the
-    /// rest's constructor, whose branch is the rest of the sequence.
-    /// O(log branches).
+    /// for a constructor with no branch of its own. A rest is not the
+    /// case's to know (`CaseAt::branch`). O(log branches).
     #[must_use]
     pub fn branch(self, arm: Arm) -> Option<Branch> {
         match arm {
             Arm::Motive => Some(self.motive),
-            Arm::Constructor(number) if self.is_rest(number) => None,
             Arm::Constructor(number) => self.branches.get(number).or(self.default),
             Arm::Default => self.default,
             Arm::Respects => self.respects,
         }
     }
 
-    /// Whether a constructor's branch is the rest of the sequence.
-    #[must_use]
-    pub fn is_rest(self, number: ConstructorNumber) -> bool {
-        self.rest.is_some_and(|rest| rest.constructor == number)
+    /// Each part of the case, each with how many names it stands under
+    /// past those around the case: the value it takes apart first, then
+    /// the parts of each branch it holds.
+    pub fn parts<'b>(
+        self,
+        branch_form: &impl Fn(Branch) -> BranchForm<'b>,
+        part: &mut dyn FnMut(Term, u32),
+    ) {
+        part(self.scrutinee.term(), 0);
+        for branch in self.branches_held() {
+            for (term, under) in branch_form(branch).parts() {
+                part(term, under);
+            }
+        }
+    }
+
+    /// The case whose record starts at `at` among `words`, each word
+    /// with the offset of its place, and where the record ends: the
+    /// value taken apart, the motive, the default branch or zero, the
+    /// branch of the proof a quotient asks or zero, the count of the
+    /// branches, then the number of a constructor and its branch for
+    /// each. The one decoder of the record of a case (`store.rs`); none
+    /// where the words hold none. O(1).
+    pub(crate) fn read(words: &'t [u32], at: usize, offsets: Offsets<'t>) -> Option<(Self, usize)> {
+        let &[scrutinee, motive, default, respects, count] = words.get(at..at + 5)? else {
+            return None;
+        };
+        let end = at + 5 + 2 * count as usize;
+        let pairs = words.get(at + 5..end)?;
+        let case = Case {
+            scrutinee: Inferable::known(offsets.term_at(scrutinee, at)?),
+            motive: offsets.branch(motive, at + 1)?,
+            branches: Branches {
+                words: pairs,
+                offsets: offsets.from(at + 5),
+                stride: 2,
+            },
+            default: offsets.branch(default, at + 2),
+            respects: offsets.branch(respects, at + 3),
+        };
+        Some((case, end))
     }
 }
 
@@ -3044,11 +3205,11 @@ impl<'t> SequenceStatement<'t> {
         }
     }
 
-    /// A case that takes a value apart. O(1).
+    /// A case that takes a value apart, and its rest. O(1).
     #[must_use]
-    pub fn case(self) -> Option<Case<'t>> {
+    pub fn case(self) -> Option<(Case<'t>, Rest<'t>)> {
         match self {
-            Self::Case(case) => Some(case),
+            Self::Case(case, rest) => Some((case, rest)),
             Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => None,
         }
     }
@@ -3086,7 +3247,7 @@ impl<'t> SequenceStatement<'t> {
                 part(type_, 0);
                 part(value, 1);
             }
-            Self::Case(case) => {
+            Self::Case(case, _) => {
                 part(case.scrutinee.term(), 0);
                 for (type_, under) in self.stated() {
                     part(type_, under);
@@ -3104,10 +3265,8 @@ impl<'t> SequenceStatement<'t> {
     /// of the names of the statement it stands under.
     pub fn stated(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
         let (names, hypotheses) = match self {
-            Self::Case(Case {
-                rest: Some(rest), ..
-            }) => (rest.names.len(), rest.hypotheses),
-            Self::Case(_) | Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
+            Self::Case(_, rest) => (rest.names.len(), rest.hypotheses),
+            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
                 0,
                 Terms {
                     words: &[],
@@ -3132,7 +3291,7 @@ impl<'t> SequenceStatement<'t> {
                 Ends::Order(_) | Ends::Unbounded => 1,
             },
             Self::Open { names, .. } => names.len() as u32,
-            Self::Case(case) => case.rest.map_or(0, |rest| rest.names.len() as u32),
+            Self::Case(_, rest) => rest.names.len() as u32,
         }
     }
 }
@@ -3142,6 +3301,12 @@ impl<'t> SequenceStatement<'t> {
 pub struct StatementCursor(pub(crate) u32);
 
 impl StatementCursor {
+    /// Where a `match` stands, as its one case (`Form::case_at`).
+    pub const MATCH: Self = Self(0);
+
+    /// Where a reader of a `match` stands once it read its case.
+    pub const PAST_MATCH: Self = Self(1);
+
     /// The cursor as a number, for whoever keeps where a sequence
     /// stopped.
     #[must_use]
@@ -3186,90 +3351,77 @@ impl<'t> Statements<'t> {
     }
 
     /// The statement at a cursor and where the next one starts; none past
-    /// the last.
+    /// the last, and none where the words there hold no statement, which
+    /// a block read from bytes is refused for (`store.rs`,
+    /// `sequence_stands`). The one decoder of the record of a statement.
     #[must_use]
     pub fn read(self, cursor: StatementCursor) -> Option<(SequenceStatement<'t>, StatementCursor)> {
         let at = cursor.0 as usize;
         let head = *self.words.get(at)?;
-        let term = |at: usize| self.offsets.term(self.words[at], at);
-        match crate::store::statement_kind(head) {
+        let term = |at: usize| self.offsets.term_at(*self.words.get(at)?, at);
+        let count = crate::store::head_count(head) as usize;
+        let (statement, next) = match crate::store::statement_kind(head) {
             StatementKind::Bind => {
-                let words = &self.words[at..at + 5];
-                Some((
-                    SequenceStatement::Bind {
-                        type_: term(at + 1),
-                        name: Id::from_word(words[2]),
-                        mark: crate::store::unpack_mark(words[3]).0,
-                        constant: crate::store::unpack_mark(words[3]).1,
-                        value: term(at + 4),
-                    },
-                    StatementCursor(cursor.0 + 5),
-                ))
+                let &[_, _, name, mark, _] = self.words.get(at..at + 5)? else {
+                    return None;
+                };
+                let (mark, constant) = crate::store::unpack_mark(mark);
+                let statement = SequenceStatement::Bind {
+                    type_: term(at + 1)?,
+                    name: Id::from_word(name),
+                    mark,
+                    constant,
+                    value: term(at + 4)?,
+                };
+                (statement, at + 5)
             }
             StatementKind::Open => {
-                let count = crate::store::head_count(head) as usize;
-                Some((
-                    SequenceStatement::Open {
-                        value: Inferable::known(term(at + 1)),
-                        names: BranchNames {
-                            words: &self.words[at + 2..at + 2 + count],
-                        },
+                let statement = SequenceStatement::Open {
+                    value: Inferable::known(term(at + 1)?),
+                    names: BranchNames {
+                        words: self.words.get(at + 2..at + 2 + count)?,
                     },
-                    StatementCursor(cursor.0 + 2 + count as u32),
-                ))
+                };
+                (statement, at + 2 + count)
             }
             StatementKind::Join => {
-                let count = crate::store::head_count(head) as usize;
-                let words = &self.words[at + 5..at + 5 + count];
-                Some((
-                    SequenceStatement::Join {
-                        type_: term(at + 1),
-                        name: Id::from_word(self.words[at + 2]),
-                        value: term(at + 4),
-                        ends: match self.words[at + 3] {
-                            crate::store::UNBOUNDED => Ends::Unbounded,
-                            crate::store::LABEL => Ends::Rest(BranchNames { words }),
-                            _ => Ends::Order(words),
-                        },
+                let &[_, _, name, ends, _] = self.words.get(at..at + 5)? else {
+                    return None;
+                };
+                let words = self.words.get(at + 5..at + 5 + count)?;
+                let statement = SequenceStatement::Join {
+                    type_: term(at + 1)?,
+                    name: Id::from_word(name),
+                    value: term(at + 4)?,
+                    ends: match ends {
+                        crate::store::UNBOUNDED => Ends::Unbounded,
+                        crate::store::LABEL => Ends::Rest(BranchNames { words }),
+                        _ => Ends::Order(words),
                     },
-                    StatementCursor(cursor.0 + 5 + count as u32),
-                ))
+                };
+                (statement, at + 5 + count)
             }
             StatementKind::Case => {
-                let count = crate::store::head_count(head) as usize;
-                let hypotheses = self.words[at + 6] as usize;
-                let others = 2 * self.words[at + 7] as usize;
-                let names = at + 8 + others;
-                let rest = self.words[at + 5].checked_sub(1).map(|number| Rest {
-                    constructor: ConstructorNumber(number),
+                let &[_, constructor, hypotheses] = self.words.get(at..at + 3)? else {
+                    return None;
+                };
+                let (case, names) = Case::read(self.words, at + 3, self.offsets)?;
+                let types = names + count;
+                let next = types + hypotheses as usize;
+                let rest = Rest {
+                    constructor: ConstructorNumber(constructor),
                     names: BranchNames {
-                        words: &self.words[names..names + count],
+                        words: self.words.get(names..types)?,
                     },
                     hypotheses: Terms {
-                        words: &self.words[names + count..names + count + hypotheses],
-                        offsets: self.offsets.from(names + count),
+                        words: self.words.get(types..next)?,
+                        offsets: self.offsets.from(types),
                     },
-                });
-                Some((
-                    SequenceStatement::Case(Case {
-                        scrutinee: Inferable::known(term(at + 1)),
-                        motive: self
-                            .offsets
-                            .branch(self.words[at + 2], at + 2)
-                            .expect("a case has a motive"),
-                        branches: Branches {
-                            words: &self.words[at + 8..names],
-                            offsets: self.offsets.from(at + 8),
-                            stride: 2,
-                        },
-                        default: self.offsets.branch(self.words[at + 3], at + 3),
-                        respects: self.offsets.branch(self.words[at + 4], at + 4),
-                        rest,
-                    }),
-                    StatementCursor((names + count + hypotheses) as u32),
-                ))
+                };
+                (SequenceStatement::Case(case, rest), next)
             }
-        }
+        };
+        Some((statement, StatementCursor(next as u32)))
     }
 
     /// The cursor that has a word, as `StatementCursor::word` gave it.

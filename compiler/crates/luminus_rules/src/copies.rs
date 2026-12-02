@@ -158,7 +158,7 @@ enum Statement {
     /// and how many of them are hypotheses.
     Case {
         scrutinee: Term,
-        rest: Option<(luminus_terms::ConstructorNumber, u32, u32)>,
+        rest: (luminus_terms::ConstructorNumber, u32, u32),
     },
 
     Join {
@@ -174,12 +174,19 @@ type OtherArms = Vec<(
     Option<luminus_terms::Branch>,
 )>;
 
-/// A sequence, read off its term: a `match` has no result.
+/// A sequence, read off its term.
 struct Sequence<'a> {
     statements: &'a [Statement],
     others: &'a OtherArms,
     slots: u32,
-    result: Option<Term>,
+    result: Term,
+}
+
+/// How the walk of a case goes on: past it, with how many names it gave
+/// the sequence, or not, with what it found.
+enum CaseWalked {
+    Past(u32),
+    Ends(Option<CopyFails>),
 }
 
 impl<'s> Check<'s> {
@@ -511,17 +518,15 @@ impl<'s> Check<'s> {
                             value: value.term(),
                             names: names.len() as u32,
                         },
-                        SequenceStatement::Case(case) => {
+                        SequenceStatement::Case(case, rest) => {
                             others_of.push((case.branches.iter().collect(), case.default));
                             Statement::Case {
                                 scrutinee: case.scrutinee.term(),
-                                rest: case.rest.map(|rest| {
-                                    (
-                                        rest.constructor,
-                                        rest.names.len() as u32,
-                                        rest.hypotheses.len() as u32,
-                                    )
-                                }),
+                                rest: (
+                                    rest.constructor,
+                                    rest.names.len() as u32,
+                                    rest.hypotheses.len() as u32,
+                                ),
                             }
                         }
                         SequenceStatement::Join {
@@ -552,6 +557,20 @@ impl<'s> Check<'s> {
                     erased,
                     parts,
                 );
+            }
+            Form::Match(case) => {
+                let arms: Vec<_> = case.branches.iter().collect();
+                let walked = self.copy_case(
+                    (instance, environment),
+                    (case.scrutinee.term(), &arms, case.default),
+                    None,
+                    erased,
+                    parts,
+                )?;
+                return Ok(match walked {
+                    CaseWalked::Ends(fails) => fails,
+                    CaseWalked::Past(_) => None,
+                });
             }
         }
         Ok(None)
@@ -622,6 +641,7 @@ impl<'s> Check<'s> {
             | Form::Function { .. }
             | Form::Application { .. }
             | Form::Sequence { .. }
+            | Form::Match(..)
             | Form::TupleType { .. }
             | Form::Tuple { .. }
             | Form::Projection { .. }
@@ -903,119 +923,11 @@ impl<'s> Check<'s> {
                 }
                 Statement::Case { scrutinee, rest } => {
                     let (arms, default) = others.next().ok_or(Wrong::malformed())?;
-                    parts.push(here(scrutinee));
-                    let taken = self.evaluating(|machine, work| {
-                        machine.evaluate(work, instance, scrutinee, inside)
-                    })?;
-                    let taken = self.weak_head(taken)?;
-                    let count =
-                        arms.len() + usize::from(default.is_some()) + usize::from(rest.is_some());
-                    if let Some(local) = taken.local()
-                        && erased.contains(&local)
-                        && count > 1
-                    {
-                        return Ok(Some(CopyFails::Erases));
-                    }
-                    let (constructor, names, hypotheses) = match rest {
-                        Some(rest) => (Some(rest.0), rest.1, rest.2),
-                        None => (None, 0, 0),
-                    };
-                    let fields = names - hypotheses;
-                    match self.evaluating(|machine, work| machine.taken(work, taken))? {
-                        Some((number, arguments)) if Some(number) == constructor => {
-                            let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
-                            for field in 0..fields {
-                                let value = self
-                                    .state()
-                                    .region()
-                                    .argument(of_fields, field)
-                                    .ok_or(Wrong::malformed())?;
-                                self.state_mut().values().give_in_frame(
-                                    frame,
-                                    given + field,
-                                    value,
-                                );
-                            }
-                            for hypothesis in fields..names {
-                                let proof = self.state_mut().values().local(Value::sort(None));
-                                self.state_mut().values().give_in_frame(
-                                    frame,
-                                    given + hypothesis,
-                                    proof,
-                                );
-                            }
-                            given += names;
-                        }
-                        // Of another constructor, the sequence is its arm;
-                        // a `match` with none for it goes nowhere.
-                        Some((number, arguments)) => {
-                            let Some(arm) = arms
-                                .iter()
-                                .find(|(arm, _)| *arm == number)
-                                .map(|(_, branch)| *branch)
-                                .or(*default)
-                            else {
-                                return match constructor {
-                                    Some(_) => Err(Wrong::malformed().into()),
-                                    None => Ok(None),
-                                };
-                            };
-                            let (environment, body) = self.evaluating(|machine, work| {
-                                let form = machine.branch_form(work, instance, arm);
-                                let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                                let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
-                                let body = form.body;
-                                Ok::<_, Wrong>((
-                                    machine.under_names(work, instance, inside, of_fields, form)?,
-                                    body,
-                                ))
-                            })?;
-                            parts.push(Part2 {
-                                term: body,
-                                environment,
-                            });
-                            return Ok(None);
-                        }
-                        None => {
-                            let type_ = self.matched_type(taken)?;
-                            for &(number, branch) in arms {
-                                let environment = self.under_new_fields(
-                                    instance,
-                                    inside,
-                                    branch,
-                                    type_,
-                                    Some(number),
-                                )?;
-                                let body =
-                                    self.state().branch_form(self.work(), instance, branch).body;
-                                parts.push(Part2 {
-                                    term: body,
-                                    environment,
-                                });
-                            }
-                            if let Some(branch) = default {
-                                let environment =
-                                    self.under_new_fields(instance, inside, *branch, None, None)?;
-                                let body = self
-                                    .state()
-                                    .branch_form(self.work(), instance, *branch)
-                                    .body;
-                                parts.push(Part2 {
-                                    term: body,
-                                    environment,
-                                });
-                            }
-                            if constructor.is_none() {
-                                return Ok(None);
-                            }
-                            for slot in 0..names {
-                                let local = self.state_mut().values().local(Value::sort(None));
-                                self.state_mut()
-                                    .values()
-                                    .give_in_frame(frame, given + slot, local);
-                            }
-                            given += names;
-                        }
+                    let case = (scrutinee, &arms[..], *default);
+                    let into = Some((frame, given, rest));
+                    match self.copy_case((instance, inside), case, into, erased, parts)? {
+                        CaseWalked::Past(names) => given += names,
+                        CaseWalked::Ends(fails) => return Ok(fails),
                     }
                 }
                 Statement::Join { type_, value, rest } => {
@@ -1058,10 +970,138 @@ impl<'s> Check<'s> {
             }
         }
         parts.push(Part2 {
-            term: sequence.result.ok_or(Wrong::malformed())?,
+            term: sequence.result,
             environment: Environment::of(environment, frame, sequence.slots),
         });
         Ok(None)
+    }
+
+    /// A case written in a body, in the environment it stands in: a
+    /// statement, whose rest gives the names of `into`, the frame of its
+    /// sequence, from the names given there on, or a `match`. The value it
+    /// takes apart is a part, and the arm it takes another; where that
+    /// value waits, every arm is, and the rest goes on over new
+    /// variables. An erased value taken apart by more than one arm stops
+    /// the copy.
+    fn copy_case(
+        &mut self,
+        (instance, inside): (Instance, Environment),
+        (scrutinee, arms, default): (
+            Term,
+            &[(luminus_terms::ConstructorNumber, luminus_terms::Branch)],
+            Option<luminus_terms::Branch>,
+        ),
+        into: Option<(
+            crate::value::Frame,
+            u32,
+            (luminus_terms::ConstructorNumber, u32, u32),
+        )>,
+        erased: &[crate::value::Local],
+        parts: &mut Vec<Part2>,
+    ) -> Result<CaseWalked, Refusal> {
+        let here = |term| Part2 {
+            term,
+            environment: inside,
+        };
+        parts.push(here(scrutinee));
+        let taken =
+            self.evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, inside))?;
+        let taken = self.weak_head(taken)?;
+        let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
+        if let Some(local) = taken.local()
+            && erased.contains(&local)
+            && count > 1
+        {
+            return Ok(CaseWalked::Ends(Some(CopyFails::Erases)));
+        }
+        let constructor = into.map(|(_, _, (constructor, ..))| constructor);
+        match self.evaluating(|machine, work| machine.taken(work, taken))? {
+            Some((number, arguments)) if Some(number) == constructor => {
+                let Some((frame, given, (_, names, hypotheses))) = into else {
+                    return Err(Wrong::malformed().into());
+                };
+                let fields = names - hypotheses;
+                let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
+                for field in 0..fields {
+                    let value = self
+                        .state()
+                        .region()
+                        .argument(of_fields, field)
+                        .ok_or(Wrong::malformed())?;
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + field, value);
+                }
+                for hypothesis in fields..names {
+                    let proof = self.state_mut().values().local(Value::sort(None));
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + hypothesis, proof);
+                }
+                Ok(CaseWalked::Past(names))
+            }
+            // Of another constructor, the sequence is its arm;
+            // a `match` with none for it goes nowhere.
+            Some((number, arguments)) => {
+                let Some(arm) = arms
+                    .iter()
+                    .find(|(arm, _)| *arm == number)
+                    .map(|(_, branch)| *branch)
+                    .or(default)
+                else {
+                    return match constructor {
+                        Some(_) => Err(Wrong::malformed().into()),
+                        None => Ok(CaseWalked::Ends(None)),
+                    };
+                };
+                let (environment, body) = self.evaluating(|machine, work| {
+                    let form = machine.branch_form(work, instance, arm);
+                    let fields = (form.names.len() - form.hypotheses.len()) as u32;
+                    let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
+                    let body = form.body;
+                    Ok::<_, Wrong>((
+                        machine.under_names(work, instance, inside, of_fields, form)?,
+                        body,
+                    ))
+                })?;
+                parts.push(Part2 {
+                    term: body,
+                    environment,
+                });
+                Ok(CaseWalked::Ends(None))
+            }
+            None => {
+                let type_ = self.matched_type(taken)?;
+                for &(number, branch) in arms {
+                    let environment =
+                        self.under_new_fields(instance, inside, branch, type_, Some(number))?;
+                    let body = self.state().branch_form(self.work(), instance, branch).body;
+                    parts.push(Part2 {
+                        term: body,
+                        environment,
+                    });
+                }
+                if let Some(branch) = default {
+                    let environment =
+                        self.under_new_fields(instance, inside, branch, None, None)?;
+                    let body = self.state().branch_form(self.work(), instance, branch).body;
+                    parts.push(Part2 {
+                        term: body,
+                        environment,
+                    });
+                }
+                let Some((frame, given, (_, names, _))) = into else {
+                    return Ok(CaseWalked::Ends(None));
+                };
+                for slot in 0..names {
+                    let local = self.state_mut().values().local(Value::sort(None));
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + slot, local);
+                }
+                Ok(CaseWalked::Past(names))
+            }
+        }
     }
 }
 

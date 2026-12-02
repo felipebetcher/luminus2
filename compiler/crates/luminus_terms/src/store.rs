@@ -16,7 +16,8 @@
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
-//! | sequence | free range | start | names bound, result or zero, count, words of the statements, then each statement |
+//! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
+//! | `match` | free range | start | the record of its case |
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
 //! | projection | free range | start | value, field |
@@ -32,21 +33,26 @@
 //! what it is. One that binds a name is five words: zero, its type, its
 //! name, its mark with whether it is `constant`, its value. One that opens a value is the count of its
 //! names above the two bits, the value, then the names. A case is the
-//! count of the names of its rest above the two bits, the value it takes
-//! apart, its motive, its default branch or zero, the branch of the proof
-//! a quotient asks or zero, one more than the number of the constructor
-//! of its rest or zero for none, the count of the hypotheses of its rest,
-//! the count of its branches, the number of a constructor and its branch
-//! for each, in the order of the numbers, then the names of its rest and
-//! the type of each of its hypotheses. One that binds a join point is the
+//! count of the names of its rest above the two bits, the number of the
+//! constructor of its rest, the count of the hypotheses of its rest, the
+//! record of the case, then the names of its rest and the type of each
+//! of its hypotheses. One that binds a join point is the
 //! count of the positions its order lists above the two bits, its type,
 //! its name, one if it is `unbounded` and zero otherwise, its function,
 //! then those positions. The last names of a branch, and of the rest of
 //! a case, are its hypotheses, and the type of each stands under the
-//! names before it. So a sequence of n statements is one node and O(n)
-//! words beside the branches, and its statements are read in order, each
-//! in O(1). A `match` is a sequence of one case with no rest, and no
-//! result: zero stands for it.
+//! names before it. The record of a case is the value it takes apart,
+//! its motive, its default branch or zero, the branch of the proof a
+//! quotient asks or zero, the count of its branches, then the number of
+//! a constructor and its branch for each, in the order of the numbers
+//! (`Case::read`). A sequence of n statements is one node and O(n) words
+//! beside the branches, and its statements are read in order, each in
+//! O(1). A case with no rest is a `match`, a node of its own: so a case
+//! among the statements has a rest, and a sequence ends in its result,
+//! by the form each is written in. Reading a sequence back is
+//! `read_sequence` and `Statements::read`, and a block read from bytes
+//! whose sequence they do not read whole, or whose `match` holds no
+//! case, is refused (`sequence_stands`).
 //!
 //! The free range of a term is one more than its highest free variable,
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
@@ -75,9 +81,9 @@ use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Binders, Branch, BranchForm, BranchNames, Class, ConstructorNumber, Declaration, Default, Form,
-    Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms,
-    Unknown,
+    Binders, Branch, BranchForm, BranchNames, Case, Class, ConstructorNumber, Declaration, Default,
+    Form, Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term,
+    Terms, Unknown,
 };
 use crate::inferable::Inferable;
 use crate::{Import, Read};
@@ -114,11 +120,12 @@ pub enum Tag {
     Offset = 16,
     Decided = 17,
     Primitive = 18,
+    Match = 19,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -138,6 +145,7 @@ impl Tag {
         Self::Offset,
         Self::Decided,
         Self::Primitive,
+        Self::Match,
     ];
 }
 
@@ -424,6 +432,49 @@ pub(crate) fn read_primitive<'t>(
     })
 }
 
+/// The sequence whose record starts at `start` in `extra`: its
+/// statements and its result. None where the record holds no result.
+/// The one decoder of the head of a sequence; each statement is read by
+/// `Statements::read`. O(1).
+pub(crate) fn read_sequence<'t>(
+    extra: &'t [u32],
+    start: usize,
+    offsets: Offsets<'t>,
+) -> Option<(Statements<'t>, Term)> {
+    let &[slots, result, count, words] = extra.get(start..start + 4)? else {
+        return None;
+    };
+    let statements = Statements {
+        words: extra.get(start + 4..start + 4 + words as usize)?,
+        count,
+        slots,
+        offsets: offsets.from(1),
+    };
+    Some((statements, offsets.term_at(result, 0)?))
+}
+
+/// Whether the record of a sequence at `start` is one: it has a result,
+/// and its statements read one after another to the end of their words,
+/// as many as it counts and binding the names it counts, each case among
+/// them with its rest. A block read from bytes is refused where one is
+/// not (`bytes.rs`), as where a `match` holds no case, so no reader of a
+/// form meets a sequence with no end or a statement that is none.
+/// O(the statements).
+pub(crate) fn sequence_stands(extra: &[u32], start: usize) -> bool {
+    let Some((statements, _)) = read_sequence(extra, start, Offsets::NONE) else {
+        return false;
+    };
+    let (mut cursor, mut count, mut slots) = (statements.start(), 0u64, 0u64);
+    while let Some((statement, next)) = statements.read(cursor) {
+        count += 1;
+        slots += u64::from(statement.slots());
+        cursor = next;
+    }
+    count == u64::from(statements.count)
+        && slots == u64::from(statements.slots)
+        && cursor.0 as usize == statements.words.len()
+}
+
 /// The word of a kind that is not found yet: the unknown that stands
 /// for it is the word after the binders. No frozen block holds it.
 pub(crate) const WAITS: u32 = 4;
@@ -599,15 +650,16 @@ impl Store {
                     }
                 }
             }
-            Tag::Sequence => Form::Sequence {
-                statements: Statements {
-                    words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
-                    count: self.extra[start + 2],
-                    slots: self.extra[start],
-                    offsets: offsets.from(1),
-                },
-                result: Id::<Node>::from_word(self.extra[start + 1]).map(|_| term_at(1, 0)),
-            },
+            Tag::Sequence => {
+                let (statements, result) = read_sequence(&self.extra, start, offsets)
+                    .expect("a store holds the record of each sequence it has");
+                Form::Sequence { statements, result }
+            }
+            Tag::Match => Form::Match(
+                Case::read(&self.extra[start..], 0, offsets)
+                    .expect("a store holds the record of each case it has")
+                    .0,
+            ),
             Tag::TupleType => {
                 let count = head_count(self.extra[start]) as usize;
                 Form::TupleType {
@@ -723,7 +775,8 @@ impl Store {
             | Tag::List
             | Tag::Offset
             | Tag::Decided
-            | Tag::Primitive => node.field(),
+            | Tag::Primitive
+            | Tag::Match => node.field(),
         }
     }
 
@@ -746,7 +799,8 @@ impl Store {
             | Tag::List
             | Tag::Offset
             | Tag::Decided
-            | Tag::Primitive => &self.extra[node.payload as usize..],
+            | Tag::Primitive
+            | Tag::Match => &self.extra[node.payload as usize..],
         }
     }
 

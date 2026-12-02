@@ -1160,7 +1160,8 @@ impl Freezer<'_> {
                 | Tag::List
                 | Tag::Offset
                 | Tag::Decided
-                | Tag::Primitive => return Ok(None),
+                | Tag::Primitive
+                | Tag::Match => return Ok(None),
             }
         }
     }
@@ -1239,15 +1240,9 @@ impl Freezer<'_> {
                             (at, before) = (at + 5 + names as usize, before + bound);
                         }
                         StatementKind::Case => {
-                            for part in 1..5 {
-                                word(extra[at + part], before);
-                            }
-                            let hypotheses = extra[at + 6];
-                            let others = 2 * extra[at + 7] as usize;
-                            for pair in extra[at + 8..at + 8 + others].chunks(2) {
-                                word(pair[1], before);
-                            }
-                            let types = at + 8 + others + names as usize;
+                            let hypotheses = extra[at + 2];
+                            let types = case_words(extra, at + 3, |part| word(part, before))
+                                + names as usize;
                             for (position, &type_) in
                                 extra[types..types + hypotheses as usize].iter().enumerate()
                             {
@@ -1258,6 +1253,9 @@ impl Freezer<'_> {
                     }
                 }
                 word(extra[1], extra[0]);
+            }
+            Tag::Match => {
+                case_words(extra, 0, |part| word(part, 0));
             }
             Tag::Tuple => {
                 for &field in &extra[1..1 + extra[0] as usize] {
@@ -1295,6 +1293,28 @@ impl Freezer<'_> {
 
     /// The word of the copy of a child under `binders` more binders, where
     /// zero stands for none.
+    /// Copies the record of a case that starts at `at` (`Case::read`),
+    /// each term or branch through `part`. The answer is where the
+    /// record ends.
+    fn copy_case(
+        &mut self,
+        extra: &[u32],
+        at: usize,
+        part: &mut impl FnMut(&mut Self, u32) -> u32,
+    ) -> usize {
+        for word in &extra[at..at + 4] {
+            let copy = part(self, *word);
+            self.to.extra.push(copy);
+        }
+        let pairs = at + 5 + 2 * extra[at + 4] as usize;
+        self.to.extra.push(extra[at + 4]);
+        for pair in extra[at + 5..pairs].chunks(2) {
+            let branch = part(self, pair[1]);
+            self.to.extra.extend([pair[0], branch]);
+        }
+        pairs
+    }
+
     fn copied(&self, piece: Piece, word: u32, binders: u32) -> u32 {
         Id::from_word(word).map_or(0, |id| {
             self.done(self.under(piece, id, binders))
@@ -1500,26 +1520,9 @@ impl Freezer<'_> {
                             continue;
                         }
                         StatementKind::Case => {
-                            let scrutinee = part(self, extra[at + 1]);
-                            let motive = part(self, extra[at + 2]);
-                            let default = part(self, extra[at + 3]);
-                            let respects = part(self, extra[at + 4]);
-                            self.to.extra.extend([
-                                extra[at],
-                                scrutinee,
-                                motive,
-                                default,
-                                respects,
-                                extra[at + 5],
-                                extra[at + 6],
-                                extra[at + 7],
-                            ]);
-                            let others = 2 * extra[at + 7] as usize;
-                            for pair in extra[at + 8..at + 8 + others].chunks(2) {
-                                let branch = part(self, pair[1]);
-                                self.to.extra.extend([pair[0], branch]);
-                            }
-                            (at + 8 + others, extra[at + 6])
+                            self.to.extra.extend(&extra[at..at + 3]);
+                            let names = self.copy_case(extra, at + 3, &mut part);
+                            (names, extra[at + 2])
                         }
                     };
                     for &name in &extra[first_name..first_name + names as usize] {
@@ -1540,6 +1543,16 @@ impl Freezer<'_> {
                     (at, before) = (types + hypotheses as usize, before + names);
                 }
                 Node::new(Tag::Sequence, range, start as u32)?
+            }
+            Tag::Match => {
+                range = 0;
+                self.copy_case(extra, 0, &mut |freezer: &mut Self, word: u32| {
+                    let copy = freezer.copied(piece, word, 0);
+                    height = height.max(freezer.height(copy));
+                    range = range.max(freezer.range(copy, 0));
+                    copy
+                });
+                Node::new(Tag::Match, range, start as u32)?
             }
             Tag::Tuple => {
                 range = 0;
@@ -1728,4 +1741,17 @@ impl Freezer<'_> {
         }
         self.names[word as usize - 1]
     }
+}
+
+/// Gives each term and branch of the record of a case that starts at
+/// `at` (`Case::read`), and answers where the record ends.
+fn case_words(extra: &[u32], at: usize, mut part: impl FnMut(u32)) -> usize {
+    for &word in &extra[at..at + 4] {
+        part(word);
+    }
+    let pairs = at + 5 + 2 * extra[at + 4] as usize;
+    for pair in extra[at + 5..pairs].chunks(2) {
+        part(pair[1]);
+    }
+    pairs
 }
