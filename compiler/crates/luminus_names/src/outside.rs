@@ -69,7 +69,7 @@ pub fn role<'a>(
             .roles
             .get(&role)
             .map(|(block, member)| (block, *member)),
-        _ => None,
+        Stands::Member(..) | Stands::Failed(_) => None,
     }
 }
 

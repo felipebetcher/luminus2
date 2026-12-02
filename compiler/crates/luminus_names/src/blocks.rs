@@ -76,7 +76,10 @@ fn role(statement: Statement<'_>) -> Role<'_> {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => {
             Role::Defines(statement.text(name))
         }
-        _ => Role::Other,
+        StatementForm::Binding { .. }
+        | StatementForm::Write { .. }
+        | StatementForm::Expression(_)
+        | StatementForm::Error => Role::Other,
     }
 }
 
@@ -232,7 +235,11 @@ fn addressing(statement: Statement<'_>, steps: impl Iterator<Item = Node>) -> Op
                     indexed: matches!(statement.postfix(step), Postfix::Index(_)),
                 });
             }
-            _ => return None,
+            Postfix::Call(_)
+            | Postfix::Dereference
+            | Postfix::Break
+            | Postfix::Constructor
+            | Postfix::Error => return None,
         }
     }
     None
@@ -286,7 +293,7 @@ impl<'s> Writes<'s> {
         let form = statement.pattern(pattern);
         let bare = match form {
             Pattern::Binder { name, .. } => name,
-            _ => None,
+            Pattern::Apart { .. } | Pattern::Alternatives { .. } | Pattern::Error => None,
         };
         for name in bare.into_iter().chain(form.alias()) {
             let (stood, mut through) = self.standing(statement, hidden, value);
@@ -570,7 +577,28 @@ fn walk_with<'s>(
                             Expression::Name(name) if hidden.mentions(statement.text(name)) => {
                                 Some(name)
                             }
-                            _ => None,
+                            Expression::Name(_)
+                            | Expression::Literal { .. }
+                            | Expression::Hole
+                            | Expression::Sort
+                            | Expression::SelfValue
+                            | Expression::SelfType
+                            | Expression::Constructor { .. }
+                            | Expression::Marked { .. }
+                            | Expression::Operand { .. }
+                            | Expression::TupleType { .. }
+                            | Expression::Tuple { .. }
+                            | Expression::List { .. }
+                            | Expression::Array { .. }
+                            | Expression::Block { .. }
+                            | Expression::Type { .. }
+                            | Expression::Function { .. }
+                            | Expression::FunctionType { .. }
+                            | Expression::Lambda { .. }
+                            | Expression::Match { .. }
+                            | Expression::Loop { .. }
+                            | Expression::Operation { .. }
+                            | Expression::Error => None,
                         };
                         if let Some(name) = head
                             && found(statement.text(name), At::Text(name.text()), Some(postfixes))
@@ -834,7 +862,13 @@ pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritt
                     .flatten()
                     .map_while(|postfix| match statement.postfix(postfix) {
                         Postfix::Field(name) => Some(name),
-                        _ => None,
+                        Postfix::Call(_)
+                        | Postfix::Dereference
+                        | Postfix::Pointer
+                        | Postfix::Break
+                        | Postfix::Index(_)
+                        | Postfix::Constructor
+                        | Postfix::Error => None,
                     })
                     .collect();
                 paths.push(PathWritten {
@@ -878,9 +912,14 @@ pub fn exported(statement: Statement<'_>) -> Vec<Name> {
                 .filter(|entry| entry.public)
                 .filter_map(|entry| entry.name.or(statement.pattern(entry.value).bare()))
                 .collect(),
-            _ => Vec::new(),
+            Pattern::Binder { .. }
+            | Pattern::Apart { .. }
+            | Pattern::Alternatives { .. }
+            | Pattern::Error => Vec::new(),
         },
-        _ => Vec::new(),
+        StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
+            Vec::new()
+        }
     }
 }
 
@@ -895,6 +934,8 @@ pub fn written(statement: Statement<'_>) -> Vec<Name> {
         | StatementForm::Declaration { name, .. }
         | StatementForm::External { name, .. } => vec![name],
         StatementForm::Binding { pattern, .. } => statement.bound_names(pattern),
-        _ => Vec::new(),
+        StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
+            Vec::new()
+        }
     }
 }

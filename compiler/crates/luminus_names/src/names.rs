@@ -640,6 +640,10 @@ fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
 /// The row of a known name that names no other member, where a rule
 /// asks a member by it: the name alone for `Content`, `List` and the
 /// types of `main`, or what it states of no member. O(1).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other known name is what `stating` gives, which names each"
+)]
 pub(crate) fn row_alone(known: Known) -> Option<StatedRow> {
     match known {
         Known::Content
@@ -660,7 +664,7 @@ impl Stands {
     pub fn module(&self) -> &Arc<Module> {
         match self {
             Self::Module(module) => module,
-            _ => unreachable!("asked of what stands for a module"),
+            Self::Member(..) | Self::Failed(_) => unreachable!("asked of what stands for a module"),
         }
     }
 }
@@ -768,7 +772,7 @@ impl Names {
                             name.clone(),
                             named.public,
                         )),
-                        _ => None,
+                        Stands::Module(_) | Stands::Failed(_) => None,
                     })
                     .collect()
             };

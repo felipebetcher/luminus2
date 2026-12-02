@@ -551,7 +551,11 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
         let attributes = match statement.statement(statement.root()) {
             StatementForm::Definition { attributes, .. }
             | StatementForm::External { attributes, .. } => attributes,
-            _ => None,
+            StatementForm::Declaration { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         };
         for node in attributes.into_iter().flatten() {
             let attribute = statement.attribute(node);
@@ -591,7 +595,13 @@ impl Role {
     pub fn instancing(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
         match judgment {
             luminus_rules::terms::Judgment::Splits => Some(Self::Fractional),
-            judgment => Self::of_judgment(judgment),
+            judgment @ (luminus_rules::terms::Judgment::Objective
+            | luminus_rules::terms::Judgment::Capturable
+            | luminus_rules::terms::Judgment::NoSize
+            | luminus_rules::terms::Judgment::Plain
+            | luminus_rules::terms::Judgment::NoMask
+            | luminus_rules::terms::Judgment::OneValue
+            | luminus_rules::terms::Judgment::Depth) => Self::of_judgment(judgment),
         }
     }
 

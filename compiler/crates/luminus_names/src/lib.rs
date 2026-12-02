@@ -6,6 +6,13 @@
 //! compiler reads with the run's table of their declarations
 //! (`role_table`), and the operations of numbers (`operations`).
 
+// A `match` over an enum names every variant, so a variant added does not
+// compile until each reader says what it gives for it.
+#![warn(
+    clippy::wildcard_enum_match_arm,
+    clippy::match_wildcard_for_single_variants
+)]
+
 pub mod blocks;
 pub mod marks;
 pub mod names;

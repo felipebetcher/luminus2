@@ -134,7 +134,12 @@ impl Operation {
             luminus_reduced::Operator::Star => Self::Product,
             luminus_reduced::Operator::Slash => Self::Quotient,
             luminus_reduced::Operator::Percent => Self::Remainder,
-            _ => return None,
+            luminus_reduced::Operator::Less
+            | luminus_reduced::Operator::LessEqual
+            | luminus_reduced::Operator::Greater
+            | luminus_reduced::Operator::GreaterEqual
+            | luminus_reduced::Operator::EqualEqual
+            | luminus_reduced::Operator::NotEqual => return None,
         })
     }
 
