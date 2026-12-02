@@ -977,13 +977,23 @@ const DECIDERS: &[Decider] = &[
     // What a mark at the head of a node is: phase 15 found a binder's
     // class read where `ghost function` stated a kind.
     (
-        "Expression::Marked",
+        ".marked()",
         "luminus_checker|luminus_names/",
         &[
             (
                 "luminus_names/src/marks.rs free marking",
                 "the one reader of what the prefixes at the head of a node say",
             ),
+            (
+                "luminus_checker_asking/src/function_drivers.rs free argument_holes",
+                "walks under the prefixes to the calls there, and reads none",
+            ),
+        ],
+    ),
+    (
+        "Expression::Marked",
+        "luminus_checker|luminus_names/",
+        &[
             (
                 "luminus_checker/src/expression.rs free infer_form",
                 "sends a marked node to `marking`",
@@ -997,68 +1007,8 @@ const DECIDERS: &[Decider] = &[
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_checker_asking/src/function_drivers.rs free argument_holes",
-                "a walk of the syntax that looks through every prefix and reads none",
-            ),
-            (
                 "luminus_names/src/blocks.rs free walk_with",
                 "the walk of what a statement mentions, which reads no mark",
-            ),
-            (
-                "luminus_checker/src/definition.rs free body",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/definition.rs free signature",
-                "a match that names every form, asking which declared type is a function type",
-            ),
-            (
-                "luminus_checker/src/functions.rs free form",
-                "a match that names every form, asking which is a function, its type or a lambda of no binder",
-            ),
-            (
-                "luminus_checker/src/local.rs free function",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/measure.rs free binder_names",
-                "a match that names every form, asking which binds names, a function or a lambda",
-            ),
-            (
-                "luminus_checker/src/measure.rs free function_body",
-                "a match that names every form, asking which is a function or a lambda, for its body",
-            ),
-            (
-                "luminus_checker/src/measure.rs free own_function",
-                "a match that names every form, asking which is a function or a lambda of bare binders",
-            ),
-            (
-                "luminus_checker/src/measure.rs free tests_of",
-                "a match that names every form, asking which is a loop or a function and which call names it",
-            ),
-            (
-                "luminus_checker/src/measure.rs free walk_fueled",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/paths.rs free hands_on",
-                "a match that names every form, asking which value hands on the ends of the part it stands at the end of",
-            ),
-            (
-                "luminus_checker/src/places.rs free body_binders",
-                "a match that names every form, asking which binds names around a body",
-            ),
-            (
-                "luminus_checker_asking/src/crossing.rs free declared",
-                "a match that names every form, asking which is a function or its type, for its result",
-            ),
-            (
-                "luminus_checker_state/src/attributes.rs free shaped",
-                "a match that names every form, asking which argument of an attribute is a name or a number",
-            ),
-            (
-                "luminus_checker_state/src/attributes.rs method definition",
-                "a match that names every form, asking which definition is a function or a `type`",
             ),
         ],
     ),
@@ -1962,7 +1912,7 @@ const DECIDERS: &[Decider] = &[
     // given `_` there waited for the end of its statement (unit 41,
     // `fill`). Each other reader of a `_` asks another question.
     (
-        "Expression::Hole",
+        ".is_hole()",
         "luminus_checker|luminus_names/",
         &[
             (
@@ -1973,6 +1923,25 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker/src/expression.rs free written_type",
                 "a `_` where a type is written is a type to find",
             ),
+            (
+                "luminus_checker/src/expression.rs free infer_other",
+                "a `_` under a mark that changes nothing is a type to find",
+            ),
+            (
+                "luminus_checker_asking/src/function_drivers.rs free argument_holes",
+                "a `_` entry of a call in a signature is a binder of it",
+            ),
+            (
+                "luminus_checker/src/signatures.rs method default",
+                "a default `= _` is found",
+            ),
+        ],
+    ),
+    // Who walks a `_` as the rule of its form, which names every form.
+    (
+        "Expression::Hole",
+        "luminus_checker|luminus_names/",
+        &[
             (
                 "luminus_checker/src/expression.rs free infer_other",
                 "a `_` walked where no type is asked",
@@ -1986,72 +1955,8 @@ const DECIDERS: &[Decider] = &[
                 "a form that names nothing",
             ),
             (
-                "luminus_checker_asking/src/function_drivers.rs free argument_holes",
-                "a `_` entry of a call in a signature is a binder of it",
-            ),
-            (
-                "luminus_checker/src/signatures.rs method default",
-                "a default `= _` is found",
-            ),
-            (
-                "luminus_checker/src/definition.rs free body",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/definition.rs free signature",
-                "a match that names every form, asking which declared type is a function type",
-            ),
-            (
-                "luminus_checker/src/functions.rs free form",
-                "a match that names every form, asking which is a function, its type or a lambda of no binder",
-            ),
-            (
-                "luminus_checker/src/local.rs free function",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/measure.rs free binder_names",
-                "a match that names every form, asking which binds names, a function or a lambda",
-            ),
-            (
-                "luminus_checker/src/measure.rs free function_body",
-                "a match that names every form, asking which is a function or a lambda, for its body",
-            ),
-            (
-                "luminus_checker/src/measure.rs free own_function",
-                "a match that names every form, asking which is a function or a lambda of bare binders",
-            ),
-            (
-                "luminus_checker/src/measure.rs free tests_of",
-                "a match that names every form, asking which is a loop or a function and which call names it",
-            ),
-            (
-                "luminus_checker/src/measure.rs free walk_fueled",
-                "a match that names every form, asking which function writes a label",
-            ),
-            (
-                "luminus_checker/src/paths.rs free hands_on",
-                "a match that names every form, asking which value hands on the ends of the part it stands at the end of",
-            ),
-            (
-                "luminus_checker/src/places.rs free body_binders",
-                "a match that names every form, asking which binds names around a body",
-            ),
-            (
                 "luminus_checker/src/expression.rs free infer_form",
                 "a match that names every form: a `_` goes to `infer_other`, which walks it",
-            ),
-            (
-                "luminus_checker_asking/src/crossing.rs free declared",
-                "a match that names every form, asking which is a function or its type, for its result",
-            ),
-            (
-                "luminus_checker_state/src/attributes.rs free shaped",
-                "a match that names every form, asking which argument of an attribute is a name or a number",
-            ),
-            (
-                "luminus_checker_state/src/attributes.rs method definition",
-                "a match that names every form, asking which definition is a function or a `type`",
             ),
         ],
     ),

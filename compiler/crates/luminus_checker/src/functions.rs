@@ -31,7 +31,7 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{BinderForm, Children, Expression, Node, Pattern};
+use luminus_reduced::{BinderForm, Children, FunctionWritten, Node, Pattern};
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 
@@ -256,50 +256,31 @@ struct Form {
 }
 
 fn form(statement: luminus_reduced::Statement<'_>, node: Node) -> Option<Form> {
-    match statement.expression(node) {
-        Expression::Function {
-            name,
+    match statement.expression(node).function()? {
+        FunctionWritten::Function {
+            label,
             binders,
             result,
             body,
         } => Some(Form {
-            label: name,
+            label,
             binders: binders.collect(),
             result,
             body: Some(body),
         }),
-        Expression::FunctionType { binders, result } => Some(Form {
+        FunctionWritten::Type { binders, result } => Some(Form {
             label: None,
             binders: binders.collect(),
             result,
             body: None,
         }),
-        Expression::Lambda { parameters, body } if parameters.is_empty() => Some(Form {
+        FunctionWritten::Lambda { parameters, body } if parameters.is_empty() => Some(Form {
             label: None,
             binders: Vec::new(),
             result: None,
             body: Some(body),
         }),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
+        FunctionWritten::Lambda { .. } => None,
     }
 }
 
@@ -401,7 +382,7 @@ fn written_signature(
             Some(result) => {
                 // A result that is no tuple has no field to add.
                 let mut holes = Vec::new();
-                if !matches!(statement.expression(result), Expression::TupleType { .. }) {
+                if statement.expression(result).tuple_type().is_none() {
                     argument_holes(statement, result, &mut holes);
                 }
                 if let Some(&hole) = holes.first() {

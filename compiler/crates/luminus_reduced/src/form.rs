@@ -269,6 +269,256 @@ impl<'file> Expression<'file> {
         }
     }
 
+    /// The function an expression writes, where it writes one.
+    #[must_use]
+    pub fn function(self) -> Option<FunctionWritten<'file>> {
+        match self {
+            Self::Function {
+                name,
+                binders,
+                result,
+                body,
+            } => Some(FunctionWritten::Function {
+                label: name,
+                binders,
+                result,
+                body,
+            }),
+            Self::Lambda { parameters, body } => Some(FunctionWritten::Lambda { parameters, body }),
+            Self::FunctionType { binders, result } => {
+                Some(FunctionWritten::Type { binders, result })
+            }
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The `type` an expression is, where it is one.
+    #[must_use]
+    pub fn inductive_type(self) -> Option<InductiveType<'file>> {
+        match self {
+            Self::Type {
+                name,
+                parameters,
+                constructors,
+            } => Some(InductiveType {
+                label: name,
+                parameters,
+                constructors,
+            }),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The part with ends of its own an expression is, where it is one.
+    #[must_use]
+    pub fn part_with_ends(self) -> Option<PartWithEnds<'file>> {
+        match self {
+            Self::Block { items, has_value } => Some(PartWithEnds::Block { items, has_value }),
+            Self::Match {
+                scrutinee,
+                branches,
+            } => Some(PartWithEnds::Match {
+                scrutinee,
+                branches,
+            }),
+            Self::Loop {
+                name,
+                invariants,
+                unbounded,
+                body,
+            } => Some(PartWithEnds::Loop {
+                name,
+                invariants,
+                unbounded,
+                body,
+            }),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The prefixes an expression writes before its operand, where it
+    /// writes any.
+    #[must_use]
+    pub fn marked(self) -> Option<Marked> {
+        match self {
+            Self::Marked {
+                mark,
+                lowest,
+                constant,
+                operand,
+            } => Some(Marked {
+                mark,
+                lowest,
+                constant,
+                operand,
+            }),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// The binders of a tuple type, where the expression is one.
+    #[must_use]
+    pub fn tuple_type(self) -> Option<Children<'file>> {
+        match self {
+            Self::TupleType { binders } => Some(binders),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
+    /// Whether an expression is `_`.
+    #[must_use]
+    pub fn is_hole(self) -> bool {
+        match self {
+            Self::Hole => true,
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => false,
+        }
+    }
+
+    /// Whether an expression is `Type`.
+    #[must_use]
+    pub fn is_sort(self) -> bool {
+        match self {
+            Self::Sort => true,
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Array { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => false,
+        }
+    }
+
     /// The entries of a tuple value, where the expression is one.
     #[must_use]
     pub fn tuple(self) -> Option<Children<'file>> {
@@ -388,6 +638,102 @@ impl<'file> Expression<'file> {
             | Self::Error => None,
         }
     }
+}
+
+/// A form that writes a function: with its body, a lambda, or its type
+/// alone.
+#[derive(Clone, Copy)]
+pub enum FunctionWritten<'file> {
+    /// `function label(binders) -> result { body }`.
+    Function {
+        label: Option<Name>,
+        binders: Children<'file>,
+        result: Option<Node>,
+        body: Node,
+    },
+    /// `function (parameters) { body }`: its parameters are names and `_`.
+    Lambda {
+        parameters: Children<'file>,
+        body: Node,
+    },
+    /// `function (binders) -> result`, with no body.
+    Type {
+        binders: Children<'file>,
+        result: Option<Node>,
+    },
+}
+
+impl<'file> FunctionWritten<'file> {
+    /// The body, where it is written.
+    #[must_use]
+    pub fn body(self) -> Option<Node> {
+        match self {
+            Self::Function { body, .. } | Self::Lambda { body, .. } => Some(body),
+            Self::Type { .. } => None,
+        }
+    }
+
+    /// The label a `function` writes.
+    #[must_use]
+    pub fn label(self) -> Option<Name> {
+        match self {
+            Self::Function { label, .. } => label,
+            Self::Lambda { .. } | Self::Type { .. } => None,
+        }
+    }
+
+    /// The binders and the result a signature writes: of a `function`,
+    /// with its body or not; none for a lambda, whose type comes from
+    /// where it stands.
+    #[must_use]
+    pub fn signature(self) -> Option<(Children<'file>, Option<Node>)> {
+        match self {
+            Self::Function {
+                binders, result, ..
+            }
+            | Self::Type { binders, result } => Some((binders, result)),
+            Self::Lambda { .. } => None,
+        }
+    }
+}
+
+/// A `type`: its label, its parameters and its constructors.
+#[derive(Clone, Copy)]
+pub struct InductiveType<'file> {
+    pub label: Option<Name>,
+    pub parameters: Option<Children<'file>>,
+    pub constructors: Children<'file>,
+}
+
+/// A part whose value is what its ends give: a block, its value or the
+/// jumps out of it; a `match`, its branches; a `loop`, its exits.
+#[derive(Clone, Copy)]
+pub enum PartWithEnds<'file> {
+    Block {
+        /// The statements, and after them the value where `has_value`.
+        items: Children<'file>,
+        has_value: bool,
+    },
+    Match {
+        scrutinee: Node,
+        branches: Children<'file>,
+    },
+    Loop {
+        name: Name,
+        invariants: Option<Children<'file>>,
+        unbounded: bool,
+        body: Node,
+    },
+}
+
+/// The prefixes before an operand: a mark, `constant`, or both.
+#[derive(Clone, Copy)]
+pub struct Marked {
+    pub mark: Option<Mark>,
+    /// `lowest` stands only before a mark and `Type`.
+    pub lowest: bool,
+    pub constant: bool,
+    pub operand: Node,
 }
 
 /// What gives an expression its type, as written: itself, or the type

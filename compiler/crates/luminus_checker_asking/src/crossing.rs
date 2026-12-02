@@ -10,7 +10,7 @@
 //! for each refusal.
 
 use luminus_diagnostics::Message;
-use luminus_reduced::{Expression, Literal, Name, Node};
+use luminus_reduced::{FunctionWritten, Literal, Name, Node};
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
 
 use crate::layer::Asking;
@@ -47,31 +47,11 @@ pub fn declared(
             CrossingPlace::Parameter(number) => {
                 crate::function_drivers::signature_binder(check, node, crossing.binders[number])
             }
-            CrossingPlace::Result => match statement.expression(node) {
-                Expression::Function { result, .. } | Expression::FunctionType { result, .. } => {
-                    result
-                }
-                Expression::Name(_)
-                | Expression::Literal { .. }
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => None,
-            },
+            CrossingPlace::Result => statement
+                .expression(node)
+                .function()
+                .and_then(FunctionWritten::signature)
+                .and_then(|(_, result)| result),
         };
         let at = at.map_or(at_node(node), at_node);
         let message = match refused {

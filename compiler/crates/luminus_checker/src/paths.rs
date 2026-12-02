@@ -41,7 +41,7 @@
 //! value, of each freeze and of each end of a cell.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Expression, Node};
+use luminus_reduced::{Node, PartWithEnds};
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 use crate::layer::Walking;
@@ -447,28 +447,10 @@ fn valued(
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
 fn hands_on(check: &Walking<'_>, value: Node) -> bool {
-    match check.state.statement().expression(value) {
-        Expression::Block { .. } | Expression::Match { .. } => true,
-        Expression::Loop { body, .. } => crate::loops::calls_a_loop(check, body),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => false,
+    match check.state.statement().expression(value).part_with_ends() {
+        Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) => true,
+        Some(PartWithEnds::Loop { body, .. }) => crate::loops::calls_a_loop(check, body),
+        None => false,
     }
 }
 

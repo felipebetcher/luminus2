@@ -66,7 +66,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Expression, LiteralKind, Name, Node, TypeSource};
+use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Refusal, Subject, Typed};
@@ -459,8 +459,12 @@ impl<'s> Step<'s> {
                 checked(check, node, typed, expected)
             }
             (Self::Check { node, expected }, Choice::Lambda) => {
-                let Expression::Lambda { parameters, body } = statement.expression(node) else {
-                    return Err(luminus_rules::Wrong::malformed().into());
+                let (parameters, body) = match statement.expression(node).function() {
+                    Some(FunctionWritten::Lambda { parameters, body }) => (parameters, body),
+                    Some(FunctionWritten::Function { .. } | FunctionWritten::Type { .. })
+                    | None => {
+                        return Err(luminus_rules::Wrong::malformed().into());
+                    }
                 };
                 crate::expression::walked_lambda(check, node, parameters, body, expected)
             }

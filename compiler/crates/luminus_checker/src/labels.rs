@@ -19,7 +19,7 @@
 //! Time: O(the names handed to the label) for its signature, and one
 //! statement in front. Space: one entry for the entry's ends.
 
-use luminus_reduced::{Expression, Node};
+use luminus_reduced::Node;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
 use crate::expression::check_against;
@@ -73,10 +73,7 @@ pub(crate) fn label_ended(
 /// part).
 pub(crate) fn jumps_out(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement();
-    matches!(
-        statement.expression(node),
-        Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
-    ) && calls_a_loop(check, node)
+    statement.expression(node).part_with_ends().is_some() && calls_a_loop(check, node)
 }
 
 /// The locals of the scope a part writes that are read after it, and

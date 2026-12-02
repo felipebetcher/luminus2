@@ -68,7 +68,7 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node, NodeKind};
+use luminus_reduced::{FunctionWritten, Name, Node, NodeKind};
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::layer::Walking;
@@ -1117,113 +1117,23 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     let Some(parent) = crate::loops::parent_of(check, block) else {
         return Vec::new();
     };
-    let names = match statement.kind(parent) {
-        NodeKind::Function => match statement.expression(parent) {
-            luminus_reduced::Expression::Function { binders, .. } => binders
-                .filter_map(|binder| match statement.binder(binder) {
-                    luminus_reduced::BinderForm::Binder { name, .. } => Some(name),
-                    luminus_reduced::BinderForm::Given { .. }
-                    | luminus_reduced::BinderForm::Variadic
-                    | luminus_reduced::BinderForm::Error => None,
-                })
-                .collect(),
-            luminus_reduced::Expression::Name(_)
-            | luminus_reduced::Expression::Literal { .. }
-            | luminus_reduced::Expression::Hole
-            | luminus_reduced::Expression::Sort
-            | luminus_reduced::Expression::SelfValue
-            | luminus_reduced::Expression::SelfType
-            | luminus_reduced::Expression::Constructor { .. }
-            | luminus_reduced::Expression::Marked { .. }
-            | luminus_reduced::Expression::Operand { .. }
-            | luminus_reduced::Expression::TupleType { .. }
-            | luminus_reduced::Expression::Tuple { .. }
-            | luminus_reduced::Expression::List { .. }
-            | luminus_reduced::Expression::Array { .. }
-            | luminus_reduced::Expression::Block { .. }
-            | luminus_reduced::Expression::Type { .. }
-            | luminus_reduced::Expression::FunctionType { .. }
-            | luminus_reduced::Expression::Lambda { .. }
-            | luminus_reduced::Expression::Match { .. }
-            | luminus_reduced::Expression::Loop { .. }
-            | luminus_reduced::Expression::Operation { .. }
-            | luminus_reduced::Expression::Error => Vec::new(),
-        },
-        NodeKind::Lambda => match statement.expression(parent) {
-            luminus_reduced::Expression::Lambda { parameters, .. } => {
-                let mut names = Vec::new();
-                for entry in parameters {
-                    names.extend(pattern_names(check, statement.entry(entry).value));
-                }
-                names
+    let names = match statement.expression(parent).function() {
+        Some(FunctionWritten::Function { binders, .. }) => binders
+            .filter_map(|binder| match statement.binder(binder) {
+                luminus_reduced::BinderForm::Binder { name, .. } => Some(name),
+                luminus_reduced::BinderForm::Given { .. }
+                | luminus_reduced::BinderForm::Variadic
+                | luminus_reduced::BinderForm::Error => None,
+            })
+            .collect(),
+        Some(FunctionWritten::Lambda { parameters, .. }) => {
+            let mut names = Vec::new();
+            for entry in parameters {
+                names.extend(pattern_names(check, statement.entry(entry).value));
             }
-            luminus_reduced::Expression::Name(_)
-            | luminus_reduced::Expression::Literal { .. }
-            | luminus_reduced::Expression::Hole
-            | luminus_reduced::Expression::Sort
-            | luminus_reduced::Expression::SelfValue
-            | luminus_reduced::Expression::SelfType
-            | luminus_reduced::Expression::Constructor { .. }
-            | luminus_reduced::Expression::Marked { .. }
-            | luminus_reduced::Expression::Operand { .. }
-            | luminus_reduced::Expression::TupleType { .. }
-            | luminus_reduced::Expression::Tuple { .. }
-            | luminus_reduced::Expression::List { .. }
-            | luminus_reduced::Expression::Array { .. }
-            | luminus_reduced::Expression::Block { .. }
-            | luminus_reduced::Expression::Type { .. }
-            | luminus_reduced::Expression::Function { .. }
-            | luminus_reduced::Expression::FunctionType { .. }
-            | luminus_reduced::Expression::Match { .. }
-            | luminus_reduced::Expression::Loop { .. }
-            | luminus_reduced::Expression::Operation { .. }
-            | luminus_reduced::Expression::Error => Vec::new(),
-        },
-        NodeKind::Error
-        | NodeKind::Definition
-        | NodeKind::Declaration
-        | NodeKind::External
-        | NodeKind::Binding
-        | NodeKind::Write
-        | NodeKind::Path
-        | NodeKind::Attributes
-        | NodeKind::Attribute
-        | NodeKind::Name
-        | NodeKind::Literal
-        | NodeKind::Hole
-        | NodeKind::Sort
-        | NodeKind::SelfValue
-        | NodeKind::SelfType
-        | NodeKind::Constructor
-        | NodeKind::Marked
-        | NodeKind::Operand
-        | NodeKind::Call
-        | NodeKind::Field
-        | NodeKind::Dereference
-        | NodeKind::Pointer
-        | NodeKind::Break
-        | NodeKind::Index
-        | NodeKind::ConstructorStep
-        | NodeKind::Entry
-        | NodeKind::Binders
-        | NodeKind::Binder
-        | NodeKind::Given
-        | NodeKind::Variadic
-        | NodeKind::Tuple
-        | NodeKind::List
-        | NodeKind::Array
-        | NodeKind::Block
-        | NodeKind::Type
-        | NodeKind::ConstructorDeclaration
-        | NodeKind::FunctionType
-        | NodeKind::Match
-        | NodeKind::Branch
-        | NodeKind::Loop
-        | NodeKind::Product
-        | NodeKind::Sum
-        | NodeKind::Comparison
-        | NodeKind::Alternatives
-        | NodeKind::As => Vec::new(),
+            names
+        }
+        Some(FunctionWritten::Type { .. }) | None => Vec::new(),
     };
     let uses = check
         .statement_walk

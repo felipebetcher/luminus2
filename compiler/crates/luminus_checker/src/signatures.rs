@@ -10,7 +10,7 @@
 use luminus_checker_asking::function_drivers::Item;
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{BinderForm, Expression, Node};
+use luminus_reduced::{BinderForm, Node};
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed, Value};
 
@@ -33,11 +33,7 @@ pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
 /// place of an argument included.
 pub(crate) fn variadic_place(check: &Walking<'_>, node: Node) -> Option<u32> {
     let statement = check.state.statement();
-    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
-        statement.expression(node)
-    else {
-        return None;
-    };
+    let (binders, _) = statement.expression(node).function()?.signature()?;
     let binders: Vec<Node> = binders.collect();
     let at = binders
         .iter()
@@ -213,9 +209,7 @@ impl<'a> SourceBinders<'a> {
         };
         let default = match default {
             None => DefaultPart::Written,
-            Some(node) if matches!(statement.expression(node), Expression::Hole) => {
-                DefaultPart::Found
-            }
+            Some(node) if statement.expression(node).is_hole() => DefaultPart::Found,
             Some(node) => DefaultPart::Given(check_against(check, node, asked)?),
         };
         // What the rule says of the default is said at the binder.

@@ -55,8 +55,8 @@ use luminus_structures::{Map, Set};
 
 use crate::names::At;
 use luminus_reduced::{
-    BinderForm, Children, Expression, Head, Name, Node, OfPlace, Pattern, Postfix, Statement,
-    StatementForm, Step,
+    BinderForm, Children, Expression, FunctionWritten, Head, Name, Node, OfPlace, Pattern, Postfix,
+    Statement, StatementForm, Step,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -548,15 +548,15 @@ fn walk_with<'s>(
                 | StatementForm::Error => {}
             },
             Work::Expression(node) => {
+                // A part whose writes are followed: one with ends of its
+                // own, and a function written with its body.
+                let expression = statement.expression(node);
                 if let Some(writes) = &mut writes
-                    && matches!(
-                        statement.expression(node),
-                        Expression::Block { .. }
-                            | Expression::Match { .. }
-                            | Expression::Loop { .. }
-                            | Expression::Lambda { .. }
-                            | Expression::Function { .. }
-                    )
+                    && (expression.part_with_ends().is_some()
+                        || expression
+                            .function()
+                            .and_then(FunctionWritten::body)
+                            .is_some())
                 {
                     // What is pushed first is walked last.
                     work.push(Work::Close);

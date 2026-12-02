@@ -9,7 +9,7 @@
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_reduced::{BinderForm, Expression, Node};
+use luminus_reduced::{BinderForm, Node};
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
@@ -43,11 +43,7 @@ pub fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
 /// number among the binders of the type: a binder or a `_`.
 pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) -> Option<Node> {
     let statement = check.state.statement();
-    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
-        statement.expression(node)
-    else {
-        return None;
-    };
+    let (binders, _) = statement.expression(node).function()?.signature()?;
     let binders: Vec<Node> = binders.collect();
     match of_signature(check, &binders).get(position as usize)? {
         Item::Binder(node) | Item::Hole(node) => Some(*node),
@@ -67,44 +63,25 @@ pub fn argument_holes(
     // Each node with whether it is an entry of a call.
     let mut pending = vec![(node, false)];
     while let Some((node, entry)) = pending.pop() {
-        match statement.expression(node) {
-            Expression::Hole if entry => holes.push(node),
-            Expression::Marked { operand, .. } => pending.push((operand, false)),
-            Expression::Operand { primary, postfixes } => {
-                // What is pushed last is read first.
-                let first = pending.len();
-                pending.push((primary, false));
-                for postfix in postfixes {
-                    let Some(entries) = statement.postfix(postfix).call() else {
-                        continue;
-                    };
-                    let values = entries
-                        .into_iter()
-                        .map(|entry| statement.entry(entry).value);
-                    pending.extend(values.map(|value| (value, true)));
-                }
-                pending[first..].reverse();
+        let expression = statement.expression(node);
+        if entry && expression.is_hole() {
+            holes.push(node);
+        } else if let Some(marked) = expression.marked() {
+            pending.push((marked.operand, false));
+        } else if let Some((primary, postfixes)) = expression.operand() {
+            // What is pushed last is read first.
+            let first = pending.len();
+            pending.push((primary, false));
+            for postfix in postfixes {
+                let Some(entries) = statement.postfix(postfix).call() else {
+                    continue;
+                };
+                let values = entries
+                    .into_iter()
+                    .map(|entry| statement.entry(entry).value);
+                pending.extend(values.map(|value| (value, true)));
             }
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => {}
+            pending[first..].reverse();
         }
     }
 }

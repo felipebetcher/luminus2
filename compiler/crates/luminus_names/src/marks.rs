@@ -14,7 +14,7 @@
 //!
 //! Time and space: O(1).
 
-use luminus_reduced::{Expression, Mark, Node, Statement};
+use luminus_reduced::{FunctionWritten, Mark, Marked, Node, Statement};
 use luminus_rules::MarkInside;
 use luminus_rules::terms::{Class, Kind};
 
@@ -81,34 +81,31 @@ impl Marking {
 
 /// What the prefixes at the head of `node` say.
 pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
-    let Expression::Marked {
+    let Some(Marked {
         mark,
         lowest,
         constant,
         operand,
-    } = statement.expression(node)
+    }) = statement.expression(node).marked()
     else {
         return Marking::Plain;
     };
     let under = statement.expression(operand);
-    match (mark, constant, under) {
-        (Some(mark), false, Expression::Sort) => {
-            Marking::Sort(Some(class_of(mark)), lowest, operand)
-        }
-        (None, true, Expression::Sort) => Marking::Sort(None, false, operand),
-        (
-            Some(Mark::Ghost),
-            false,
-            Expression::Function { .. } | Expression::FunctionType { .. },
-        ) => Marking::Kind(Kind::Erased, operand),
-        (
-            Some(Mark::Tracked),
-            false,
-            Expression::Function { .. } | Expression::FunctionType { .. },
-        ) => Marking::Kind(Kind::Tracked, operand),
-        (Some(mark), false, Expression::Type { .. }) => Marking::Type(class_of(mark), operand),
-        (None, _, _) => Marking::Constant(operand),
-        (Some(mark), constant, _) => Marking::Holding {
+    let sort = under.is_sort();
+    // A `function`, with its body or not: a lambda has no kind written.
+    let function = match under.function() {
+        Some(FunctionWritten::Function { .. } | FunctionWritten::Type { .. }) => true,
+        Some(FunctionWritten::Lambda { .. }) | None => false,
+    };
+    let type_ = under.inductive_type().is_some();
+    match (mark, constant) {
+        (Some(mark), false) if sort => Marking::Sort(Some(class_of(mark)), lowest, operand),
+        (None, true) if sort => Marking::Sort(None, false, operand),
+        (Some(Mark::Ghost), false) if function => Marking::Kind(Kind::Erased, operand),
+        (Some(Mark::Tracked), false) if function => Marking::Kind(Kind::Tracked, operand),
+        (Some(mark), false) if type_ => Marking::Type(class_of(mark), operand),
+        (None, _) => Marking::Constant(operand),
+        (Some(mark), constant) => Marking::Holding {
             class: MarkInside::read(class_of(mark)),
             constant,
             operand,

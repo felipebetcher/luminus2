@@ -37,7 +37,7 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{BinderForm, Expression, Node, ReducedFile, Statement, StatementForm};
+use luminus_reduced::{BinderForm, Node, ReducedFile, Statement, StatementForm};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 
@@ -89,11 +89,7 @@ fn texts() -> &'static Texts {
 pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
     role.expected()?;
     let (statement, node) = text(role, None);
-    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
-        statement.expression(node)
-    else {
-        return None;
-    };
+    let (binders, _) = statement.expression(node).function()?.signature()?;
     Some(
         binders
             .map(|binder| match statement.binder(binder) {

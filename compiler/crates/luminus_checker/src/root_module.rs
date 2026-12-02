@@ -36,7 +36,7 @@
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Expression, Name, Node};
+use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
 
@@ -160,8 +160,14 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     let Some(value) = run.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
     };
-    if !matches!(statement.expression(value), Expression::Function { body, .. } if body == block) {
-        return Ok(false);
+    match statement.expression(value).function() {
+        Some(FunctionWritten::Function { body, .. }) if body == block => {}
+        Some(
+            FunctionWritten::Function { .. }
+            | FunctionWritten::Lambda { .. }
+            | FunctionWritten::Type { .. },
+        )
+        | None => return Ok(false),
     }
     let Some(member) = check.statement_walk.defining else {
         return Ok(false);

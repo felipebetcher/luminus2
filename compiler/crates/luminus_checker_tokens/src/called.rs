@@ -41,7 +41,6 @@ use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
 use luminus_names::names::Constructor;
 use luminus_names::role_table::Role;
-use luminus_reduced::Expression;
 use luminus_reduced::Name;
 use luminus_reduced::Node;
 use luminus_rules::Asked;
@@ -253,7 +252,7 @@ pub fn operand_answer<'s, L: crate::layer::ReachesTokens<'s>>(
 /// is then searched for where a token left out is.
 pub fn entry_left_out(check: &Tokens<'_>, entry: Option<Node>) -> bool {
     let statement = check.state.statement();
-    entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
+    entry.is_none_or(|entry| statement.expression(entry).is_hole())
 }
 
 /// Which binders the entries of a call leave out (`entry_left_out`).

@@ -61,7 +61,7 @@
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Expression, Name, Node};
+use luminus_reduced::{Children, FunctionWritten, Name, Node};
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
@@ -148,12 +148,17 @@ pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
 /// `constant U`.
 fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement();
-    let Expression::Function {
-        result: Some(result),
-        ..
-    } = statement.expression(node)
-    else {
-        return false;
+    let result = match statement.expression(node).function() {
+        Some(FunctionWritten::Function {
+            result: Some(result),
+            ..
+        }) => result,
+        Some(
+            FunctionWritten::Function { result: None, .. }
+            | FunctionWritten::Lambda { .. }
+            | FunctionWritten::Type { .. },
+        )
+        | None => return false,
     };
     matches!(
         luminus_names::marks::marking(statement, result),
@@ -312,33 +317,13 @@ pub(crate) fn function(
         // `self` and its label name the member at the binders that stand
         // for what it closes over: a function that calls itself is a
         // cycle of one, and its keys are those of each call.
-        let label = match check.state.statement().expression(node) {
-            luminus_reduced::Expression::Function {
-                name: Some(label), ..
-            } => Some(check.state.statement().text(label)),
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
-        };
+        let label = check
+            .state
+            .statement()
+            .expression(node)
+            .function()
+            .and_then(FunctionWritten::label)
+            .map(|label| check.state.statement().text(label));
         let closed = prefix.clone();
         let names = (
             luminus_checker_state::checker::SelfValue(Some(member)),

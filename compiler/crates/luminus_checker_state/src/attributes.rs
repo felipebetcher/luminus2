@@ -68,7 +68,7 @@
 use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Children, Expression, LiteralKind, Name, Node, Statement};
+use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, Statement};
 use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarity, TagWidth};
 
@@ -255,37 +255,13 @@ impl Target {
                 value
             }
         };
-        match statement.expression(form) {
-            Expression::Function { .. } | Expression::Lambda { .. } => Self::Definition {
-                function: true,
-                type_: false,
-            },
-            Expression::Type { .. } => Self::Definition {
-                function: false,
-                type_: true,
-            },
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::FunctionType { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => Self::Definition {
-                function: false,
-                type_: false,
-            },
+        let expression = statement.expression(form);
+        Self::Definition {
+            function: expression
+                .function()
+                .and_then(FunctionWritten::body)
+                .is_some(),
+            type_: expression.inductive_type().is_some(),
         }
     }
 }
@@ -611,38 +587,14 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
             _ => None,
         },
         Shape::AboveZero => match entries[..] {
-            [entry] if entry.name.is_none() => match statement.expression(entry.value) {
-                Expression::Literal {
-                    kind: LiteralKind::Number,
-                    literal,
-                } => {
+            [entry] if entry.name.is_none() => match statement.expression(entry.value).literal() {
+                Some((LiteralKind::Number, literal)) => {
                     let (negative, magnitude) = statement.number(literal);
                     let number = luminus_structures::natural::to_word(&magnitude);
                     let number = NonZeroU64::new(number.unwrap_or(u64::MAX));
                     number.filter(|_| !negative).map(Argument::Number)
                 }
-                Expression::Name(_)
-                | Expression::Literal { .. }
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::Marked { .. }
-                | Expression::Operand { .. }
-                | Expression::TupleType { .. }
-                | Expression::Tuple { .. }
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Block { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::FunctionType { .. }
-                | Expression::Lambda { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => None,
+                Some((LiteralKind::Float | LiteralKind::String, _)) | None => None,
             },
             _ => None,
         },

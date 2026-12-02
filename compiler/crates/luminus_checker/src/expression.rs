@@ -76,7 +76,8 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
 use luminus_reduced::{
-    Children, Expression, Name, Naming, Node, OperationForm, Postfix, TypeSource,
+    Children, Expression, FunctionWritten, Name, Naming, Node, OperationForm, Postfix, Statement,
+    TypeSource,
 };
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
@@ -185,7 +186,7 @@ pub(crate) fn check_against<'s>(
 /// type of that term, which its rule asks to be a sort. A `_` there is a
 /// type left to be found.
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    if let Expression::Hole = check.state.statement().expression(node) {
+    if check.state.statement().expression(node).is_hole() {
         stand_at(check, at_node(node));
         return unknown_type(check, at_node(node));
     }
@@ -354,29 +355,9 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 constant: false,
                 operand,
             } => {
-                let typed = match statement.expression(operand) {
-                    Expression::Hole => written_type(check, operand)?,
-                    Expression::Name(_)
-                    | Expression::Literal { .. }
-                    | Expression::Sort
-                    | Expression::SelfValue
-                    | Expression::SelfType
-                    | Expression::Constructor { .. }
-                    | Expression::Marked { .. }
-                    | Expression::Operand { .. }
-                    | Expression::TupleType { .. }
-                    | Expression::Tuple { .. }
-                    | Expression::List { .. }
-                    | Expression::Array { .. }
-                    | Expression::Block { .. }
-                    | Expression::Type { .. }
-                    | Expression::Function { .. }
-                    | Expression::FunctionType { .. }
-                    | Expression::Lambda { .. }
-                    | Expression::Match { .. }
-                    | Expression::Loop { .. }
-                    | Expression::Operation { .. }
-                    | Expression::Error => infer(check, operand)?,
+                let typed = match statement.expression(operand).is_hole() {
+                    true => written_type(check, operand)?,
+                    false => infer(check, operand)?,
                 };
                 if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
                     return Err(holding_out_of_place(check, node));
@@ -524,24 +505,34 @@ pub(crate) fn own_body<'s>(
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
             let statement = check.state.statement();
-            match (marking(statement, value), statement.expression(function)) {
+            let kind = match marking(statement, value) {
+                Marking::Kind(kind, _) => Some(kind),
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Type(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => None,
+            };
+            match (kind, statement.expression(function).function()) {
                 // As `infer_other` walks a function under its kind.
-                (Marking::Kind(kind, _), _) => {
+                (Some(kind), _) => {
                     let kind = Some(kind);
                     let written = self::function(check, function, kind, Before::Nothing, awaited)?;
                     checked(check, value, written.typed, expected)
                 }
                 // A lambda writes no signature.
-                (_, Expression::Lambda { parameters, body }) => {
+                (None, Some(FunctionWritten::Lambda { parameters, body })) => {
                     lambda(check, function, (parameters, body), expected, awaited.body)
                 }
-                (_, Expression::Function { .. }) => {
+                (None, Some(FunctionWritten::Function { .. })) => {
                     let kind = expected_kind(check, expected)?;
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
                     checked(check, value, written.typed, expected)
                 }
-                _ => Err(luminus_rules::Wrong::malformed().into()),
+                (None, Some(FunctionWritten::Type { .. }) | None) => {
+                    Err(luminus_rules::Wrong::malformed().into())
+                }
             }
         })
     })
@@ -607,8 +598,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
             if lifts(check)
                 && matches!(
                     marking(statement, node),
-                    Marking::Kind(_, function_node)
-                        if matches!(statement.expression(function_node), Expression::Function { .. })
+                    Marking::Kind(_, function_node) if written_with_its_body(statement, function_node)
                 ) =>
         {
             let Marking::Kind(kind, function_node) = marking(statement, node) else {
@@ -736,6 +726,15 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         | Expression::Type { .. }
         | Expression::FunctionType { .. }
         | Expression::Error => check_inferred(check, node, expected),
+    }
+}
+
+/// Whether a node is a `function` written with its signature and its
+/// body, and no lambda.
+fn written_with_its_body(statement: Statement<'_>, node: Node) -> bool {
+    match statement.expression(node).function() {
+        Some(FunctionWritten::Function { .. }) => true,
+        Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => false,
     }
 }
 

@@ -66,7 +66,9 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{BinderForm, Expression, Name, Naming, Node, Statement, StatementForm};
+use luminus_reduced::{
+    BinderForm, FunctionWritten, InductiveType, Name, Naming, Node, Statement, StatementForm,
+};
 use luminus_rules::terms::{
     Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
 };
@@ -895,7 +897,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 | Marking::Constant(_)
                 | Marking::Holding { .. } => (None, value),
             };
-            let is_type = matches!(statement.expression(form), Expression::Type { .. });
+            let is_type = statement.expression(form).inductive_type().is_some();
             let target = luminus_checker_state::attributes::Target::definition(statement, value);
             // An attribute written before the forward declaration too is
             // written twice.
@@ -1493,29 +1495,9 @@ fn signature(
         | Marking::Holding { .. } => node,
     };
     luminus_rules::Typing::definition_body(check, member, |check, _, awaited| {
-        let signature = match statement.expression(form) {
-            Expression::FunctionType { .. } => Some((form, awaited)),
-            Expression::Name(_)
-            | Expression::Literal { .. }
-            | Expression::Hole
-            | Expression::Sort
-            | Expression::SelfValue
-            | Expression::SelfType
-            | Expression::Constructor { .. }
-            | Expression::Marked { .. }
-            | Expression::Operand { .. }
-            | Expression::TupleType { .. }
-            | Expression::Tuple { .. }
-            | Expression::List { .. }
-            | Expression::Array { .. }
-            | Expression::Block { .. }
-            | Expression::Type { .. }
-            | Expression::Function { .. }
-            | Expression::Lambda { .. }
-            | Expression::Match { .. }
-            | Expression::Loop { .. }
-            | Expression::Operation { .. }
-            | Expression::Error => None,
+        let signature = match statement.expression(form).function() {
+            Some(FunctionWritten::Type { .. }) => Some((form, awaited)),
+            Some(FunctionWritten::Function { .. } | FunctionWritten::Lambda { .. }) | None => None,
         };
         declared(check, node, first, signature)
     })
@@ -1562,33 +1544,10 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     let run = &mut check.below.state;
     run.name_self_value(Some(member));
     let function = own_function(run.statement(), value);
-    let label = function.and_then(|function| match run.statement().expression(function) {
-        Expression::Function {
-            name: Some(label), ..
-        } => Some((run.statement().text(label), member)),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::Function { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Loop { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => None,
-    });
+    let label = function
+        .and_then(|function| run.statement().expression(function).function())
+        .and_then(FunctionWritten::label)
+        .map(|label| (run.statement().text(label), member));
     check.statement_walk.name_definition(function, label);
     defining(check, member);
     // The calls of a part walked when the statement ends are of this
@@ -1643,11 +1602,11 @@ fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
         | Marking::Constant(_)
         | Marking::Holding { .. } => value,
     };
-    matches!(
-        statement.expression(form),
-        Expression::Function { .. } | Expression::Lambda { .. }
-    )
-    .then_some(form)
+    statement
+        .expression(form)
+        .function()
+        .and_then(FunctionWritten::body)
+        .map(|_| form)
 }
 
 /// A definition: its declared type and its body against it, or a function
@@ -1697,7 +1656,13 @@ fn definition_of<'s>(
         | Marking::Constant(_)
         | Marking::Holding { .. } => (None, value),
     };
-    if let Expression::Function { name: label, .. } = statement.expression(form) {
+    // A `function` written with its signature: what it writes gives its
+    // type.
+    let signed = match statement.expression(form).function() {
+        Some(FunctionWritten::Function { label, .. }) => Some(label),
+        Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => None,
+    };
+    if let Some(label) = signed {
         let label = label.map(|label| statement.text(label));
         let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
             finish(check, first)?;
@@ -1926,14 +1891,14 @@ fn type_labelled<'s>(
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
     let statement = check.state.statement();
-    let Expression::Type {
-        name: label,
+    let InductiveType {
+        label,
         parameters,
         constructors: declared,
-    } = statement.expression(node)
-    else {
-        return Err(Wrong::malformed().into());
-    };
+    } = statement
+        .expression(node)
+        .inductive_type()
+        .ok_or(Wrong::malformed())?;
     // The class of the type is known with its last constructor.
     check.declares_types();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
@@ -2111,7 +2076,7 @@ fn type_labelled<'s>(
 /// Whether the type a binder writes is a sort, marked or not: the
 /// binder is then a type, which no some-type leaves out.
 fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
-    matches!(statement.expression(declared_type), Expression::Sort)
+    statement.expression(declared_type).is_sort()
         || matches!(marking(statement, declared_type), Marking::Sort(..))
 }
 

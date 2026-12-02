@@ -286,7 +286,7 @@ fn tests_of(
     check: &mut Walking<'_>,
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
-    use luminus_reduced::{Expression, Naming, NodeKind, StatementForm};
+    use luminus_reduced::{FunctionWritten, Naming, PartWithEnds, StatementForm};
     let statement = check.state.statement();
     let stands_for = &check
         .statement_walk
@@ -296,29 +296,16 @@ fn tests_of(
     let taken_apart =
         |value: luminus_reduced::Node| stands_for.get(&value).copied().unwrap_or(value);
     // The name that calls it, and for a function `self` too.
-    let (body, name, by_self) = match statement.expression(node) {
-        Expression::Loop { name, body, .. } => (body, Some(name), false),
-        Expression::Function { name, body, .. } => (body, name, true),
-        Expression::Name(_)
-        | Expression::Literal { .. }
-        | Expression::Hole
-        | Expression::Sort
-        | Expression::SelfValue
-        | Expression::SelfType
-        | Expression::Constructor { .. }
-        | Expression::Marked { .. }
-        | Expression::Operand { .. }
-        | Expression::TupleType { .. }
-        | Expression::Tuple { .. }
-        | Expression::List { .. }
-        | Expression::Array { .. }
-        | Expression::Block { .. }
-        | Expression::Type { .. }
-        | Expression::FunctionType { .. }
-        | Expression::Lambda { .. }
-        | Expression::Match { .. }
-        | Expression::Operation { .. }
-        | Expression::Error => return Vec::new(),
+    let expression = statement.expression(node);
+    let (body, name, by_self) = match expression.function() {
+        Some(FunctionWritten::Function { label, body, .. }) => (body, label, true),
+        Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) => return Vec::new(),
+        None => match expression.part_with_ends() {
+            Some(PartWithEnds::Loop { name, body, .. }) => (body, Some(name), false),
+            Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) | None => {
+                return Vec::new();
+            }
+        },
     };
     let name = name.map(|name| statement.text(name));
     // A call is the name followed by its arguments, or `self` followed by
@@ -351,80 +338,41 @@ fn tests_of(
     let mut work = vec![body];
     while let Some(at) = work.pop() {
         walked.insert(at);
-        match statement.kind(at) {
-            NodeKind::Function | NodeKind::FunctionType | NodeKind::Lambda | NodeKind::Loop => {
-                continue;
-            }
-            NodeKind::Match => {
-                if let Expression::Match {
-                    scrutinee,
-                    branches,
-                } = statement.expression(at)
-                    && let Some(test) = less(statement, taken_apart(scrutinee))
+        let expression = statement.expression(at);
+        // A function or a lambda inside it has tests of its own.
+        if expression.function().is_some() {
+            continue;
+        }
+        match expression.part_with_ends() {
+            // So has a `loop`.
+            Some(PartWithEnds::Loop { .. }) => continue,
+            Some(PartWithEnds::Match {
+                scrutinee,
+                branches,
+            }) => {
+                if let Some(test) = less(statement, taken_apart(scrutinee))
                     && branches.clone().any(|branch| !calls_it(branch))
                 {
                     found.push((taken_apart(scrutinee), test));
                 }
             }
-            NodeKind::Block => {
-                if let Expression::Block { items, .. } = statement.expression(at) {
-                    let items: Vec<luminus_reduced::Node> = items.collect();
-                    for (place, &item) in items.iter().enumerate() {
-                        if let StatementForm::Binding {
-                            value,
-                            exits: Some(exits),
-                            ..
-                        } = statement.statement(item)
-                            && let Some(test) = less(statement, taken_apart(value))
-                            && (exits.clone().any(|exit| !calls_it(exit))
-                                || !items[place + 1..].iter().any(|rest| calls_it(*rest)))
-                        {
-                            found.push((taken_apart(value), test));
-                        }
+            Some(PartWithEnds::Block { items, .. }) => {
+                let items: Vec<luminus_reduced::Node> = items.collect();
+                for (place, &item) in items.iter().enumerate() {
+                    if let StatementForm::Binding {
+                        value,
+                        exits: Some(exits),
+                        ..
+                    } = statement.statement(item)
+                        && let Some(test) = less(statement, taken_apart(value))
+                        && (exits.clone().any(|exit| !calls_it(exit))
+                            || !items[place + 1..].iter().any(|rest| calls_it(*rest)))
+                    {
+                        found.push((taken_apart(value), test));
                     }
                 }
             }
-            NodeKind::Error
-            | NodeKind::Definition
-            | NodeKind::Declaration
-            | NodeKind::External
-            | NodeKind::Binding
-            | NodeKind::Write
-            | NodeKind::Path
-            | NodeKind::Attributes
-            | NodeKind::Attribute
-            | NodeKind::Name
-            | NodeKind::Literal
-            | NodeKind::Hole
-            | NodeKind::Sort
-            | NodeKind::SelfValue
-            | NodeKind::SelfType
-            | NodeKind::Constructor
-            | NodeKind::Marked
-            | NodeKind::Operand
-            | NodeKind::Call
-            | NodeKind::Field
-            | NodeKind::Dereference
-            | NodeKind::Pointer
-            | NodeKind::Break
-            | NodeKind::Index
-            | NodeKind::ConstructorStep
-            | NodeKind::Entry
-            | NodeKind::Binders
-            | NodeKind::Binder
-            | NodeKind::Given
-            | NodeKind::Variadic
-            | NodeKind::Tuple
-            | NodeKind::List
-            | NodeKind::Array
-            | NodeKind::Type
-            | NodeKind::ConstructorDeclaration
-            | NodeKind::Branch
-            | NodeKind::Product
-            | NodeKind::Sum
-            | NodeKind::Comparison
-            | NodeKind::Alternatives
-            | NodeKind::As => {}
+            None => {}
         }
         work.extend(statement.children(at));
     }
@@ -1713,8 +1661,8 @@ fn binder_names<'s>(
     statement: luminus_reduced::Statement<'s>,
     function: luminus_reduced::Node,
 ) -> Vec<Option<&'s str>> {
-    match statement.expression(function) {
-        luminus_reduced::Expression::Function { binders, .. } => binders
+    match statement.expression(function).function() {
+        Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => binders
             .map(|binder| match statement.binder(binder) {
                 luminus_reduced::BinderForm::Binder { name, .. } => Some(statement.text(name)),
                 luminus_reduced::BinderForm::Given { .. }
@@ -1722,7 +1670,7 @@ fn binder_names<'s>(
                 | luminus_reduced::BinderForm::Error => None,
             })
             .collect(),
-        luminus_reduced::Expression::Lambda { parameters, .. } => parameters
+        Some(luminus_reduced::FunctionWritten::Lambda { parameters, .. }) => parameters
             .map(|parameter| {
                 statement
                     .pattern(parameter)
@@ -1730,26 +1678,7 @@ fn binder_names<'s>(
                     .map(|name| statement.text(name))
             })
             .collect(),
-        luminus_reduced::Expression::Name(_)
-        | luminus_reduced::Expression::Literal { .. }
-        | luminus_reduced::Expression::Hole
-        | luminus_reduced::Expression::Sort
-        | luminus_reduced::Expression::SelfValue
-        | luminus_reduced::Expression::SelfType
-        | luminus_reduced::Expression::Constructor { .. }
-        | luminus_reduced::Expression::Marked { .. }
-        | luminus_reduced::Expression::Operand { .. }
-        | luminus_reduced::Expression::TupleType { .. }
-        | luminus_reduced::Expression::Tuple { .. }
-        | luminus_reduced::Expression::List { .. }
-        | luminus_reduced::Expression::Array { .. }
-        | luminus_reduced::Expression::Block { .. }
-        | luminus_reduced::Expression::Type { .. }
-        | luminus_reduced::Expression::FunctionType { .. }
-        | luminus_reduced::Expression::Match { .. }
-        | luminus_reduced::Expression::Loop { .. }
-        | luminus_reduced::Expression::Operation { .. }
-        | luminus_reduced::Expression::Error => Vec::new(),
+        Some(luminus_reduced::FunctionWritten::Type { .. }) | None => Vec::new(),
     }
 }
 
@@ -1763,30 +1692,10 @@ fn walk_fueled<'s>(
 ) -> Stopping<Typed> {
     let statement = in_statement(check, statements, again.source.statement);
     let body = function_body(statement, again.function).ok_or(luminus_rules::Wrong::malformed())?;
-    let label = match statement.expression(again.function) {
-        luminus_reduced::Expression::Function { name, .. } => name,
-        luminus_reduced::Expression::Name(_)
-        | luminus_reduced::Expression::Literal { .. }
-        | luminus_reduced::Expression::Hole
-        | luminus_reduced::Expression::Sort
-        | luminus_reduced::Expression::SelfValue
-        | luminus_reduced::Expression::SelfType
-        | luminus_reduced::Expression::Constructor { .. }
-        | luminus_reduced::Expression::Marked { .. }
-        | luminus_reduced::Expression::Operand { .. }
-        | luminus_reduced::Expression::TupleType { .. }
-        | luminus_reduced::Expression::Tuple { .. }
-        | luminus_reduced::Expression::List { .. }
-        | luminus_reduced::Expression::Array { .. }
-        | luminus_reduced::Expression::Block { .. }
-        | luminus_reduced::Expression::Type { .. }
-        | luminus_reduced::Expression::FunctionType { .. }
-        | luminus_reduced::Expression::Lambda { .. }
-        | luminus_reduced::Expression::Match { .. }
-        | luminus_reduced::Expression::Loop { .. }
-        | luminus_reduced::Expression::Operation { .. }
-        | luminus_reduced::Expression::Error => None,
-    };
+    let label = statement
+        .expression(again.function)
+        .function()
+        .and_then(luminus_reduced::FunctionWritten::label);
     let label = label.map(|label| (statement.text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
@@ -1953,31 +1862,12 @@ fn own_function(
         | luminus_names::marks::Marking::Constant(_)
         | luminus_names::marks::Marking::Holding { .. } => value,
     };
-    let walked = match statement.expression(form) {
-        luminus_reduced::Expression::Function { .. } => true,
-        luminus_reduced::Expression::Lambda { mut parameters, .. } => {
+    let walked = match statement.expression(form).function() {
+        Some(luminus_reduced::FunctionWritten::Function { .. }) => true,
+        Some(luminus_reduced::FunctionWritten::Lambda { mut parameters, .. }) => {
             parameters.all(|parameter| statement.pattern(parameter).bare().is_some())
         }
-        luminus_reduced::Expression::Name(_)
-        | luminus_reduced::Expression::Literal { .. }
-        | luminus_reduced::Expression::Hole
-        | luminus_reduced::Expression::Sort
-        | luminus_reduced::Expression::SelfValue
-        | luminus_reduced::Expression::SelfType
-        | luminus_reduced::Expression::Constructor { .. }
-        | luminus_reduced::Expression::Marked { .. }
-        | luminus_reduced::Expression::Operand { .. }
-        | luminus_reduced::Expression::TupleType { .. }
-        | luminus_reduced::Expression::Tuple { .. }
-        | luminus_reduced::Expression::List { .. }
-        | luminus_reduced::Expression::Array { .. }
-        | luminus_reduced::Expression::Block { .. }
-        | luminus_reduced::Expression::Type { .. }
-        | luminus_reduced::Expression::FunctionType { .. }
-        | luminus_reduced::Expression::Match { .. }
-        | luminus_reduced::Expression::Loop { .. }
-        | luminus_reduced::Expression::Operation { .. }
-        | luminus_reduced::Expression::Error => false,
+        Some(luminus_reduced::FunctionWritten::Type { .. }) | None => false,
     };
     walked.then_some(form)
 }
@@ -1987,28 +1877,8 @@ fn function_body(
     statement: luminus_reduced::Statement<'_>,
     function: luminus_reduced::Node,
 ) -> Option<luminus_reduced::Node> {
-    match statement.expression(function) {
-        luminus_reduced::Expression::Function { body, .. } => Some(body),
-        luminus_reduced::Expression::Lambda { body, .. } => Some(body),
-        luminus_reduced::Expression::Name(_)
-        | luminus_reduced::Expression::Literal { .. }
-        | luminus_reduced::Expression::Hole
-        | luminus_reduced::Expression::Sort
-        | luminus_reduced::Expression::SelfValue
-        | luminus_reduced::Expression::SelfType
-        | luminus_reduced::Expression::Constructor { .. }
-        | luminus_reduced::Expression::Marked { .. }
-        | luminus_reduced::Expression::Operand { .. }
-        | luminus_reduced::Expression::TupleType { .. }
-        | luminus_reduced::Expression::Tuple { .. }
-        | luminus_reduced::Expression::List { .. }
-        | luminus_reduced::Expression::Array { .. }
-        | luminus_reduced::Expression::Block { .. }
-        | luminus_reduced::Expression::Type { .. }
-        | luminus_reduced::Expression::FunctionType { .. }
-        | luminus_reduced::Expression::Match { .. }
-        | luminus_reduced::Expression::Loop { .. }
-        | luminus_reduced::Expression::Operation { .. }
-        | luminus_reduced::Expression::Error => None,
-    }
+    statement
+        .expression(function)
+        .function()
+        .and_then(luminus_reduced::FunctionWritten::body)
 }

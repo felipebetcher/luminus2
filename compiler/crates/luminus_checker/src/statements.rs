@@ -27,7 +27,8 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
 use luminus_reduced::{
-    Children, Expression, Head, Name, Node, Pattern, Statement, StatementForm, TypeSource,
+    Children, Expression, FunctionWritten, Head, Name, Node, PartWithEnds, Pattern, Statement,
+    StatementForm, TypeSource,
 };
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
@@ -458,16 +459,17 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
     let in_front = check
         .token_frames()
         .any::<luminus_checker_tokens::in_front::Front>();
-    if matches!(statement.expression(form), Expression::Type { .. }) {
+    if statement.expression(form).inductive_type().is_some() {
         return Ok(match in_front {
             true => ByName::Type,
             false => ByName::Value,
         });
     }
-    if !check.position_here().in_code()
-        || !in_front
-        || !matches!(statement.expression(value), Expression::Function { .. })
-    {
+    let function = match statement.expression(value).function() {
+        Some(FunctionWritten::Function { .. }) => true,
+        Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => false,
+    };
+    if !check.position_here().in_code() || !in_front || !function {
         return Ok(ByName::Value);
     }
     crate::local::read(check, value).map(ByName::Function)
@@ -538,15 +540,14 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
     if let Some(bound) = binds_a_name(source, item) {
         return name_bound(check, item, bound);
     }
+    let is_loop = |value| match source.expression(value).part_with_ends() {
+        Some(PartWithEnds::Loop { .. }) => true,
+        Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) | None => false,
+    };
     match source.statement(item) {
         // A loop as a statement gives no value: its exits give none, and
         // a `break` with one is LUS2027 (`paths.rs`).
-        StatementForm::Expression(value)
-            if matches!(
-                check.state.statement().expression(value),
-                Expression::Loop { .. }
-            ) =>
-        {
+        StatementForm::Expression(value) if is_loop(value) => {
             let unit = unit_typed(check, value)?;
             let unit = check.value(&unit)?;
             bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
