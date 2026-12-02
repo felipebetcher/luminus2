@@ -8,6 +8,7 @@ use luminus_terms::{
 };
 use luminus_values::evaluate::State;
 use luminus_values::limits::{Bounds, Wrong};
+use luminus_values::shape::Shapes;
 use luminus_values::value::{Arguments, Environment, Follows, Mention, Region, RigidNode, Value};
 
 /// Whoever reads values and keeps nothing beside the region.
@@ -335,4 +336,25 @@ fn a_constructor_by_its_number_is_refused_at_another_count() {
         state.constructed(&builder, unit, ConstructorNumber::ONLY, arguments),
         Err(Wrong::Malformed(_))
     ));
+}
+
+/// The shape of a member applied reads each value of its run: a run not
+/// filled is refused, never read as a shorter one.
+#[test]
+fn a_shape_over_a_run_not_filled_is_refused() {
+    let Constructors {
+        mut builder, boxed, ..
+    } = constructors();
+    let mut state = state();
+    let boxed = mention(&mut state, &builder, boxed);
+    let filled = run(&mut state, &mut builder, 1);
+    let open = state.values().reserve(1);
+    let mut shapes = Shapes::exact();
+    for (arguments, filled) in [(filled, true), (open, false)] {
+        let value = state
+            .member_at(&builder, RigidNode::new(boxed, Some(arguments)))
+            .unwrap();
+        let shape = state.shape_number(&builder, &mut shapes, value);
+        assert_eq!(shape.is_ok(), filled);
+    }
 }

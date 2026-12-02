@@ -770,15 +770,14 @@ impl<'s> State<'s> {
                            mut at: Environment|
          -> Result<(), Wrong> {
             while let Some(frame) = at.frame {
-                let node = region.frames[frame.0];
                 for position in 0..at.visible {
                     stack.push(
                         region
-                            .value(node.start + position)
+                            .frame_value(frame, position)
                             .ok_or(Wrong::malformed())?,
                     );
                 }
-                at = node.parent;
+                at = region.frames[frame.0].parent;
             }
             Ok(())
         };
@@ -786,12 +785,8 @@ impl<'s> State<'s> {
                     stack: &mut Vec<Value>,
                     given: Arguments|
          -> Result<(), Wrong> {
-            for position in 0..given.count {
-                stack.push(
-                    region
-                        .value(given.start + position)
-                        .ok_or(Wrong::malformed())?,
-                );
+            for value in region.arguments(given) {
+                stack.push(value.ok_or(Wrong::malformed())?);
             }
             Ok(())
         };
@@ -1142,7 +1137,7 @@ impl<'s> State<'s> {
         }
         let given = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.region.give(given.start + position as u32, *value);
+            self.region.give(given, position as u32, *value);
         }
         let environment =
             self.under_names(work, closure.instance, closure.environment, given, form)?;
@@ -1173,17 +1168,16 @@ impl<'s> State<'s> {
         let names = form.names.len() as u32;
         let count = names - form.hypotheses.len() as u32;
         if form.hypotheses.is_empty() {
-            let frame = self.region.frame_over(outside, fields.start);
+            let frame = self.region.frame_over(outside, fields);
             return Ok(Environment::of(outside, frame, count));
         }
         let frame = self.region.frame(outside, names as usize);
-        let start = self.region.frames[frame.0].start;
         for field in 0..count {
             let value = self
                 .region
                 .argument(fields, field)
                 .ok_or(Wrong::malformed())?;
-            self.region.give(start + field, value);
+            self.region.give_in_frame(frame, field, value);
         }
         self.hypotheses(work, instance, outside, frame, count, form.hypotheses)?;
         Ok(Environment::of(outside, frame, names))
@@ -1201,13 +1195,12 @@ impl<'s> State<'s> {
         before: u32,
         types: luminus_terms::Terms<'_>,
     ) -> Result<(), Wrong> {
-        let start = self.region.frames[frame.0].start;
         for (position, type_) in types.iter().enumerate() {
             let at = before + position as u32;
             let inside = Environment::of(outside, frame, at);
             let type_ = self.argument(work, instance, type_, inside)?;
             let variable = self.region.local(type_);
-            self.region.give(start + at, variable);
+            self.region.give_in_frame(frame, at, variable);
         }
         Ok(())
     }
@@ -1228,7 +1221,7 @@ impl<'s> State<'s> {
         }
         let given = self.region.reserve(fields.len());
         for (position, value) in fields.iter().enumerate() {
-            self.region.give(given.start + position as u32, *value);
+            self.region.give(given, position as u32, *value);
         }
         let inside = self.under_names(work, instance, environment, given, form)?;
         self.evaluate(work, instance, form.body, inside)
@@ -1431,12 +1424,13 @@ impl<'s> State<'s> {
         mut variable: Index,
     ) -> Result<Value, Wrong> {
         loop {
-            let frame = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0];
+            let at = environment.frame.ok_or(Wrong::malformed())?;
+            let frame = self.region.frames[at.0];
             match variable.among(environment.visible) {
                 Among::Binder(position) => {
                     return self
                         .region
-                        .value(frame.start + position)
+                        .frame_value(at, position)
                         .ok_or(Wrong::malformed());
                 }
                 Among::Outside(outside) => variable = outside,
@@ -1472,15 +1466,17 @@ impl<'s> State<'s> {
         }
         let mut parent = self.region.frames[at.frame.ok_or(Wrong::malformed())?.0].parent;
         for (environment, position) in copied.into_iter().rev() {
-            let old = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0].start;
+            let old = environment.frame.ok_or(Wrong::malformed())?;
             let frame = self.region.frame(parent, environment.visible as usize);
-            let start = self.region.frames[frame.0].start;
             for offset in 0..environment.visible {
                 let kept = match position {
                     Some(position) if position == offset => value,
-                    _ => self.region.value(old + offset).ok_or(Wrong::malformed())?,
+                    _ => self
+                        .region
+                        .frame_value(old, offset)
+                        .ok_or(Wrong::malformed())?,
                 };
-                self.region.give(start + offset, kept);
+                self.region.give_in_frame(frame, offset, kept);
             }
             parent = Environment::of(parent, frame, environment.visible);
         }
@@ -1749,7 +1745,7 @@ impl<'s> State<'s> {
                 let given = self.region.reserve(fields.len());
                 for (position, field) in fields.iter().enumerate() {
                     let value = self.argument(work, instance, field, environment)?;
-                    self.region.give(given.start + position as u32, value);
+                    self.region.give(given, position as u32, value);
                 }
                 self.region.tuple(given)
             }
@@ -1780,7 +1776,7 @@ impl<'s> State<'s> {
                     let given = self.region.reserve(values.len());
                     for (position, value) in values.iter().enumerate() {
                         let value = self.argument(work, instance, value.term(), environment)?;
-                        self.region.give(given.start + position as u32, value);
+                        self.region.give(given, position as u32, value);
                     }
                     self.pending.push(Pending::Eliminate(Elimination::Address(
                         type_,
@@ -1900,7 +1896,7 @@ impl<'s> State<'s> {
                 let given = self.region.reserve(items.len());
                 for (position, item) in items.iter().enumerate() {
                     let value = self.argument(work, instance, item, environment)?;
-                    self.region.give(given.start + position as u32, value);
+                    self.region.give(given, position as u32, value);
                 }
                 self.region.literal(LiteralNode::List {
                     of,
@@ -1969,7 +1965,7 @@ impl<'s> State<'s> {
                 let given = self.region.reserve(arguments.len());
                 for (position, argument) in arguments.iter().enumerate() {
                     let value = self.argument(work, instance, argument, environment)?;
-                    self.region.give(given.start + position as u32, value);
+                    self.region.give(given, position as u32, value);
                 }
                 self.pending
                     .push(Pending::Eliminate(Elimination::Apply(given)));
@@ -2255,7 +2251,6 @@ impl<'s> State<'s> {
             environment,
         } = closure;
         let slots = statements.slots();
-        let start = frame.map_or(0, |frame| self.region.frames[frame.0].start);
         let within = |given| match frame {
             Some(frame) => Environment::of(environment, frame, given),
             None => environment,
@@ -2280,7 +2275,7 @@ impl<'s> State<'s> {
                     let head = self
                         .region
                         .neutral(Head::Join(sequence, cursor.word()), None, None);
-                    self.region.give(start + given, head);
+                    self.region.give_in_frame(frame, given, head);
                     given += 1;
                     if let luminus_terms::Ends::Rest(_) = ends {
                         return Ok(Control::Enter(ClosureNode {
@@ -2324,7 +2319,8 @@ impl<'s> State<'s> {
             };
             match statement {
                 SequenceStatement::Bind { .. } => {
-                    self.region.give(start + given, value);
+                    let frame = frame.ok_or(Wrong::malformed())?;
+                    self.region.give_in_frame(frame, given, value);
                     given += 1;
                 }
                 SequenceStatement::Join { .. } => return Err(Wrong::malformed()),
@@ -2332,7 +2328,8 @@ impl<'s> State<'s> {
                     let fields = names.len() as u32;
                     for field in 0..fields {
                         let projected = self.field(work, value, field)?;
-                        self.region.give(start + given + field, projected);
+                        let frame = frame.ok_or(Wrong::malformed())?;
+                        self.region.give_in_frame(frame, given + field, projected);
                     }
                     given += fields;
                 }
@@ -2364,13 +2361,13 @@ impl<'s> State<'s> {
                     };
                     let fields = (rest.names.len() - rest.hypotheses.len()) as u32;
                     let of_fields = fields_given.first(fields).ok_or(Wrong::malformed())?;
+                    let frame = frame.ok_or(Wrong::malformed())?;
                     for field in 0..fields {
                         let value = self.region.argument(of_fields, field);
-                        self.region
-                            .give(start + given + field, value.ok_or(Wrong::malformed())?);
+                        let value = value.ok_or(Wrong::malformed())?;
+                        self.region.give_in_frame(frame, given + field, value);
                     }
                     given += fields;
-                    let frame = frame.ok_or(Wrong::malformed())?;
                     self.hypotheses(work, instance, environment, frame, given, rest.hypotheses)?;
                     given += rest.hypotheses.len() as u32;
                 }
@@ -2418,22 +2415,7 @@ impl<'s> State<'s> {
             return self.sequence_from(work, sequence, None, 0, Some(cursor), Some(value));
         }
         let given = self.names_before(work, node, cursor)?;
-        // The environment of the names bound before is the frame of the
-        // sequence with those names visible, or, with none, the
-        // environment around the sequence.
-        let (outside, before) = if given == 0 {
-            (node.environment, 0)
-        } else {
-            let frame = node.environment.frame.ok_or(Wrong::malformed())?;
-            let node = self.region.frames[frame.0];
-            (node.parent, node.start)
-        };
-        let frame = self.region.frame(outside, statements.slots() as usize);
-        let start = self.region.frames[frame.0].start;
-        for name in 0..given {
-            let bound = self.region.value(before + name).ok_or(Wrong::malformed())?;
-            self.region.give(start + name, bound);
-        }
+        let (outside, frame) = self.names_copied(node.environment, given, statements.slots())?;
         let closure = ClosureNode {
             environment: outside,
             ..node
@@ -2447,6 +2429,34 @@ impl<'s> State<'s> {
             Some(cursor),
             Some(value),
         )
+    }
+
+    /// A frame of `slots` names for a sequence taken up again, with the
+    /// `given` names bound before copied into it, and the environment
+    /// around the sequence: the names bound before stand in the frame of
+    /// the sequence, and with none, `environment` is the one around it.
+    /// O(those names).
+    fn names_copied(
+        &mut self,
+        environment: Environment,
+        given: u32,
+        slots: u32,
+    ) -> Result<(Environment, Frame), Wrong> {
+        let before = match given {
+            0 => None,
+            _ => Some(environment.frame.ok_or(Wrong::malformed())?),
+        };
+        let outside = before.map_or(environment, |before| self.region.frames[before.0].parent);
+        let frame = self.region.frame(outside, slots as usize);
+        for name in 0..given {
+            let before = before.ok_or(Wrong::malformed())?;
+            let bound = self
+                .region
+                .frame_value(before, name)
+                .ok_or(Wrong::malformed())?;
+            self.region.give_in_frame(frame, name, bound);
+        }
+        Ok((outside, frame))
     }
 
     /// A call of a label: the rest of its sequence, from the statement
@@ -2475,26 +2485,16 @@ impl<'s> State<'s> {
         // frame of the sequence with those names visible, or, with none,
         // the environment around the sequence.
         let given = self.names_before(work, stopped, cursor)?;
-        let (outside, before) = if given == 0 {
-            (stopped.environment, 0)
-        } else {
-            let frame = stopped.environment.frame.ok_or(Wrong::malformed())?;
-            let node = self.region.frames[frame.0];
-            (node.parent, node.start)
-        };
-        let frame = self.region.frame(outside, statements.slots() as usize);
-        let start = self.region.frames[frame.0].start;
-        for name in 0..given {
-            let bound = self.region.value(before + name).ok_or(Wrong::malformed())?;
-            self.region.give(start + name, bound);
-        }
-        self.region.give(start + given, Value::Neutral(label));
+        let (outside, frame) = self.names_copied(stopped.environment, given, statements.slots())?;
+        self.region
+            .give_in_frame(frame, given, Value::Neutral(label));
         for position in 0..arguments.count {
             let argument = self
                 .region
-                .value(arguments.start + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
-            self.region.give(start + given + 1 + position, argument);
+            self.region
+                .give_in_frame(frame, given + 1 + position, argument);
         }
         let closure = ClosureNode {
             environment: outside,
@@ -2597,7 +2597,7 @@ impl<'s> State<'s> {
         let parameters = self.region.reserve(terms.len());
         for (position, argument) in terms.iter().enumerate() {
             let value = self.argument(work, instance, *argument, environment)?;
-            self.region.give(parameters.start + position as u32, value);
+            self.region.give(parameters, position as u32, value);
         }
         let mention = self.mention_of(work, instance, target, site)?;
         let of = Rigid(self.region.rigids.push(RigidNode {
@@ -2699,17 +2699,15 @@ impl<'s> State<'s> {
         let given = self.region.reserve(items.len());
         for (position, item) in items.iter().enumerate() {
             let value = self.argument(work, instance, *item, environment)?;
-            let fields = self.region.reserve(2);
-            self.region.give(fields.start, held);
-            self.region.give(fields.start + 1, value);
+            let fields = self.run_of(&[held, value]);
             let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)))?;
-            self.region.give(given.start + position as u32, cell);
+            self.region.give(given, position as u32, cell);
         }
         let list = match repeated {
             Repeated::Open { count, replicate } => {
                 // The call of a definition, which no step of the machine
                 // opens here: a neutral, as evaluation makes one.
-                let cell = self.region.value(given.start).ok_or(Wrong::malformed())?;
+                let cell = self.region.argument(given, 0).ok_or(Wrong::malformed())?;
                 let arguments = self.run_of(&[Value::Rigid(content), count, cell]);
                 self.eliminated(replicate, Elimination::Apply(arguments))?
             }
@@ -3063,7 +3061,7 @@ impl<'s> State<'s> {
                 if count != arguments.count as usize {
                     return Err(Wrong::malformed());
                 }
-                let frame = self.region.frame_over(closure.environment, arguments.start);
+                let frame = self.region.frame_over(closure.environment, arguments);
                 Ok(Control::Enter(ClosureNode {
                     instance: closure.instance,
                     term: body,
@@ -3244,20 +3242,13 @@ impl<'s> State<'s> {
     ) -> Result<Value, Wrong> {
         let parameters = self.parameters(work, former.global())?;
         let given = former.arguments.unwrap_or(Arguments::NONE);
-        if given.count < parameters {
-            return Err(Wrong::malformed());
+        let of_type = given.first(parameters).ok_or(Wrong::malformed())?;
+        let mut values = Vec::with_capacity(parameters as usize + fields.len());
+        for value in self.region.arguments(of_type) {
+            values.push(value.ok_or(Wrong::malformed())?);
         }
-        let count = parameters as usize + fields.len();
-        let arguments = self.region.reserve(count);
-        for position in 0..parameters {
-            let value = self.region.value(given.start + position);
-            self.region
-                .give(arguments.start + position, value.ok_or(Wrong::malformed())?);
-        }
-        for (position, field) in fields.iter().enumerate() {
-            self.region
-                .give(arguments.start + parameters + position as u32, *field);
-        }
+        values.extend_from_slice(fields);
+        let arguments = self.run_of(&values);
         self.member_at(work, RigidNode::new(constructor, Some(arguments)))
     }
 
@@ -3496,8 +3487,7 @@ impl<'s> State<'s> {
                 match self.join_statement(work, node, cursor)? {
                     (_, value, Ends::Order(_)) => {
                         let frame = self.region.frame(node.environment, 1);
-                        let start = self.region.frames[frame.0].start;
-                        self.region.give(start, Value::Neutral(neutral));
+                        self.region.give_in_frame(frame, 0, Value::Neutral(neutral));
                         self.pending.push(Pending::Opened { neutral, since });
                         Control::Enter(ClosureNode {
                             instance: node.instance,
@@ -3719,8 +3709,7 @@ impl<'s> State<'s> {
         let next = |positions: &mut dyn Iterator<Item = Option<u32>>| {
             for (index, position) in positions.enumerate().skip(measure as usize) {
                 if let Some(position) = position
-                    && position < arguments.count
-                    && let Some(argument) = self.region.value(arguments.start + position)
+                    && let Some(argument) = self.region.argument(arguments, position)
                 {
                     return Some((argument, index as u32 + 1));
                 }

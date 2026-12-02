@@ -1749,16 +1749,14 @@ impl Values<'_> {
     /// Past the end of the run, as an index past the end of a slice.
     #[inline]
     pub fn give(&mut self, run: Arguments, position: u32, value: Value) {
-        assert!(position < run.count, "a value is given inside its run");
-        self.0.give(run.start + position, value)
+        self.0.give(run, position, value);
     }
 
     /// Gives the value at a position of a frame (`frame`): the binder
     /// opened there.
     #[inline]
     pub fn give_in_frame(&mut self, frame: Frame, position: u32, value: Value) {
-        let start = self.0.frames[frame.0].start;
-        self.0.give(start + position, value)
+        self.0.give_in_frame(frame, position, value);
     }
 
     /// A tuple over a run of values.
@@ -1852,7 +1850,7 @@ impl Values<'_> {
     /// A frame over a run of values that are in the region already.
     #[inline]
     pub fn frame_over(&mut self, parent: Environment, values: Arguments) -> Frame {
-        self.0.frame_over(parent, values.start)
+        self.0.frame_over(parent, values)
     }
 
     /// The found level of these parts: one part for each level, the one
@@ -2753,8 +2751,28 @@ impl Region {
         }
     }
 
+    /// Gives the value at a position of a run reserved (`reserve`).
+    ///
+    /// # Panics
+    ///
+    /// Past the end of the run, as an index past the end of a slice.
     #[inline]
-    pub(crate) fn give(&mut self, index: u32, value: Value) {
+    pub(crate) fn give(&mut self, run: Arguments, position: u32, value: Value) {
+        assert!(position < run.count, "a value is given inside its run");
+        self.write(run.start + position, value);
+    }
+
+    /// Gives the value at a position of a frame: the binder opened there.
+    #[inline]
+    pub(crate) fn give_in_frame(&mut self, frame: Frame, position: u32, value: Value) {
+        let start = self.frames[frame.0].start;
+        self.write(start + position, value);
+    }
+
+    /// Writes the value at an index of the values: only through a run or
+    /// a frame, which say where they start.
+    #[inline]
+    fn write(&mut self, index: u32, value: Value) {
         self.values[index as usize] = Some(value);
         if let Some(young) = &self.young
             && (index as usize) < young.values
@@ -2764,9 +2782,9 @@ impl Region {
     }
 
     /// The value at an index of the values of the region, if it was
-    /// given.
+    /// given: only through a run or a frame.
     #[inline]
-    pub(crate) fn value(&self, index: u32) -> Option<Value> {
+    fn value(&self, index: u32) -> Option<Value> {
         self.values.get(index as usize).copied().flatten()
     }
 
@@ -2799,17 +2817,17 @@ impl Region {
     /// A frame of `count` values to give, inside an environment.
     #[inline]
     pub(crate) fn frame(&mut self, parent: Environment, count: usize) -> Frame {
-        let start = self.reserve(count).start;
-        self.frame_over(parent, start)
+        let values = self.reserve(count);
+        self.frame_over(parent, values)
     }
 
-    /// A frame over values that are in the region already.
+    /// A frame over a run of values that are in the region already.
     #[inline]
-    pub(crate) fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
+    pub(crate) fn frame_over(&mut self, parent: Environment, values: Arguments) -> Frame {
         let outside = self.depth(parent);
         Frame(self.frames.push(FrameNode {
             parent,
-            start,
+            start: values.start,
             outside,
         }))
     }

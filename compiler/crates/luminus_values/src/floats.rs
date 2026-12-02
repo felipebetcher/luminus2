@@ -40,7 +40,7 @@ impl<'s> State<'s> {
         {
             return None;
         }
-        let Value::Literal(word) = self.region.value(arguments.start + 1)? else {
+        let Value::Literal(word) = self.region.argument(arguments, 1)? else {
             return None;
         };
         match self.region.literals[word.0] {

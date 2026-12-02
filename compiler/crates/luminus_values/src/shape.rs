@@ -115,7 +115,8 @@ impl<'s> State<'s> {
     ///
     /// # Errors
     ///
-    /// At the bound of the check, where a field a `match` reads is taken.
+    /// At the bound of the check, where a field a `match` reads is taken,
+    /// and `Malformed` where a run of arguments is not filled.
     pub fn shape_number(
         &mut self,
         work: &TermBuilder<'s>,
@@ -162,7 +163,7 @@ impl<'s> State<'s> {
                 | Value::Neutral(_)
                 | Value::Over(_)
                 | Value::Literal(_) => {
-                    let shape = self.shape_of(shapes, at);
+                    let shape = self.shape_of(shapes, at)?;
                     shapes.number(shape)
                 }
             };
@@ -187,11 +188,11 @@ impl<'s> State<'s> {
                 | LiteralNode::List { .. } => Vec::new(),
             },
             Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
-                Some(arguments) => self.run(arguments),
+                Some(arguments) => self.run(arguments)?,
                 None => Vec::new(),
             },
             Value::Constructed(constructed) => {
-                self.run(region.constructeds[constructed.0].arguments)
+                self.run(region.constructeds[constructed.0].arguments())?
             }
             Value::Neutral(neutral) => {
                 let node = region.neutrals[neutral.0];
@@ -202,7 +203,7 @@ impl<'s> State<'s> {
                     _ => {}
                 }
                 match node.elimination {
-                    Some(Elimination::Apply(arguments)) => parts.extend(self.run(arguments)),
+                    Some(Elimination::Apply(arguments)) => parts.extend(self.run(arguments)?),
                     Some(Elimination::Case(closure, cursor)) if shapes.of_atoms => {
                         if let Some(read) = self.case_reads(work, closure, cursor)? {
                             parts.extend(read.1.iter().map(|&(read, _)| read));
@@ -267,10 +268,14 @@ impl<'s> State<'s> {
     }
 
     /// The node of the shape of a value whose parts are shaped.
-    fn shape_of(&self, shapes: &mut Shapes, value: Value) -> Shape {
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a run of its arguments is not filled (`run`).
+    fn shape_of(&self, shapes: &mut Shapes, value: Value) -> Result<Shape, Wrong> {
         let of = |shapes: &Shapes, part: Value| shapes.of[&part];
         let region = &self.region;
-        match value {
+        Ok(match value {
             Value::Literal(literal) => match region.literals[literal.0] {
                 LiteralNode::Natural { magnitude, .. } => {
                     Shape::Number(region.words(magnitude).to_vec())
@@ -298,12 +303,15 @@ impl<'s> State<'s> {
                     | Value::Over(_)
                     | Value::Literal(_) => unreachable!("read in their own arms"),
                 };
-                let arguments = node.arguments.map(|arguments| {
-                    self.run(arguments)
-                        .iter()
-                        .map(|&part| of(shapes, part))
-                        .collect()
-                });
+                let arguments = match node.arguments {
+                    Some(arguments) => Some(
+                        self.run(arguments)?
+                            .iter()
+                            .map(|&part| of(shapes, part))
+                            .collect(),
+                    ),
+                    None => None,
+                };
                 Shape::Rigid(self.mention_key(shapes, node.mention), arguments)
             }
             Value::Neutral(neutral) => {
@@ -324,7 +332,7 @@ impl<'s> State<'s> {
                     (Some(below), None) => Shape::Applied(below, Vec::new()),
                     (Some(below), Some(Elimination::Apply(arguments))) => Shape::Applied(
                         below,
-                        self.run(arguments)
+                        self.run(arguments)?
                             .iter()
                             .map(|&part| of(shapes, part))
                             .collect(),
@@ -354,13 +362,19 @@ impl<'s> State<'s> {
             | Value::Unknown(_)
             | Value::Suspended(_)
             | Value::Over(_) => Shape::Itself(value),
-        }
+        })
     }
 
-    /// The values of a run of arguments.
-    fn run(&self, arguments: Arguments) -> Vec<Value> {
-        (0..arguments.count)
-            .filter_map(|position| self.region.value(arguments.start + position))
+    /// The values of a run of arguments, each given.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where one is not: a node is made over a run only once
+    /// the run is filled, so a shape never stands for a shorter one.
+    fn run(&self, arguments: Arguments) -> Result<Vec<Value>, Wrong> {
+        self.region
+            .arguments(arguments)
+            .map(|value| value.ok_or(Wrong::malformed()))
             .collect()
     }
 }

@@ -146,6 +146,8 @@ impl Layer {
 /// opened, and what it is more than as it was held (`operand_opened`).
 #[derive(Clone, Copy)]
 pub struct Operands {
+    /// The run of the slots of every operand (`operand_slots`).
+    run: Arguments,
     slot: u32,
     held: u32,
 }
@@ -316,7 +318,7 @@ impl<'s> State<'s> {
     pub fn run_of(&mut self, values: &[Value]) -> Arguments {
         let run = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.region.give(run.start + position as u32, *value);
+            self.region.give(run, position as u32, *value);
         }
         run
     }
@@ -521,7 +523,7 @@ impl<'s> State<'s> {
                 repeated: Some(count),
             } => {
                 // One copy, and the rest: the item once fewer times.
-                let Some(first) = self.region.value(items.start) else {
+                let Some(first) = self.region.argument(items, 0) else {
                     return Ok(None);
                 };
                 let words = self.region.words(count);
@@ -553,15 +555,12 @@ impl<'s> State<'s> {
                 if items.count == 0 {
                     return Ok(Some((ListForm::Nil.number(), Arguments::NONE)));
                 }
-                let Some(first) = self.region.value(items.start) else {
+                let Some(first) = self.region.argument(items, 0) else {
                     return Ok(None);
                 };
                 let rest = self.region.literal(LiteralNode::List {
                     of,
-                    items: Arguments {
-                        start: items.start + 1,
-                        count: items.count - 1,
-                    },
+                    items: items.skipping(1).ok_or(Wrong::malformed())?,
                     repeated: None,
                 });
                 Ok(Some((
@@ -604,12 +603,8 @@ impl<'s> State<'s> {
         } else {
             let mut values = Vec::with_capacity((parameters.count + fields.count) as usize);
             for run in [parameters, fields] {
-                for position in 0..run.count {
-                    values.push(
-                        self.region
-                            .value(run.start + position)
-                            .ok_or(Wrong::malformed())?,
-                    );
+                for value in self.region.arguments(run) {
+                    values.push(value.ok_or(Wrong::malformed())?);
                 }
             }
             self.run_of(&values)
@@ -744,14 +739,14 @@ impl<'s> State<'s> {
     #[inline]
     pub fn argument_of(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
-            .value(call.arguments.start + position)
+            .argument(call.arguments, position)
             .ok_or(Wrong::malformed())
     }
 
     #[inline]
     pub fn operand(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
-            .value(call.arguments.start + call.first + position)
+            .argument(call.arguments, call.first + position)
             .ok_or(Wrong::malformed())
     }
 
@@ -771,11 +766,11 @@ impl<'s> State<'s> {
         written: Value,
         value: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let Operands { slot, held } = slots;
-        if self.region.value(held).is_none() {
-            self.region.give(held, written);
+        let Operands { run, slot, held } = slots;
+        if self.region.argument(run, held).is_none() {
+            self.region.give(run, held, written);
         }
-        let above = match self.region.value(slot) {
+        let above = match self.region.argument(run, slot) {
             Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
                 LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
                 LiteralNode::Natural { .. }
@@ -803,9 +798,9 @@ impl<'s> State<'s> {
             }
         };
         if let Some(rest) = under {
-            self.region.give(held, rest);
+            self.region.give(run, held, rest);
         }
-        self.region.give(slot, kept);
+        self.region.give(run, slot, kept);
         Ok(under)
     }
 
@@ -821,8 +816,9 @@ impl<'s> State<'s> {
     #[inline]
     pub(crate) fn operand_at(call: &Call, opened: Arguments, position: u32) -> Operands {
         Operands {
-            slot: opened.start + position,
-            held: opened.start + call.operands + position,
+            run: opened,
+            slot: position,
+            held: call.operands + position,
         }
     }
 
@@ -864,7 +860,7 @@ impl<'s> State<'s> {
             return false;
         }
         let at = Self::operand_at(call, opened, taken_apart(call.computed));
-        let Some(value) = self.region.value(at.slot) else {
+        let Some(value) = self.region.argument(at.run, at.slot) else {
             return false;
         };
         let layer = self.layer(work, value);
@@ -901,7 +897,7 @@ impl<'s> State<'s> {
         for position in 0..Self::operands_read(call) {
             let value = self
                 .region
-                .value(opened.start + position)
+                .argument(opened, position)
                 .ok_or(Wrong::malformed())?;
             if let (
                 Computed::NumberOf(NumberOf::Natural { .. } | NumberOf::Integer { .. }),
@@ -939,10 +935,7 @@ impl<'s> State<'s> {
                 // second is opened so that a number under the sum is
                 // one node with it.
                 let first = &layers[0];
-                let second = self
-                    .region
-                    .value(opened.start + 1)
-                    .ok_or(Wrong::malformed())?;
+                let second = self.region.argument(opened, 1).ok_or(Wrong::malformed())?;
                 match first.rest {
                     None => Some(self.more(of, &first.closed, second)?),
                     Some(_) if first.closed.is_empty() => None,
@@ -1000,9 +993,8 @@ impl<'s> State<'s> {
                         let held = |state: &Self, position: u32, layer: &Layer| Layer {
                             closed: layer.closed.clone(),
                             rest: layer.rest.and_then(|_| {
-                                state
-                                    .region
-                                    .value(Self::operand_at(call, opened, position).held)
+                                let at = Self::operand_at(call, opened, position);
+                                state.region.argument(at.run, at.held)
                             }),
                             of: layer.of,
                         };

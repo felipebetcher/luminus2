@@ -92,12 +92,15 @@ one another.
 - An environment shows at least one value of its frame, so one scope is
   one environment (`value.rs`).
 - A run of values (`Arguments`) and a frame are read and given through
-  the region, by a position in them (`Region::argument`, `arguments`,
-  `frame_value`; `Values::give`, `give_in_frame`), and a part of a run
-  is asked of the run (`first`, `skipping`, `last`), none where it
-  holds fewer. Where a run or a frame starts among the values is the
-  region's alone, so no reader adds a position to a start, and none
-  reads past the end of a run into the next.
+  the region, by a position in them, inside the crate as outside it
+  (`Region::argument`, `arguments`, `frame_value`; `Region::give`,
+  `give_in_frame`, which `Values` offers the rules), and a part of a run
+  is asked of the run (`first`, `skipping`, `last`), none where it holds
+  fewer. Where a run or a frame starts among the values is the region's
+  alone (`value.rs`, whose index readers are private): no reader adds a
+  position to a start, a value is given only inside its run, and none is
+  read past the end of a run into the next. The one exception is the
+  collection, which moves values and slides each start (`collect.rs`).
 - A value headed by a member is read by the question its reader asks,
   each one `match` that names every kind of value, so a kind added is
   read in each: the head of a type or a call of a member with no body
