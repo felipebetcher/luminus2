@@ -267,11 +267,11 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
         TypeSource::Constructor { .. } => Some(false),
         TypeSource::Named
         | TypeSource::Own
-        | TypeSource::Lambda { .. }
+        | TypeSource::Lambda
         | TypeSource::Hole
-        | TypeSource::Tuple { .. }
-        | TypeSource::List { .. }
-        | TypeSource::Array { .. }
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Array
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => None,
     }
@@ -314,10 +314,10 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
             TypeSource::Arithmetic(operands) => work.extend(operands.map(|(_, part)| part)),
             TypeSource::Named
             | TypeSource::Own
-            | TypeSource::Lambda { .. }
-            | TypeSource::Tuple { .. }
-            | TypeSource::List { .. }
-            | TypeSource::Array { .. }
+            | TypeSource::Lambda
+            | TypeSource::Tuple
+            | TypeSource::List
+            | TypeSource::Array
             | TypeSource::EndsIn => return false,
         }
     }

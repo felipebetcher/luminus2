@@ -3583,164 +3583,6 @@ fn the_checker_reads_no_syntax_tree() {
 /// `luminus_checker_report`. Each other file of a crate that reads the
 /// reduced form and reads an origin is listed with why. A reader added
 /// fails here in the commit that writes it.
-/// The enums of the reduced form, and the groups its questions answer
-/// with (`luminus_reduced`, `form.rs`). A question asked of a written
-/// form is a method beside its enum whose `match` names every variant, so
-/// a form added later is weighed there, once. A reader elsewhere matches
-/// with every variant or group named, which `clippy` keeps
-/// (`wildcard_enum_match_arm`); a `matches!`, an `if let`, a `let ...
-/// else` or a `while let` on a variant says no in silence for a variant
-/// added later, and no lint reads it.
-const ASKED_BY_METHOD: &[&str] = &[
-    "Expression",
-    "Postfix",
-    "Pattern",
-    "Head",
-    "StatementForm",
-    "BinderForm",
-    "LiteralKind",
-    "Naming",
-    "OfPlace",
-    "Step",
-    "TypeSource",
-    "OperationForm",
-    "FunctionWritten",
-    "PartWithEnds",
-    "Declaring",
-];
-
-/// The names of `ASKED_BY_METHOD` a file takes from `luminus_reduced`,
-/// each as it is written there: its own, or the one `as` gives it.
-fn reduced_names(text: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut from = 0;
-    while let Some(at) = text[from..].find("use luminus_reduced::") {
-        let start = from + at + "use luminus_reduced::".len();
-        let end = start + text[start..].find(';').unwrap_or(text.len() - start);
-        let words: Vec<&str> = text[start..end]
-            .split(|character: char| !(character.is_alphanumeric() || character == '_'))
-            .filter(|word| !word.is_empty())
-            .collect();
-        for (place, word) in words.iter().enumerate() {
-            if !ASKED_BY_METHOD.contains(word) {
-                continue;
-            }
-            let renamed = (words.get(place + 1) == Some(&"as"))
-                .then(|| words.get(place + 2))
-                .flatten();
-            names.push((*renamed.unwrap_or(word)).to_owned());
-        }
-        from = end;
-    }
-    names
-}
-
-/// The patterns of a text that may refute: of each `let`, up to its `=`,
-/// and of each `matches!`, after its first comma; each with where it
-/// starts.
-fn refuting_patterns(text: &str) -> Vec<(usize, &str)> {
-    let bytes = text.as_bytes();
-    let mut patterns = Vec::new();
-    // Where a pattern ends: the first `,` or `=` outside its brackets
-    // that is no part of `==`, `=>`, `<=`, `>=` or `!=`.
-    let end_of = |from: usize, at_comma: bool| {
-        let mut depth = 0i32;
-        let mut at = from;
-        while at < bytes.len() {
-            match bytes[at] {
-                b'(' | b'[' | b'{' => depth += 1,
-                b')' | b']' | b'}' if depth == 0 => return at,
-                b')' | b']' | b'}' => depth -= 1,
-                b',' if depth == 0 && at_comma => return at,
-                b'=' if depth == 0
-                    && !at_comma
-                    && !matches!(bytes.get(at + 1), Some(b'=' | b'>'))
-                    && !matches!(bytes[at - 1], b'=' | b'<' | b'>' | b'!') =>
-                {
-                    return at;
-                }
-                _ => {}
-            }
-            at += 1;
-        }
-        at
-    };
-    let mut from = 0;
-    while let Some(at) = text[from..].find("let ") {
-        let at = from + at;
-        from = at + 4;
-        if at > 0 && is_word(bytes[at - 1]) {
-            continue;
-        }
-        patterns.push((at, &text[at + 4..end_of(at + 4, false)]));
-    }
-    let mut from = 0;
-    while let Some(at) = text[from..].find("matches!(") {
-        let at = from + at;
-        from = at + "matches!(".len();
-        let comma = end_of(from, true);
-        if bytes.get(comma) == Some(&b',') {
-            let close = closing(bytes, at + "matches!".len());
-            patterns.push((at, &text[comma + 1..close.saturating_sub(1).max(comma + 1)]));
-        }
-    }
-    patterns
-}
-
-/// Whether a pattern names a variant of `name`: `name::` written alone,
-/// or as `luminus_reduced::name::`.
-fn names_a_variant(pattern: &str, name: &str) -> bool {
-    let path = format!("{name}::");
-    let bytes = pattern.as_bytes();
-    let mut from = 0;
-    while let Some(at) = pattern[from..].find(&path) {
-        let at = from + at;
-        from = at + path.len();
-        let alone = at == 0 || !(is_word(bytes[at - 1]) || bytes[at - 1] == b':');
-        if alone || pattern[..at].ends_with("luminus_reduced::") {
-            return true;
-        }
-    }
-    false
-}
-
-/// No crate but the reduced form's names a variant of `ASKED_BY_METHOD`
-/// in the pattern of a `let` or of a `matches!`: it asks the method that
-/// answers, or matches with every variant named. A name is the reduced
-/// form's where the file takes it from `luminus_reduced` or writes its
-/// path there; what a review still refuses: a name taken through a
-/// re-export, and a `match` over a tuple or an `Option` that takes the
-/// rest of a variant by `_`.
-#[test]
-fn a_written_form_is_asked_by_its_method() {
-    let mut found = Vec::new();
-    for file in sources() {
-        let name = name_of(&file);
-        if name.starts_with("luminus_reduced/") {
-            continue;
-        }
-        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        let mut names: Vec<String> = ASKED_BY_METHOD
-            .iter()
-            .map(|enumeration| format!("luminus_reduced::{enumeration}"))
-            .collect();
-        names.extend(reduced_names(&text));
-        for (at, pattern) in refuting_patterns(&text) {
-            if let Some(enumeration) = names
-                .iter()
-                .find(|enumeration| names_a_variant(pattern, enumeration))
-            {
-                let line = text[..at].matches('\n').count() + 1;
-                found.push(format!("{name}:{line} {enumeration}"));
-            }
-        }
-    }
-    assert!(
-        found.is_empty(),
-        "a variant of the reduced form asked outside its methods: {found:#?}"
-    );
-}
-
 const ORIGIN_READERS: &[(&str, &str)] = &[
     (
         "luminus_cli/src/check.rs",
@@ -5826,6 +5668,102 @@ const QUESTIONS: &[(&str, &str, &[&str])] = &[
         "Declaration::Constructor {",
         "Declaration::constructor",
         &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Expression::",
+        "Expression::name, named, constructor, operand, literal, tuple, tuple_type, is_hole, is_sort, marked, function, inductive_type, part_with_ends or operation, or Statement::type_source, called_once or path",
+        &["luminus_reduced/", "luminus_syntax/"],
+    ),
+    (
+        "Postfix::",
+        "Postfix::field, call, step or of_place",
+        &["luminus_reduced/", "luminus_syntax/"],
+    ),
+    (
+        "Pattern::",
+        "Pattern::apart, binder_name, bare, discards, on_module or alias, or Statement::pattern_parts",
+        &["luminus_reduced/", "luminus_syntax/"],
+    ),
+    (
+        "StatementForm::",
+        "StatementForm::declaring, binding or expression, or Statement::attributes",
+        &["luminus_reduced/", "luminus_syntax/"],
+    ),
+    (
+        "BinderForm::",
+        "BinderForm::bound, name, default or is_variadic",
+        &["luminus_reduced/", "luminus_syntax/"],
+    ),
+    (
+        "LiteralKind::",
+        "Expression::literal and LiteralKind::takes_the_type_expected, or a match that names every kind",
+        &["luminus_reduced/"],
+    ),
+    (
+        "Head::Constructor(",
+        "Head::constructor of Pattern::apart",
+        &["luminus_reduced/"],
+    ),
+    (
+        "Head::Tuple",
+        "Head::is_tuple of Pattern::apart, or Pattern::on_module",
+        &["luminus_reduced/", "luminus_conversion/"],
+    ),
+    (
+        "Step::Field(",
+        "Step::field, or Postfix::field",
+        &[
+            "luminus_reduced/",
+            "luminus_checker_asking/",
+            "luminus_checker_tokens/",
+            "luminus_conversion/",
+            "luminus_typing/",
+        ],
+    ),
+    (
+        "Step::Index(",
+        "Postfix::step, by a match that names every step",
+        &["luminus_reduced/"],
+    ),
+    (
+        "Step::Dereference",
+        "Postfix::step, by a match that names every step",
+        &["luminus_reduced/"],
+    ),
+    (
+        "Naming::",
+        "Expression::name, or a match that names every group of Expression::named",
+        &["luminus_reduced/"],
+    ),
+    (
+        "OfPlace::",
+        "Postfix::step or field, or a match that names every group of Postfix::of_place",
+        &["luminus_reduced/"],
+    ),
+    (
+        "TypeSource::",
+        "a match that names every group of Statement::type_source",
+        &["luminus_reduced/"],
+    ),
+    (
+        "OperationForm::",
+        "a match that names every group of Expression::operation",
+        &["luminus_reduced/"],
+    ),
+    (
+        "FunctionWritten::",
+        "FunctionWritten::body, label or signature, or a match that names every group of Expression::function",
+        &["luminus_reduced/"],
+    ),
+    (
+        "PartWithEnds::",
+        "a match that names every group of Expression::part_with_ends",
+        &["luminus_reduced/"],
+    ),
+    (
+        "Declaring::",
+        "Declaring::name, or a match that names every group of StatementForm::declaring",
+        &["luminus_reduced/"],
     ),
 ];
 

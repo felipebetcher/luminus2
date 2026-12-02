@@ -251,11 +251,10 @@ why nothing can.
   variant whose fields an arm refutes, the rest of which a
   `Variant { .. }` takes. A form of the source is read so too: each
   question asked of it is a method beside its enum (`luminus_reduced`,
-  `form.rs`), and a `matches!`, an `if let` or a `let ... else` on a
-  variant of the reduced form outside its crate fails the structure test
-  (`ASKED_BY_METHOD`); a name taken through a re-export, and a `match`
-  over a tuple or an `Option` that takes the rest by `_`, a review
-  refuses. Otherwise a process: a unit's report names
+  `form.rs`), and each enum of the reduced form and each group its
+  questions answer with is a line of `QUESTIONS` for every variant, but
+  `Head` and `Step`, whose names mean other enums elsewhere and whose
+  lines name each variant. Otherwise a process: a unit's report names
   what refuses each defect it fixed
   (`scratchpad/foundation/units.md`).
 - **A limit only refuses.** Every integer constant is said a bound or

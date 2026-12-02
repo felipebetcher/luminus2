@@ -544,15 +544,13 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
     // A lambda, a constructor, a tuple and a list read the type expected
     // of them: where it waits on an unknown, so does their walk.
     let (takes_its_type, lambda) = match statement.type_source(node) {
-        TypeSource::Lambda { .. } => (true, true),
-        TypeSource::Constructor { .. } | TypeSource::Tuple { .. } | TypeSource::List { .. } => {
-            (true, false)
-        }
+        TypeSource::Lambda => (true, true),
+        TypeSource::Constructor { .. } | TypeSource::Tuple | TypeSource::List => (true, false),
         TypeSource::Named
         | TypeSource::Own
         | TypeSource::Hole
         | TypeSource::Literal { .. }
-        | TypeSource::Array { .. }
+        | TypeSource::Array
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => (false, false),
     };
@@ -1077,12 +1075,12 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
         }
         TypeSource::Constructor { .. }
         | TypeSource::Literal { .. }
-        | TypeSource::Tuple { .. }
-        | TypeSource::List { .. }
-        | TypeSource::Array { .. } => true,
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Array => true,
         TypeSource::Named => false,
         TypeSource::Own
-        | TypeSource::Lambda { .. }
+        | TypeSource::Lambda
         | TypeSource::Hole
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => return Ok(None),

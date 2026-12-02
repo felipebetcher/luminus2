@@ -386,7 +386,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     type_text,
                 ));
             }
-            TypeSource::Lambda { .. } => (
+            TypeSource::Lambda => (
                 Code::CannotInfer,
                 "nothing gives the type of this function: write the types of its binders",
             ),
@@ -394,9 +394,9 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
             | TypeSource::Own
             | TypeSource::Hole
             | TypeSource::Literal { .. }
-            | TypeSource::Tuple { .. }
-            | TypeSource::List { .. }
-            | TypeSource::Array { .. }
+            | TypeSource::Tuple
+            | TypeSource::List
+            | TypeSource::Array
             | TypeSource::EndsIn
             | TypeSource::Arithmetic(_) => (
                 Code::CannotInfer,

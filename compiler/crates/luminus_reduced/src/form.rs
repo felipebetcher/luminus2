@@ -867,21 +867,18 @@ pub enum TypeSource<'file> {
     /// its name: the type expected, which it cannot do without.
     Constructor { node: Node, name: Option<Name> },
     /// A lambda: the type expected gives its binders theirs.
-    Lambda {
-        parameters: Children<'file>,
-        body: Node,
-    },
+    Lambda,
     /// `_`: found as a binder left out is.
     Hole,
     /// A number or a float: the type expected, or else the number the
     /// literal is.
     Literal { kind: LiteralKind, literal: Literal },
     /// A tuple: the type expected, or that of its fields.
-    Tuple { entries: Children<'file> },
+    Tuple,
     /// A list: the type expected, and none of its own.
-    List { items: Children<'file> },
+    List,
     /// An array of one item repeated: the type expected, or its item's.
-    Array { item: Node, count: Node },
+    Array,
     /// A block or a `match`: the type expected, handed on to what it ends
     /// in.
     EndsIn,
@@ -1392,15 +1389,15 @@ impl<'file> Statement<'file> {
                 None => TypeSource::Named,
             },
             Expression::Constructor { name } => TypeSource::Constructor { node, name },
-            Expression::Lambda { parameters, body } => TypeSource::Lambda { parameters, body },
+            Expression::Lambda { .. } => TypeSource::Lambda,
             Expression::Hole => TypeSource::Hole,
             Expression::Literal { kind, literal } => match kind.takes_the_type_expected() {
                 true => TypeSource::Literal { kind, literal },
                 false => TypeSource::Own,
             },
-            Expression::Tuple { entries } => TypeSource::Tuple { entries },
-            Expression::List { items } => TypeSource::List { items },
-            Expression::Array { item, count } => TypeSource::Array { item, count },
+            Expression::Tuple { .. } => TypeSource::Tuple,
+            Expression::List { .. } => TypeSource::List,
+            Expression::Array { .. } => TypeSource::Array,
             Expression::Block { .. } | Expression::Match { .. } => TypeSource::EndsIn,
             Expression::Operation { .. } => match self.expression(node).operation() {
                 Some(OperationForm::Arithmetic(operands)) => TypeSource::Arithmetic(operands),

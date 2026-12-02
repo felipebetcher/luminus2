@@ -290,11 +290,11 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
         TypeSource::Constructor { .. } | TypeSource::Hole | TypeSource::EndsIn => true,
         TypeSource::Named
         | TypeSource::Own
-        | TypeSource::Lambda { .. }
+        | TypeSource::Lambda
         | TypeSource::Literal { .. }
-        | TypeSource::Tuple { .. }
-        | TypeSource::List { .. }
-        | TypeSource::Array { .. }
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Array
         | TypeSource::Arithmetic(_) => false,
     }
 }

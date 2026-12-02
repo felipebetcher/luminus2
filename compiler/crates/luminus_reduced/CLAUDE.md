@@ -26,11 +26,11 @@ the nodes of this crate, never those of the tree.
   the part with ends of its own it is (`PartWithEnds`), what a postfix
   does to a place, what a statement declares (`Declaring`), what a binder
   and a pattern bind, and the patterns inside a pattern
-  (`pattern_parts`), which every walk of a pattern loops over. A reader
+  (`pattern_parts`), which the walks of a pattern loop over. A reader
   elsewhere asks the method, or gives each form a meaning by a `match`
   that names every one; `luminus_cli/tests/structure.rs` refuses a
   `matches!`, an `if let` or a `let ... else` on a variant elsewhere
-  (`ASKED_BY_METHOD`). The tree has forms of its own, read from its own
+  (`QUESTIONS`). The tree has forms of its own, read from its own
   layout (`luminus_syntax`, `form.rs`): its names are tokens at places
   in a node where these are texts in a table, its kinds are others, and
   its forms are those before they are merged. `nodes` reads the tree's

@@ -606,17 +606,17 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     };
     let waits = check.waits_on(expected.type_())?.is_some();
     let choice = match check.state.statement().type_source(node) {
-        TypeSource::Tuple { .. } if waits => Choice::OwnTuple,
-        TypeSource::Lambda { .. } if !waits => Choice::Lambda,
+        TypeSource::Tuple if waits => Choice::OwnTuple,
+        TypeSource::Lambda if !waits => Choice::Lambda,
         TypeSource::Named
         | TypeSource::Own
         | TypeSource::Constructor { .. }
-        | TypeSource::Lambda { .. }
+        | TypeSource::Lambda
         | TypeSource::Hole
         | TypeSource::Literal { .. }
-        | TypeSource::Tuple { .. }
-        | TypeSource::List { .. }
-        | TypeSource::Array { .. }
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Array
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => return Ok(None),
     };
@@ -640,11 +640,11 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
             TypeSource::Named
             | TypeSource::Own
             | TypeSource::Constructor { .. }
-            | TypeSource::Lambda { .. }
+            | TypeSource::Lambda
             | TypeSource::Hole
-            | TypeSource::Tuple { .. }
-            | TypeSource::List { .. }
-            | TypeSource::Array { .. }
+            | TypeSource::Tuple
+            | TypeSource::List
+            | TypeSource::Array
             | TypeSource::EndsIn
             | TypeSource::Arithmetic(_) => return None,
         },
