@@ -107,8 +107,8 @@ pub struct JoinBinding {
     type_: crate::typed::Expected,
     /// Where the statement stands, before its own name.
     at: StatementAt,
-    /// The term of its type, where the statement stands.
-    written: Option<luminus_terms::Term>,
+    /// The term of its type, where the statement stands, and its name.
+    written: Option<(luminus_terms::Term, (luminus_terms::Variable, Option<Name>))>,
 }
 
 impl JoinBinding {
@@ -138,7 +138,8 @@ pub struct LabelBinding {
     type_: Value,
     parameters: u32,
     at: StatementAt,
-    written: Option<luminus_terms::Term>,
+    /// The term of its type, where the statement stands, and its name.
+    written: Option<(luminus_terms::Term, (luminus_terms::Variable, Option<Name>))>,
     result: crate::typed::Expected,
     /// The calls raised where the label began: what its entry raises
     /// since is the sequence's (`LabelEntry::ends`).
@@ -240,7 +241,8 @@ impl InAttempt<DeclaringJoin> {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
-        check.named_in(sequence, declaring.name);
+        let name = check.named_in(sequence, declaring.name);
+        let written = written.map(|written| (written, name));
         let body = check.join_body_begins(local);
         check.enter_held(type_, None, Given::name())?;
         let binding = JoinBinding {
@@ -401,8 +403,9 @@ impl InAttempt<JoinFunction> {
                 function: Some(value),
             },
         );
-        if let Some(type_) = binding.written {
+        if let Some((type_, name)) = binding.written {
             sequence.push_written(luminus_terms::Bound::Join {
+                name,
                 type_,
                 value,
                 ends: order.map_or(JoinEnds::Unbounded, |order| JoinEnds::Order(order.to_vec())),
@@ -520,7 +523,8 @@ impl InAttempt<LabelTyped> {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
-        check.named_in(sequence, name);
+        let name = check.named_in(sequence, name);
+        let written = written.map(|written| (written, name));
         let binding = LabelBinding {
             local,
             type_,
@@ -616,14 +620,14 @@ impl InAttempt<LabelEntry> {
         check.take(&entry)?;
         let mut telescope = check.telescope(binding.type_)?;
         let kind = check.telescope_kind(&telescope)?;
-        if let Some(type_) = binding.written {
-            let value = check.statement_part(binding.at, 1, &entry)?;
-            sequence.push_written(luminus_terms::Bound::Join {
-                type_,
-                value,
-                ends: JoinEnds::Rest(binding.parameters),
-            });
-        }
+        // Its entry stands under its own name; the statement is written
+        // once its parameters are bound.
+        let written = match binding.written {
+            Some((type_, name)) => {
+                Some((type_, name, check.statement_part(binding.at, 1, &entry)?))
+            }
+            None => None,
+        };
         // The rest of the sequence is the body of the label.
         let body = check.join_body_begins(binding.local);
         check.function_of_caller(body)?;
@@ -634,6 +638,7 @@ impl InAttempt<LabelEntry> {
             check.enter_erased();
         }
         let mut bound = Vec::with_capacity(names.len());
+        let mut parameters = Vec::with_capacity(names.len());
         for &name in names {
             let mark = check.next_binder(&telescope)?.mark;
             let type_ = check.parameter(&telescope)?;
@@ -643,7 +648,15 @@ impl InAttempt<LabelEntry> {
             check.give_value(&mut sequence.names, parameter)?;
             check.bound(parameter, mark, None, 0);
             check.parameter_of_caller(parameter);
-            check.named_in(sequence, name);
+            parameters.push(check.named_in(sequence, name));
+        }
+        if let Some((type_, name, value)) = written {
+            sequence.push_written(luminus_terms::Bound::Join {
+                name,
+                type_,
+                value,
+                ends: JoinEnds::Rest(parameters),
+            });
         }
         check.label_entered(&bound);
         check.enter_result(binding.result.type_());

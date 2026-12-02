@@ -551,6 +551,16 @@ fn taking(
     }
 }
 
+/// How a join point read ends (`luminus_terms`, `Ends`): the positions
+/// its calls go down by, unbounded, or a label, whose parameters the
+/// statement read binds after its name.
+#[derive(Clone, Debug)]
+pub enum JoinShape {
+    Order(Vec<u32>),
+    Unbounded,
+    Label,
+}
+
 /// A statement of a sequence read, with the bindings made for its names.
 #[derive(Clone, Debug)]
 pub enum StatementShape {
@@ -593,7 +603,7 @@ pub enum StatementShape {
         name: Option<String>,
         type_: Value,
         value: Value,
-        ends: luminus_terms::JoinEnds,
+        ends: JoinShape,
         binding: Value,
         parameters: Vec<(Option<String>, Value)>,
     },
@@ -1641,12 +1651,10 @@ impl<'s> Typing<'s> {
             } => {
                 let name = text(self, name);
                 let (ends, names) = match ends {
-                    luminus_terms::Ends::Order(order) => {
-                        (luminus_terms::JoinEnds::Order(order.to_vec()), None)
-                    }
-                    luminus_terms::Ends::Unbounded => (luminus_terms::JoinEnds::Unbounded, None),
+                    luminus_terms::Ends::Order(order) => (JoinShape::Order(order.to_vec()), None),
+                    luminus_terms::Ends::Unbounded => (JoinShape::Unbounded, None),
                     luminus_terms::Ends::Rest(names) => (
-                        luminus_terms::JoinEnds::Rest(names.len() as u32),
+                        JoinShape::Label,
                         Some(
                             (0..names.len())
                                 .map(|at| text(self, names.get(at)))

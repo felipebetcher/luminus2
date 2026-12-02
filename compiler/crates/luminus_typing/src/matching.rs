@@ -2444,17 +2444,26 @@ impl<'s> BindingRest {
         }
         let held_before = split.kind.held_before;
         if sequence.writes() {
-            let mut types = Vec::with_capacity(bound.len() - fields);
+            let mut named = Vec::with_capacity(fields);
+            let mut hypotheses = Vec::with_capacity(bound.len() - fields);
             let mut naming = Vec::with_capacity(bound.len());
             for (position, variable) in bound.iter().enumerate() {
-                if position >= fields {
-                    let Some(local) = (*variable).local() else {
-                        return Err(Wrong::malformed().into());
-                    };
-                    let type_ = check.state().region()[local].type_();
-                    types.push(check.write_back(type_, Value::sort(None), &naming)?);
+                // A hypothesis's type stands under the names before it.
+                let type_ = match position >= fields {
+                    true => {
+                        let Some(local) = (*variable).local() else {
+                            return Err(Wrong::malformed().into());
+                        };
+                        let type_ = check.state().region()[local].type_();
+                        Some(check.write_back(type_, Value::sort(None), &naming)?)
+                    }
+                    false => None,
+                };
+                let name = check.named_in(sequence, names.get(position).copied().flatten());
+                match type_ {
+                    Some(type_) => hypotheses.push((name, type_)),
+                    None => named.push(name),
                 }
-                check.named_in(sequence, names.get(position).copied().flatten());
                 if let Some(local) = (*variable).local() {
                     naming.push((
                         local,
@@ -2482,8 +2491,8 @@ impl<'s> BindingRest {
                 otherwise,
                 luminus_terms::RestBound {
                     constructor,
-                    count: bound.len() as u32,
-                    hypotheses: types,
+                    fields: named,
+                    hypotheses,
                 },
             )
             .map_err(|_| Wrong::BranchCount)?;

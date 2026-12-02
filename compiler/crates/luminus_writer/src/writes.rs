@@ -759,14 +759,15 @@ impl<'s> Writing<'s> {
             let at = sequence.next_at();
             let stated = self.statement_written(at, stated, Value::sort(None))?;
             let value = self.statement_part(at, 0, &part)?;
+            let name = name.map(|name| self.work_mut().builder.name(name));
+            let name = self.named_in(sequence, name);
             sequence.push_written(Bound::Bind {
+                name,
                 type_: stated,
                 mark: None,
                 constant,
                 value,
             });
-            let name = name.map(|name| self.work_mut().builder.name(name));
-            self.named_in(sequence, name);
         }
         sequence.hold(self, verdict, members);
         self.bound_since(mark);
@@ -811,14 +812,15 @@ impl<'s> Writing<'s> {
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;
         let value = self.statement_part(at, 0, part)?;
+        let name = name.map(|name| self.work_mut().builder.name(name));
+        let name = self.named_in(sequence, name);
         sequence.push_written(Bound::Bind {
+            name,
             type_: stated,
             mark: None,
             constant: false,
             value,
         });
-        let name = name.map(|name| self.work_mut().builder.name(name));
-        self.named_in(sequence, name);
         // The value of the name, until the part decides what it is, which
         // the sequence reads where it ends.
         let (value, term) = self.unknown_here(type_)?;

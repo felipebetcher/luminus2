@@ -80,7 +80,7 @@ use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{
     Binder, Bound, Class, Declaration, Default, Form, Inferable, Kind, Known, Name, Primitive,
-    Read, SequenceStatement, Site, StatementCursor, Target, Term, Variable,
+    Read, SequenceStatement, Site, StatementCursor, Target, Term,
 };
 use luminus_work::for_rules::WorkForRules;
 
@@ -217,7 +217,7 @@ pub struct SequenceMark {
     from_here: Option<Expected>,
     owes: bool,
     statements: usize,
-    bound: usize,
+    bound: u32,
     opened: usize,
     /// What it held and how many statements it had reserved; none where
     /// it held nothing, and the check's count of sequences that hold is
@@ -298,7 +298,7 @@ impl Sequence {
             from_here: self.from_here,
             owes: self.owes,
             statements: self.written.statements.len(),
-            bound: self.written.names.len(),
+            bound: self.written.bound,
             opened: self.opened.len(),
             held: self
                 .held
@@ -327,7 +327,7 @@ impl Sequence {
         self.from_here = from_here;
         self.owes = owes;
         self.written.statements.truncate(statements);
-        self.written.names.truncate(bound);
+        self.written.bound = bound;
         self.opened.truncate(opened);
         match (held, &mut self.held) {
             (Some((holds, reserved)), Some(now)) => {
@@ -376,7 +376,7 @@ impl Sequence {
     /// Where its next statement stands: the binders open before it are
     /// those open where the sequence was opened and its names so far.
     pub fn next_at(&self) -> StatementAt {
-        StatementAt(self.depth.deeper(self.written.names.len() as u32))
+        StatementAt(self.depth.deeper(self.written.bound))
     }
 
     /// A statement a rule wrote, in the order of the sequence. The one
@@ -629,13 +629,14 @@ impl InAttempt<Valued> {
                 }
             };
             let value = check.statement_part(at, 0, &value)?;
+            let name = check.named_in(sequence, name);
             sequence.push_written(luminus_terms::Bound::Bind {
+                name,
                 type_: stated,
                 mark,
                 constant: binding.constant,
                 value,
             });
-            check.named_in(sequence, name);
         }
         Ok(named)
     }
@@ -729,11 +730,11 @@ impl<'s> SequenceEnds {
             check.gives_a_proof(type_)?;
         }
         let result = check.here(&result);
-        let Statements { statements, names } = sequence.written;
+        let statements = sequence.written.statements;
         let typed = check.typed(node, type_, holding, |builder| {
             match statements.is_empty() {
                 true => result,
-                false => builder.sequence(&statements, &names, result),
+                false => builder.sequence(&statements, result),
             }
         });
         Ok(typed)
@@ -1476,17 +1477,24 @@ impl<'s> Typing<'s> {
     }
 
     /// Opens, in the writer, the binder of the next name of a sequence a
-    /// rule writes, and stands the writer inside it.
-    pub(crate) fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
-        let node = Fresh::NEW;
+    /// rule writes, and stands the writer inside it: the name, which the
+    /// statement that binds it carries (`luminus_terms`, `Bound`).
+    pub(crate) fn named_in(
+        &mut self,
+        sequence: &mut Sequence,
+        name: Option<Name>,
+    ) -> (luminus_terms::Variable, Option<Name>) {
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
         let level = self.work().depth().next_binder();
         let named = self.state().region().at_level(sequence.inside(), level);
-        if let Some(variable) = self.bind_local(node, named) {
-            sequence.written.names.push((variable, name));
+        let variable = self.work_mut().bind_new();
+        if let Some(local) = named.and_then(Value::local) {
+            self.state_mut().values().set_level(local, variable.level());
         }
-        self.work_mut().stand_in(node, sequence.inside());
+        sequence.written.bound += 1;
+        self.work_mut().stand_in(Fresh::NEW, sequence.inside());
+        (variable, name)
     }
 
     /// Opens, in the writer, the binder of a local, which keeps the level
@@ -1586,13 +1594,12 @@ impl<'s> Typing<'s> {
                 None => false,
             };
         self.room_in(&mut sequence.names, count);
-        if sequence.writes {
-            let value = self.statement_part(sequence.next_at(), 0, &value)?;
-            sequence.push_written(luminus_terms::Bound::Open {
-                value,
-                count: count as u32,
-            });
-        }
+        // Its value stands before its names; the statement is written
+        // once they are bound.
+        let written = match sequence.writes {
+            true => Some(self.statement_part(sequence.next_at(), 0, &value)?),
+            false => None,
+        };
         // A variable with no value is opened into variables, and is
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
@@ -1618,6 +1625,7 @@ impl<'s> Typing<'s> {
             | Value::Literal(_) => None,
         };
         let mut bindings = Vec::with_capacity(count);
+        let mut named = Vec::with_capacity(count);
         for (field, &name) in names.iter().enumerate() {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::malformed().into());
@@ -1647,12 +1655,18 @@ impl<'s> Typing<'s> {
             };
             self.give(telescope, binding)?;
             bindings.push(binding);
-            self.named_in(sequence, name);
+            named.push(self.named_in(sequence, name));
             match variable {
                 // A name opened out of a variable is a piece of it.
                 Some(_) => self.bound_out_of(binding, mark, (taken, field as u32), whole),
                 None => self.bound(binding, mark, taken, field as u32),
             }
+        }
+        if let Some(value) = written {
+            sequence.push_written(luminus_terms::Bound::Open {
+                value,
+                names: named,
+            });
         }
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
@@ -3415,12 +3429,14 @@ impl<'s> Typing<'s> {
     }
 }
 
-/// The statements of a sequence being written, with the binder of each
-/// name they bind. Only the rules of a statement add to it.
+/// The statements of a sequence being written, each with the binders of
+/// the names it binds, and how many names those are: a sequence with no
+/// end yet, which `SequenceEnds::ended` writes with its result, in one
+/// call of the builder. Only the rules of a statement add to it.
 #[derive(Default, Debug)]
 pub struct Statements {
     pub(crate) statements: Vec<Bound>,
-    pub(crate) names: Vec<(Variable, Option<Name>)>,
+    pub(crate) bound: u32,
 }
 
 impl Statements {}

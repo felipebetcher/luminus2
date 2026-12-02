@@ -104,20 +104,19 @@ fn a_chain_of_bindings_is_evaluated_in_a_loop() {
     let type_ = builder.sort(Some(Class::Ghost), None);
     let first = builder.sort(Some(Class::Proposition), None);
     let mut statements = Vec::with_capacity(LENGTH);
-    let mut names = Vec::with_capacity(LENGTH);
     let mut value = first;
     for _ in 0..LENGTH {
+        let name = builder.bind();
         statements.push(Bound::Bind {
+            name: (name, None),
             type_: type_.term(),
             mark: None,
             constant: false,
             value: value.term(),
         });
-        let name = builder.bind();
-        names.push((name, None));
         value = builder.variable(name);
     }
-    let sequence = builder.sequence(&statements, &names, value);
+    let sequence = builder.sequence(&statements, value);
     let mut state = state();
     let root = state.root();
     let result = state

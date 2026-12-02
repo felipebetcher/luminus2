@@ -451,8 +451,6 @@ impl<'s> Writing<'s> {
         naming: &[(Local, BinderLevel)],
     ) -> Result<Term, Escape> {
         let mut statements = Vec::with_capacity(steps.len());
-        let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
-            Vec::with_capacity(steps.len());
         let mut variables = Vec::with_capacity(steps.len());
         let mut naming = naming.to_vec();
         for step in steps {
@@ -464,8 +462,8 @@ impl<'s> Writing<'s> {
                 naming.push((local, level));
             }
             variables.push(variable);
-            names.push((variable, None));
             statements.push(Bound::Bind {
+                name: (variable, None),
                 type_,
                 mark: None,
                 constant: false,
@@ -477,7 +475,7 @@ impl<'s> Writing<'s> {
         Ok(if steps.is_empty() {
             result
         } else {
-            builder.sequence(&statements, &names, result)
+            builder.sequence(&statements, result)
         })
     }
 
@@ -750,12 +748,13 @@ impl<'s> Writing<'s> {
                 let mut function = builder.function(Kind::Erased, &binders, body);
                 if let Some((equation, type_, value)) = solved {
                     let statement = Bound::Bind {
+                        name: (equation, None),
                         type_,
                         mark: None,
                         constant: false,
                         value,
                     };
-                    function = builder.sequence(&[statement], &[(equation, None)], function);
+                    function = builder.sequence(&[statement], function);
                 }
                 Ok(builder.branch_with(&names, &types, function))
             });

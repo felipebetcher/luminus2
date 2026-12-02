@@ -69,8 +69,8 @@ use std::collections::BTreeMap;
 
 use crate::layer::Typing;
 use crate::shape::{
-    Arms, ArmsShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, ListShape,
-    LiteralShape, Mentioned, SequenceReader, Shape, StatementShape,
+    Arms, ArmsShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, JoinShape,
+    ListShape, LiteralShape, Mentioned, SequenceReader, Shape, StatementShape,
 };
 use crate::value::{Arguments, Environment, Instance, Local, Neutral, Seen, Value};
 use luminus_structures::Set;
@@ -959,7 +959,7 @@ impl Quote {
         mut first: Option<(Inferable, Option<Value>)>,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
-        let (mut statements, mut names) = (Vec::new(), Vec::new());
+        let mut statements = Vec::new();
         let mut other = None;
         let mut rest = None;
         let mut alone = None;
@@ -979,7 +979,7 @@ impl Quote {
             let Some(statement) = check.next_statement(&mut reader)? else {
                 break;
             };
-            let (written, bindings) = match statement {
+            match statement {
                 StatementShape::Bind {
                     name,
                     mark,
@@ -990,13 +990,14 @@ impl Quote {
                 } => {
                     let type_ = self.value(check, type_)?;
                     let value = self.value(check, value)?;
-                    let written = Bound::Bind {
+                    let name = self.named(check, name.as_deref(), binding);
+                    statements.push(Bound::Bind {
+                        name,
                         type_,
                         mark,
                         constant,
                         value,
-                    };
-                    (written, vec![(name, binding)])
+                    });
                 }
                 StatementShape::Open {
                     value,
@@ -1004,9 +1005,12 @@ impl Quote {
                     bindings,
                 } => {
                     let value = self.inferring(check, value)?;
-                    let count = bindings.len() as u32;
-                    let written = Bound::Open { value, count };
-                    (written, names.into_iter().zip(bindings).collect())
+                    let names = names
+                        .iter()
+                        .zip(bindings)
+                        .map(|(name, binding)| self.named(check, name.as_deref(), binding))
+                        .collect();
+                    statements.push(Bound::Open { value, names });
                 }
                 StatementShape::Match {
                     value,
@@ -1059,19 +1063,20 @@ impl Quote {
                     // The type of a hypothesis stands under the fields:
                     // the names of the rest are bound here.
                     let fields = taken.bindings.len() - taken.hypotheses;
-                    let builder = Self::builder(check);
-                    for (name, binding) in taken.names.iter().zip(&taken.bindings).take(fields) {
-                        let variable = builder.bind();
-                        if let Some(local) = (*binding).local() {
-                            self.bound.push((local, variable.level()));
-                        }
-                        names.push((variable, name.as_ref().map(|name| builder.name(name))));
-                    }
-                    let types = self.hypotheses(check, &taken.bindings[fields..], &mut names)?;
+                    let named = taken
+                        .names
+                        .iter()
+                        .zip(&taken.bindings)
+                        .take(fields)
+                        .map(|(name, binding)| self.named(check, name.as_deref(), *binding))
+                        .collect();
+                    let mut hypotheses = Vec::new();
+                    let types =
+                        self.hypotheses(check, &taken.bindings[fields..], &mut hypotheses)?;
                     let rest = RestBound {
                         constructor: taken.constructor,
-                        count: taken.bindings.len() as u32,
-                        hypotheses: types,
+                        fields: named,
+                        hypotheses: hypotheses.into_iter().zip(types).collect(),
                     };
                     // The branches are those the case read holds, none of
                     // its rest's constructor.
@@ -1088,35 +1093,15 @@ impl Quote {
                     binding,
                     parameters,
                 } => {
-                    let (written, variable) = self.join(check, type_, value, ends, binding)?;
+                    let joined = (name.as_deref(), type_, value, binding);
+                    let (written, _) = self.join(check, joined, ends, &parameters)?;
                     statements.push(written);
-                    names.push((variable, name.map(|name| Self::builder(check).name(&name))));
-                    // A label's parameters are names of the sequence
-                    // after its own.
-                    let builder = Self::builder(check);
-                    for (name, parameter) in parameters {
-                        let variable = builder.bind();
-                        if let Some(local) = parameter.local() {
-                            self.bound.push((local, variable.level()));
-                        }
-                        names.push((variable, name.map(|name| builder.name(&name))));
-                    }
-                    continue;
                 }
-                StatementShape::Fields => continue,
+                StatementShape::Fields => {}
                 StatementShape::Other(body) => {
                     other = Some(body);
                     break;
                 }
-            };
-            statements.push(written);
-            let builder = Self::builder(check);
-            for (name, binding) in bindings {
-                let variable = builder.bind();
-                if let Some(local) = binding.local() {
-                    self.bound.push((local, variable.level()));
-                }
-                names.push((variable, name.map(|name| builder.name(&name))));
             }
         }
         // A case with no rest is a `match`, a term of its own: a sequence
@@ -1127,7 +1112,7 @@ impl Quote {
             if statements.is_empty() {
                 return Ok(case);
             }
-            return Ok(check.work_mut().builder.sequence(&statements, &names, case));
+            return Ok(check.work_mut().builder.sequence(&statements, case));
         }
         let result = match (rest, other) {
             (Some(rest), _) => rest,
@@ -1141,30 +1126,55 @@ impl Quote {
         if statements.is_empty() {
             return Ok(result);
         }
-        Ok(check
-            .work_mut()
-            .builder
-            .sequence(&statements, &names, result))
+        Ok(check.work_mut().builder.sequence(&statements, result))
     }
 
     /// A statement that binds a join point: its type, then its name,
     /// then its function under that name. The name stays bound.
+    /// A label's parameters are names of the sequence after its own.
     fn join<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        type_: Value,
-        value: Value,
-        ends: JoinEnds,
-        binding: Value,
+        (name, type_, value, binding): (Option<&str>, Value, Value, Value),
+        ends: JoinShape,
+        parameters: &[(Option<String>, Value)],
     ) -> Result<(Bound, luminus_terms::Variable), Escape> {
         let type_ = self.value(check, type_)?;
+        let name = self.named(check, name, binding);
+        let value = check.nested(|check| self.value(check, value))?;
+        let ends = match ends {
+            JoinShape::Order(order) => JoinEnds::Order(order),
+            JoinShape::Unbounded => JoinEnds::Unbounded,
+            JoinShape::Label => JoinEnds::Rest(
+                parameters
+                    .iter()
+                    .map(|(name, parameter)| self.named(check, name.as_deref(), *parameter))
+                    .collect(),
+            ),
+        };
+        let written = Bound::Join {
+            name,
+            type_,
+            value,
+            ends,
+        };
+        Ok((written, name.0))
+    }
+
+    /// The binder of a name a statement written back binds, whose
+    /// value is `binding`, and the name.
+    fn named(
+        &mut self,
+        check: &mut Typing<'_>,
+        name: Option<&str>,
+        binding: Value,
+    ) -> (luminus_terms::Variable, Option<luminus_terms::Name>) {
         let builder = Self::builder(check);
         let variable = builder.bind();
         if let Some(local) = binding.local() {
             self.bound.push((local, variable.level()));
         }
-        let value = check.nested(|check| self.value(check, value))?;
-        Ok((Bound::Join { type_, value, ends }, variable))
+        (variable, name.map(|name| builder.name(name)))
     }
 
     fn arguments<'s>(
@@ -1578,7 +1588,7 @@ impl Quote {
                         name,
                         type_,
                         value,
-                        ends: ends @ (JoinEnds::Order(_) | JoinEnds::Unbounded),
+                        ends: ends @ (JoinShape::Order(_) | JoinShape::Unbounded),
                         binding,
                         ..
                     }) = check.next_statement(&mut reader)?
@@ -1586,12 +1596,11 @@ impl Quote {
                         return Err(Wrong::malformed().into());
                     };
                     let bound = self.bound.len();
-                    let (written, variable) = self.join(check, type_, value, ends, binding)?;
-                    let builder = Self::builder(check);
-                    let name = name.map(|name| builder.name(&name));
-                    let result = builder.variable(variable);
+                    let joined = (name.as_deref(), type_, value, binding);
+                    let (written, variable) = self.join(check, joined, ends, &[])?;
+                    let result = Self::builder(check).variable(variable);
                     self.bound.truncate(bound);
-                    Self::builder(check).sequence(&[written], &[(variable, name)], result)
+                    Self::builder(check).sequence(&[written], result)
                 }
                 HeadShape::Cast {
                     from,
@@ -1999,12 +2008,13 @@ impl Quote {
         let call = builder.variable(name);
         let call = builder.application(call, &[argument]);
         let statement = Bound::Bind {
+            name: (name, None),
             type_: function_type.term(),
             mark: None,
             constant: false,
             value: function,
         };
-        Ok(builder.sequence(&[statement], &[(name, None)], call))
+        Ok(builder.sequence(&[statement], call))
     }
 
     /// The kind of a function the writer makes of a case it writes over a

@@ -419,6 +419,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let sequence = builder.sequence(
         &[
             Bound::Bind {
+                name: (pair, Some(pair_name)),
                 type_: tuple_type.term(),
                 mark: None,
                 constant: false,
@@ -426,10 +427,9 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
             },
             Bound::Open {
                 value: pair_term,
-                count: 2,
+                names: vec![(first, None), (second, None)],
             },
         ],
-        &[(pair, Some(pair_name)), (first, None), (second, None)],
         result,
     );
     // The sequence sees the binder outside it and none of its own names.

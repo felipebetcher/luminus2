@@ -85,6 +85,12 @@ impl<'s> Writer<'s> {
         node.existing().is_none().then(|| self.builder.bind())
     }
 
+    /// Opens a binder of a node to write: a name a statement of a
+    /// sequence binds, which the statement carries.
+    pub fn bind_new(&mut self) -> Variable {
+        self.builder.bind()
+    }
+
     pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
         if node.existing().is_none() {
             self.environment = environment;

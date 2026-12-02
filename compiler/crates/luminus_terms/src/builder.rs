@@ -59,15 +59,18 @@ impl Variable {
 pub enum Bound {
     /// Binds one name to a value of a type.
     Bind {
+        name: (Variable, Option<Name>),
         type_: Term,
         mark: Option<Class>,
         /// Whether its type is written `constant T`.
         constant: bool,
         value: Term,
     },
-    /// Binds `count` names, one for each field of a value, which the
-    /// rules infer.
-    Open { value: Inferable, count: u32 },
+    /// Binds one name for each field of a value, which the rules infer.
+    Open {
+        value: Inferable,
+        names: Vec<(Variable, Option<Name>)>,
+    },
     /// A case whose rest is the rest of the sequence (`form.rs`,
     /// `Take`): it binds the names of its rest. A case with no rest is a
     /// `match` (`TermBuilder::case`).
@@ -77,10 +80,31 @@ pub enum Bound {
     /// its parameters after its name, and its `value` is the entry, the
     /// code that runs where it stands and calls it.
     Join {
+        name: (Variable, Option<Name>),
         type_: Term,
         value: Term,
         ends: JoinEnds,
     },
+}
+
+impl Bound {
+    /// The binders of the names the statement binds, in order.
+    fn variables(&self) -> impl Iterator<Item = Variable> + '_ {
+        let (first, names, hypotheses): (Option<_>, &[_], &[_]) = match self {
+            Self::Bind { name, .. } => (Some(name), &[], &[]),
+            Self::Open { names, .. } => (None, names, &[]),
+            Self::Case(take) => (None, &take.rest.fields, &take.rest.hypotheses),
+            Self::Join { name, ends, .. } => match ends {
+                JoinEnds::Rest(parameters) => (Some(name), parameters, &[]),
+                JoinEnds::Order(_) | JoinEnds::Unbounded => (Some(name), &[], &[]),
+            },
+        };
+        first
+            .into_iter()
+            .chain(names)
+            .map(|(variable, _)| *variable)
+            .chain(hypotheses.iter().map(|((variable, _), _)| *variable))
+    }
 }
 
 /// A `match` being written: its scrutinee, which the rules infer, its
@@ -144,21 +168,21 @@ impl TakeBound {
         })
     }
 
-    /// The names the statement binds: its rest's.
+    /// How many names the statement binds: its rest's.
     #[must_use]
-    pub fn names(&self) -> u32 {
-        self.rest.count
+    pub fn names(&self) -> usize {
+        self.rest.fields.len() + self.rest.hypotheses.len()
     }
 }
 
 /// The rest of a case being written: the constructor whose branch it is,
-/// and the names it binds, `count` of them, the last of which are the
-/// hypotheses whose types are `hypotheses`.
+/// and the names it binds, those of the fields of the constructor, then
+/// each hypothesis's with its type, under the names before it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RestBound {
     pub constructor: ConstructorNumber,
-    pub count: u32,
-    pub hypotheses: Vec<Term>,
+    pub fields: Vec<(Variable, Option<Name>)>,
+    pub hypotheses: Vec<((Variable, Option<Name>), Term)>,
 }
 
 /// How a join point a sequence binds ends, and what its body is.
@@ -169,9 +193,9 @@ pub enum JoinEnds {
     Order(Vec<u32>),
     /// Its function, whose calls inside it are not shown to go down.
     Unbounded,
-    /// A label of so many parameters: its body is the rest of its
-    /// sequence, which never calls it.
-    Rest(u32),
+    /// A label, whose parameters are these names after its own: its
+    /// body is the rest of its sequence, which never calls it.
+    Rest(Vec<(Variable, Option<Name>)>),
 }
 
 /// `'s` is how long the blocks it imports are held: its table of
@@ -1170,12 +1194,13 @@ impl<'s> TermBuilder<'s> {
         let variable = self.bind();
         let name = self.variable(variable).term();
         let statement = Bound::Bind {
+            name: (variable, None),
             type_,
             mark: None,
             constant: false,
             value,
         };
-        Inferable::known(self.sequence(&[statement], &[(variable, None)], name))
+        Inferable::known(self.sequence(&[statement], name))
     }
 
     /// A hole the checker decided (`language/proofs.md`, Proofs): its
@@ -1206,31 +1231,23 @@ impl<'s> TermBuilder<'s> {
         self.large(tag, range, start)
     }
 
-    /// A sequence, which closes the binders of its names. `names` holds
-    /// the names of every statement in order: one for a statement that
-    /// binds, and as many as it says for one that opens. Each statement
-    /// stands under the names before it, and the result under all.
-    /// O(the statements and the names).
-    ///
-    /// # Panics
-    ///
-    /// When the statements do not bind exactly `names`.
-    pub fn sequence(
-        &mut self,
-        statements: &[Bound],
-        names: &[(Variable, Option<Name>)],
-        result: impl Into<Term>,
-    ) -> Term {
+    /// A sequence, which closes the binders of the names its statements
+    /// bind, each statement its own. Each statement stands under the
+    /// names before it, and the result under all. O(the statements and
+    /// the names).
+    pub fn sequence(&mut self, statements: &[Bound], result: impl Into<Term>) -> Term {
         let result = result.into();
-        self.close(names.iter().map(|(variable, _)| *variable));
+        let variables: Vec<Variable> = statements.iter().flat_map(Bound::variables).collect();
+        self.close(variables.iter().copied());
         let start = self.store.extra.len();
-        let mut range = self.under(result, names.len());
+        let mut range = self.under(result, variables.len());
         self.store.extra.extend([
-            count(names.len()),
+            count(variables.len()),
             result.0.word(),
             count(statements.len()),
             0,
         ]);
+        let name_word = |name: &(Variable, Option<Name>)| name.1.map_or(0, Id::word);
         let mut before = 0;
         for statement in statements {
             match *statement {
@@ -1242,7 +1259,7 @@ impl<'s> TermBuilder<'s> {
                         .max(self.under(scrutinee, before))
                         .max(self.branch_under(take.motive, before));
                     self.store.extra.extend([
-                        crate::store::head_word(rest.count, CASE),
+                        crate::store::head_word(count(take.names()), CASE),
                         count(rest.hypotheses.len()),
                         0,
                         scrutinee.0.word(),
@@ -1252,19 +1269,20 @@ impl<'s> TermBuilder<'s> {
                     let (arms_range, pair) = self.arms_record(arms, before);
                     range = range.max(arms_range);
                     self.store.extra[at + 2] = count(pair.unwrap_or_default());
-                    for (_, name) in &names[before..before + rest.count as usize] {
-                        self.store.extra.push(name.map_or(0, Id::word));
-                    }
-                    let first = (before + rest.count as usize)
-                        .checked_sub(rest.hypotheses.len())
-                        .expect("the hypotheses are among the names");
-                    for (position, type_) in rest.hypotheses.iter().enumerate() {
+                    let names = rest
+                        .fields
+                        .iter()
+                        .chain(rest.hypotheses.iter().map(|(name, _)| name));
+                    self.store.extra.extend(names.map(name_word));
+                    let first = before + rest.fields.len();
+                    for (position, (_, type_)) in rest.hypotheses.iter().enumerate() {
                         range = range.max(self.under(*type_, first + position));
                         self.store.extra.push(type_.0.word());
                     }
-                    before += rest.count as usize;
+                    before += take.names();
                 }
                 Bound::Bind {
+                    ref name,
                     type_,
                     mark,
                     constant,
@@ -1273,17 +1291,17 @@ impl<'s> TermBuilder<'s> {
                     range = range
                         .max(self.under(type_, before))
                         .max(self.under(value, before));
-                    let name = names[before].1.map_or(0, Id::word);
                     self.store.extra.extend([
                         crate::store::head_word(0, crate::store::BIND),
                         type_.0.word(),
-                        name,
+                        name_word(name),
                         pack_mark(mark, constant),
                         value.0.word(),
                     ]);
                     before += 1;
                 }
                 Bound::Join {
+                    ref name,
                     type_,
                     value,
                     ref ends,
@@ -1291,50 +1309,41 @@ impl<'s> TermBuilder<'s> {
                     range = range
                         .max(self.under(type_, before))
                         .max(self.under(value, before + 1));
-                    let name = names[before].1.map_or(0, Id::word);
                     let (flag, words): (u32, Vec<u32>) = match ends {
                         JoinEnds::Order(order) => (crate::store::ORDERED, order.clone()),
                         JoinEnds::Unbounded => (crate::store::UNBOUNDED, Vec::new()),
                         // The names of its parameters, which follow its
                         // own.
-                        &JoinEnds::Rest(parameters) => (
+                        JoinEnds::Rest(parameters) => (
                             crate::store::LABEL,
-                            names[before + 1..before + 1 + parameters as usize]
-                                .iter()
-                                .map(|(_, name)| name.map_or(0, Id::word))
-                                .collect(),
+                            parameters.iter().map(name_word).collect(),
                         ),
                     };
                     self.store.extra.extend([
                         crate::store::head_word(count(words.len()), crate::store::JOIN),
                         type_.0.word(),
-                        name,
+                        name_word(name),
                         flag,
                         value.0.word(),
                     ]);
                     self.store.extra.extend(words);
                     before += 1;
-                    if let &JoinEnds::Rest(parameters) = ends {
-                        before += parameters as usize;
+                    if let JoinEnds::Rest(parameters) = ends {
+                        before += parameters.len();
                     }
                 }
-                Bound::Open {
-                    value,
-                    count: fields,
-                } => {
+                Bound::Open { value, ref names } => {
                     let value = value.term();
                     range = range.max(self.under(value, before));
-                    self.store
-                        .extra
-                        .extend([crate::store::head_word(fields, OPEN), value.0.word()]);
-                    for (_, name) in &names[before..before + fields as usize] {
-                        self.store.extra.push(name.map_or(0, Id::word));
-                    }
-                    before += fields as usize;
+                    self.store.extra.extend([
+                        crate::store::head_word(count(names.len()), OPEN),
+                        value.0.word(),
+                    ]);
+                    self.store.extra.extend(names.iter().map(name_word));
+                    before += names.len();
                 }
             }
         }
-        assert!(before == names.len(), "the statements bind the names given");
         self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
         Term(self.large(Tag::Sequence, range, start), 0)
     }

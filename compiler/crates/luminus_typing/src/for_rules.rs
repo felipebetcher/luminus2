@@ -198,7 +198,11 @@ pub trait TypingForRules<'s> {
     ) -> Result<luminus_terms::Term, Wrong> {
         TypingForRules::typing_for_rules_mut(self).statement_written(at, term, type_)
     }
-    fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
+    fn named_in(
+        &mut self,
+        sequence: &mut Sequence,
+        name: Option<Name>,
+    ) -> (luminus_terms::Variable, Option<Name>) {
         TypingForRules::typing_for_rules_mut(self).named_in(sequence, name)
     }
     fn name_value(
