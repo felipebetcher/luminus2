@@ -1344,23 +1344,12 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        let owed = match self.weak_head(types[1])? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.state().same_global(node.global(), list)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+        let owed = match self
+            .weak_head(types[1])?
+            .member_applied(self.state().region())
+        {
+            Some(node) => self.state().same_global(node.global(), list),
+            None => false,
         };
         Ok(owed
             && matches!(
@@ -1678,24 +1667,12 @@ impl<'s> Check<'s> {
 
     /// Whether a type is the former `former` applied, at its weak head.
     fn is_applied(&mut self, type_: Value, former: Global) -> Rule<bool> {
-        Ok(match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.state().same_global(node.global(), former)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self.weak_head(type_)?.member_applied(self.state().region()) {
+                Some(node) => self.state().same_global(node.global(), former),
+                None => false,
+            },
+        )
     }
 
     /// A declared former of a `sign` and a `width`.
@@ -2158,24 +2135,17 @@ impl<'s> Check<'s> {
         if self.weak_head(types[0])?.sort_parts().is_none() || !self.same(types[1], variables[0])? {
             return Ok(false);
         }
-        Ok(match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                node.arguments().is_none() && self.state().same_global(node.global(), natural)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            {
+                Some(node) => {
+                    node.arguments().is_none() && self.state().same_global(node.global(), natural)
+                }
+                None => false,
+            },
+        )
     }
 
     /// Whether a member is a declared function of one type to `natural`.
@@ -2194,24 +2164,17 @@ impl<'s> Check<'s> {
         if self.weak_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
-        Ok(match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                node.arguments().is_none() && self.state().same_global(node.global(), natural)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            {
+                Some(node) => {
+                    node.arguments().is_none() && self.state().same_global(node.global(), natural)
+                }
+                None => false,
+            },
+        )
     }
 
     /// Whether a member is the former of a judgment read off a type: of
@@ -2253,23 +2216,15 @@ impl<'s> Check<'s> {
                 self.weak_head(*of)?.sort_parts().is_some()
                     && self.known_head(*count)? == Some(Known::Natural)
             }
-            (Table::Float, [precision]) => match self.weak_head(*precision)? {
-                Value::Rigid(rigid) => {
-                    let former = self.state().region()[rigid].global();
+            (Table::Float, [precision]) => match self
+                .weak_head(*precision)?
+                .member_applied(self.state().region())
+            {
+                Some(rigid) => {
+                    let former = rigid.global();
                     self.has_fields(former, &[0, 0])?
                 }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+                None => false,
             },
             (Table::Vector { count }, [sign, width, lanes]) => {
                 let count = self.companion(former, count)?;
@@ -2499,23 +2454,14 @@ impl<'s> Check<'s> {
         let Some((fields, _, _)) = self.opened_binders(number, 1)? else {
             return Ok(false);
         };
-        match self.weak_head(fields[0])? {
-            Value::Rigid(flag) => {
-                let flag = self.state().region()[flag];
+        match self
+            .weak_head(fields[0])?
+            .member_applied(self.state().region())
+        {
+            Some(flag) => {
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+            None => Ok(false),
         }
     }
 

@@ -1445,27 +1445,13 @@ impl<'s> Converting<'s> {
         if class != crate::class::TypeClass::GHOST {
             return Ok(false);
         }
-        match type_ {
-            Value::Rigid(rigid) => {
-                let former = self.state().region()[rigid];
-                match self.state().declaration(self.work(), former.global()) {
-                    Some(Declaration::External { .. }) => Ok(true),
-                    Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
-                    _ => Ok(false),
-                }
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+        match type_.member_applied(self.state().region()) {
+            Some(former) => match self.state().declaration(self.work(), former.global()) {
+                Some(Declaration::External { .. }) => Ok(true),
+                Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
+                _ => Ok(false),
+            },
+            None => Ok(false),
         }
     }
 

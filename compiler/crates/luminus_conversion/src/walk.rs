@@ -805,21 +805,10 @@ impl<'s> Converting<'s> {
         });
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
-                Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
-                    Value::Rigid(former) => Some((scrutinee, self.state().region()[former])),
-                    Value::Sort(..)
-                    | Value::Constructed(_)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => None,
-                },
+                Some(scrutinee_type) => self
+                    .weak_head(scrutinee_type)?
+                    .member_applied(self.state().region())
+                    .map(|former| (scrutinee, former)),
                 None => None,
             },
             None => None,

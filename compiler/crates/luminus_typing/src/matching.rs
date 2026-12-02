@@ -819,24 +819,15 @@ impl<'s> Typing<'s> {
         }
         self.bind(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let empty = match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let rigid = self.state().region()[rigid];
+        let empty = match self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        {
+            Some(rigid) => {
                 rigid.arguments().is_none()
                     && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         };
         match answer {
             Conversion::Equal if empty => Ok(()),

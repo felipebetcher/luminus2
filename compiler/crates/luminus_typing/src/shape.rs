@@ -1426,31 +1426,21 @@ impl<'s> Typing<'s> {
                         // The fields of the constructor at the type of the
                         // value, where that type is found.
                         let mut telescope = match self.matched_type(value)? {
-                            Some(type_) => match self.weak_head(type_)? {
-                                Value::Rigid(former) => {
-                                    let former = self.state().region()[former];
-                                    match self.state().constructor_mention(
-                                        self.work(),
-                                        former.mention(),
-                                        constructor,
-                                    ) {
-                                        Some(mention) => self.fields_of(former, mention)?.0,
-                                        None => None,
+                            Some(type_) => {
+                                match self.weak_head(type_)?.member_applied(self.state().region()) {
+                                    Some(former) => {
+                                        match self.state().constructor_mention(
+                                            self.work(),
+                                            former.mention(),
+                                            constructor,
+                                        ) {
+                                            Some(mention) => self.fields_of(former, mention)?.0,
+                                            None => None,
+                                        }
                                     }
+                                    None => None,
                                 }
-                                Value::Sort(..)
-                                | Value::Constructed(_)
-                                | Value::FunctionType(_)
-                                | Value::Function(_)
-                                | Value::TupleType(_)
-                                | Value::Tuple(_)
-                                | Value::Local(_)
-                                | Value::Unknown(_)
-                                | Value::Neutral(_)
-                                | Value::Suspended(_)
-                                | Value::Over(_)
-                                | Value::Literal(_) => None,
-                            },
+                            }
                             None => None,
                         };
                         let mut bindings = Vec::with_capacity(names.len());

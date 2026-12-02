@@ -300,24 +300,12 @@ impl<'s> Converting<'s> {
     /// O(1).
     pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
         let function = self.evaluating(|machine, work| machine.force(work, function))?;
-        Ok(match function {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+        Ok(match function.member_applied(self.state().region()) {
+            Some(node) => {
                 node.arguments().is_none()
                     && self.known_name(node.global()) == Some(Known::StaticCell)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         })
     }
 

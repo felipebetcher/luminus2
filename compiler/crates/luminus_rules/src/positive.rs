@@ -692,21 +692,7 @@ impl<'s> Check<'s> {
         };
         let node = self.state().region()[closure];
         let former = match self.matched_type(scrutinee)? {
-            Some(type_) => match self.weak_head(type_)? {
-                Value::Rigid(former) => Some(self.state().region()[former]),
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            },
+            Some(type_) => self.weak_head(type_)?.member_applied(self.state().region()),
             None => None,
         };
         let motive = self.evaluating(|machine, work| {

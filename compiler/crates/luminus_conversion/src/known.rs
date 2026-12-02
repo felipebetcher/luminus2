@@ -42,24 +42,12 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn known_head(&mut self, type_: Value) -> Result<Option<Known>, Wrong> {
-        Ok(match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.known_name(node.global())
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        Ok(
+            match self.weak_head(type_)?.member_applied(self.state().region()) {
+                Some(node) => self.known_name(node.global()),
+                None => None,
+            },
+        )
     }
 
     /// The place of the part of a former, and its type: its first binder

@@ -1656,21 +1656,11 @@ impl<'s> Converting<'s> {
         right: Value,
         mode: Mode,
     ) -> Answer<Option<Step<A>>> {
-        let equality = |check: &Self, value| match value {
-            Value::Rigid(rigid) => check.equality_of(check.state().region()[rigid]),
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        };
+        let equality =
+            |check: &Self, value: Value| match value.member_applied(check.state().region()) {
+                Some(rigid) => check.equality_of(rigid),
+                None => None,
+            };
         let (one, other) = (equality(self, left), equality(self, right));
         if one.is_none() && other.is_none() {
             return Ok(None);

@@ -231,23 +231,10 @@ impl<'s> Check<'s> {
         copies: &mut Copies,
     ) -> Result<Copied, Wrong> {
         let layout = match layout {
-            Some(layout) => match self.weak_head(layout)? {
-                Value::Rigid(rigid) => {
-                    Some(RigidNode::new(self.state().region()[rigid].mention(), None))
-                }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            },
+            Some(layout) => self
+                .weak_head(layout)?
+                .member_applied(self.state().region())
+                .map(|rigid| RigidNode::new(rigid.mention(), None)),
             None => None,
         };
         let mut crossed = Vec::new();

@@ -923,23 +923,12 @@ impl<'s> Converting<'s> {
     fn proved_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
         let known = |check: &mut Self, row: Option<crate::equality::Row>, wanted| {
             Ok::<_, Wrong>(match row {
-                Some(crate::equality::Row::Type(type_)) => match check.weak_head(type_)? {
-                    Value::Rigid(rigid) => {
-                        let node = check.state().region()[rigid];
-                        check.known_name(node.global()) == Some(wanted)
-                    }
-                    Value::Sort(..)
-                    | Value::Constructed(_)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => false,
+                Some(crate::equality::Row::Type(type_)) => match check
+                    .weak_head(type_)?
+                    .member_applied(check.state().region())
+                {
+                    Some(node) => check.known_name(node.global()) == Some(wanted),
+                    None => false,
                 },
                 _ => false,
             })
@@ -974,23 +963,12 @@ impl<'s> Converting<'s> {
                     let negated = self.parameter(&telescope)?;
                     self.bind(&mut telescope)?;
                     let result = self.result(&telescope)?;
-                    let empty = match self.weak_head(result)? {
-                        Value::Rigid(rigid) => {
-                            let node = self.state().region()[rigid];
-                            self.known_name(node.global()) == Some(Known::Empty)
-                        }
-                        Value::Sort(..)
-                        | Value::Constructed(_)
-                        | Value::FunctionType(_)
-                        | Value::Function(_)
-                        | Value::TupleType(_)
-                        | Value::Tuple(_)
-                        | Value::Local(_)
-                        | Value::Unknown(_)
-                        | Value::Neutral(_)
-                        | Value::Suspended(_)
-                        | Value::Over(_)
-                        | Value::Literal(_) => false,
+                    let empty = match self
+                        .weak_head(result)?
+                        .member_applied(self.state().region())
+                    {
+                        Some(node) => self.known_name(node.global()) == Some(Known::Empty),
+                        None => false,
                     };
                     if empty && self.refuted_closed(negated)? {
                         return Ok(true);

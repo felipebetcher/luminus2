@@ -1631,23 +1631,10 @@ impl<'s> Converting<'s> {
         let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
             return Ok(None);
         };
-        Ok(match self.weak_head(value)? {
-            Value::Rigid(rigid) => {
-                Some(RigidNode::new(self.state().region()[rigid].mention(), None))
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        Ok(self
+            .weak_head(value)?
+            .member_applied(self.state().region())
+            .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }
 }
 

@@ -113,22 +113,12 @@ impl<'s> Typing<'s> {
                 .map(|(type_, variable)| (variable, type_)),
         );
         let result = self.result(&telescope)?;
-        let indices = match self.weak_head(result)? {
-            Value::Rigid(rigid) => self.state().region()[rigid]
-                .arguments()
-                .unwrap_or(Arguments::NONE),
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Arguments::NONE,
+        let indices = match self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        {
+            Some(rigid) => rigid.arguments().unwrap_or(Arguments::NONE),
+            None => Arguments::NONE,
         };
         for &(field, type_) in &binders[parameters as usize..] {
             if let Some(itself) = itself {
