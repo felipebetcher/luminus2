@@ -33,6 +33,30 @@ guest_address = function (p: Pointer(Seat), other: Pointer(u64), v: ghost Seat, 
     (at = at)
 };
 
+// The fields a branch binds are those of the value the access states,
+// held at `ghost`: none of them is a value where the program runs.
+field_of_match = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    match p {
+        .Taken(guest = g) { (got = g) } //~ ERROR LUS4001
+        .Empty { (got = 0) }
+    }
+};
+
+// A binding by a pattern on an address is the `match` it stands for: it
+// reads the tag through the access, and the rest of the block is the
+// branch of its constructor, where the cell is the record of `.Taken`.
+bound_on_address = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) { //~ RULE syntax.md#blocks/patterns-in-a-binding
+    .Taken = p else { .Empty { (got = 0) } };
+    (got = p.guest)
+};
+
+// And the fields it binds are held at `ghost`, as the branch of the
+// `match` holds them.
+field_of_binding = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    .Taken(guest = g) = p else { .Empty { (got = 0) } };
+    (got = g) //~ ERROR LUS4001
+};
+
 // Where no token states a constructor, no field of a variant is named.
 nowhere = function (p: Pointer(Seat)) -> Pointer(u64) { p.guest.pointer }; //~ ERROR LUS2011
 

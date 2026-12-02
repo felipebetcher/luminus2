@@ -30,7 +30,7 @@
 //! the layout of `T`.
 
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Primitive, Read, WrittenPrimitive};
+use luminus_terms::WrittenPrimitive;
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -55,15 +55,6 @@ impl<'s> Typing<'s> {
                 token: None,
             }),
             PartAt::Any,
-        )
-    }
-
-    /// Whether a term is the value in a cell read for its tag, which a
-    /// `match` takes apart in the cell.
-    pub(crate) fn reads_tag(&self, term: luminus_terms::Term) -> bool {
-        matches!(
-            self.work().form(term).primitive(),
-            Some((_, Primitive::Tag { .. }))
         )
     }
 

@@ -1158,10 +1158,10 @@ impl<'s> Counting<'s> {
             (
                 _,
                 Event::EnterSubject {
-                    kind: SubjectKind::Taken { in_cell: true, .. },
+                    kind: SubjectKind::Taken { in_cell, .. },
                     ..
                 },
-            ) => Held::Ghost,
+            ) if in_cell.reads() => Held::Ghost,
             (Some(&(own, _)), _) => own,
             (None, _) => self.held(None, type_, Held::Linear)?,
         };

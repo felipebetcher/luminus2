@@ -103,7 +103,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
-use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
+use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::evaluate::Arm;
@@ -122,7 +122,7 @@ use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_conversion::telescope::Telescope;
 use luminus_conversion::undecided::Conversion;
 use luminus_conversion::unify::Equation;
-use luminus_count::log::{Subject, SubjectKind};
+use luminus_count::log::{InCell, Subject, SubjectKind};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::refusal;
@@ -320,6 +320,9 @@ pub struct Split<K> {
     scrutinee_type: Value,
     scrutinee: Value,
     scrutinee_term: luminus_terms::Inferable,
+    /// Whether the scrutinee is the value in a cell read for its tag,
+    /// read off its term where the rule begins.
+    in_cell: InCell,
     /// The scrutinee as a subject of the count.
     taken: Option<u32>,
     former: RigidNode,
@@ -1270,57 +1273,78 @@ impl<'s> Typing<'s> {
     ) -> Rule<InAttempt<AskingMotive>> {
         let environment = self.work().environment(node);
         self.take(&scrutinee)?;
-        let scrutinee_type = scrutinee.type_();
         let scrutinee_term = self.here(&scrutinee);
-        let in_cell = self.reads_tag(scrutinee_term.term());
-        let scrutinee = self.value(&scrutinee)?;
+        let arms = (own, default, None);
+        let (mut split, under) =
+            self.split_of(Some(node), environment, &scrutinee, scrutinee_term, arms)?;
+        self.names_its_value(subject)?;
+        split.taken = self.take_subject(subject, split.subject());
+        // The motive, under one binder of the type of the scrutinee.
+        let motive_variable = self.bind_local(node, Some(under.variable));
+        self.work_mut().stand_in(node, under.inside);
+        self.enter_type();
+        let asking = AskingMotive {
+            split: Box::new(split),
+            inside: under.inside,
+            variable: under.variable,
+            motive_variable,
+        };
+        Ok(InAttempt::made(self, asking))
+    }
+
+    /// What a `match` and a statement that takes a value apart ask of the
+    /// value alike, written once, so the two cannot differ in it: the
+    /// `type` it is of and its constructors, whether it is the value in a
+    /// cell read for its tag, that the constructors named are of the type
+    /// and in order, and the variable the motive is read under, in an
+    /// environment of its own. `scrutinee` is taken already, and
+    /// `scrutinee_term` is its term where the rule stands. `but` is the
+    /// constructor a statement takes the value apart by.
+    ///
+    /// # Errors
+    ///
+    /// `NotAnInductive`, `RecordMatched`, `BranchCount`, and the unknown
+    /// the type of the scrutinee waits on.
+    fn split_of(
+        &mut self,
+        node: Option<Fresh>,
+        environment: Environment,
+        scrutinee: &Typed<luminus_terms::Inferable>,
+        scrutinee_term: luminus_terms::Inferable,
+        (own, default, but): (Vec<ConstructorNumber>, bool, Option<ConstructorNumber>),
+    ) -> Rule<(Split<()>, UnderMotive)> {
+        let scrutinee_type = scrutinee.type_();
+        let in_cell = InCell::of(self.work().form(scrutinee_term.term()));
+        let scrutinee = self.value(scrutinee)?;
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
-        branches_stand(&own, None, constructors.len())?;
+        branches_stand(&own, but, constructors.len())?;
         let variable = self.state_mut().values().local(scrutinee_type);
         let frame = self.state_mut().values().frame(environment, 1);
         self.state_mut().values().give_in_frame(frame, 0, variable);
         let inside = Environment::of(environment, frame, 1);
-        self.names_its_value(subject)?;
-        let taken = self.take_subject(
-            subject,
-            SubjectKind::Taken {
-                type_: scrutinee_type,
-                constructors: constructors.len() as u32,
-                environment: Some(environment),
-                in_cell,
-            },
-        );
-        // The motive, under one binder of the type of the scrutinee.
-        let motive_variable = self.bind_local(node, Some(variable));
-        self.work_mut().stand_in(node, inside);
-        self.enter_type();
         let numbers = asked_in_turn(&own, default, constructors.len());
         let split = Split {
-            node: Some(node),
+            node,
             environment,
             scrutinee_type,
             scrutinee,
             scrutinee_term,
-            taken,
+            in_cell,
+            taken: None,
             former,
             constructors,
             own,
             default,
-            but: None,
+            but,
             numbers,
             next: 0,
             written: Vec::new(),
             otherwise: None,
-            fitting: 0,
+            // The constructor a statement takes fits.
+            fitting: usize::from(but.is_some()),
             kind: (),
         };
-        let asking = AskingMotive {
-            split: Box::new(split),
-            inside,
-            variable,
-            motive_variable,
-        };
-        Ok(InAttempt::made(self, asking))
+        Ok((split, UnderMotive { inside, variable }))
     }
 
     /// The rule of a statement that takes a value apart by the
@@ -1356,56 +1380,28 @@ impl<'s> Typing<'s> {
         // type only where one is expected.
         let expected = sequence.expected().ok_or(Wrong::SequenceUnexpected)?;
         self.take(&value)?;
-        let value_type = value.type_();
         let at = sequence.next_at();
         let value_term = self.statement_part(at, 0, &value)?;
-        let value = self.value(&value)?;
         // The other branches stand where the statement does.
         let node = sequence.writes().then_some(Fresh::NEW);
-        let (former, constructors) = self.taken_apart::<Refusal>(value_type)?;
-        branches_stand(&own, Some(constructor), constructors.len())?;
-        let environment = sequence.inside();
+        let arms = (own, default, Some(constructor));
+        let (split, under) = self.split_of(node, sequence.inside(), &value, value_term, arms)?;
         // The motive, under one binder of the type of the value.
-        let variable = self.state_mut().values().local(value_type);
-        let frame = self.state_mut().values().frame(environment, 1);
-        self.state_mut().values().give_in_frame(frame, 0, variable);
-        let inside = Environment::of(environment, frame, 1);
         let motive_variable = node.and_then(|node| {
-            let variable = self.bind_local(node, Some(variable));
-            self.work_mut().stand_in(node, inside);
+            let variable = self.bind_local(node, Some(under.variable));
+            self.work_mut().stand_in(node, under.inside);
             variable
         });
         self.enter_type();
-        let numbers = asked_in_turn(&own, default, constructors.len());
-        let split = Split {
-            node,
-            environment,
-            scrutinee_type: value_type,
-            scrutinee: value,
-            scrutinee_term: value_term,
-            taken: None,
-            former,
-            constructors,
-            own,
-            default,
-            but: Some(constructor),
-            numbers,
-            next: 0,
-            written: Vec::new(),
-            otherwise: None,
-            // The constructor taken fits.
-            fitting: 1,
-            kind: Stating {
+        let asking = AskingStated {
+            split: split.with_kind(Stating {
                 constructor,
                 expected,
                 at,
                 subject,
-            },
-        };
-        let asking = AskingStated {
-            split: Box::new(split),
-            inside,
-            variable,
+            }),
+            inside: under.inside,
+            variable: under.variable,
             motive_variable,
         };
         Ok(InAttempt::made(self, asking))
@@ -1629,15 +1625,7 @@ impl<'s> Split<Stating> {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         }
         check.names_its_value(&self.kind.subject)?;
-        let taken = check.take_subject(
-            &self.kind.subject,
-            SubjectKind::Taken {
-                type_: self.scrutinee_type,
-                constructors: self.constructors.len() as u32,
-                environment: Some(self.environment),
-                in_cell: false,
-            },
-        );
+        let taken = check.take_subject(&self.kind.subject, self.subject());
         check.branches_begin();
         let kind = OfTake {
             constructor: self.kind.constructor,
@@ -1661,7 +1649,25 @@ impl GoesOn for StatedWaits {
 
 impl crate::waiting::sealed::Sealed for StatedWaits {}
 
+/// The variable the motive of a case is read under, and the environment
+/// that holds it (`Typing::split_of`).
+struct UnderMotive {
+    inside: Environment,
+    variable: Value,
+}
+
 impl<K> Split<K> {
+    /// The scrutinee as the count takes it, a subject taken apart: the
+    /// one maker of it, for a `match` and for a statement.
+    fn subject(&self) -> SubjectKind {
+        SubjectKind::Taken {
+            type_: self.scrutinee_type,
+            constructors: self.constructors.len() as u32,
+            environment: Some(self.environment),
+            in_cell: self.in_cell,
+        }
+    }
+
     /// The same split, for the rule as it stands now.
     fn with_kind<L>(self, kind: L) -> Box<Split<L>> {
         let Split {
@@ -1670,6 +1676,7 @@ impl<K> Split<K> {
             scrutinee_type,
             scrutinee,
             scrutinee_term,
+            in_cell,
             taken,
             former,
             constructors,
@@ -1689,6 +1696,7 @@ impl<K> Split<K> {
             scrutinee_type,
             scrutinee,
             scrutinee_term,
+            in_cell,
             taken,
             former,
             constructors,

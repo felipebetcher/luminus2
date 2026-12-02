@@ -472,6 +472,31 @@ impl Began {}
 
 impl StatementDepth {}
 
+/// Whether a subject taken apart is the value in a cell read for its
+/// tag (`Primitive::Tag`). The term of the subject says it, and this is
+/// made only from that term (`InCell::of`): no rule states it, so a
+/// `match` and a statement that takes a value apart cannot say it
+/// differently of one scrutinee.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InCell(bool);
+
+impl InCell {
+    /// Of the form of the term of the subject. O(1).
+    #[must_use]
+    pub fn of<U>(form: luminus_terms::Form<'_, U>) -> Self {
+        Self(matches!(
+            form.primitive(),
+            Some((_, luminus_terms::Primitive::Tag { .. }))
+        ))
+    }
+
+    /// Whether the subject is read in its cell.
+    #[must_use]
+    pub fn reads(self) -> bool {
+        self.0
+    }
+}
+
 /// What a subject is, once its rule knows.
 #[derive(Clone, Copy, Debug)]
 pub enum SubjectKind {
@@ -497,7 +522,7 @@ pub enum SubjectKind {
         environment: Option<crate::value::Environment>,
         /// Whether the subject is the value in a cell read for its tag
         /// (`tags.rs`): erased, and its tag is in the cell.
-        in_cell: bool,
+        in_cell: InCell,
     },
     /// A record a pattern opens.
     Opened { type_: Value },

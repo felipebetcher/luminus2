@@ -270,7 +270,7 @@ impl Runs {
         let (type_, mut constructors, environment) = match kind {
             // The tag of a value in a cell is in the cell: a `match` on it
             // looks at it there.
-            SubjectKind::Taken { in_cell: true, .. } => return Ok(()),
+            SubjectKind::Taken { in_cell, .. } if in_cell.reads() => return Ok(()),
             SubjectKind::Taken {
                 type_,
                 constructors,

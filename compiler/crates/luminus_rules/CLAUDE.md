@@ -891,7 +891,11 @@ The block in work is the check's writer (`Check::work`).
   was learned holds to its end (`take_ends`), so a block of such
   statements is one frame. It states the type of its sequence, as a
   `match` its motive, which the rule checks the type expected fits. A sequence that holds one is checked against
-  a type and never has its type found.
+  a type and never has its type found. What the two rules ask of the
+  value alike is written once (`matching.rs`, `split_of`): its `type`
+  and constructors, whether it is read in its cell, the constructors
+  named, and the variable of the motive; and the subject the count
+  takes has one maker (`Split::subject`).
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
   the formers of the judgments (`Judged`: `Objective`, `Splits`,
@@ -1254,9 +1258,12 @@ The block in work is the check's writer (`Check::work`).
   whose layout keeps the tag where no field is (`tag_bytes`), looked at
   and not taken where code runs (`looks.rs`), and the value, erased,
   which is its value, and which is a name, a path or a constructor
-  (`UnnamedInCell`, LUS2013), since each branch refines it. The `match`
-  binds its fields at `ghost` and looks at the tag in the cell
-  (`SubjectKind::Taken`, `in_cell`). It trusts that the load of the tag
+  (`UnnamedInCell`, LUS2013), since each branch refines it. The `match`,
+  and the statement that takes such a value apart, bind its fields at
+  `ghost` and look at the tag in the cell (`SubjectKind::Taken`,
+  `in_cell`): that the subject is read in its cell is made only from
+  its term (`luminus_count`, `InCell::of`), so no rule states it. It
+  trusts that the load of the tag
   gives the constructor of the content, which the model proves at the
   tag shape (`model/README.md`).
 - `cell_views.rs` is a view of a cell of a some-type (`language/memory.md`,
