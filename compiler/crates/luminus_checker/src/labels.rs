@@ -229,11 +229,12 @@ pub(crate) fn label<'s>(
                     );
                     // The entry is a body of its own, where what it binds in front
                     // stands.
-                    let entry =
-                        luminus_checker_tokens::in_front::body(check, (own, Some(ends)), |check| {
-                            check_against(check, node, own)
-                        });
-                    end_ends(check)?;
+                    let entry = luminus_checker_tokens::in_front::body(
+                        check,
+                        (own, Some(ends.place())),
+                        |check| check_against(check, node, own),
+                    );
+                    end_ends(check, ends)?;
                     let entry = entry?;
                     let parameters =
                         label_ended(check, &mut writing.sequence, binding, entry, &names)?;

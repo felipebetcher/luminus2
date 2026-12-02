@@ -84,6 +84,7 @@ use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
     Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name, node as at_node,
 };
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
 use luminus_checker_state::roles::own;
@@ -3486,8 +3487,8 @@ pub(crate) fn type_in_block(
 /// `closed` holds the locals it closes over, and whether nothing binds
 /// it: such a `type` belongs to no module, so every module may write its
 /// constructors and none is `public` (LUS0005).
-fn type_over(
-    check: &mut Walking<'_>,
+fn type_over<'s>(
+    check: &mut Walking<'s>,
     written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
@@ -3495,32 +3496,28 @@ fn type_over(
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let labelled = |check: &Walking<'_>| {
-        check
-            .frames
-            .innermost::<crate::local::TypeLabel<'_>>()
-            .map(|(at, _)| at)
-    };
-    let around = labelled(check);
+    let mut label = None;
     let outcome = type_labelled(
         check,
         written,
-        first,
+        (first, &mut label),
         constructors,
         declaration,
         closed,
         tag,
     );
-    if labelled(check) != around {
-        crate::local::label_left(check)?;
+    if let Some(label) = label {
+        crate::local::label_left(check, label)?;
     }
     outcome
 }
 
-fn type_labelled(
-    check: &mut Walking<'_>,
+/// A `type`, whose label, once its former is declared, is held in
+/// `label_kept` for `type_over` to pop, whatever it answers after.
+fn type_labelled<'s>(
+    check: &mut Walking<'s>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
-    first: usize,
+    (first, label_kept): (usize, &mut Option<PushedFrame<crate::local::TypeLabel<'s>>>),
     constructors: &mut Vec<Constructor>,
     (ahead, declared_at): (Option<Member>, Option<(Value, At)>),
     (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
@@ -3575,7 +3572,7 @@ fn type_labelled(
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        crate::local::label_kept(check, label);
+        *label_kept = Some(crate::local::label_kept(check, label));
     }
     check.below.state.declare_former(former);
 

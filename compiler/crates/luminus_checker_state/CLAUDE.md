@@ -21,7 +21,9 @@ What is written about a module is in the `//!` header of its file.
   the fronts, the statements open, the fuels, the calls and the
   lambdas' environments (`luminus_checker_tokens`), and the ends, loops, functions that
   call themselves, labelled `type`s and bodies (`luminus_checker`); each kind
-  found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`).
+  found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`);
+  a frame that outlives the function that pushes it is ended by the
+  value its push gives (`PushedFrame`).
 - `checker`: the bottom layer, the rules' check and the checker's own
   state side by side (`Checker`: `rules` and `state`), why a step gives
   no answer (`Stop`: reported, refused, or a wait, which `?` passes up,

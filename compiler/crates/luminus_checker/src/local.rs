@@ -72,6 +72,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{
     Parts, Stop, Stopping, Surroundings, name as at_name, node as at_node,
 };
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
 use luminus_names::names::At;
 
@@ -354,15 +355,21 @@ pub(crate) fn function(
 
 /// Keeps the label of a `type` in work as a part in work of the walk
 /// from here, for the rest of its declaration: it outlives the function
-/// that pushes it (`luminus_checker_state`, `context.rs`, `push_kept`),
-/// and `label_left` pops it, in this module alone.
-pub(crate) fn label_kept<'s>(check: &mut Walking<'s>, label: TypeLabel<'s>) {
-    check.frames.push_kept(label);
+/// that pushes it, and `label_left` pops it, which alone takes what this
+/// gives (`luminus_checker_state`, `context.rs`, `PushedFrame`).
+pub(crate) fn label_kept<'s>(
+    check: &mut Walking<'s>,
+    label: TypeLabel<'s>,
+) -> PushedFrame<TypeLabel<'s>> {
+    check.frames.push_kept(label)
 }
 
-/// The label `label_kept` kept last is left.
-pub(crate) fn label_left(check: &mut Walking<'_>) -> Result<(), luminus_rules::Wrong> {
-    check.frames.pop_kept::<TypeLabel<'_>>().map(drop)
+/// The label `kept` stands for is left.
+pub(crate) fn label_left<'s>(
+    check: &mut Walking<'s>,
+    kept: PushedFrame<TypeLabel<'s>>,
+) -> Result<(), luminus_rules::Wrong> {
+    check.frames.pop_kept(kept).map(drop)
 }
 
 /// The function of a member a block binds, over the binders of `prefix`.
@@ -604,10 +611,16 @@ fn over_locals<'s>(
     // put it (`Check::at_top`).
     let written = luminus_rules::Typing::at_top(check, |check| {
         luminus_checker_state::setting::with(check, top, |check| {
-            for label in labels.into_iter().rev() {
-                label_kept(check, label);
+            let kept: Vec<PushedFrame<TypeLabel<'s>>> = labels
+                .into_iter()
+                .rev()
+                .map(|label| label_kept(check, label))
+                .collect();
+            let written = write(check, prefix);
+            for kept in kept.into_iter().rev() {
+                label_left(check, kept)?;
             }
-            write(check, prefix)
+            written
         })
     });
     let run = &mut check.below.state;

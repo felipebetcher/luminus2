@@ -211,9 +211,11 @@ popped by one closure (`luminus_checker_state`, `context.rs`, `framed`;
 `layer::framed` of each layer, `in_front::in_sequence`,
 `environment::within`, `asking::call_in_work`), and the sequence in
 front is taken and put back by one (`in_front::with_sequence`). Only the
-frames that outlive the function that pushes them are pushed by name, in
-the module that owns each: the fuel (`measure.rs`), the end of a part in
-work (`writes.rs`, `ends_begun`) and the label of a `type` (`local.rs`).
+frames that outlive the function that pushes them are pushed by name,
+each push giving a `PushedFrame` of its kind that only its pop takes
+(`luminus_checker_state`, `context.rs`): the fuel (`measure.rs`,
+`begins`), the end of a part in work (`writes.rs`, `ends_begun`) and the
+label of a `type` (`local.rs`, `label_kept`).
 What a definition names, from its start to
 the end of its statement, whose start names nothing again, is set by
 `name_definition` and `name_self_value`.

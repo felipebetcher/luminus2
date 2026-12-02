@@ -97,6 +97,7 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_checker_state::checker::Reading as _;
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
@@ -659,19 +660,25 @@ fn role_member<'s>(
 }
 
 /// The body of a join point with a fuel begins: its calls are kept from
-/// here on.
-pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
+/// here on, in its fuel, which outlives the function: `given_up` or
+/// `ends` pops it after the body.
+pub(crate) fn begins(
+    check: &mut Walking<'_>,
+    join: Local,
+    position: usize,
+    made: Made,
+) -> PushedFrame<Fuel> {
     check.fueled(join, position);
     check.push_fuel(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
-    });
+    })
 }
 
 /// The body of a join point with a fuel failed: its fuel, which `begins`
 /// pushed, is popped with no measure read.
-pub(crate) fn given_up(check: &mut Walking<'_>) -> Stopping<()> {
-    check.pop_fuel()?;
+pub(crate) fn given_up(check: &mut Walking<'_>, fuel: PushedFrame<Fuel>) -> Stopping<()> {
+    check.pop_fuel(fuel)?;
     Ok(())
 }
 
@@ -760,11 +767,12 @@ impl Recursion {
 /// loop is written.
 pub(crate) fn ends(
     check: &mut Walking<'_>,
+    fuel: PushedFrame<Fuel>,
     calls: &[Box<[Passed]>],
     place: Place,
     what: Recursion,
 ) -> Stopping<(Vec<u32>, bool)> {
-    let fuel = check.pop_fuel()?;
+    let fuel = check.pop_fuel(fuel)?;
     let measured = &fuel.members[0];
     let waits = measured
         .calls

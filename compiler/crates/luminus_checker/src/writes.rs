@@ -70,6 +70,7 @@ use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::heads::standing;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_structures::Map;
 
@@ -521,16 +522,21 @@ pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
 }
 
 /// A part in work begins at `node`: its frame, handed on to the node.
-pub(crate) fn begin_ends<'s>(check: &mut Walking<'s>, node: Node, ends: Ends<'s>) -> usize {
-    let at = ends_begun(check, ends);
-    hand_on(check, node, at);
-    at
+pub(crate) fn begin_ends<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    ends: Ends<'s>,
+) -> PushedFrame<Ends<'s>> {
+    let kept = ends_begun(check, ends);
+    hand_on(check, node, kept.place());
+    kept
 }
 
 /// A part in work begins: its frame, which outlives the function that
-/// pushes it and is popped where its part ends (`end_ends`), in this
-/// module alone (`luminus_checker_state`, `context.rs`, `push_kept`).
-pub(crate) fn ends_begun<'s>(check: &mut Walking<'s>, ends: Ends<'s>) -> usize {
+/// pushes it and is popped where its part ends, by `end_ends`, which
+/// alone takes what this gives (`luminus_checker_state`, `context.rs`,
+/// `PushedFrame`).
+pub(crate) fn ends_begun<'s>(check: &mut Walking<'s>, ends: Ends<'s>) -> PushedFrame<Ends<'s>> {
     check.frames.push_kept(ends)
 }
 
@@ -569,10 +575,10 @@ pub(crate) fn under_binders<'s, T>(
     walked
 }
 
-/// The part in work innermost ends: the nodes it was handed on to end
-/// what they ended before.
-pub(crate) fn end_ends(check: &mut Walking<'_>) -> Stopping<()> {
-    let ends = check.frames.pop_kept::<Ends>()?;
+/// The part in work `kept` stands for ends, the innermost: the nodes it
+/// was handed on to end what they ended before.
+pub(crate) fn end_ends<'s>(check: &mut Walking<'s>, kept: PushedFrame<Ends<'s>>) -> Stopping<()> {
+    let ends = check.frames.pop_kept(kept)?;
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
             Some(before) => check.statement_walk.ends_at.replace(node, before),
@@ -844,7 +850,7 @@ pub(crate) fn writing_part<'s>(
         }
     };
     let depth = check.state.scope().len();
-    begin_ends(
+    let ends = begin_ends(
         check,
         node,
         Ends {
@@ -874,7 +880,7 @@ pub(crate) fn writing_part<'s>(
             .map_err(Stop::from)
             .and_then(|walked| walked)
     });
-    end_ends(check)?;
+    end_ends(check, ends)?;
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
