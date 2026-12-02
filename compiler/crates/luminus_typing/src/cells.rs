@@ -238,7 +238,7 @@ impl<'s> Typing<'s> {
 
     /// The type an address is of: `T` of a `Pointer(T)`; none for any
     /// other type.
-    pub fn pointed(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+    pub fn pointed(&mut self, type_: Value) -> Rule<Option<Value>> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -573,8 +573,9 @@ impl<'s> Typing<'s> {
     /// `tracked`, and `CellType` where `cell` is another type.
     pub(crate) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
         let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
-            let weak = self.weak_head(of)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
+            // A type that waits on an unknown waits on it here.
+            self.settled_head(of)?;
+            return Err(Wrong::NotARecord.into());
         };
         let Some(position) = frame.field_position(at.field()) else {
             return Err(Wrong::FieldCount.into());
@@ -758,7 +759,7 @@ impl Piece {
 impl<'s> Typing<'s> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.
-    pub fn access_parts(&mut self, type_: Value) -> Result<Option<[Value; 4]>, Wrong> {
+    pub fn access_parts(&mut self, type_: Value) -> Rule<Option<[Value; 4]>> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -774,7 +775,7 @@ impl<'s> Typing<'s> {
     /// The parts of a shell: its cell type, address, content, part,
     /// `taken`, `kept` and the family of the token it was cut from; none
     /// for any other type.
-    pub fn shell_parts(&mut self, type_: Value) -> Result<Option<[Value; 7]>, Wrong> {
+    pub fn shell_parts(&mut self, type_: Value) -> Rule<Option<[Value; 7]>> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -927,8 +928,9 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Cut.into());
         };
         let Some(frame) = self.frame_from(of, value, constructor, &[])? else {
-            let weak = self.weak_head(of)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
+            // A type that waits on an unknown waits on it here.
+            self.settled_head(of)?;
+            return Err(Wrong::NotARecord.into());
         };
         let Some(fresh) = self.frame_of_constructor(of, frame.constructor)? else {
             return Err(Wrong::malformed().into());

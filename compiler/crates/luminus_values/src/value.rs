@@ -307,6 +307,12 @@ impl Value {
 pub struct AsItStands(Value);
 
 impl AsItStands {
+    /// The value read.
+    #[must_use]
+    pub fn value(self) -> Value {
+        self.0
+    }
+
     /// Whether the value is a type by its form: a function type, a tuple
     /// type or a row type, which is a type whatever it reads, with no
     /// sort to ask of it. O(1).
@@ -399,6 +405,26 @@ impl AsItStands {
             Value::FunctionType(closure) => Some(closure),
             Value::Sort(..)
             | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// The closure of a function, where the value is one. O(1).
+    #[must_use]
+    pub fn function(self) -> Option<Closure> {
+        match self.0 {
+            Value::Function(closure) => Some(closure),
+            Value::Sort(..)
+            | Value::FunctionType(_)
             | Value::Rigid(_)
             | Value::TupleType(_)
             | Value::Tuple(_)

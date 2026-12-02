@@ -329,6 +329,17 @@ fn reach(
     Ok(Reached::At(at))
 }
 
+/// Whether a value of a type holds an address, which a step goes through.
+/// A type not known yet holds none here: the step is a projection, which
+/// waits on the type where it reads its field.
+fn holds_address(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
+    match check.pointed(type_).map_err(Stop::from) {
+        Ok(pointed) => Ok(pointed.is_some()),
+        Err(Stop::Waits(_)) => Ok(false),
+        Err(stop) => Err(stop),
+    }
+}
+
 /// One step of the walk.
 fn taken(
     check: &mut Walking<'_>,
@@ -349,7 +360,7 @@ fn taken(
                 mut fields,
             } => {
                 let value = crate::front::named(check, node, subject.began(), value)?;
-                if check.pointed(value.type_())?.is_some() {
+                if holds_address(check, value.type_())? {
                     // A constant that holds an address is the address.
                     at = At::Value(value);
                     continue;
@@ -389,7 +400,7 @@ fn taken(
                 if in_front {
                     subject = check.subject();
                 }
-                if check.pointed(value.type_())?.is_some() {
+                if holds_address(check, value.type_())? {
                     // A step at an address goes through it. Where nothing
                     // runs only a field with no cell is read through it:
                     // it is a projection of the content, never a load

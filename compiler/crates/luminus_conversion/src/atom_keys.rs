@@ -263,7 +263,7 @@ impl<'s> Converting<'s> {
             if self.is_arithmetic(value) {
                 return Ok(Some(value));
             }
-            if let Some(neutral) = value.neutral()
+            if let Some(neutral) = value.as_it_stands().neutral()
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
                 value = self.evaluating(|machine, work| machine.force(work, read))?;
@@ -271,7 +271,7 @@ impl<'s> Converting<'s> {
             }
             let mut next = self.opened_value(value)?;
             if next.is_none()
-                && let Some(neutral) = value.neutral()
+                && let Some(neutral) = value.as_it_stands().neutral()
             {
                 next = self.compared_step(neutral)?;
                 if next.is_none()
@@ -500,7 +500,7 @@ impl<'s> Converting<'s> {
         }
         let mut positions = Vec::with_capacity(count as usize);
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if let Some(closure) = self.weak_head(declared)?.function_type() {
+        if let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() {
             let mut telescope = self.telescope_of(closure)?;
             while positions.len() < count as usize && telescope.given() < telescope.count() {
                 let type_ = self.parameter(&telescope)?;
@@ -527,7 +527,7 @@ impl<'s> Converting<'s> {
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         }
         Ok(match self.weak_head(type_)? {
-            Value::Rigid(_) => match self.record(type_)? {
+            weak @ Value::Rigid(_) => match self.record_read(weak.as_it_stands())? {
                 Some(_) => Position::Unread,
                 None => Position::Read,
             },

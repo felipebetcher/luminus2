@@ -90,7 +90,7 @@ impl<'s> Converting<'s> {
     pub fn cast_opened(&mut self, from: Value, to: Value, value: Value) -> Answer<Option<Value>> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
-        if let Some(neutral) = opened.neutral()
+        if let Some(neutral) = opened.as_it_stands().neutral()
             && let Some(_) = self.state().region()[neutral].head().cast()
         {
             return Ok(None);
@@ -132,8 +132,10 @@ impl<'s> Converting<'s> {
         let node = self.state().region()[cast];
         let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
         let region = self.state().region();
-        let (Some(left), Some(right)) = (from.member_applied(region), to.member_applied(region))
-        else {
+        let (Some(left), Some(right)) = (
+            from.as_it_stands().member_applied(region),
+            to.as_it_stands().member_applied(region),
+        ) else {
             return Ok(None);
         };
         Ok(
@@ -163,7 +165,10 @@ impl<'s> Converting<'s> {
             }
             _ => {
                 let region = self.state().region();
-                match (from.member_applied(region), to.member_applied(region)) {
+                match (
+                    from.as_it_stands().member_applied(region),
+                    to.as_it_stands().member_applied(region),
+                ) {
                     (Some(left), Some(right)) => {
                         match self.cast_constructor(left, right, (from, to), node.value())? {
                             Some(Constructed::Whole(value)) => Some(value),
@@ -225,16 +230,19 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let (written, number, given) =
-            match self.evaluating(|machine, work| machine.constructor_of(work, value))? {
-                Some(node) => (node.mention(), node.number(), node.fields()),
-                // A record is read by eta, its constructor at its fields, as
-                // a tuple is: observational type theory takes a record as
-                // negative.
-                // Between two types that convert the cast is its value
-                // (Cast-Reflexivity), which `cast_alone` reads after this.
-                None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
-                None => match self.record(from_type)? {
+        let (written, number, given) = match self
+            .evaluating(|machine, work| machine.constructor_of(work, value))?
+        {
+            Some(node) => (node.mention(), node.number(), node.fields()),
+            // A record is read by eta, its constructor at its fields, as
+            // a tuple is: observational type theory takes a record as
+            // negative.
+            // Between two types that convert the cast is its value
+            // (Cast-Reflexivity), which `cast_alone` reads after this.
+            None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
+            None => {
+                let read = self.weak_head(from_type)?.as_it_stands();
+                match self.record_read(read)? {
                     Some(record) if let Some(constructor) = record.constructor => {
                         let fields = self.state_mut().values().reserve(record.fields() as usize);
                         for field in 0..record.fields() {
@@ -245,8 +253,9 @@ impl<'s> Converting<'s> {
                         (constructor.mention(), ConstructorNumber::ONLY, fields)
                     }
                     _ => return Ok(None),
-                },
-            };
+                }
+            }
+        };
         let seen_at = to.arguments().unwrap_or(Arguments::NONE);
         let (Some(at_from), Some(at_to)) = (
             self.state()
@@ -320,8 +329,8 @@ impl<'s> Converting<'s> {
         };
         let node = self.state().region()[cast];
         let (Some(from), Some(to)) = (
-            self.weak_head(node.from())?.function_type(),
-            self.weak_head(node.to())?.function_type(),
+            self.weak_head(node.from())?.as_it_stands().function_type(),
+            self.weak_head(node.to())?.as_it_stands().function_type(),
         ) else {
             return Ok(None);
         };

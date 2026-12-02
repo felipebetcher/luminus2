@@ -1066,7 +1066,11 @@ impl<'s> Typing<'s> {
                     }
                 }
                 Value::Rigid(_) => {
-                    return match self.known_applied(value)? {
+                    let read = self.weak_head(value)?.as_it_stands();
+                    return match self
+                        .known_member_of(read)?
+                        .map(|(known, _, given)| (known, given))
+                    {
                         Some((luminus_terms::Known::Waited { .. }, _)) => {
                             self.waited_of(value, parameters)
                         }
@@ -1096,8 +1100,9 @@ impl<'s> Typing<'s> {
     /// waits on a set it named at its entry; `Other` for any other value.
     /// O(the binders of `waited` and the walk of the signals).
     fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
+        let read = self.weak_head(value)?.as_it_stands();
         let Some((luminus_terms::Known::Waited { .. }, global, arguments)) =
-            self.known_member(value)?
+            self.known_member_of(read)?
         else {
             return Ok(Passed::Other);
         };
@@ -1110,8 +1115,9 @@ impl<'s> Typing<'s> {
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
             let binder = self.parameter(&telescope)?;
-            if let Some((luminus_terms::Known::Obligations { .. }, _)) =
-                self.known_applied(binder)?
+            let read = self.weak_head(binder)?.as_it_stands();
+            if let Some((luminus_terms::Known::Obligations { .. }, _, _)) =
+                self.known_member_of(read)?
             {
                 obligations = Some(position);
                 break;
@@ -1151,7 +1157,9 @@ impl<'s> Typing<'s> {
         };
         for (position, &parameter) in parameters.iter().enumerate() {
             let type_ = self.local_type(parameter);
-            let Some((luminus_terms::Known::Effects, given)) = self.known_applied(type_)? else {
+            let read = self.weak_head(type_)?.as_it_stands();
+            let Some((luminus_terms::Known::Effects, _, given)) = self.known_member_of(read)?
+            else {
                 continue;
             };
             let [trace] = given[..] else {
@@ -1186,7 +1194,11 @@ impl<'s> Typing<'s> {
                     None => return Ok(Passed::Other),
                 },
                 Value::Rigid(_) => {
-                    return match self.known_applied(value)? {
+                    let read = self.weak_head(value)?.as_it_stands();
+                    return match self
+                        .known_member_of(read)?
+                        .map(|(known, _, given)| (known, given))
+                    {
                         Some((luminus_terms::Known::Progressed, arguments)) => {
                             self.progressed_of(&arguments, parameters)
                         }

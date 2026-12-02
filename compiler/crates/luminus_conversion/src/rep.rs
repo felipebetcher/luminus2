@@ -115,7 +115,7 @@ impl<'s> Converting<'s> {
     fn rep_type(&mut self, rep: RigidNode, type_: Value, value: Value) -> Result<Value, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, rep.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -126,7 +126,11 @@ impl<'s> Converting<'s> {
 
     /// The former and the arguments of a type at its weak head.
     fn former_of(&mut self, type_: Value) -> Result<Applied, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let given = node.arguments().unwrap_or(Arguments::NONE);
@@ -229,7 +233,8 @@ impl<'s> Converting<'s> {
                 self.rep_word(member, RepWord::Cells, &[element, value], result)
             }
             LayoutNode::Record { fields: chain, .. } => {
-                let fields = match self.record(type_)? {
+                let read = self.weak_head(type_)?.as_it_stands();
+                let fields = match self.record_read(read)? {
                     Some(_) => Fields::Projected(value),
                     // The one constructor built of several.
                     None => match self.constructed_fields(value)? {
@@ -401,10 +406,13 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Value>, Wrong> {
         // The types of the fields: of the record, or of the constructor.
         let mut telescope = match fields {
-            Fields::Projected(_) => match self.record(type_)? {
-                Some(record) => record.telescope,
-                None => return Ok(None),
-            },
+            Fields::Projected(_) => {
+                let read = self.weak_head(type_)?.as_it_stands();
+                match self.record_read(read)? {
+                    Some(record) => record.telescope,
+                    None => return Ok(None),
+                }
+            }
             Fields::Given { constructor, .. } => {
                 let Some((former, _)) = self.former_of(type_)? else {
                     return Ok(None);
@@ -453,7 +461,7 @@ impl<'s> Converting<'s> {
                     })?;
                     heads.push(head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Some(closure) = self.weak_head(result)?.tuple_type() else {
+                    let Some(closure) = self.weak_head(result)?.as_it_stands().tuple_type() else {
                         return Ok(None);
                     };
                     let mut pair = self.telescope_of(closure)?;
@@ -503,7 +511,7 @@ impl<'s> Converting<'s> {
         };
         // Its type at these arguments is the type `rep` states, by shape.
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, read_global))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

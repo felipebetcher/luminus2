@@ -40,6 +40,7 @@ impl<'s> Converting<'s> {
     fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);

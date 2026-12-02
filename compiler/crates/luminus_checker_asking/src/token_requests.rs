@@ -25,8 +25,10 @@ use luminus_rules::{Local, Shape, Value};
 /// another head (`unify.rs`, `head_of`). O(the spine).
 pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
+    // An unknown has no head here, which the request waits on.
+    let read = check.weak_head(type_)?.as_it_stands();
     if matches!(
-        check.known_head(type_)?,
+        check.known_head_of(read),
         Some(
             luminus_rules::terms::Known::Equal { .. }
                 | luminus_rules::terms::Known::Unit
@@ -242,7 +244,9 @@ pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
         let binder = check.parameter(&telescope)?;
         // Each read by what the rules know the binder's type to be.
         use luminus_rules::terms::{Known, Memory};
-        match check.known_head(binder)? {
+        // The roles of the search's request, read as the binder stands.
+        let read = check.weak_head(binder)?.as_it_stands();
+        match check.known_head_of(read) {
             Some(Known::Former {
                 memory: Some(Memory::Pointer),
                 ..

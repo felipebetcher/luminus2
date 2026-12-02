@@ -312,7 +312,7 @@ impl<'s> Converting<'s> {
             }
         };
         self.nested(|check| {
-            if let Some(rigid) = value.application(check.state().region()) {
+            if let Some(rigid) = value.as_it_stands().application(check.state().region()) {
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
@@ -327,6 +327,7 @@ impl<'s> Converting<'s> {
                 // What stands under no constructor, and the fields that
                 // stand under this one.
                 let (before_fields, fields) = match value
+                    .as_it_stands()
                     .constructor_applied(check.state().region())
                 {
                     Some(node) => {
@@ -636,7 +637,7 @@ impl<'s> Converting<'s> {
         let parameters = self.state().parameters(self.work(), former.global())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
         let mut variables = Vec::with_capacity(parameters as usize);
-        let arguments = match self.weak_head(declared)?.function_type() {
+        let arguments = match self.settled_head(declared)?.function_type() {
             Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for _ in 0..parameters {

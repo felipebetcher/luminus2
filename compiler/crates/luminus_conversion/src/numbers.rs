@@ -7,7 +7,6 @@ use crate::value::Arguments;
 use crate::value::Value;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
-use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -19,11 +18,10 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
-        let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state().flexible(head) {
-            return Err(Refusal::Stuck(unknown));
-        }
-        let Some(node) = head.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(Numeric::Other);
         };
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
@@ -41,8 +39,12 @@ impl<'s> Converting<'s> {
                         .region()
                         .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
+                    // A sign or a width not known yet is read as open, whose
+                    // wait `numeric_waits` names.
                     let argument = self.weak_head(argument)?;
-                    if let Some(written) = argument.constructor_applied(self.state().region())
+                    if let Some(written) = argument
+                        .as_it_stands()
+                        .constructor_applied(self.state().region())
                         && let Some(former) = self
                             .evaluating(|machine, work| machine.former_of(work, written.global()))
                         && self.state().same_global(former, of)

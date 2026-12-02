@@ -48,7 +48,11 @@ impl<'s> Converting<'s> {
         let Some(type_) = self.matched_type(scrutinee)? else {
             return Ok(None);
         };
-        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(former) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if !self

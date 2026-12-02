@@ -14,6 +14,7 @@
 //! case first, each of its arms through `Check::case_branch`.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
@@ -972,20 +973,18 @@ impl<'s> Typing<'s> {
     /// `NotAFunction` where the value is neither, and the unknown it waits
     /// on.
     pub fn open(&mut self, value: Value) -> Result<Telescope, Refusal> {
-        match self.force(value)? {
-            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
-                Ok(self.telescope_of(closure)?)
-            }
-            Value::Over(over) => Ok(self.over_telescope(over)?),
-            other @ (Value::Sort(..)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAFunction)),
+        match self.settled_forced(value)?.head() {
+            SettledHead::FunctionType(closure)
+            | SettledHead::Function(closure)
+            | SettledHead::TupleType(closure) => Ok(self.telescope_of(closure)?),
+            SettledHead::Over(over) => Ok(self.over_telescope(over)?),
+            SettledHead::Sort(..)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Literal(_) => Err(Wrong::NotAFunction.into()),
         }
     }
 

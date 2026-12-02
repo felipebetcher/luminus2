@@ -11,7 +11,12 @@
 //! not opened: past the wait the value is `Settled`, which only those two
 //! make, with what was opened in its type, and the questions of its head
 //! are asked of it; its head (`SettledHead`) has no variant for an unknown,
-//! so a `match` on it has no arm for a wait. This is Agda's `Blocked` and `NotBlocked` (`Reduce.hs`,
+//! so a `match` on it has no arm for a wait. A question conversion answers a rule
+//! of the head of a type waits so (`known_head`, `known_member`,
+//! `record`, `equality`, `opened_function`); its one implementation reads
+//! a head given as a type (`known_head_of`, `known_member_of`,
+//! `record_read`, `equality_read`, `opened_function_read`), which takes a
+//! `Settled` or a value a reader read as it stands and says so. This is Agda's `Blocked` and `NotBlocked` (`Reduce.hs`,
 //! `ifBlocked`). A reader of a value as it stands
 //! (`Value::as_it_stands`) has two answers, and reads an unknown at the
 //! head as "no": in `luminus_typing` each such reader is listed with its
@@ -25,8 +30,8 @@
 use crate::computation::OnTheWay;
 use crate::layer::Converting;
 use crate::value::{
-    Blocking, Closure, Constructed, ConstructedNode, Literal, Local, Neutral, Over, ReadingStart,
-    Region, Rigid, RigidNode, Tuple, Value,
+    AsItStands, Blocking, Closure, Constructed, ConstructedNode, Literal, Local, Neutral, Over,
+    ReadingStart, Region, Rigid, RigidNode, Tuple, Value,
 };
 use luminus_terms::Class;
 use luminus_terms::Unknown;
@@ -242,6 +247,14 @@ pub enum SettledHead {
     Literal(Literal),
 }
 
+/// A settled value is read as it stands where a question takes either:
+/// its head is what it is, so the two readings agree.
+impl<O> From<Settled<O>> for AsItStands {
+    fn from(settled: Settled<O>) -> Self {
+        settled.value().as_it_stands()
+    }
+}
+
 /// A settled head is a value.
 impl From<SettledHead> for Value {
     fn from(head: SettledHead) -> Self {
@@ -304,6 +317,12 @@ impl<O> Settled<O> {
     #[must_use]
     pub fn function_type(self) -> Option<Closure> {
         self.value().as_it_stands().function_type()
+    }
+
+    /// The closure of a function (`AsItStands::function`).
+    #[must_use]
+    pub fn function(self) -> Option<Closure> {
+        self.value().as_it_stands().function()
     }
 
     /// The fields of a tuple type (`AsItStands::tuple_type`).

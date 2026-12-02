@@ -159,7 +159,9 @@ impl<'s> Converting<'s> {
         &mut self,
         value: Value,
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
-        let node = value.constructor_applied(self.state().region())?;
+        let node = value
+            .as_it_stands()
+            .constructor_applied(self.state().region())?;
         let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;

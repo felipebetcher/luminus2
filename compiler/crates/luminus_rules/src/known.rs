@@ -1068,7 +1068,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let number = |check: &mut Self, type_: Value, signed: bool| {
-            Ok::<_, Wrong>(match check.known_head(type_)? {
+            Ok::<_, Refusal>(match check.known_head(type_)? {
                 Some(Known::Natural) => !signed,
                 Some(Known::Integer { .. }) => signed,
                 _ => false,
@@ -2366,7 +2366,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let first = self.parameter(&fields)?;
-        Ok(self.is_vector_type(first)?)
+        self.is_vector_type(first)
     }
 
     /// Whether a type is `Vector(sign, width, lanes)` of a former the
@@ -2375,7 +2375,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn is_vector_type(&mut self, type_: Value) -> Result<bool, Wrong> {
+    pub fn is_vector_type(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
             self.known_head(type_)?,
             Some(Known::Former {
@@ -2558,7 +2558,7 @@ impl<'s> Check<'s> {
 
     /// Whether a type is `Float(precision)` of a former the table lays
     /// out as a float.
-    fn is_float_type(&mut self, type_: Value) -> Result<bool, Wrong> {
+    fn is_float_type(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
             self.known_head(type_)?,
             Some(Known::Former {
@@ -2594,7 +2594,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let float = self.parameter(&telescope)?;
-        Ok(self.is_float_type(float)?)
+        self.is_float_type(float)
     }
 
     /// `bits_of`: a declared function of a precision and a float to the

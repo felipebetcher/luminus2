@@ -180,7 +180,7 @@ pub trait ConvertingForRules<'s> {
         &mut self,
         former: RigidNode,
         constructed_type: Value,
-    ) -> Result<Vec<Equation>, Wrong> {
+    ) -> Rule<Vec<Equation>> {
         ConvertingForRules::converting_for_rules_mut(self).index_equations(former, constructed_type)
     }
     fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal> {
@@ -237,7 +237,7 @@ pub trait ConvertingForRules<'s> {
     fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).applied_to(function, values)
     }
-    fn opened_function(&mut self, value: Value) -> Result<Option<(Vec<Local>, Value)>, Wrong> {
+    fn opened_function(&mut self, value: Value) -> Rule<Option<(Vec<Local>, Value)>> {
         ConvertingForRules::converting_for_rules_mut(self).opened_function(value)
     }
 
@@ -245,7 +245,7 @@ pub trait ConvertingForRules<'s> {
     fn row(&mut self, equality: Equality) -> Result<Option<Row>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).row(equality)
     }
-    fn equality(&mut self, type_: Value) -> Result<Option<Equality>, Wrong> {
+    fn equality(&mut self, type_: Value) -> Rule<Option<Equality>> {
         ConvertingForRules::converting_for_rules_mut(self).equality(type_)
     }
     fn equal_at(
@@ -489,13 +489,10 @@ pub trait ConvertingForRules<'s> {
     }
 
     // telescope.rs
-    fn refuse(&self, value: Value, wrong: Wrong) -> Refusal {
-        ConvertingForRules::converting_for_rules(self).refuse(value, wrong)
-    }
     fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
         ConvertingForRules::converting_for_rules_mut(self).telescope_or(type_, wrong)
     }
-    fn record(&mut self, type_: Value) -> Result<Option<Record>, Wrong> {
+    fn record(&mut self, type_: Value) -> Rule<Option<Record>> {
         ConvertingForRules::converting_for_rules_mut(self).record(type_)
     }
     fn record_by_constructor(

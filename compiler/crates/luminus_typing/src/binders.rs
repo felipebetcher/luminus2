@@ -1220,8 +1220,15 @@ impl<'s> Typing<'s> {
         // The body of `main`, the whole value of a definition of one of
         // its types, may leave at its exits what `main` may leave
         // (`main_type.rs`).
+        // The body begins now, and may fix a type not known yet: such a
+        // function is entered as no `main`, whose own type `main_fits`
+        // checks where it waits.
         let main = if whole_value && kind == Kinded::Is(Kind::Runs) {
-            self.main_entered(asked)?
+            match self.main_entered(asked) {
+                Ok(main) => main,
+                Err(Refusal::Stuck(_)) => None,
+                Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => return Err(refusal),
+            }
         } else {
             None
         };

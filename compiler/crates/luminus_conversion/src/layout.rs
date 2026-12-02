@@ -313,7 +313,11 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn lays_out(&mut self, call: Value) -> Result<Option<bool>, Wrong> {
-        let Some(node) = self.force(call)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .force(call)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let Some(given) = node.arguments() else {
@@ -359,7 +363,11 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         // An array and `Unaligned` hold the call at what they hold.
-        if let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) {
+        if let Some(node) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        {
             let given = node.arguments().unwrap_or(Arguments::NONE);
             let table = match self.known_name(node.global()) {
                 Some(Known::Former { table, .. }) => table,
@@ -447,7 +455,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, call.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -630,7 +638,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Laid>, Wrong> {
         self.state_mut().step()?;
         let type_ = self.weak_head(type_)?;
-        if type_.sort_parts().is_some() {
+        if type_.as_it_stands().sort_parts().is_some() {
             return self.laid_empty(words, true).map(Some);
         }
         match self.in_program(type_)? {
@@ -705,13 +713,18 @@ impl<'s> Converting<'s> {
         };
         let count = self.count_member(node, count)?;
         let type_of_count = self.type_of_count(count)?;
-        let Some(closure) = self.weak_head(type_of_count)?.function_type() else {
+        let Some(closure) = self
+            .weak_head(type_of_count)?
+            .as_it_stands()
+            .function_type()
+        else {
             return Ok(None);
         };
         let telescope = self.telescope_of(closure)?;
         let lanes_type = self.parameter(&telescope)?;
         let Some(lanes) = self
             .weak_head(lanes_type)?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -738,7 +751,11 @@ impl<'s> Converting<'s> {
         &mut self,
         type_: Value,
     ) -> Result<Option<(RigidNode, luminus_terms::Target)>, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         Ok(match self.known_name(node.global()) {
@@ -770,7 +787,7 @@ impl<'s> Converting<'s> {
 
     /// The type of the member `count` is, a function of the lanes.
     fn type_of_count(&mut self, count: Value) -> Result<Value, Wrong> {
-        let Some(neutral) = count.neutral() else {
+        let Some(neutral) = count.as_it_stands().neutral() else {
             return Err(Wrong::malformed());
         };
         let Some(mention) = self.state().region()[neutral].head().definition() else {
@@ -1417,7 +1434,7 @@ impl<'s> Converting<'s> {
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
         let mention = self.state_mut().by_rule(global)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let arguments = match self.weak_head(declared)?.function_type() {
+        let arguments = match self.weak_head(declared)?.as_it_stands().function_type() {
             Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
@@ -1664,6 +1681,7 @@ impl<'s> Converting<'s> {
         };
         Ok(self
             .weak_head(value)?
+            .as_it_stands()
             .member_applied(self.state().region())
             .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }

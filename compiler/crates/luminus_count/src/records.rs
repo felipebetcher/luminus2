@@ -28,8 +28,9 @@ impl<'s> Counting<'s> {
         field: u32,
     ) -> Rule<(Option<Class>, Value)> {
         let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
-            let weak = self.weak_head(value_type)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
+            // A type that waits on an unknown waits on it here.
+            self.settled_head(value_type)?;
+            return Err(Wrong::NotARecord.into());
         };
         let fields = record.fields();
         let (Some(mut telescope), true) = (record.telescope, field < fields) else {

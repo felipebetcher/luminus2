@@ -187,7 +187,7 @@ impl<'s> Converting<'s> {
         let Some(neutral) = (field < fields.count())
             .then(|| self.state().region().argument(fields, field))
             .flatten()
-            .and_then(Value::neutral)
+            .and_then(|value| value.as_it_stands().neutral())
         else {
             return false;
         };
@@ -238,7 +238,10 @@ impl<'s> Converting<'s> {
                     .region()
                     .argument(*run, 1)
                     .ok_or(Wrong::malformed())?;
-                let Some(inner) = self.weak_head(item)?.member_applied(self.state().region())
+                let Some(inner) = self
+                    .weak_head(item)?
+                    .as_it_stands()
+                    .member_applied(self.state().region())
                 else {
                     return Ok(None);
                 };
@@ -275,7 +278,7 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -345,7 +348,7 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, callee.mention()))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -361,7 +364,7 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, argument)?;
         }
         let result = self.result(&telescope)?;
-        let Some(closure) = self.weak_head(result)?.tuple_type() else {
+        let Some(closure) = self.weak_head(result)?.as_it_stands().tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -401,7 +404,7 @@ impl<'s> Converting<'s> {
         index: Value,
         statement: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let equation = match self.weak_head(statement)?.function_type() {
+        let equation = match self.weak_head(statement)?.as_it_stands().function_type() {
             Some(closure) => {
                 let mut binders = self.telescope_of(closure)?;
                 let mut index_given = false;
@@ -424,7 +427,8 @@ impl<'s> Converting<'s> {
             }
             None => statement,
         };
-        let Some(equal) = self.equality(equation)? else {
+        let read = self.weak_head(equation)?.as_it_stands();
+        let Some(equal) = self.equality_read(read) else {
             return Ok(None);
         };
         for (side, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
@@ -499,7 +503,7 @@ impl<'s> Converting<'s> {
         result: Value,
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        let Some(closure) = self.weak_head(result)?.tuple_type() else {
+        let Some(closure) = self.weak_head(result)?.as_it_stands().tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -536,7 +540,8 @@ impl<'s> Converting<'s> {
         };
         let variable = Value::from(self.bind(&mut telescope)?);
         let equation = self.parameter(&telescope)?;
-        let Some(equal) = self.equality(equation)? else {
+        let read = self.weak_head(equation)?.as_it_stands();
+        let Some(equal) = self.equality_read(read) else {
             return Ok(None);
         };
         let (left, right) = (equal.left, equal.right);
@@ -601,7 +606,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -620,7 +625,7 @@ impl<'s> Converting<'s> {
             }
         }
         let result = self.result(&telescope)?;
-        let Some(closure) = self.weak_head(result)?.tuple_type() else {
+        let Some(closure) = self.weak_head(result)?.as_it_stands().tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -632,7 +637,11 @@ impl<'s> Converting<'s> {
             values.push(token);
         }
         let made = self.parameter(&fields)?;
-        let Some(of) = self.weak_head(made)?.member_applied(self.state().region()) else {
+        let Some(of) = self
+            .weak_head(made)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let parameters = of.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -644,7 +653,7 @@ impl<'s> Converting<'s> {
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
-        let inside = match self.weak_head(held)?.tuple_type() {
+        let inside = match self.weak_head(held)?.as_it_stands().tuple_type() {
             Some(closure) => {
                 let mut parts = self.telescope_of(closure)?;
                 let mut inside = Vec::with_capacity(parts.count() as usize);
@@ -747,7 +756,8 @@ impl<'s> Converting<'s> {
         variable: Value,
         (named, call): (crate::value::Local, Option<Value>),
     ) -> Result<Option<Value>, Wrong> {
-        let Some(equal) = self.equality(equation)? else {
+        let read = self.weak_head(equation)?.as_it_stands();
+        let Some(equal) = self.equality_read(read) else {
             return Ok(None);
         };
         for (one, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
@@ -762,6 +772,7 @@ impl<'s> Converting<'s> {
                 call,
                 check
                     .evaluating(|machine, work| machine.force(work, value))?
+                    .as_it_stands()
                     .neutral(),
             ) && check.state().region()[field].eliminated() == Some(call)
             {
@@ -817,7 +828,8 @@ impl<'s> Converting<'s> {
         let mut telescope = self.telescope_of(closure)?;
         let variable = Value::from(self.bind(&mut telescope)?);
         let equation = self.parameter(&telescope)?;
-        let Some(equal) = self.equality(equation)? else {
+        let read = self.weak_head(equation)?.as_it_stands();
+        let Some(equal) = self.equality_read(read) else {
             return Ok(None);
         };
         let (from_bits, number) = match self.reads_bits_of(equal.left, variable)? {
@@ -832,6 +844,7 @@ impl<'s> Converting<'s> {
         };
         let Some(float) = self
             .weak_head(float_type)?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -864,6 +877,7 @@ impl<'s> Converting<'s> {
     fn one_side(&mut self, result: Value) -> Result<Option<Value>, Wrong> {
         let Some(former) = self
             .weak_head(result)?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -927,6 +941,7 @@ impl<'s> Converting<'s> {
             Ok::<_, Wrong>(match row {
                 Some(crate::equality::Row::Type(type_)) => match check
                     .weak_head(type_)?
+                    .as_it_stands()
                     .member_applied(check.state().region())
                 {
                     Some(node) => check.known_name(node.global()) == Some(wanted),
@@ -941,7 +956,8 @@ impl<'s> Converting<'s> {
                 if matches!(self.known_name(node.global()), Some(Known::Unit)) {
                     return Ok(true);
                 }
-                if let Some(equal) = self.equality(proposition)? {
+                let read = self.weak_head(proposition)?.as_it_stands();
+                if let Some(equal) = self.equality_read(read) {
                     let row = self.row(equal)?;
                     if known(self, row, Known::Unit)? {
                         return Ok(true);
@@ -967,6 +983,7 @@ impl<'s> Converting<'s> {
                     let result = self.result(&telescope)?;
                     let empty = match self
                         .weak_head(result)?
+                        .as_it_stands()
                         .member_applied(self.state().region())
                     {
                         Some(node) => self.known_name(node.global()) == Some(Known::Empty),
@@ -1010,9 +1027,13 @@ impl<'s> Converting<'s> {
                 if matches!(self.known_name(node.global()), Some(Known::Empty)) {
                     return Ok(true);
                 }
-                if let Some(equal) = self.equality(proposition)?
+                let read = self.weak_head(proposition)?.as_it_stands();
+                if let Some(equal) = self.equality_read(read)
                     && let Some(crate::equality::Row::Type(type_)) = self.row(equal)?
-                    && let Some(row) = self.weak_head(type_)?.member_applied(self.state().region())
+                    && let Some(row) = self
+                        .weak_head(type_)?
+                        .as_it_stands()
+                        .member_applied(self.state().region())
                     && self.known_name(row.global()) == Some(Known::Empty)
                 {
                     return Ok(true);
@@ -1039,6 +1060,7 @@ impl<'s> Converting<'s> {
                     let result = self.result(&telescope)?;
                     if let Some(node) = self
                         .weak_head(result)?
+                        .as_it_stands()
                         .member_applied(self.state().region())
                         && self.known_name(node.global()) == Some(Known::Empty)
                     {
@@ -1103,6 +1125,7 @@ impl<'s> Converting<'s> {
     ) -> Result<bool, Wrong> {
         let Some(neutral) = self
             .evaluating(|machine, work| machine.force(work, value))?
+            .as_it_stands()
             .neutral()
         else {
             return Ok(false);
@@ -1149,6 +1172,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
         let Some(neutral) = self
             .evaluating(|machine, work| machine.force(work, value))?
+            .as_it_stands()
             .neutral()
         else {
             return Ok(false);

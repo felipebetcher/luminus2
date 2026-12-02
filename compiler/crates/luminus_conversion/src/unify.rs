@@ -236,9 +236,11 @@ impl<'s> Converting<'s> {
             // as a call of a member with no body, waits.
             Value::Rigid(_) | Value::Constructed(_) => {
                 let region = self.state().region();
+                // The match read `left`'s head; `right` not written with a
+                // constructor waits (`Step::Waits`).
                 let (Some(one), Some(other)) = (
-                    left.constructor_applied(region),
-                    right.constructor_applied(region),
+                    left.as_it_stands().constructor_applied(region),
+                    right.as_it_stands().constructor_applied(region),
                 ) else {
                     return Ok(Step::Waits);
                 };
@@ -260,7 +262,7 @@ impl<'s> Converting<'s> {
                 let parameters = one.parameters().count();
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
-                let telescope = match self.weak_head(declared)?.function_type() {
+                let telescope = match self.settled_head(declared)?.function_type() {
                     Some(closure) => Some(self.telescope_of(closure)?),
                     None => None,
                 };
@@ -277,7 +279,7 @@ impl<'s> Converting<'s> {
                 let Value::Tuple(other) = right else {
                     return Ok(Step::Waits);
                 };
-                let Some(closure) = self.weak_head(equation.left_type)?.tuple_type() else {
+                let Some(closure) = self.settled_head(equation.left_type)?.tuple_type() else {
                     return Ok(Step::Waits);
                 };
                 let telescope = self.telescope_of(closure)?;

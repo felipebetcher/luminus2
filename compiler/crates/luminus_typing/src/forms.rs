@@ -889,13 +889,8 @@ impl<'s> Typing<'s> {
 
     /// The fields of a type that must be a record.
     pub(crate) fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
-        match self.record(type_)? {
-            Some(record) => Ok(record),
-            None => {
-                let weak = self.weak_head(type_)?;
-                Err(self.refuse(weak, Wrong::NotARecord))
-            }
-        }
+        // `record` passes the wait up, so none is no record.
+        self.record(type_)?.ok_or_else(|| Wrong::NotARecord.into())
     }
 
     /// A telescope over the binders of another, with a frame of its own,
@@ -1785,7 +1780,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a type no typed term has.
-    pub fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
+    pub fn fields(&mut self, type_: Value) -> Rule<Option<Fields>> {
         Ok(self.record(type_)?.map(|record| Fields {
             count: record.fields() as usize,
             telescope: record.telescope,

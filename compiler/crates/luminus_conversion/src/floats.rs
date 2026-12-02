@@ -30,6 +30,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Global>, Wrong> {
         let Some(neutral) = self
             .evaluating(|machine, work| machine.force(work, value))?
+            .as_it_stands()
             .neutral()
         else {
             return Ok(None);
@@ -89,7 +90,7 @@ impl<'s> Converting<'s> {
         }
         let mention = self.state_mut().by_rule(from_bits)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

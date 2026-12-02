@@ -90,7 +90,7 @@ impl<'s> Converting<'s> {
             }
             Ok::<_, Wrong>(check.state_mut().run_of(&parts))
         };
-        if let Some(node) = value.application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.state().region()) {
             let Some(given) = node.arguments() else {
                 return Ok(value);
             };
@@ -139,7 +139,11 @@ impl<'s> Converting<'s> {
                 };
                 self.open_binders(&mut telescope)?;
                 let result = self.result(&telescope)?;
-                Ok(self.weak_head(result)?.sort_parts().is_some())
+                Ok(self
+                    .weak_head(result)?
+                    .as_it_stands()
+                    .sort_parts()
+                    .is_some())
             }
             Value::Function(_)
             | Value::Rigid(_)

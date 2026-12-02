@@ -2597,6 +2597,14 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a type expected not known yet expects no number: the form's own type fits it, and fixes it (`checked`)",
             ),
             (
+                "luminus_checker/src/places.rs free holds_address",
+                "a value whose type is not known yet holds no address here: its step is a projection, which waits on the type where it reads its field",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free asked_empty",
+                "a type not known yet asks no cell empty here, as before it is read: the search reads the type where it runs",
+            ),
+            (
                 "luminus_checker/src/expression.rs free check_inferred",
                 "a type expected not known yet is no some-type: the form's own type fits it, and fixes it (`checked`)",
             ),
@@ -3067,6 +3075,90 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_conversion/src/calls.rs method outer_result",
+        "the callee as written: an unknown there is a function the table of instances gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
+    ),
+    (
+        "luminus_conversion/src/checked.rs method chosen_at_compile_time",
+        "whether a binder's type is a sort or a family of types, read where a binder is entered or the replay reads a finished statement: a type not known yet is not chosen (a finding: the rule of a binder could wait)",
+    ),
+    (
+        "luminus_conversion/src/checked.rs method value_form_here",
+        "a value the checker's run computed, read as written",
+    ),
+    (
+        "luminus_conversion/src/class.rs method class_under_tracked",
+        "a type handed to the walk, whose shape of a type that waits (`Shape::Unknown`) each property answers",
+    ),
+    (
+        "luminus_conversion/src/class.rs method counted_class",
+        "a type handed to the walk, whose shape of a type that waits (`Shape::Unknown`) each property answers",
+    ),
+    (
+        "luminus_conversion/src/class.rs method kind_found",
+        "a result not known yet is read by the class, which the walk answers",
+    ),
+    (
+        "luminus_conversion/src/class.rs method held_local",
+        "the value a local was taken from, written by the rule that took it, read as the local it is where it is one",
+    ),
+    (
+        "luminus_conversion/src/goals.rs method read_through",
+        "a variable with a value is read through it; any other value is what it is",
+    ),
+    (
+        "luminus_conversion/src/judgment.rs method facts_among",
+        "a variable in scope, the local its binder made",
+    ),
+    (
+        "luminus_conversion/src/known.rs method stated_mention",
+        "a stated mention evaluated, of a block that stood: a member or a definition at its head",
+    ),
+    (
+        "luminus_conversion/src/mentions.rs method mentions",
+        "whether a value mentions a variable or a member, as written",
+    ),
+    (
+        "luminus_conversion/src/numbers.rs method numeric",
+        "a sign or a width not known yet is read as open (`Numeric::Fixed` with none), whose wait `numeric_waits` names",
+    ),
+    (
+        "luminus_conversion/src/telescope.rs method record_read",
+        "the type the row of an equality stands for, read as the equality was",
+    ),
+    (
+        "luminus_conversion/src/unify.rs method unify_step",
+        "two values whose heads the `match` read, each a member applied: one not written with a constructor waits (`Step::Waits`)",
+    ),
+    (
+        "luminus_conversion/src/walk.rs method branch_answer",
+        "a branch read by the walk: a case again is the same `match`, any other value is read as a part",
+    ),
+    (
+        "luminus_conversion/src/walk.rs method occurs_within",
+        "whether a part occurs in a value, as written",
+    ),
+    (
+        "luminus_conversion/src/walk.rs method walk_branches",
+        "a scrutinee of no `type` known is read as a value that waits, which the walk answers",
+    ),
+    (
+        "luminus_typing/src/call.rs method mark_binder",
+        "the declared type of `end_cell`, read where the callee is: the callee as written: an unknown there is a function the table of instances gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
+    ),
+    (
+        "luminus_typing/src/termination.rs method passed",
+        "read where the open entries of the statement are filled (`take_mentions`), where the reading cannot wait",
+    ),
+    (
+        "luminus_typing/src/termination.rs method progressed_cast",
+        "read where the open entries of the statement are filled (`take_mentions`), where the reading cannot wait",
+    ),
+    (
+        "luminus_typing/src/termination.rs method progressed_of",
+        "read where the open entries of the statement are filled (`take_mentions`), where the reading cannot wait",
+    ),
+    (
         "luminus_typing/src/call.rs method callee",
         "the callee as written where a call begins, which each reader of it takes as it stands by its type: an unknown there is a function the table of instances or a stage gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
     ),
@@ -3118,14 +3210,76 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
 
 /// The modules whose work is a value as it stands, any function of which
 /// reads one so, each with why.
-const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[(
-    "luminus_typing/src/shape.rs",
-    "the shape of a value as it stands, one level deep: the reading whoever writes a value back reads it through (`quote.rs`), which writes an unknown as itself",
-)];
+const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
+    (
+        "luminus_typing/src/shape.rs",
+        "the shape of a value as it stands, one level deep: the reading whoever writes a value back reads it through (`quote.rs`), which writes an unknown as itself",
+    ),
+    (
+        "luminus_conversion/src/convert.rs",
+        "the machine of conversion: a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/cast.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/equality.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/equation.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/computation.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/proposition.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/rep.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/floats.rs",
+        "a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/reading.rs",
+        "the one reader of numbers: a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/arithmetic.rs",
+        "the layers of a number, read by the reader of numbers: a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/atom_keys.rs",
+        "the key of an atom of the reader of numbers: a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/layout.rs",
+        "the layout of a type, which is stuck where a part is not known yet and is read where a comparison opens it: a step of a comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of \"apart\" or of a refutation answers blocked where its reading met one (`different_after`, `Failure::refuted`)",
+    ),
+    (
+        "luminus_conversion/src/addresses.rs",
+        "an address as written: one not known yet has no step, no allocation and no static cell, which the search reads as in doubt, never apart",
+    ),
+    (
+        "luminus_conversion/src/weak_head.rs",
+        "the questions of a settled value, asked of its value once the wait was passed up",
+    ),
+];
 
 #[test]
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
-    let (unlisted, gone) = decided(".as_it_stands()", "luminus_typing", AS_IT_STANDS);
+    let (unlisted, gone) = decided(
+        ".as_it_stands()",
+        "luminus_typing|luminus_conversion",
+        AS_IT_STANDS,
+    );
     let unlisted: Vec<String> = unlisted
         .into_iter()
         .filter(|place| {

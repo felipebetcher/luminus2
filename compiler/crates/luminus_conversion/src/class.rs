@@ -88,6 +88,7 @@
 //! time. A mention at other arguments costs the classes of those
 //! arguments, each kept. Space: one answer for each type value asked.
 
+use crate::weak_head::SettledHead;
 use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
@@ -473,22 +474,22 @@ impl<'s> Converting<'s> {
     /// selects.
     fn selected_class(&mut self, type_: Value) -> Rule<TypeClass> {
         let Some(sort) = self.type_of_waiting(type_)? else {
-            return Err(self.refuse(type_, Wrong::NotAType));
+            // A type that waits on an unknown waits on it here too.
+            self.settled_head(type_)?;
+            return Err(Wrong::NotAType.into());
         };
-        match self.weak_head(sort)? {
-            Value::Sort(class, _) => Ok(TypeClass::selected(class)),
-            other @ (Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
+        match self.settled_head(sort)?.head() {
+            SettledHead::Sort(class, _) => Ok(TypeClass::selected(class)),
+            SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
         }
     }
 
@@ -508,20 +509,18 @@ impl<'s> Converting<'s> {
                 self.result(&telescope)?
             }
         };
-        match self.weak_head(result)? {
-            Value::Sort(class, _) => Ok(class),
-            other @ (Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
+        match self.settled_head(result)?.head() {
+            SettledHead::Sort(class, _) => Ok(class),
+            SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
         }
     }
 
@@ -576,7 +575,8 @@ impl<'s> Converting<'s> {
     /// by its fields there, which may hold a token.
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
-        if let Some(node) = weak.member_applied(self.state().region())
+        // A type not known yet is read by the walk, whose class answers it.
+        if let Some(node) = weak.as_it_stands().member_applied(self.state().region())
             && self.stated_class(node)? == Some(Class::Ghost)
             && let Some(_) = self
                 .state()
@@ -620,7 +620,7 @@ impl<'s> Converting<'s> {
         while let Some(from) = self.state().region()[chain[chain.len() - 1]]
             .origin()
             .taken_from()
-            .and_then(Value::local)
+            .and_then(|from| from.as_it_stands().local())
         {
             if chain.contains(&from) {
                 break;
@@ -668,11 +668,12 @@ impl<'s> Converting<'s> {
     ///
     /// What `class_of` refuses.
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
-        let mut type_ = self.weak_head(type_)?;
-        if let Some(former) = type_.member_applied(self.state().region()) {
+        let settled = self.settled_head(type_)?;
+        let mut type_ = settled.value();
+        if let Some(former) = settled.member_applied(self.state().region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-            if let Some(closure) = self.weak_head(declared)?.function_type() {
+            if let Some(closure) = self.settled_head(declared)?.function_type() {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
@@ -701,7 +702,8 @@ impl<'s> Converting<'s> {
     /// As `class_of`.
     pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
-        let Some(closure) = type_.function_type() else {
+        // A type not known yet is read by the walk, whose class answers it.
+        let Some(closure) = type_.as_it_stands().function_type() else {
             return self.walk(&mut ClassOf { least }, type_);
         };
         let node = self.state().region()[closure];
@@ -722,7 +724,8 @@ impl<'s> Converting<'s> {
         least: bool,
     ) -> Rule<Kind> {
         let result = self.weak_head(result)?;
-        if result.sort_parts().is_some() {
+        // A result not known yet is read by the class, which answers it.
+        if result.as_it_stands().sort_parts().is_some() {
             return Ok(Kind::Erased);
         }
         let class = self.counted_class(result, least)?;
@@ -770,7 +773,7 @@ impl<'s> Converting<'s> {
             binders.push((variable, type_));
         }
         let result = self.result(&telescope)?;
-        if self.weak_head(result)?.sort_parts().is_some() {
+        if self.settled_head(result)?.sort_parts().is_some() {
             return Ok(Vec::new());
         }
         let mut none = Vec::new();

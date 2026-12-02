@@ -100,7 +100,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::undecided::Conversion;
-use crate::value::{Arguments, Environment, Global, Part, RigidNode, RowNode, Value};
+use crate::value::{Arguments, AsItStands, Environment, Global, Part, RigidNode, RowNode, Value};
 use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -302,7 +302,8 @@ impl<'s> Converting<'s> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
     pub(crate) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
-        match self.equality(type_)? {
+        let read = self.weak_head(type_)?.as_it_stands();
+        match self.equality_read(read) {
             Some(equality) => self.row(equality),
             None => Ok(None),
         }
@@ -503,9 +504,10 @@ impl<'s> Converting<'s> {
             }
             _ => {
                 let region = self.state().region();
-                let (Some(node), Some(_)) =
-                    (left.member_applied(region), right.member_applied(region))
-                else {
+                let (Some(node), Some(_)) = (
+                    left.as_it_stands().member_applied(region),
+                    right.as_it_stands().member_applied(region),
+                ) else {
                     return Ok(None);
                 };
                 match self.row_of_one_former(node)? {
@@ -534,6 +536,7 @@ impl<'s> Converting<'s> {
             .evaluating(|machine, work| {
                 machine.evaluate(work, instance, *tuple, Environment::EMPTY)
             })?
+            .as_it_stands()
             .tuple_type()
         else {
             return Err(Wrong::malformed());
@@ -723,7 +726,11 @@ impl<'s> Converting<'s> {
             }
             Part::Index { constructor } => self.side_binders(left, Some(constructor))?,
             Part::Related => {
-                let Some(node) = self.weak_head(left)?.member_applied(self.state().region()) else {
+                let Some(node) = self
+                    .weak_head(left)?
+                    .as_it_stands()
+                    .member_applied(self.state().region())
+                else {
                     return Err(Wrong::malformed());
                 };
                 let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
@@ -733,7 +740,7 @@ impl<'s> Converting<'s> {
                 let mention = self.mentioned_here(equivalent, node.mention().reading())?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-                let Some(closure) = self.weak_head(declared)?.function_type() else {
+                let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
                     return Err(Wrong::malformed());
                 };
                 let mut telescope = self.telescope_of(closure)?;
@@ -777,7 +784,11 @@ impl<'s> Converting<'s> {
     /// The type a constructor with no binder gives, read at a side's
     /// former.
     fn constructor_declared(&mut self, type_: Value, number: ConstructorNumber) -> Answer<Value> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::malformed());
         };
         let constructor = self
@@ -797,9 +808,10 @@ impl<'s> Converting<'s> {
     fn index_equation(&mut self, former: RigidNode, type_: Value, result: Value) -> Answer<Value> {
         let (type_, result) = (self.weak_head(type_)?, self.weak_head(result)?);
         let region = self.state().region();
-        let (Some(of_type), Some(of_result)) =
-            (type_.member_applied(region), result.member_applied(region))
-        else {
+        let (Some(of_type), Some(of_result)) = (
+            type_.as_it_stands().member_applied(region),
+            result.as_it_stands().member_applied(region),
+        ) else {
             return Err(Wrong::malformed());
         };
         let parameters = self.state().parameters(self.work(), of_type.global())?;
@@ -811,7 +823,7 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Err(Wrong::malformed());
         };
         let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
@@ -851,6 +863,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Value> {
         let Some(node) = self
             .weak_head(quotient)?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Err(Wrong::malformed());
@@ -862,7 +875,11 @@ impl<'s> Converting<'s> {
         let of = self.argument_at(given, 0)?;
         let values = match cast_from {
             Some(from) => {
-                let Some(from) = self.weak_head(from)?.member_applied(self.state().region()) else {
+                let Some(from) = self
+                    .weak_head(from)?
+                    .as_it_stands()
+                    .member_applied(self.state().region())
+                else {
                     return Err(Wrong::malformed());
                 };
                 let from = from.arguments().ok_or(Wrong::malformed())?;
@@ -1118,7 +1135,7 @@ impl<'s> Converting<'s> {
     /// block was admitted with that shape (`known.rs`). None where the
     /// block states none.
     fn row_of_numbers(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Some(node) = of.member_applied(self.state().region()) else {
+        let Some(node) = of.as_it_stands().member_applied(self.state().region()) else {
             return Ok(None);
         };
         let Some(fixed) = self.state().block_of(node.global()) else {
@@ -1183,7 +1200,7 @@ impl<'s> Converting<'s> {
     /// instance, and where the number system waits, as on a sign not
     /// known.
     fn row_of_view(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
-        let Some(node) = of.member_applied(self.state().region()) else {
+        let Some(node) = of.as_it_stands().member_applied(self.state().region()) else {
             return Ok(None);
         };
         if !self
@@ -1231,7 +1248,7 @@ impl<'s> Converting<'s> {
         };
         let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
-            let Some(closure) = self.weak_head(type_)?.function_type() else {
+            let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
                 return Err(Wrong::malformed());
             };
             let mut telescope = self.telescope_of(closure)?;
@@ -1244,7 +1261,11 @@ impl<'s> Converting<'s> {
         } else {
             instance
         };
-        let Some(trait_) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(trait_) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let Some(arguments) = trait_.arguments() else {
@@ -1332,7 +1353,7 @@ impl<'s> Converting<'s> {
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1382,8 +1403,11 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn is_fact(&mut self, type_: Value) -> Rule<bool> {
+        // A question of the search for tokens, which proposes and whose
+        // proposals the rules check: a type not known yet is no fact to
+        // it, read as it stands.
         let type_ = self.weak_head(type_)?;
-        let Some(former) = type_.member_applied(self.state().region()) else {
+        let Some(former) = type_.as_it_stands().member_applied(self.state().region()) else {
             return Ok(false);
         };
         if !self
@@ -1399,12 +1423,12 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
+        let Some(closure) = self.settled_head(declared)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
+            Ok::<_, Refusal>(match check.settled_head(binder)?.sort_parts().is_some() {
                 true => Gives::Variable,
                 false => Gives::Stops(()),
             })
@@ -1426,7 +1450,8 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn found_in_scope(&mut self, type_: Value) -> Rule<bool> {
-        let type_ = self.weak_head(type_)?;
+        let settled = self.settled_head(type_)?;
+        let type_ = settled.value();
         let class = self.class_of(type_)?;
         if class.proposition {
             return Ok(true);
@@ -1434,7 +1459,7 @@ impl<'s> Converting<'s> {
         if class != crate::class::TypeClass::GHOST {
             return Ok(false);
         }
-        match type_.member_applied(self.state().region()) {
+        match settled.member_applied(self.state().region()) {
             Some(former) => match self.state().declaration(self.work(), former.global()) {
                 Some(Declaration::External { .. }) => Ok(true),
                 Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
@@ -1456,15 +1481,22 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
-                true => Gives::Variable,
-                false => Gives::Stops(()),
-            })
+            Ok::<_, Wrong>(
+                match check
+                    .weak_head(binder)?
+                    .as_it_stands()
+                    .sort_parts()
+                    .is_some()
+                {
+                    true => Gives::Variable,
+                    false => Gives::Stops(()),
+                },
+            )
         })?;
         Ok(stopped.is_some())
     }
@@ -1490,7 +1522,8 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn proof_fields(&mut self, type_: Value) -> Rule<Option<Telescope>> {
-        if self.equality(type_)?.is_none() {
+        let read = self.weak_head(type_)?.as_it_stands();
+        if self.equality_read(read).is_none() {
             return Ok(None);
         }
         Ok(self.record(type_)?.and_then(|record| record.telescope))
@@ -1498,11 +1531,22 @@ impl<'s> Converting<'s> {
 
     /// A type as an `Equal` at all its arguments; none for any other.
     /// O(1) beside bringing the type to its head.
-    pub(crate) fn equality(&mut self, type_: Value) -> Answer<Option<Equality>> {
-        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
-            return Ok(None);
-        };
-        Ok(self.equality_of(rigid))
+    ///
+    /// # Errors
+    ///
+    /// The wait where the head of the type is not known yet, and the bound
+    /// of the check.
+    pub(crate) fn equality(&mut self, type_: Value) -> Rule<Option<Equality>> {
+        let settled = self.settled_head(type_)?;
+        Ok(self.equality_read(settled))
+    }
+
+    /// A head read as an `Equal` at all its arguments: of a `Settled`
+    /// head, or of a value read as it stands by a reader that says so.
+    /// O(1).
+    pub(crate) fn equality_read(&self, head: impl Into<AsItStands>) -> Option<Equality> {
+        let rigid = head.into().member_applied(self.state().region())?;
+        self.equality_of(rigid)
     }
 
     /// A former at its arguments as an `Equal`.
@@ -1551,7 +1595,8 @@ impl<'s> Converting<'s> {
         if let Some(unknown) = self.waits_on(proved)? {
             return Err(Refusal::Stuck(unknown));
         }
-        let Some(equality) = self.equality(proved)? else {
+        let read = self.weak_head(proved)?.as_it_stands();
+        let Some(equality) = self.equality_read(read) else {
             return Err(Wrong::Mismatch.into());
         };
         // Equality is symmetric and the proof is never read, so the two

@@ -23,6 +23,7 @@ use luminus_terms::Class;
 use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 use luminus_work::run::refusal;
 
@@ -38,7 +39,10 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type, an index or a field waits on.
     pub fn alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
-        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(former) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if !self
@@ -99,7 +103,7 @@ impl<'s> Converting<'s> {
             .map_err(refusal)?;
         let indices = self
             .index_equations(former, constructed.type_)
-            .map_err(refusal)?;
+            .map_err(E::from)?;
         let mut defined = Vec::new();
         let Fit::Fits { mut left } =
             self.unify_indices(indices, |_, local, value| defined.push((local, value)))?
@@ -144,26 +148,26 @@ impl<'s> Converting<'s> {
         &mut self,
         former: RigidNode,
         constructed_type: Value,
-    ) -> Result<Vec<Equation>, Wrong> {
+    ) -> Rule<Vec<Equation>> {
         let parameters = self.state().parameters(self.work(), former.global())?;
         let given = former.arguments().unwrap_or(Arguments::NONE);
         if given.count() == parameters {
             return Ok(Vec::new());
         }
         let Some(other) = self
-            .weak_head(constructed_type)?
+            .settled_head(constructed_type)?
             .member_applied(self.state().region())
         else {
-            return Err(Wrong::ConstructorResult);
+            return Err(Wrong::ConstructorResult.into());
         };
         let other = other.arguments().unwrap_or(Arguments::NONE);
         if other.count() != given.count() {
-            return Err(Wrong::ConstructorResult);
+            return Err(Wrong::ConstructorResult.into());
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.function_type() else {
-            return Err(Wrong::FormerType);
+        let Some(closure) = self.settled_head(declared)?.function_type() else {
+            return Err(Wrong::FormerType.into());
         };
         let (mut left_types, mut right_types) =
             (self.telescope_of(closure)?, self.telescope_of(closure)?);
@@ -213,7 +217,7 @@ impl<'s> Converting<'s> {
         let mention = self.state_mut().by_rule(former)?;
         let parameters = self.state().parameters(self.work(), former)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let indexed = match self.weak_head(declared)?.function_type() {
+        let indexed = match self.settled_head(declared)?.function_type() {
             Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 let indexed = telescope.count() > parameters;
@@ -237,7 +241,7 @@ impl<'s> Converting<'s> {
                 let one = self.constructed(node, one, crate::value::Environment::EMPTY)?;
                 let other = self.constructed(node, other, crate::value::Environment::EMPTY)?;
                 let Some(left) = self
-                    .weak_head(one.type_)?
+                    .settled_head(one.type_)?
                     .member_applied(self.state().region())
                 else {
                     return Err(Wrong::ConstructorResult.into());

@@ -34,7 +34,13 @@ which holds this layer beneath its own.
   third the unknown it waits on as `Refusal::Stuck`, which `?` passes up
   (`settled_head`, and `settled_forced` for a callee as written); past
   it the value is `Settled`, which only those two make, with what was
-  opened in its type, and the questions of the head are asked of it.
+  opened in its type, and the questions of the head are asked of it. A
+  question a rule asks of the head of a type waits so; its one
+  implementation reads a head given as a type (`known_head_of`,
+  `record_read`, `equality_read`, `opened_function_read`), a `Settled`
+  or a value read as it stands, which a step of a comparison reads: an
+  unknown it meets is noted, and the one maker of "apart" answers
+  blocked where its reading met one (`different_after`).
 - `equation.rs`, `cast.rs`, `equality.rs`, `proposition.rs`,
   `checked.rs`, `addresses.rs`, `layout.rs`, `layout_node.rs`, `rep.rs`,
   `floats.rs`, `numbers.rs`, `calls.rs`: the steps a comparison opens and

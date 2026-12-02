@@ -1324,7 +1324,9 @@ impl<'s> Typing<'s> {
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
             let binder = self.parameter(&telescope)?;
-            if self.known_head(binder)? == Some(Known::Frame) {
+            // The declared type of `end_cell`, read as the callee is.
+            let read = self.weak_head(binder)?.as_it_stands();
+            if self.known_head_of(read) == Some(Known::Frame) {
                 return Ok(Some(position));
             }
             self.bind(&mut telescope)?;

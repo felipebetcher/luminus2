@@ -387,10 +387,10 @@ impl<'s> Converting<'s> {
                     }
                     Some(Declaration::Declared { .. }) | None => Shape::Ahead(node),
                     // A member with a body, or a constructor, is no type.
-                    Some(_) => return Err(self.refuse(type_, Wrong::NotAType)),
+                    Some(_) => return Err(Wrong::NotAType.into()),
                 }
             }
-            Value::Constructed(_) => return Err(self.refuse(type_, Wrong::NotAType)),
+            Value::Constructed(_) => return Err(Wrong::NotAType.into()),
             Value::Neutral(neutral)
                 if self.state().region()[neutral]
                     .elimination()
@@ -400,11 +400,12 @@ impl<'s> Converting<'s> {
                 Shape::Branches(neutral)
             }
             Value::Local(_) | Value::Neutral(_) => Shape::Waiting,
-            other @ (Value::Function(_)
+            // An unknown at the head is a shape of its own, read above.
+            Value::Function(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
             | Value::Suspended(_)
-            | Value::Literal(_)) => return Err(self.refuse(other, Wrong::NotAType)),
+            | Value::Literal(_) => return Err(Wrong::NotAType.into()),
         };
         Ok((type_, shape))
     }
@@ -484,7 +485,7 @@ impl<'s> Converting<'s> {
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?;
-                    let of_a_sort = self.weak_head(binder)?.sort_parts().is_some();
+                    let of_a_sort = self.settled_head(binder)?.sort_parts().is_some();
                     let polarity = if of_a_sort {
                         polarities.of(position)
                     } else {
@@ -806,6 +807,7 @@ impl<'s> Converting<'s> {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => self
                     .weak_head(scrutinee_type)?
+                    .as_it_stands()
                     .member_applied(self.state().region())
                     .map(|former| (scrutinee, former)),
                 None => None,
@@ -941,7 +943,7 @@ impl<'s> Converting<'s> {
             Picked::Default(default) => machine.enter_branch(work, closure, default, &[]),
         })?;
         let branch = self.weak_head(branch)?;
-        if let Some(neutral) = branch.neutral()
+        if let Some(neutral) = branch.as_it_stands().neutral()
             && let Some((inner, at)) = self.state().region()[neutral]
                 .elimination()
                 .and_then(Elimination::case)
@@ -1139,7 +1141,7 @@ impl<'s> Converting<'s> {
                 return Ok(true);
             }
             let at = self.weak_head(at)?;
-            if let Some(node) = at.application(self.state().region()) {
+            if let Some(node) = at.as_it_stands().application(self.state().region()) {
                 let given = node.arguments().unwrap_or(Arguments::NONE);
                 for position in 0..given.count() {
                     let argument = self.state().region().argument(given, position);

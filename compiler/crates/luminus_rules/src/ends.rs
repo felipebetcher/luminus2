@@ -898,7 +898,7 @@ pub trait Reads<'s> {
     /// # Errors
     ///
     /// As `Check::fields`.
-    fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong>;
+    fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal>;
     /// The type of a field (`Check::field_type`).
     ///
     /// # Errors
@@ -969,7 +969,7 @@ macro_rules! reads_of {
             let $check = self;
             luminus_conversion::layer::Converting::class_of($unique, type_)
         }
-        fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
+        fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal> {
             let $check = self;
             luminus_typing::layer::Typing::fields($unique, type_)
         }

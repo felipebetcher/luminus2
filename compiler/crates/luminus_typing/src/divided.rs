@@ -212,8 +212,9 @@ impl Typing<'_> {
     /// frame).
     pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
-            let weak = self.weak_head(of)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
+            // A type that waits on an unknown waits on it here.
+            self.settled_head(of)?;
+            return Err(Wrong::NotARecord.into());
         };
         let mut fields = Vec::new();
         for (field, position) in frame.fields() {

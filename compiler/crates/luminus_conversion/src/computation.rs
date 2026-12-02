@@ -228,7 +228,7 @@ impl<'s> Converting<'s> {
                     tree,
                 ))
             };
-        if let Some(node) = value.application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.state().region()) {
             return rigid_call(self, value, node, Vec::new());
         }
         let mut neutral = match value {
@@ -316,7 +316,7 @@ impl<'s> Converting<'s> {
         else {
             return Written::Other;
         };
-        if let Some(node) = value.application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.state().region()) {
             return Written::Applied(
                 self.symbol(node.global()),
                 node.arguments().unwrap_or(Arguments::NONE),
@@ -579,7 +579,7 @@ impl<'s> Converting<'s> {
         let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
-        let Some(neutral) = lemma.neutral() else {
+        let Some(neutral) = lemma.as_it_stands().neutral() else {
             return Err(Wrong::NoRule);
         };
         let Some(lemma) = self.state().region()[neutral].head().definition() else {
@@ -666,8 +666,8 @@ impl<'s> Converting<'s> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
         let region = self.state().region();
-        if let Some(left) = left.application(region) {
-            let Some(right) = right.application(region) else {
+        if let Some(left) = left.as_it_stands().application(region) {
+            let Some(right) = right.as_it_stands().application(region) else {
                 return Ok(different(self));
             };
             let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
@@ -685,7 +685,7 @@ impl<'s> Converting<'s> {
         }
         match left {
             Value::Neutral(_) => {
-                if right.neutral().is_none() {
+                if right.as_it_stands().neutral().is_none() {
                     return Ok(different(self));
                 }
                 self.written_compared(left, right)
@@ -761,7 +761,7 @@ impl<'s> Converting<'s> {
         loop {
             self.state_mut().step()?;
             at = self.evaluating(|machine, work| machine.force(work, at))?;
-            let known = match at.neutral() {
+            let known = match at.as_it_stands().neutral() {
                 Some(neutral) => {
                     let node = self.state().region()[neutral];
                     (first && below)
@@ -777,7 +777,7 @@ impl<'s> Converting<'s> {
                 return Ok(OnTheWay::Read(read));
             }
             first = false;
-            asked = at.neutral();
+            asked = at.as_it_stands().neutral();
             if Some(at) == to {
                 return Ok(OnTheWay::Reached);
             }

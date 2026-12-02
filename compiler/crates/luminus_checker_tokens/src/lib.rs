@@ -416,7 +416,13 @@ pub(crate) fn asked_last(
 /// token it finds for `cells` (`search_call`). Any other type notes
 /// nothing. O(1) beside reading the type.
 pub(crate) fn asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
-    let Some(cell) = cell_asked_empty(check, type_)? else {
+    // A type not known yet notes nothing, as before it is read.
+    let cell = match cell_asked_empty(check, type_) {
+        Ok(cell) => cell,
+        Err(Stop::Waits(_)) => None,
+        Err(stop) => return Err(stop),
+    };
+    let Some(cell) = cell else {
         return Ok(());
     };
     check.frames.change_last::<CallInWork, ()>(|call| {

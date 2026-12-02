@@ -92,7 +92,7 @@ impl<'s> Converting<'s> {
         // computation of `memory.lus`, bring it into its array first.
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
-        if let Some(neutral) = at.neutral() {
+        if let Some(neutral) = at.as_it_stands().neutral() {
             let node = self.state().region()[neutral];
             let step = match node.elimination() {
                 Some(crate::value::Elimination::Address(_, crate::value::Addressed::Field(at))) => {
@@ -223,7 +223,11 @@ impl<'s> Converting<'s> {
             at = of;
         }
         let root = self.read_through(at)?;
-        if let Some(node) = self.weak_head(root)?.member_applied(self.state().region()) {
+        if let Some(node) = self
+            .weak_head(root)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        {
             if self.known_name(node.global()) == Some(Known::StaticAddress) {
                 return Ok(Some(Allocation::ReadOnly));
             }
@@ -237,7 +241,7 @@ impl<'s> Converting<'s> {
                 return Ok(Some(Allocation::Static(node.global())));
             }
         }
-        let Some(local) = root.local() else {
+        let Some(local) = root.as_it_stands().local() else {
             return Ok(None);
         };
         let Some(from) = self.state().region()[local].origin().taken_from() else {
@@ -245,20 +249,19 @@ impl<'s> Converting<'s> {
         };
         // The value `cell` gave, a local of its statement: a tuple one of
         // whose fields is the mark `Frame(at)` of the field the root is.
-        let Some(of) = from.local() else {
+        let Some(of) = from.as_it_stands().local() else {
             return Ok(None);
         };
         let type_ = self.state().region()[of].type_();
-        let Some(closure) = self.weak_head(type_)?.tuple_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
         for field in 0..telescope.count() {
             let field_type = self.parameter(&telescope)?;
-            if self.known_head(field_type)? == Some(Known::Frame)
-                && let Some(rigid) = self
-                    .weak_head(field_type)?
-                    .member_applied(self.state().region())
+            let read = self.weak_head(field_type)?.as_it_stands();
+            if self.known_head_of(read) == Some(Known::Frame)
+                && let Some(rigid) = read.member_applied(self.state().region())
                 && let Some(arguments) = rigid.arguments()
                 && let Some(marked) = arguments
                     .count()
@@ -303,13 +306,18 @@ impl<'s> Converting<'s> {
     /// O(1).
     pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
         let function = self.evaluating(|machine, work| machine.force(work, function))?;
-        Ok(match function.member_applied(self.state().region()) {
-            Some(node) => {
-                node.arguments().is_none()
-                    && self.known_name(node.global()) == Some(Known::StaticCell)
-            }
-            None => false,
-        })
+        Ok(
+            match function
+                .as_it_stands()
+                .member_applied(self.state().region())
+            {
+                Some(node) => {
+                    node.arguments().is_none()
+                        && self.known_name(node.global()) == Some(Known::StaticCell)
+                }
+                None => false,
+            },
+        )
     }
 
     /// The cell of static memory an address names, the mention of a
@@ -327,6 +335,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<(Value, Value)>, Wrong> {
         let Some(node) = self
             .weak_head(address)?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -366,7 +375,7 @@ impl<'s> Converting<'s> {
     /// At the bound of the check.
     pub fn static_called(&mut self, value: Value) -> Result<Option<(Value, Value)>, Wrong> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        let Some(node) = value.member_applied(self.state().region()) else {
+        let Some(node) = value.as_it_stands().member_applied(self.state().region()) else {
             return Ok(None);
         };
         if self.known_name(node.global()) != Some(Known::StaticCell) {
@@ -387,7 +396,7 @@ impl<'s> Converting<'s> {
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
-        let Some(node) = at.member_applied(self.state().region()) else {
+        let Some(node) = at.as_it_stands().member_applied(self.state().region()) else {
             return Ok(None);
         };
         let Some(arguments) = node.arguments() else {

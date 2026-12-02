@@ -1435,7 +1435,8 @@ fn entered_scope(
             false,
         )];
         while let Some((value, type_, inside, path, held, hidden)) = work.pop() {
-            if let Some([_, left, right]) = check.equal_sides(type_)? {
+            let sides = check.equal_sides(type_);
+            if let Some([_, left, right]) = stuck_on(check, place, sides)?.flatten() {
                 let found = Hypothesis {
                     position: position as u32,
                     order: next(),
@@ -1455,8 +1456,9 @@ fn entered_scope(
             // mark of a cell in the frame is taken by its end alone.
             if !hidden
                 && held == luminus_rules::Held::Tracked
+                && let read = check.weak_head(type_)?.as_it_stands()
                 && !matches!(
-                    check.known_head(type_).refused_as_none()?.flatten(),
+                    check.known_head_of(read),
                     Some(luminus_rules::terms::Known::Frame)
                 )
                 && let Some(head) = crate::token_requests::token_head(check, type_)?
@@ -1668,7 +1670,9 @@ fn entered_scope(
 /// The link an equation of two addresses makes (`addresses.rs`); none
 /// for any other type.
 fn address_link(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<crate::addresses::Link>> {
-    if !matches!(check.known_head(type_)?, Some(Known::Equal { .. })) {
+    // Read as it stands, as the call below is.
+    let read = check.weak_head(type_)?.as_it_stands();
+    if !matches!(check.known_head_of(read), Some(Known::Equal { .. })) {
         return Ok(None);
     }
     let Some((_, Some(arguments))) =

@@ -139,6 +139,7 @@
 //! part. Space: the `type`s and `match`es being read and read to their
 //! end, and what was read.
 
+use crate::weak_head::SettledHead;
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
@@ -509,7 +510,7 @@ impl<'s> Converting<'s> {
                     .state()
                     .region()
                     .frame_value(frame, position)
-                    .and_then(Value::local)
+                    .and_then(|value| value.as_it_stands().local())
                 else {
                     continue;
                 };
@@ -539,7 +540,7 @@ impl<'s> Converting<'s> {
         fact: Value,
         part: Value,
     ) -> Rule<Option<(Vec<Value>, Value)>> {
-        if self.weak_head(fact)?.function_type().is_none() {
+        if self.settled_head(fact)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(fact)?;
@@ -592,7 +593,7 @@ impl<'s> Converting<'s> {
         found: &mut [Option<Value>],
     ) -> Rule<bool> {
         self.nested(|check| {
-            let pattern = check.weak_head(pattern)?;
+            let pattern = check.settled_head(pattern)?;
             if let Some(local) = pattern.local()
                 && let Some(at) = binders.iter().position(|&binder| binder == local)
             {
@@ -604,7 +605,7 @@ impl<'s> Converting<'s> {
                     Some(value) => Ok(check.converts_as_it_stands(value, target)?),
                 };
             }
-            let target = check.weak_head(target)?;
+            let target = check.settled_head(target)?;
             let region = check.state().region();
             if let Some(one) = pattern.application(region)
                 && let Some(other) = target.application(region)
@@ -623,7 +624,7 @@ impl<'s> Converting<'s> {
             {
                 return Ok(answer);
             }
-            Ok(check.converts_as_it_stands(pattern, target)?)
+            Ok(check.converts_as_it_stands(pattern.value(), target.value())?)
         })
     }
 
@@ -870,7 +871,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                 }
             }
             Shape::Waiting => self.waiting(check, type_),
-            Shape::Ahead(_) => Err(check.refuse(type_, Wrong::NotAType)),
+            Shape::Ahead(_) => Err(Wrong::NotAType.into()),
             Shape::Unknown(_) => Err(Wrong::malformed().into()),
         }
     }
@@ -1001,22 +1002,24 @@ impl<'s> Judging<'_, '_> {
         }
         let sort = check.type_of_waiting(type_)?;
         let class = match sort {
-            Some(sort) => match check.weak_head(sort)? {
-                Value::Sort(class, _) => class,
-                other @ (Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_)) => return Err(check.refuse(other, Wrong::NotAType)),
+            Some(sort) => match check.settled_head(sort)?.head() {
+                SettledHead::Sort(class, _) => class,
+                SettledHead::FunctionType(_)
+                | SettledHead::Function(_)
+                | SettledHead::Rigid(_)
+                | SettledHead::Constructed(_)
+                | SettledHead::TupleType(_)
+                | SettledHead::Tuple(_)
+                | SettledHead::Local(_)
+                | SettledHead::Neutral(_)
+                | SettledHead::Over(_)
+                | SettledHead::Literal(_) => return Err(Wrong::NotAType.into()),
             },
-            None => return Err(check.refuse(type_, Wrong::NotAType)),
+            None => {
+                // A type that waits on an unknown waits on it here too.
+                check.settled_head(type_)?;
+                return Err(Wrong::NotAType.into());
+            }
         };
         let by_sort = match self.judgment {
             Judgment::Objective | Judgment::Capturable | Judgment::OneValue => {

@@ -19,6 +19,7 @@
 
 use crate::layer::Converting;
 use crate::value::Arguments;
+use crate::value::AsItStands;
 use crate::value::Closure;
 use crate::value::Environment;
 use crate::value::Frame;
@@ -26,6 +27,7 @@ use crate::value::Global;
 use crate::value::Local;
 use crate::value::RigidNode;
 use crate::value::Value;
+use crate::weak_head::SettledHead;
 use luminus_terms::Binder;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
@@ -38,15 +40,6 @@ use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
-    /// Why a value is not what a rule asks: it waits on the unknown at its
-    /// head, or it is wrong.
-    pub(crate) fn refuse(&self, value: Value, wrong: Wrong) -> Refusal {
-        match self.state().flexible(value) {
-            Some(unknown) => Refusal::Stuck(unknown),
-            None => Refusal::Wrong(wrong),
-        }
-    }
-
     /// The telescope of a function type, with no binder given.
     ///
     /// # Errors
@@ -58,34 +51,47 @@ impl<'s> Converting<'s> {
     }
 
     pub(crate) fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
-        match self.weak_head(type_)? {
-            Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
-            Value::Over(over) => Ok(self.over_telescope(over)?),
-            other @ (Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Literal(_)) => match self.row_of_type(other)? {
+        match self.settled_head(type_)?.head() {
+            SettledHead::FunctionType(closure) => Ok(self.telescope_of(closure)?),
+            SettledHead::Over(over) => Ok(self.over_telescope(over)?),
+            other @ (SettledHead::Sort(..)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Literal(_)) => match self.row_of_type(other.into())? {
                 // A proof of an equality of two functions is called.
                 Some(crate::equality::Row::Pointwise(telescope)) => Ok(telescope),
                 Some(crate::equality::Row::Type(type_)) => {
                     self.nested(|check| check.telescope_or(type_, wrong))
                 }
-                _ => Err(self.refuse(other, wrong)),
+                _ => Err(wrong.into()),
             },
         }
     }
 
     /// The fields of a type, where it is a record: a tuple type, or a
-    /// `type` of one constructor applied to its parameters.
-    pub(crate) fn record(&mut self, type_: Value) -> Result<Option<Record>, Wrong> {
-        let former = match self.weak_head(type_)? {
+    /// `type` of one constructor applied to its parameters; the wait where
+    /// its head is not known yet.
+    ///
+    /// # Errors
+    ///
+    /// The wait, and the bound of the check.
+    pub(crate) fn record(&mut self, type_: Value) -> Rule<Option<Record>> {
+        let settled = self.settled_head(type_)?;
+        Ok(self.record_read(settled)?)
+    }
+
+    /// The fields of a head read, where it is a record: of a `Settled`
+    /// head, or of a value read as it stands by a reader that says so.
+    pub(crate) fn record_read(
+        &mut self,
+        head: impl Into<AsItStands>,
+    ) -> Result<Option<Record>, Wrong> {
+        let former = match head.into().value() {
             Value::TupleType(closure) => {
                 return Ok(Some(Record {
                     telescope: Some(self.telescope_of(closure)?),
@@ -121,7 +127,12 @@ impl<'s> Converting<'s> {
                     parameters,
                     constructor: None,
                 })),
-                Some(crate::equality::Row::Type(type_)) => self.nested(|check| check.record(type_)),
+                // The type the row stands for, read as it stands as the
+                // equality was.
+                Some(crate::equality::Row::Type(type_)) => self.nested(|check| {
+                    let read = check.weak_head(type_)?.as_it_stands();
+                    check.record_read(read)
+                }),
                 _ => Ok(None),
             };
         }
@@ -188,7 +199,10 @@ impl<'s> Converting<'s> {
                 Told::Value(_) | Told::Constructor(_) => Some((record, ConstructorNumber::ONLY)),
             });
         }
-        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(former) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         // A class of a quotient has no field: only a `match` reads it.

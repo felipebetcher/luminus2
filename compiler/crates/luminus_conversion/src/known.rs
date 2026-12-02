@@ -7,6 +7,7 @@
 use crate::enumerations::BoundForm;
 use crate::layer::Converting;
 use crate::layer::{Aside as _, Gives};
+use crate::value::AsItStands;
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Head;
@@ -25,6 +26,7 @@ use luminus_terms::Stating;
 use luminus_terms::Target;
 use luminus_terms::Term;
 use luminus_work::for_rules::WorkForRules;
+use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
@@ -40,14 +42,18 @@ impl<'s> Converting<'s> {
     ///
     /// # Errors
     ///
-    /// At the bound of the check.
-    pub fn known_head(&mut self, type_: Value) -> Result<Option<Known>, Wrong> {
-        Ok(
-            match self.weak_head(type_)?.member_applied(self.state().region()) {
-                Some(node) => self.known_name(node.global()),
-                None => None,
-            },
-        )
+    /// The wait, and the bound of the check.
+    pub fn known_head(&mut self, type_: Value) -> Rule<Option<Known>> {
+        let settled = self.settled_head(type_)?;
+        Ok(self.known_head_of(settled))
+    }
+
+    /// The name the rules know that the former at a head read is stated
+    /// to be: of a `Settled` head, or of a value read as it stands by a
+    /// reader that says so. O(1).
+    pub fn known_head_of(&self, head: impl Into<AsItStands>) -> Option<Known> {
+        let node = head.into().member_applied(self.state().region())?;
+        self.known_name(node.global())
     }
 
     /// The place of the part of a former, and its type: its first binder
@@ -58,12 +64,12 @@ impl<'s> Converting<'s> {
     ///
     /// The bound of the check.
     pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
-        if self.weak_head(declared)?.function_type().is_none() {
+        if self.settled_head(declared)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(declared)?;
         let part = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match check.known_head(binder)? == Some(Known::Part) {
+            Ok::<_, Refusal>(match check.known_head(binder)? == Some(Known::Part) {
                 true => Gives::Stops(binder),
                 false => Gives::Variable,
             })
@@ -141,7 +147,7 @@ impl<'s> Converting<'s> {
         };
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
-            && let Some(_) = self.weak_head(type_)?.function_type()
+            && let Some(_) = self.settled_head(type_)?.function_type()
         {
             let mut telescope = self.telescope(type_)?;
             for position in 0..arguments.count() {
@@ -214,7 +220,9 @@ impl<'s> Converting<'s> {
             Some(mention) => self.evaluate(mention, Environment::EMPTY)?,
         };
         // A member alone: a definition waits as its head until opened.
-        let found = match value.application(self.state().region()) {
+        // A stated mention evaluated, of a block that stood: its head is a
+        // member or a definition, read as it stands.
+        let found = match value.as_it_stands().application(self.state().region()) {
             Some(node) => node.global(),
             None => match value {
                 Value::Neutral(neutral) => {
@@ -372,22 +380,43 @@ impl<'s> Converting<'s> {
     }
 
     /// The known name at the weak head of a value, with its arguments;
-    /// none for a value that is no known name applied.
-    pub fn known_applied(&mut self, value: Value) -> Result<Option<KnownApplied>, Wrong> {
+    /// none for a value that is no known name applied; the wait where its
+    /// head is not known yet.
+    ///
+    /// # Errors
+    ///
+    /// The wait, and the bound of the check.
+    pub fn known_applied(&mut self, value: Value) -> Rule<Option<KnownApplied>> {
         Ok(self
             .known_member(value)?
             .map(|(known, _, arguments)| (known, arguments)))
     }
 
     /// The known name at the weak head of a value, with the member it is
-    /// and its arguments; none for a value that is no known name applied.
-    /// A reader that reads the member too reads it here, and opens the
-    /// value once.
-    pub fn known_member(
-        &mut self,
-        value: Value,
+    /// and its arguments; none for a value that is no known name applied;
+    /// the wait where its head is not known yet. A reader that reads the
+    /// member too reads it here, and opens the value once.
+    ///
+    /// # Errors
+    ///
+    /// The wait, and the bound of the check.
+    pub fn known_member(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
+        let settled = self.settled_head(value)?;
+        Ok(self.known_member_of(settled)?)
+    }
+
+    /// The known name at a head read, with the member it is and its
+    /// arguments: of a `Settled` head, or of a value read as it stands by
+    /// a reader that says so. O(the arguments).
+    ///
+    /// # Errors
+    ///
+    /// For a value no typed term has.
+    pub fn known_member_of(
+        &self,
+        head: impl Into<AsItStands>,
     ) -> Result<Option<(Known, Global, Vec<Value>)>, Wrong> {
-        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
+        let Some(rigid) = head.into().member_applied(self.state().region()) else {
             return Ok(None);
         };
         let Some(known) = self.known_name(rigid.global()) else {
@@ -440,7 +469,10 @@ impl<'s> Converting<'s> {
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
     pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         if !self
