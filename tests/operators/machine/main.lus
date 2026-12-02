@@ -21,6 +21,17 @@ remains = function (a: i64, b: i64, not_zero: NotZero(b), divides: Divides(a, b)
 more = function (a: u64, fits: Fits(.Sum, a, 1)) -> u64 { a + 1 };
 both = function () -> u8 { 2 + 3 };
 
+// A `_` has no type of its own either: found as a binder left out is, it
+// takes the type of the other operand.
+hole_beside_a_literal = function (a: u8, fits: Fits(.Sum, a, 1)) -> Unit {
+    proof: Equal(a + 1, _ + 1) = .Reflexivity;
+    .()
+};
+hole_compared = function (a: u8, given: a < 5) -> Unit {
+    proof: _ < 5 = given;
+    .()
+};
+
 // An operator inside an expression is bound in front of its statement.
 passes = function (a: u64, b: u64, fits: Fits(.Sum, a, b), again: Fits(.Sum, a + b, b)) -> u64 {
     adds(a = a + b, b, fits = again)

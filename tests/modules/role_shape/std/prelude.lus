@@ -13,16 +13,21 @@ public Equal = proposition type (T: Type = _, left: T, right: T) {
     public Reflexivity: Self(left, left),
 };
 
-// Its result is its hypothesis, not the sides swapped.
+// Its result is its hypothesis, not the sides swapped. A role before a
+// forward declaration is one of the definition it declares, and its type
+// is the declaration's (syntax.md, Attributes).
 #[role(symmetry)] //~ ERROR LUS1015
-public symmetry = function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> a == b {
+public symmetry: function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> a == b;
+symmetry = function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> a == b {
     equal
 };
 
 // Its type is right, and it names its hypotheses as it likes: a call the
 // compiler writes names them as the role's text does, by their places.
+// It is declared ahead too, and plays its role.
 #[role(transitivity)]
-public transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, first: a == b, second: b == c) -> a == c {
+public transitivity: function (T: Type = _, a: T = _, b: T = _, c: T = _, first: a == b, second: b == c) -> a == c;
+transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, first: a == b, second: b == c) -> a == c {
     match second {
         .Reflexivity { first }
     }

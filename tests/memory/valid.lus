@@ -102,6 +102,10 @@ retyped_bounded = function (at: Pointer(u64), bound: Bounded(at)) -> Valid(Point
 // value.
 tag_of_scope = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ };
 tag_unbounded = function (t: u8, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ }; //~ ERROR LUS3005
+// A declared `u8` is a number of the scope as a binder is, and no closed
+// number: the facts fix its digit.
+external declared_tag: ghost u8;
+tag_declared = function (is_one: declared_tag == 1, x: u8) -> Valid(Choice, [.Initialized(number(n = declared_tag)), .Initialized(number(n = x))]) { _ };
 #[tag(u16)]
 Wide = type { A(x: u8), B(y: u8) };
 tag_of_bytes = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8)
