@@ -261,7 +261,17 @@ pub fn enters(
         .iter()
         .filter_map(|binder| match binder {
             Value::Local(local) => Some(*local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
         .collect();
     let body = Body {
@@ -735,7 +745,9 @@ pub fn next(check: &Asking<'_>, head: usize, part: usize, choice: Choice) -> Cho
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
         Choice::Follows(at) if at + 1 < follows => Choice::Follows(at + 1),
-        _ => Choice::Opened(part as u32),
+        Choice::Fixed | Choice::Kept | Choice::Follows(_) | Choice::Opened(_) => {
+            Choice::Opened(part as u32)
+        }
     }
 }
 

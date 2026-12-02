@@ -51,7 +51,26 @@ pub fn declared(
                 Expression::Function { result, .. } | Expression::FunctionType { result, .. } => {
                     result
                 }
-                _ => None,
+                Expression::Name(_)
+                | Expression::Literal { .. }
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => None,
             },
         };
         let at = at.map_or(at_node(node), at_node);

@@ -318,7 +318,17 @@ pub fn key(
     let root = root(check, address)?;
     Ok(match root {
         Value::Local(local) => Root::Local(local),
-        _ => match check.waits_on(root)? {
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => match check.waits_on(root)? {
             Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::PartOfAHead,
             _ => Root::Head(head.clone()),
         },

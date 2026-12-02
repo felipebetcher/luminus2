@@ -125,7 +125,14 @@ pub fn member_called<'s>(
             }
             Shape::Neutral(neutral) => luminus_checker_state::roles::called(check, neutral)
                 .map(|(block, member, arguments)| (block, member, Some(arguments))),
-            _ => None,
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => None,
         })
     })
 }
@@ -146,7 +153,13 @@ pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Ki
             Shape::Sort(..) => Kind::Sort,
             Shape::FunctionType => Kind::FunctionType,
             Shape::TupleType => Kind::TupleType,
-            _ => Kind::Other,
+            Shape::Function
+            | Shape::Tuple(_)
+            | Shape::Rigid(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Neutral(_)
+            | Shape::Literal(_) => Kind::Other,
         })
     })
 }
@@ -161,7 +174,15 @@ pub fn stuck(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<O
     read(check, stands, value, |check, value| {
         Ok(match check.shape(value)?.0 {
             Shape::Neutral(neutral) => Some(neutral),
-            _ => None,
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Rigid(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => None,
         })
     })
 }

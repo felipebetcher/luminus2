@@ -32,7 +32,7 @@ pub fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
             // `...` is no binder: the declaration states where it stands
             // (`variadic_place`).
             BinderForm::Variadic => continue,
-            _ => {}
+            BinderForm::Given { .. } | BinderForm::Error => {}
         }
         items.push(Item::Binder(binder));
     }
@@ -85,7 +85,26 @@ pub fn argument_holes(
                 }
                 pending[first..].reverse();
             }
-            _ => {}
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => {}
         }
     }
 }

@@ -163,7 +163,7 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
 fn waits_on(check: &Asking<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
     match answer {
         Conversion::Blocked(blocked) => check.first_waits_on(blocked),
-        _ => None,
+        Conversion::Equal | Conversion::Apart(_) => None,
     }
     .or(owed.waits_on())
 }
@@ -302,7 +302,7 @@ pub fn fit(check: &mut Asking<'_>, found: Value, expected: Value) -> Result<(), 
 pub fn converted(check: &mut Asking<'_>, left: Value, right: Value) -> Result<Conversion, Wrong> {
     match check.conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => undecided(check, blocked),
-        answer => Ok(answer),
+        answer @ (Conversion::Equal | Conversion::Apart(_)) => Ok(answer),
     }
 }
 
@@ -477,7 +477,15 @@ fn under_number(
                 } => (head, arguments),
                 _ => continue,
             },
-            _ => continue,
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Rigid(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => continue,
         };
         let (Shape::Rigid(of, None), _) = check.shape(head)? else {
             continue;
@@ -560,12 +568,18 @@ fn solved_with(
                 Err(Stop::Waits(on)) => return Ok(Solving::Waits(on)),
                 Err(Stop::Refusal(refused)) => match refused.refusal() {
                     Refusal::Wrong(wrong) => return Err(wrong),
-                    _ => return Err(Wrong::malformed()),
+                    Refusal::Stuck(_) | Refusal::Differs(..) => return Err(Wrong::malformed()),
                 },
                 Err(Stop::Reported) => return Err(Wrong::malformed()),
             }
         }
-        _ => false,
+        Purpose::Hole
+        | Purpose::Binder { .. }
+        | Purpose::Made
+        | Purpose::Part
+        | Purpose::Place { .. }
+        | Purpose::Left
+        | Purpose::Kind => false,
     };
     if searched {
         return Ok(Solving::Waits(unknown));
@@ -655,7 +669,15 @@ fn solved_with(
             unknown: found,
             environment: read_in,
         } => (Some(read_in) == check.entry_environment(found)).then_some(found),
-        _ => None,
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Rigid(..)
+        | Shape::Local(_)
+        | Shape::Neutral(_)
+        | Shape::Literal(_) => None,
     };
     match check.solve_to(unknown, other, None)? {
         Ok(()) => Ok(Solving::Solved),
@@ -1453,7 +1475,10 @@ fn entered_scope(
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
                         let side = match side_of(check, term)? {
                             Side::Other if waits_on_a_part(check, term)? => Side::PartOfAHead,
-                            side => side,
+                            side @ (Side::Variable(_)
+                            | Side::Member(..)
+                            | Side::PartOfAHead
+                            | Side::Other) => side,
                         };
                         if side != Side::Other {
                             terms.push((side, spoken));
@@ -1989,7 +2014,18 @@ pub fn named_field(
     }
     Ok(match check.force(value)? {
         Value::Local(field) if field != local => Some(field),
-        _ => None,
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => None,
     })
 }
 
@@ -2035,7 +2071,13 @@ fn side_of(check: &mut Asking<'_>, value: Value) -> Stopping<Side> {
             ),
             None => Side::Other,
         },
-        _ => Side::Other,
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Unknown { .. }
+        | Shape::Literal(_) => Side::Other,
     })
 }
 
@@ -2451,9 +2493,23 @@ pub fn role_at(
         Shape::Rigid(mentioned, _) => mentioned,
         Shape::Neutral(neutral) => match check.neutral(neutral).head {
             HeadShape::Definition(mentioned) => mentioned,
-            _ => return Ok(None),
+            HeadShape::Local(_)
+            | HeadShape::Unknown { .. }
+            | HeadShape::Cast { .. }
+            | HeadShape::Member(_)
+            | HeadShape::Unopened(_)
+            | HeadShape::Ap { .. }
+            | HeadShape::Join { .. }
+            | HeadShape::Decided(_) => return Ok(None),
         },
-        _ => return Ok(None),
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Local(_)
+        | Shape::Unknown { .. }
+        | Shape::Literal(_) => return Ok(None),
     };
     let Some(block) = mentioned.block else {
         return Ok(None);

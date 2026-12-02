@@ -58,7 +58,13 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
             }));
         }
         Shape::Neutral(neutral) => neutral,
-        _ => return Ok(None),
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Unknown { .. }
+        | Shape::Literal(_) => return Ok(None),
     };
     let shape = check.neutral(neutral);
     // A call of a definition that does not unfold is the former of a type.
@@ -79,7 +85,12 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
             (Shape::Rigid(of, _), _) => Rooted::member(of.block, of.member),
             _ => return Ok(None),
         },
-        _ => return Ok(None),
+        HeadShape::Unknown { .. }
+        | HeadShape::Cast { .. }
+        | HeadShape::Unopened(_)
+        | HeadShape::Ap { .. }
+        | HeadShape::Join { .. }
+        | HeadShape::Decided(_) => return Ok(None),
     };
     // The value under the last call, and the spine below it.
     let (function, arguments, mut below) = match shape.elimination {

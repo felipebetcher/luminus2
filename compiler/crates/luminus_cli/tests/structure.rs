@@ -1129,6 +1129,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker/src/statements.rs free takes_its_type",
                 "a match that names every form, asking which takes its type from where it stands",
             ),
+            (
+                "luminus_checker_asking/src/crossing.rs free declared",
+                "a match that names every form, asking which is a function or its type, for its result",
+            ),
         ],
     ),
     // A part walked later is marked through the search's index, which
@@ -2113,6 +2117,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/expression.rs free infer_form",
                 "a match that names every form: a `_` goes to `infer_other`, which walks it",
+            ),
+            (
+                "luminus_checker_asking/src/crossing.rs free declared",
+                "a match that names every form, asking which is a function or its type, for its result",
             ),
         ],
     ),
@@ -3170,6 +3178,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker_state/src/checker.rs method wrong",
                 "a `Refused` is never a wait",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free solved_with",
+                "the refusal of a `Refused`, which is never a wait: what is not `Wrong` is malformed there",
             ),
         ],
     ),
