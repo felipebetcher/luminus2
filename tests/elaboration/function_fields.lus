@@ -48,3 +48,9 @@ guarded: Guarded(Natural) = .(keep = function (a, owes) { a });
 guarded_in_a_body = function (n: Natural) -> Guarded(Natural) {
     .(keep = function (a, owes) { a })
 };
+// A field whose type reads a field left to its default waits for the
+// default: the constructor of `value` is read once `Wrap` is `Box`
+// (syntax.md, Application, Written and implicit).
+Box = type (X: Type) { (item: X) };
+Shaped = ghost type { (Wrap: function (X: Type) -> Type = Box, value: Wrap(u8)) };
+shaped: Shaped = .(value = .(item = 7)); //~ RULE syntax.md#application/written-and-implicit

@@ -215,6 +215,14 @@ pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stoppin
 /// Takes up what was woken, of every layer, until nothing is
 /// (`drain_since`).
 pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
+    drain_since(check, 0).map(|_| ())
+}
+
+/// Takes up what was woken, as `drain`, and whether a walk or a step
+/// was taken up: where a stage solved what it waited on, the end it
+/// stood at runs the stages again for what it made (`ends.rs`,
+/// `stages_and_woken`).
+pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
     drain_since(check, 0)
 }
 
@@ -230,11 +238,12 @@ pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
 /// level of the stack for each walk taken up. Where the run holds what is
 /// woken to the end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
     let woken = check.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
-        return Ok(());
+        return Ok(false);
     }
+    let mut taken = false;
     let mut mark = mark;
     while let Some(kept) = luminus_checker_state::unknowns::next_ready(
         check,
@@ -253,8 +262,9 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> 
                 luminus_checker_tokens::stages::taken_up(check, kept)?
             }
         }
+        taken = true;
     }
-    Ok(())
+    Ok(taken)
 }
 
 /// A part walked ends: what its walk woke since `mark` is taken up, held
@@ -263,7 +273,7 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> 
 /// an operand still open would wait, and one taken up after the loop
 /// around it went on no longer stands in that loop.
 pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
-    luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark))
+    luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark).map(|_| ()))
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
