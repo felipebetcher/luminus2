@@ -165,6 +165,10 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
 }
 
 /// A stage asked of an unknown that is open.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a wait is handed to `blame`, which names each"
+)]
 pub(crate) fn staged(
     check: &mut Tokens<'_>,
     stage: Stage,
@@ -204,7 +208,7 @@ pub(crate) fn staged(
                         Some(on) if on != open.unknown => return Err(waits(on)),
                         _ => Staged::NotMine,
                     },
-                    staged => staged,
+                    staged @ Staged::Solved => staged,
                 },
             }
         }
@@ -257,6 +261,10 @@ pub(crate) fn staged(
 /// that waited on its type, as a lambda's environment, is answered by
 /// that part (`luminus_checker`, `environment.rs`), and what is left is said where the
 /// definition ends.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every stop but a wait is handed to `blame`, which names each"
+)]
 pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(Staged::NotMine);
@@ -278,20 +286,28 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             luminus_checker_state::path_index::standing_at(check, later.stands_at(), |check| {
                 match ending {
                     Ending::Statement => crate::settled(check, node, type_),
-                    _ => luminus_checker_state::checker::attempt(check, |check| {
-                        Ok(match crate::settled(check, node, type_) {
-                            Ok(Some(settled)) => {
-                                luminus_checker_state::checker::Tried::Kept(settled)
-                            }
-                            // It still waits: kept again (`stages`).
-                            Err(wait @ Stop::Waits(_)) => return Err(wait),
-                            Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
+                    Ending::Scope
+                    | Ending::Stands
+                    | Ending::Woken
+                    | Ending::Taken
+                    | Ending::Definition => {
+                        luminus_checker_state::checker::attempt(check, |check| {
+                            Ok(match crate::settled(check, node, type_) {
+                                Ok(Some(settled)) => {
+                                    luminus_checker_state::checker::Tried::Kept(settled)
+                                }
+                                // It still waits: kept again (`stages`).
+                                Err(wait @ Stop::Waits(_)) => return Err(wait),
+                                Ok(None) | Err(_) => {
+                                    luminus_checker_state::checker::Tried::GivenUp(())
+                                }
+                            })
                         })
-                    })
-                    .map(|tried| match tried {
-                        luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
-                        luminus_checker_state::checker::Tried::GivenUp(()) => None,
-                    }),
+                        .map(|tried| match tried {
+                            luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
+                            luminus_checker_state::checker::Tried::GivenUp(()) => None,
+                        })
+                    }
                 }
             });
         let Some(settled) = settled? else {
@@ -999,11 +1015,20 @@ pub(crate) mod value_open {
                 // A type whose class waits is read as it stands by the
                 // stages of a value, each of which gives way where it
                 // waits (`one_value`, `from_table`).
-                _ => match check.held(None, open.type_, Held::Linear).refused_as_none() {
-                    Ok(held) => held == Some(Held::Tracked),
-                    Err(super::Stop::Waits(_)) => false,
-                    Err(stop) => return Err(stop),
-                },
+                Purpose::Late
+                | Purpose::Hole
+                | Purpose::Binder { .. }
+                | Purpose::Made
+                | Purpose::Part
+                | Purpose::Place { .. }
+                | Purpose::Left
+                | Purpose::Kind => {
+                    match check.held(None, open.type_, Held::Linear).refused_as_none() {
+                        Ok(held) => held == Some(Held::Tracked),
+                        Err(super::Stop::Waits(_)) => false,
+                        Err(stop) => return Err(stop),
+                    }
+                }
             };
             Ok((!searched).then_some(Self(open)))
         }

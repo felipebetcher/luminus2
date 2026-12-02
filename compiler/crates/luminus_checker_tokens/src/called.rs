@@ -486,7 +486,16 @@ pub fn constructing(
                 Message::new(""),
             ));
         }
-        _ => return Err(unknown_constructor(check, node, written, &[], expected)),
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Local(_)
+        | Shape::Neutral(_)
+        | Shape::Literal(_) => {
+            return Err(unknown_constructor(check, node, written, &[], expected));
+        }
     };
     let Some(constructors) = check
         .state

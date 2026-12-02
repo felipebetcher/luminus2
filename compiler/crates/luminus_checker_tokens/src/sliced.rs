@@ -127,7 +127,7 @@ pub(super) fn cut_by(
     }
     Ok(Some(match step {
         Step::Cell(_) => as_cell(check, node, &instance, &held)?,
-        _ => held,
+        Step::Field(_) | Step::Range { .. } | Step::View(_) | Step::Retype(_) => held,
     }))
 }
 

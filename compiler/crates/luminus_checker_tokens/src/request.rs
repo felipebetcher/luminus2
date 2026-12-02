@@ -69,7 +69,8 @@ pub(super) fn of_class(
                 .map(luminus_checker_asking::addresses::Root::Local)
                 .collect()
         }
-        other => vec![other],
+        other @ (luminus_checker_asking::addresses::Root::PartOfAHead
+        | luminus_checker_asking::addresses::Root::Head(_)) => vec![other],
     };
     // A token whose address starts from a part of a loop's head may be at
     // any address: `tokens_at` reads it too, and the search compares it.

@@ -563,7 +563,17 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
     let subject = check.tokens().subject();
     let typed = match scrutinee.value {
         Value::Local(variable) => check.tokens().variable(Fresh::NEW, variable)?,
-        value => {
+        value @ (Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_)) => {
             let of = check.tokens().written_typed(scrutinee.type_)?;
             let of = check.tokens().as_expected(&of)?;
             luminus_checker_asking::unify::written_back(check.tokens(), value, of)?

@@ -177,7 +177,9 @@ pub(crate) fn access_family(check: &mut Tokens<'_>, access: [Value; 4]) -> Stopp
     }
     match check.binder_shape(&telescope)?.default {
         luminus_rules::DefaultShape::Given(family) => Ok(family),
-        _ => Err(luminus_rules::Wrong::malformed().into()),
+        luminus_rules::DefaultShape::Written | luminus_rules::DefaultShape::Found => {
+            Err(luminus_rules::Wrong::malformed().into())
+        }
     }
 }
 
@@ -348,7 +350,7 @@ fn pieces_type(
                         .zip(variables.iter().zip(written.iter()))
                         .filter_map(|(piece, (&variable, &type_))| match *piece {
                             Piece::Token { single: false, .. } => Some((type_, variable)),
-                            _ => None,
+                            Piece::Cell { .. } | Piece::Token { .. } => None,
                         })
                         .collect();
                     drop((variables, written));
@@ -806,7 +808,17 @@ fn record_of_cell(
     }
     let built = match check.weak_head(record)? {
         Value::TupleType(_) => luminus_checker_asking::unify::tuple_at(check, record, &values)?,
-        weak => {
+        weak @ (Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_)) => {
             let Some((mentioned, arguments)) = luminus_checker_asking::shapes::called(
                 check,
                 luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -871,7 +883,9 @@ pub fn cell_type(
     let luminus_rules::FieldCell::Mentions = cell else {
         return match cell {
             luminus_rules::FieldCell::Type(type_) => Ok(type_),
-            _ => Err(luminus_rules::Wrong::malformed().into()),
+            luminus_rules::FieldCell::None | luminus_rules::FieldCell::Mentions => {
+                Err(luminus_rules::Wrong::malformed().into())
+            }
         };
     };
     let count = check.cell_binder_types(of, field, &[])?.len();

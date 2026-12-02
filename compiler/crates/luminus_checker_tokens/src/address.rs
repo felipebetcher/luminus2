@@ -829,7 +829,13 @@ pub fn at_address(
                 Relation::Same => found.push(held),
                 Relation::Inside(_) if above => found.push(held),
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),
-                _ => {}
+                Relation::Equal
+                | Relation::Inside(_)
+                | Relation::Covers
+                | Relation::Apart
+                | Relation::Overlap
+                | Relation::Doubt(_)
+                | Relation::Other => {}
             }
         }
         Ok(found)

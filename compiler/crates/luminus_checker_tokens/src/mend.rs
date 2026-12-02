@@ -100,7 +100,9 @@ pub(super) fn mended_at(
                                 let count = check.cell_binder_types(of, field, &[])?.len();
                                 check.field_of(now, count as u32 - 1)?
                             }
-                            _ => now,
+                            luminus_rules::FieldCell::None | luminus_rules::FieldCell::Type(_) => {
+                                now
+                            }
                         };
                         changed.push((field.field(), now));
                     }
@@ -236,7 +238,7 @@ pub(super) fn mended_at(
                 luminus_rules::Piece::Cell { value: None, .. } => {
                     emptied(check, node, held, family)
                 }
-                _ => Ok(held),
+                luminus_rules::Piece::Cell { .. } | luminus_rules::Piece::Token { .. } => Ok(held),
             };
         }
         match (piece, given.iter().find(|&&(of, _)| of == field)) {
@@ -324,7 +326,18 @@ pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec
             {
                 Some(held_local(check, local)?)
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         });
     }
     Ok(tokens)

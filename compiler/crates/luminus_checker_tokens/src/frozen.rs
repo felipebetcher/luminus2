@@ -98,7 +98,7 @@ pub(crate) fn thawed(
                 match same_argument(check, node, asked.types[at], theirs, address, true)? {
                     Same::Converts => Vec::new(),
                     Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                    _ => continue,
+                    Same::Proved(_) | Same::Apart | Same::Doubt(_) => continue,
                 }
             }
             Relation::Equal

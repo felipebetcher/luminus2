@@ -40,7 +40,7 @@ pub fn body<'s, L: crate::layer::ReachesTokens<'s>>(
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
-        _ => Ok(typed),
+        Front::Body(..) | Front::Closed => Ok(typed),
     }
 }
 
@@ -597,7 +597,17 @@ pub fn through(
         Value::Local(name) => (depth..check.state.scope().len())
             .find(|&place| check.state.scope()[place].local == Value::Local(name))
             .map(|place| (name, place)),
-        _ => None,
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => None,
     };
     check.logs.environments.push(Reached {
         kept,

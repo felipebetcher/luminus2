@@ -162,6 +162,12 @@
 // An error here may be a wait: read past only by a way of `Reading`
 // (`luminus_checker_state`, `checker.rs`).
 #![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+// A `match` over an enum names every variant, so a variant added does not
+// compile until each reader says what it gives for it.
+#![warn(
+    clippy::wildcard_enum_match_arm,
+    clippy::match_wildcard_for_single_variants
+)]
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -782,7 +788,13 @@ fn source_of(
         match crate::relation::relation(check, node, &asked_address, &held_address)? {
             crate::relation::Relation::Same => return Ok(Some((held, Vec::new()))),
             crate::relation::Relation::Inside(steps) => above = Some((held, steps)),
-            _ => {}
+            crate::relation::Relation::Equal
+            | crate::relation::Relation::Covers
+            | crate::relation::Relation::Apart
+            | crate::relation::Relation::Overlap
+            | crate::relation::Relation::Doubt(_)
+            | crate::relation::Relation::Other
+            | crate::relation::Relation::Stopped(_) => {}
         }
     }
     Ok(above)
@@ -1018,7 +1030,12 @@ pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Optio
         Answer::Moved(token) => Ok(Some(held_local(check, token)?)),
         // No place stands in front of a statement where nothing runs, and
         // a statement that runs has one.
-        _ => Err(no_room(check, node)),
+        Answer::Held(_)
+        | Answer::Refuted(_)
+        | Answer::Fact(_)
+        | Answer::AtItsStatementEnd
+        | Answer::Built
+        | Answer::Deferred { .. } => Err(no_room(check, node)),
     }
 }
 
@@ -1093,7 +1110,12 @@ pub(crate) fn find_among(
     if is_fact(check, type_)? {
         return match fact_found(check, node, &asked, moves)? {
             Found::Missing(_) => Err(missing(check, node, None, None)),
-            found => Ok(found),
+            found @ (Found::Token(_)
+            | Found::Fact(_)
+            | Found::AtItsStatementEnd
+            | Found::Built
+            | Found::Refuted(_)
+            | Found::Deferred { .. }) => Ok(found),
         };
     }
     // A value in scope of a type no constructor of which can be built, as
@@ -1221,7 +1243,12 @@ fn chosen(
                 went,
             ));
         }
-        found => found,
+        found @ (Found::Token(_)
+        | Found::Fact(_)
+        | Found::AtItsStatementEnd
+        | Found::Built
+        | Found::Refuted(_)
+        | Found::Deferred { .. }) => found,
     };
     if moves && matches!(found, Found::Refuted(_)) {
         refuted_in_front(check, node)?;
@@ -1444,7 +1471,17 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
         .iter()
         .filter_map(|entry| match entry.local {
             Value::Local(local) => Some(local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
         .collect();
     for local in locals {

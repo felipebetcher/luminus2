@@ -291,7 +291,7 @@ pub(crate) fn member_callee(
 pub(crate) fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
     match at {
         At::Node(node) => Ok(node),
-        _ => Err(luminus_rules::Wrong::malformed().into()),
+        At::Text(_) | At::First(_) | At::Before(_) => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

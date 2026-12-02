@@ -189,7 +189,11 @@ fn relation_here(
             }
             Relation::Covers if asked.steps.len() == place + 1 => return Ok(Relation::Covers),
             Relation::Covers => return Ok(Relation::Doubt(String::new())),
-            other => return Ok(other),
+            other @ (Relation::Apart
+            | Relation::Overlap
+            | Relation::Doubt(_)
+            | Relation::Other
+            | Relation::Stopped(_)) => return Ok(other),
         }
     }
     let rest = asked.steps[common..].to_vec();
@@ -242,7 +246,9 @@ fn step_relation(
                 Step::Retype(_) => {
                     Relation::Doubt("a field and the cell seen at another type".to_string())
                 }
-                _ => Relation::Doubt("a field and a cell of one address".to_string()),
+                Step::Cell(_) | Step::Range { .. } => {
+                    Relation::Doubt("a field and a cell of one address".to_string())
+                }
             });
         }
         Step::Cell(index) => (index, None, true),

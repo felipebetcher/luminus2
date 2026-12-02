@@ -340,7 +340,17 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
                 check.began_unused(began)?;
                 First::Named(term)
             }
-            _ => {
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {
                 let stands = node.map(at_node);
                 let local = crate::in_front::bound_as(check, (text, stands), began, term)?
                     .ok_or(luminus_rules::Wrong::malformed())?;

@@ -187,7 +187,16 @@ pub(crate) fn proved(
             Ok(check.variable(Fresh::NEW, local)?)
         }
         Value::Local(_) | Value::Neutral(_) => Ok(check.written_typed(proof)?),
-        _ => {
+        Value::Sort(..)
+        | Value::FunctionType(_)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Unknown(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => {
             let Some(goal) = luminus_checker_asking::library::role_value(
                 check,
                 luminus_names::role_table::Role::Equal,
@@ -379,7 +388,16 @@ pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<boo
                 }
                 at = check.result(&telescope)?;
             }
-            _ => return Ok(false),
+            Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(false),
         }
     }
 }
