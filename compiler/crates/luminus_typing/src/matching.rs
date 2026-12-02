@@ -707,7 +707,7 @@ impl<'s> Typing<'s> {
         let mut fields = Vec::with_capacity(constructed.fields.len());
         self.branch_fields_begin(constructed.fields.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-            self.bound_out_of((*variable).into(), *mark, (taken, field as u32), scrutinee);
+            self.bound_out_of(*variable, *mark, (taken, field as u32), scrutinee);
             fields.push(*variable);
         }
         let entering = Entering {
@@ -1457,7 +1457,7 @@ impl<'s> Typing<'s> {
 
     fn hypothesis_bound(&mut self, stated: Value) -> Local {
         let variable = self.state_mut().values().local(stated);
-        self.bound(variable.into(), Some(Class::Ghost), None, 0);
+        self.bound(variable, Some(Class::Ghost), None, 0);
         variable
     }
 }
@@ -2176,7 +2176,7 @@ impl<'s> Respecting {
         let inside = Environment::of(split.environment, frame, 3);
         check.enter_type();
         for name in names {
-            check.bound(name.into(), Some(Class::Ghost), None, 0);
+            check.bound(name, Some(Class::Ghost), None, 0);
         }
         let respecting = Self {
             split,
@@ -2399,7 +2399,7 @@ impl<'s> InAttempt<Rest> {
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
             check.give_value(sequence.names_mut(), *variable)?;
             check.bound_out_of(
-                (*variable).into(),
+                *variable,
                 *mark,
                 (split.taken, field as u32),
                 split.scrutinee,

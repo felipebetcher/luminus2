@@ -709,7 +709,7 @@ impl<'s> Writing<'s> {
         let sequence = self.opened(sequence)?;
         let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
-        self.bound_to(binding.into(), None, began.entry());
+        self.bound_to(binding, None, began.entry());
         let local = binding;
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;

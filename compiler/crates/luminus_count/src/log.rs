@@ -2290,7 +2290,7 @@ impl<'s> Counting<'s> {
                     }
                 }
                 Value::Tuple(tuple) => {
-                    let Some(closure) = self.weak_head(type_)?.tuple_type() else {
+                    let Some(closure) = self.settled_head(type_)?.tuple_type() else {
                         return Ok(false);
                     };
                     let telescope = self.telescope_of(closure)?;
@@ -2306,21 +2306,23 @@ impl<'s> Counting<'s> {
                     let Some(node) =
                         self.evaluating(|machine, work| machine.constructor_of(work, value))?
                     else {
-                        let former =
-                            value
-                                .member_applied(self.state().region())
-                                .is_some_and(|member| {
-                                    self.state()
-                                        .declaration(self.work(), member.global())
-                                        .and_then(luminus_terms::Declaration::former)
-                                        .is_some()
-                                });
+                        let former = value
+                            .as_it_stands()
+                            .member_applied(self.state().region())
+                            .is_some_and(|member| {
+                                self.state()
+                                    .declaration(self.work(), member.global())
+                                    .and_then(luminus_terms::Declaration::former)
+                                    .is_some()
+                            });
                         if former {
                             continue;
                         }
                         return Ok(false);
                     };
-                    let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
+                    let Some(former) = self
+                        .settled_head(type_)?
+                        .member_applied(self.state().region())
                     else {
                         return Ok(false);
                     };
@@ -2962,7 +2964,7 @@ impl<'s> Counting<'s> {
     /// subject it is a field of, and `field` the number of the field.
     pub(crate) fn bound(
         &mut self,
-        local: Value,
+        local: Local,
         mark: Option<Class>,
         inside: Option<u32>,
         field: u32,
@@ -2973,7 +2975,7 @@ impl<'s> Counting<'s> {
     /// A name a sequence binds to a value, with the mark of its binder:
     /// `entered` is where the position of the value was entered, so that
     /// the name is closed where its value is.
-    pub(crate) fn bound_to(&mut self, local: Value, mark: Option<Class>, entered: Entry) {
+    pub(crate) fn bound_to(&mut self, local: Local, mark: Option<Class>, entered: Entry) {
         self.bound_from(local, mark, (None, 0), None, entered.0);
     }
 
@@ -2981,24 +2983,22 @@ impl<'s> Counting<'s> {
     /// type is a sort or a family of types of a function that runs, or a
     /// constant of a sequence (`language/values.md`, Constants and
     /// keys). It is closed, and has the class of its type.
-    pub(crate) fn bound_constant(&mut self, local: Value) {
-        if let Some(local) = local.local() {
-            let place = self.count.place;
-            let origin = if !self.count.positions.counted() {
-                Origin::Bound(Holding::Erased)
-            } else {
-                Origin::Constant
-            };
-            self.state_mut().values().set_origin(local, origin);
-            self.log(Event::Bind {
-                local,
-                mark: None,
-                inside: None,
-                field: 0,
-                value: None,
-                place,
-            });
-        }
+    pub(crate) fn bound_constant(&mut self, local: Local) {
+        let place = self.count.place;
+        let origin = if !self.count.positions.counted() {
+            Origin::Bound(Holding::Erased)
+        } else {
+            Origin::Constant
+        };
+        self.state_mut().values().set_origin(local, origin);
+        self.log(Event::Bind {
+            local,
+            mark: None,
+            inside: None,
+            field: 0,
+            value: None,
+            place,
+        });
     }
 
     /// Where the next event of the log goes: a statement that binds a
@@ -3160,7 +3160,7 @@ impl<'s> Counting<'s> {
 
     pub(crate) fn bound_out_of(
         &mut self,
-        local: Value,
+        local: Local,
         mark: Option<Class>,
         (inside, field): (Option<u32>, u32),
         from: Value,
@@ -3170,38 +3170,36 @@ impl<'s> Counting<'s> {
 
     fn bound_from(
         &mut self,
-        local: Value,
+        local: Local,
         mark: Option<Class>,
         (inside, field): (Option<u32>, u32),
         from: Option<Value>,
         value: Option<u32>,
     ) {
-        if let Some(local) = local.local() {
-            let place = self.count.place;
-            let holding = if !self.count.positions.counted() {
-                Holding::Erased
-            } else {
-                Holding::Held {
-                    mark,
-                    tracked: self.count.positions.in_tracked(),
-                }
-            };
-            self.state_mut().values().set_origin(
-                local,
-                match from {
-                    Some(from) => Origin::Field { holding, from },
-                    None => Origin::Bound(holding),
-                },
-            );
-            self.log(Event::Bind {
-                local,
+        let place = self.count.place;
+        let holding = if !self.count.positions.counted() {
+            Holding::Erased
+        } else {
+            Holding::Held {
                 mark,
-                inside,
-                field,
-                value,
-                place,
-            });
-        }
+                tracked: self.count.positions.in_tracked(),
+            }
+        };
+        self.state_mut().values().set_origin(
+            local,
+            match from {
+                Some(from) => Origin::Field { holding, from },
+                None => Origin::Bound(holding),
+            },
+        );
+        self.log(Event::Bind {
+            local,
+            mark,
+            inside,
+            field,
+            value,
+            place,
+        });
     }
 
     /// What may not end stands here: refused where nothing runs, or in a
@@ -3963,7 +3961,14 @@ impl<'s> Counting<'s> {
     ///
     /// The bound of the check.
     pub fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        // The unknown at the head is one the kind waits on: this question
+        // names the wait, which is its answer.
+        let settled = match self.settled_head(type_) {
+            Ok(settled) => settled,
+            Err(Refusal::Stuck(unknown)) => return Ok(Some(unknown)),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+        };
+        let Some(closure) = settled.function_type() else {
             return Ok(None);
         };
         let closure = self.state().region()[closure];

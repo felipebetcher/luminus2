@@ -227,7 +227,7 @@ impl InAttempt<DeclaringJoin> {
         check.room_in(&mut sequence.names, 1);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value.into(), None, entry);
+        check.bound_to(name_value, None, entry);
         let local = name_value;
         check
             .state_mut()
@@ -507,7 +507,7 @@ impl InAttempt<LabelTyped> {
         check.room_in(&mut sequence.names, 1 + parameters as usize);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value.into(), None, entry);
+        check.bound_to(name_value, None, entry);
         let local = name_value;
         check
             .state_mut()
@@ -642,7 +642,7 @@ impl InAttempt<LabelEntry> {
             bound.push(parameter);
             check.give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
-            check.bound(parameter.into(), mark, None, 0);
+            check.bound(parameter, mark, None, 0);
             check.parameter_of_caller(parameter);
             parameters.push(check.named_in(sequence, name));
         }

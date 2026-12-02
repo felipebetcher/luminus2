@@ -315,7 +315,9 @@ impl<'s> Counting<'s> {
             return Ok(None);
         }
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        // A declared type, read where the replay reads a finished
+        // statement.
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -350,6 +352,7 @@ impl<'s> Counting<'s> {
         Ok(
             match self
                 .evaluating(|machine, work| machine.force(work, function))?
+                .as_it_stands()
                 .neutral()
             {
                 Some(neutral) => {

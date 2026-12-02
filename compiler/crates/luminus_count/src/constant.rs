@@ -126,7 +126,7 @@ impl<'s> Counting<'s> {
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
     pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
-        let node = value.member_applied(self.state().region())?;
+        let node = value.as_it_stands().member_applied(self.state().region())?;
         (self.known_name(node.global()) == Some(Known::StaticCell))
             .then(|| node.arguments().is_some())
     }
@@ -172,11 +172,13 @@ impl<'s> Counting<'s> {
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.weak_head(value)?;
-            if let Some(node) = value.application(self.state().region()) {
+            if let Some(node) = value.as_it_stands().application(self.state().region()) {
                 let Some(arguments) = node.arguments() else {
                     continue;
                 };
-                let constructed = value.constructor_applied(self.state().region());
+                let constructed = value
+                    .as_it_stands()
+                    .constructor_applied(self.state().region());
                 let (telescope, parameters) =
                     match self.state().declaration(self.work(), node.global()) {
                         // A constructor holds its fields; its parameters
@@ -361,7 +363,8 @@ impl<'s> Counting<'s> {
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-        Ok(self.chosen_at_compile_time(type_)? && self.weak_head(type_)?.function_type().is_some())
+        Ok(self.chosen_at_compile_time(type_)?
+            && self.settled_head(type_)?.function_type().is_some())
     }
 
     /// What stops a subject the checker computes, read off its head: a

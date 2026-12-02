@@ -328,10 +328,10 @@ pub trait CountingForRules<'s> {
     fn leave(&mut self) {
         CountingForRules::counting_for_rules_mut(self).leave()
     }
-    fn bound_to(&mut self, local: Value, mark: Option<Class>, entered: Entry) {
+    fn bound_to(&mut self, local: Local, mark: Option<Class>, entered: Entry) {
         CountingForRules::counting_for_rules_mut(self).bound_to(local, mark, entered)
     }
-    fn bound_constant(&mut self, local: Value) {
+    fn bound_constant(&mut self, local: Local) {
         CountingForRules::counting_for_rules_mut(self).bound_constant(local)
     }
     fn entry(&self) -> Entry {
@@ -354,7 +354,7 @@ pub trait CountingForRules<'s> {
     }
     fn bound_out_of(
         &mut self,
-        local: Value,
+        local: Local,
         mark: Option<Class>,
         (inside, field): (Option<u32>, u32),
         from: Value,
@@ -572,7 +572,7 @@ pub trait CountingForRules<'s> {
     fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
         CountingForRules::counting_for_rules_mut(self).has_layout(layout, type_)
     }
-    fn bound(&mut self, local: Value, mark: Option<Class>, inside: Option<u32>, field: u32) {
+    fn bound(&mut self, local: Local, mark: Option<Class>, inside: Option<u32>, field: u32) {
         CountingForRules::counting_for_rules_mut(self).bound(local, mark, inside, field)
     }
 }

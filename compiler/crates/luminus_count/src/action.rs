@@ -133,7 +133,7 @@ impl<'s> Counting<'s> {
                 if let Some(unknown) = self.waits_on(type_)? {
                     return Err(Refusal::Stuck(unknown));
                 }
-                let acts = match self.weak_head(type_)?.function_type() {
+                let acts = match self.settled_head(type_)?.function_type() {
                     Some(_) => self.takes_or_gives_used_once(type_)?,
                     None => false,
                 };
@@ -153,7 +153,8 @@ impl<'s> Counting<'s> {
     pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
-            if let Some(node) = value.application(self.state().region()) {
+            // The callee as written, which the call cannot wait for.
+            if let Some(node) = value.as_it_stands().application(self.state().region()) {
                 let Some(arguments) = node.arguments() else {
                     return Ok(Verdict::Term);
                 };

@@ -834,9 +834,9 @@ impl<'s> Function {
             || self.kind == Kinded::Is(Kind::Checked)
             || (self.kind != Kinded::Is(Kind::Erased) && check.chosen_at_compile_time(asked)?);
         if constant {
-            check.bound_constant(local.into());
+            check.bound_constant(local);
         } else {
-            check.bound(local.into(), mark, None, 0);
+            check.bound(local, mark, None, 0);
         }
         if self.of_caller.is_some() {
             check.parameter_of_caller(local);

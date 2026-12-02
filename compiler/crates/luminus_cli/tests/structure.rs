@@ -3075,6 +3075,34 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_count/src/action.rs method known",
+        "the verdict of a value, an argument or a part, as it stands: an unknown there is read `NoTerm`, the verdict that claims the least; the callee of a call comes settled (`Callee`)",
+    ),
+    (
+        "luminus_count/src/constant.rs method static_cell",
+        "a value as written, the call of the static cell or not",
+    ),
+    (
+        "luminus_count/src/constant.rs method stuck_in_checker",
+        "what the checker computes read to a value form: a value that waits on an unknown is stuck there (`StuckAt`)",
+    ),
+    (
+        "luminus_count/src/log.rs method in_hand_value",
+        "a value the program has in hand, read by its form: one not written with a constructor is no value in hand",
+    ),
+    (
+        "luminus_count/src/replay.rs method through_refined",
+        "the field a branch bound, the variable it made for it",
+    ),
+    (
+        "luminus_count/src/replay/compiled.rs method definition_named",
+        "the callee as written, read where the replay reads a finished statement",
+    ),
+    (
+        "luminus_count/src/replay/compiled.rs method demanded",
+        "a declared type, read where the replay reads a finished statement",
+    ),
+    (
         "luminus_conversion/src/calls.rs method outer_result",
         "the callee as written: an unknown there is a function the table of instances gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
     ),
@@ -3269,7 +3297,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion",
+        "luminus_typing|luminus_conversion|luminus_count",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

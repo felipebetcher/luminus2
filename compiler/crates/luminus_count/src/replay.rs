@@ -1408,7 +1408,7 @@ impl<'s> Counting<'s> {
                 .state()
                 .region()
                 .argument(node.fields(), field)
-                .and_then(Value::local)
+                .and_then(|inner| inner.as_it_stands().local())
             else {
                 break;
             };

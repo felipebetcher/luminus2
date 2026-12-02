@@ -86,7 +86,7 @@ impl Counting<'_> {
         let positions: Vec<usize> = taken.iter().map(|&(position, _)| position).collect();
         let result = self.result(&telescope)?;
         let mut given = Vec::new();
-        match self.weak_head(result)?.tuple_type() {
+        match self.settled_head(result)?.tuple_type() {
             Some(closure) => {
                 let mut fields = self.telescope_of(closure)?;
                 self.over_binders(&mut fields, |check, fields, type_| {

@@ -1530,9 +1530,9 @@ impl<'s> Typing<'s> {
             self.typing_memos.lean(name, members);
         }
         if constant {
-            self.bound_constant(name.into());
+            self.bound_constant(name);
         } else {
-            self.bound_to(name.into(), mark, entry);
+            self.bound_to(name, mark, entry);
         }
         Ok(name)
     }
@@ -1651,8 +1651,8 @@ impl<'s> Typing<'s> {
             named.push(self.named_in(sequence, name));
             match variable {
                 // A name opened out of a variable is a piece of it.
-                Some(_) => self.bound_out_of(binding.into(), mark, (taken, field as u32), whole),
-                None => self.bound(binding.into(), mark, taken, field as u32),
+                Some(_) => self.bound_out_of(binding, mark, (taken, field as u32), whole),
+                None => self.bound(binding, mark, taken, field as u32),
             }
         }
         if let Some(value) = written {
