@@ -143,7 +143,7 @@ pub use luminus_typing::waiting::Waiting;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use luminus_work::builder::Fresh;
-pub use luminus_work::builder::{NotFrozen, Writer};
+pub use luminus_work::builder::{FailedMember, NotFrozen, Writer};
 pub use luminus_work::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use luminus_work::entries::Leaned;
 pub use luminus_work::entries::Made;

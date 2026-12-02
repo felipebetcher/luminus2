@@ -1206,7 +1206,12 @@ pub(crate) fn lifted_member<'s>(
             let defined = match defined {
                 Ok(defined) => defined,
                 Err(refusal) => {
-                    writer.failed(member);
+                    match writer.failed(member) {
+                        // A member made for a part, which no name binds:
+                        // the part fails with it.
+                        luminus_rules::FailedMember::KeepsItsType
+                        | luminus_rules::FailedMember::HasNoType => {}
+                    }
                     return Err(refusal.into());
                 }
             };
@@ -1215,7 +1220,12 @@ pub(crate) fn lifted_member<'s>(
             Ok(member)
         }
         Err(stop) => {
-            writer.failed(member);
+            match writer.failed(member) {
+                // A member made for a part, which no name binds: the part
+                // fails with it.
+                luminus_rules::FailedMember::KeepsItsType
+                | luminus_rules::FailedMember::HasNoType => {}
+            }
             Err(stop)
         }
     }

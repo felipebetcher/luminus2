@@ -256,9 +256,9 @@ impl<'s> Writer<'s> {
     /// one with no type, `closed`, or whose declared type still reaches
     /// an unknown its value was to fill, is declared of the tuple type of
     /// no field, which is closed. It is the recovery after an error, and
-    /// the block is not admitted. Whether the member keeps a type it was
-    /// declared at: where it does not, what mentions it is not checked.
-    pub fn fail(&mut self, member: Member, closed: bool) -> bool {
+    /// the block is not admitted. What it is left as: where it has no
+    /// type, what mentions it is not checked.
+    pub fn fail(&mut self, member: Member, closed: bool) -> FailedMember {
         if !self.failed.contains(&member) {
             self.failed.push(member);
         }
@@ -267,18 +267,18 @@ impl<'s> Writer<'s> {
                 if !closed && !self.builder.reaches_unsolved(type_) =>
             {
                 self.builder.external(member, type_);
-                true
+                FailedMember::KeepsItsType
             }
             Some(Declaration::Definition { .. }) => {
                 self.builder.assume(member);
-                true
+                FailedMember::KeepsItsType
             }
             Some(Declaration::Declared { .. }) | None => {
                 let nothing = self.builder.tuple_type(&[]);
                 self.builder.external(member, nothing);
-                false
+                FailedMember::HasNoType
             }
-            Some(_) => true,
+            Some(_) => FailedMember::KeepsItsType,
         }
     }
 
@@ -423,5 +423,27 @@ impl Fresh {
     /// driver of a finished term read it; none for a node to write.
     pub fn existing(self) -> Option<(Term, Environment)> {
         self.0
+    }
+}
+
+/// What a member a statement that failed is left as (`Writer::fail`).
+#[must_use = "what mentions a member left with no type is not checked"]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FailedMember {
+    /// It keeps the type it was declared at, assumed, so what mentions it
+    /// is still checked.
+    KeepsItsType,
+    /// It has no type of its own: what mentions it is not checked.
+    HasNoType,
+}
+
+impl FailedMember {
+    /// What a name of the member stands for: the member where it keeps
+    /// its type, nothing where it has none.
+    pub fn named(self, member: Member) -> Option<Member> {
+        match self {
+            Self::KeepsItsType => Some(member),
+            Self::HasNoType => None,
+        }
     }
 }

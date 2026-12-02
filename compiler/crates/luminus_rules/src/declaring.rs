@@ -233,10 +233,9 @@ impl<'s> crate::check::Check<'s> {
 
     /// A member a statement that failed left (`Writer::fail`): it stays
     /// with its type, or of a closed type, and the block is not admitted.
-    /// Whether it keeps a type it was declared at, so that what mentions
-    /// it is still checked: a declared type that still reaches an unknown
-    /// its value was to fill is none.
-    pub fn failed(&mut self, member: Member) -> bool {
+    /// What it is left as: a declared type that still reaches an unknown
+    /// its value was to fill is none, and what mentions it is not checked.
+    pub fn failed(&mut self, member: Member) -> luminus_work::builder::FailedMember {
         self.work_mut().fail(member, false)
     }
 

@@ -453,7 +453,14 @@ impl<'s> Check<'s> {
             .skip(self.ended.members_before)
             .collect();
         for member in left {
-            self.work_mut().fail(member, true);
+            match self.work_mut().fail(member, true) {
+                // A member its driver failed itself is left as that
+                // answered (`Check::failed`), which the driver read where
+                // it binds the member's name; one it did not fail is bound
+                // by no name, so what it is left as is read by none.
+                luminus_work::builder::FailedMember::KeepsItsType
+                | luminus_work::builder::FailedMember::HasNoType => {}
+            }
         }
         self.ended.statement_failed = true;
         self.statement_closes();

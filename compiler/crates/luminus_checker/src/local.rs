@@ -400,7 +400,12 @@ fn function_member<'s>(
             Ok(member)
         }
         Err(stop) => {
-            check.rules.failed(member);
+            match check.rules.failed(member) {
+                // The statement that binds it fails with it, and binds
+                // no name to it.
+                luminus_rules::FailedMember::KeepsItsType
+                | luminus_rules::FailedMember::HasNoType => {}
+            }
             Err(stop)
         }
     }

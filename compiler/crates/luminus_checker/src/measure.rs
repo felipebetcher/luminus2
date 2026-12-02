@@ -1544,7 +1544,12 @@ fn again_part<'s>(
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
-            check.rules.failed(member);
+            match check.rules.failed(member) {
+                // A definition walked again keeps the type its name was
+                // bound to when its statement first ended.
+                luminus_rules::FailedMember::KeepsItsType
+                | luminus_rules::FailedMember::HasNoType => {}
+            }
         }
         return;
     };
@@ -1843,7 +1848,11 @@ fn rewritten<'s>(
     let walked = crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if !walked {
-        check.rules.failed(again.member);
+        match check.rules.failed(again.member) {
+            // A definition walked again keeps the type its name was bound
+            // to when its statement first ended.
+            luminus_rules::FailedMember::KeepsItsType | luminus_rules::FailedMember::HasNoType => {}
+        }
     }
 }
 

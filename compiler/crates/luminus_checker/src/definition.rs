@@ -632,7 +632,11 @@ fn undefined(check: &mut Walking<'_>) {
         .collect();
     left.sort_unstable();
     for &(member, _) in &left {
-        writer.failed(member);
+        match writer.failed(member) {
+            // The block ends here: every statement that mentions it was
+            // walked against the type its declaration bound.
+            luminus_rules::FailedMember::KeepsItsType | luminus_rules::FailedMember::HasNoType => {}
+        }
         let place = run.places()[member.index()];
         run.say(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
@@ -776,8 +780,11 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     Some(reserved)
                 }
                 None => {
-                    check.rules.failed(reserved);
-                    None
+                    match check.rules.failed(reserved) {
+                        // It was declared at no type, and no name binds it.
+                        luminus_rules::FailedMember::KeepsItsType
+                        | luminus_rules::FailedMember::HasNoType => None,
+                    }
                 }
             };
             if let (Some(member), Some(role)) = (member, role) {
@@ -919,7 +926,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                             },
                         );
                         if let Some(member) = own.member {
-                            check.rules.failed(member);
+                            failed_named(check, exports, written, member);
                         }
                         return Err(stop);
                     }
@@ -975,7 +982,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                             TypeEnds::BeforeItsValue,
                         )
                     {
-                        check.rules.failed(member);
+                        failed_named(check, exports, written, member);
                         return Err(stop);
                     }
                     let outcome = define_ahead(check, member, value, first).and_then(|declared| {
@@ -983,7 +990,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     });
                     if let Err(stop) = outcome {
                         // It keeps its declared type, and is assumed.
-                        check.rules.failed(member);
+                        failed_named(check, exports, written, member);
                         return Err(stop);
                     }
                     return Ok(());
@@ -1021,7 +1028,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     )
                 });
                 if let Err(stop) = outcome {
-                    check.rules.failed(member);
+                    failed_named(check, exports, written, member);
                     return untyped(check, written, Err(stop));
                 }
                 return untyped(check, written, outcome);
@@ -1087,9 +1094,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     // It keeps its declared type, and is assumed; where
                     // its type was left for its value to fill, it has
                     // none, and what mentions it is not checked.
-                    if !check.rules.failed(failed) {
-                        member = None;
-                    }
+                    member = check.rules.failed(failed).named(failed);
                     Err(stop)
                 }
                 (outcome, _) => outcome,
@@ -1423,6 +1428,34 @@ fn state_role(
     Ok(())
 }
 
+/// Fails a member its declaration named ahead: it keeps the type it was
+/// declared at, or, where it has none, its name and its export are bound
+/// to nothing, so what mentions it is not checked.
+fn failed_named<'s>(
+    check: &mut Walking<'s>,
+    exports: &mut [Export],
+    written: &'s str,
+    member: Member,
+) {
+    match check.rules.failed(member) {
+        luminus_rules::FailedMember::KeepsItsType => {}
+        luminus_rules::FailedMember::HasNoType => {
+            if let Some(own) = check.state.own().get(written).copied() {
+                check.state.name_own(
+                    written,
+                    Own {
+                        member: None,
+                        ..own
+                    },
+                );
+            }
+            for export in exports.iter_mut().filter(|export| export.name == written) {
+                export.gives = Gives::Own(None);
+            }
+        }
+    }
+}
+
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
     luminus_checker_state::roles::rows_told(check);
@@ -1667,7 +1700,10 @@ fn definition<'s>(
     let reserved = reserve(check, at_name(name));
     let defined = definition_of(check, reserved, declared_type, value, first, member);
     if member.is_none() {
-        check.rules.failed(reserved);
+        match check.rules.failed(reserved) {
+            // It was declared at no type, and no name binds it.
+            luminus_rules::FailedMember::KeepsItsType | luminus_rules::FailedMember::HasNoType => {}
+        }
     }
     defined
 }

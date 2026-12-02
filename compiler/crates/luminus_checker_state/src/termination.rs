@@ -300,7 +300,12 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                writer.failed(member);
+                match writer.failed(member) {
+                    // A definition of a cycle that does not end keeps the
+                    // type its name was bound to when its statement ended.
+                    luminus_rules::FailedMember::KeepsItsType
+                    | luminus_rules::FailedMember::HasNoType => {}
+                }
             }
         }
     }
