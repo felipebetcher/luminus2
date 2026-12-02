@@ -2955,6 +2955,13 @@ impl<'s> Converting<'s> {
             }
             (Value::Rigid(left), Value::Rigid(right)) => {
                 let (left, right) = (self.state().region()[left], self.state().region()[right]);
+                // Two proofs are one, with or without the shortcut that
+                // asks it before either is opened (`single`).
+                if self.state().gives_proof(self.work(), left.global())
+                    && self.state().gives_proof(self.work(), right.global())
+                {
+                    return Ok(Step::Answer(Conversion::Equal));
+                }
                 if !self.state().same_global(left.global(), right.global()) {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
