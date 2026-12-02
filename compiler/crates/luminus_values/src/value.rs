@@ -1713,11 +1713,6 @@ impl Values<'_> {
         self.0.local(type_)
     }
 
-    #[inline]
-    pub fn rigid(&mut self, rigid: RigidNode) -> Value {
-        self.0.rigid(rigid)
-    }
-
     /// A run of `count` values, each to be given once. The values are a
     /// table indexed by 32 bits, as every table of the region is
     /// (`luminus_structures::Id`), and stop as they do past it.
