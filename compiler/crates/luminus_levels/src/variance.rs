@@ -31,7 +31,7 @@ pub(crate) fn relation(kind: OneKind, member: Member, variance: Variance) -> Rel
         Variance::Irrelevant => Relation::Unrelated,
         Variance::Binder(of) if kind == OneKind::Calls && of == member => Relation::Unrelated,
         Variance::Covariant if kind == OneKind::Fits => Relation::AtMost,
-        _ => Relation::Equal,
+        Variance::Binder(_) | Variance::Covariant | Variance::Invariant => Relation::Equal,
     }
 }
 
@@ -52,13 +52,13 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
         // argument, and invariant elsewhere.
         Variance::Binder(of) if place.called && of == target => return Variance::Irrelevant,
         Variance::Binder(_) => Variance::Invariant,
-        other => other,
+        other @ (Variance::Covariant | Variance::Invariant) => other,
     };
     match place.variance {
         Variance::Irrelevant => Variance::Irrelevant,
         Variance::Binder(of) => Variance::Binder(of),
         Variance::Covariant if inner == Variance::Covariant => Variance::Covariant,
-        _ => Variance::Invariant,
+        Variance::Covariant | Variance::Invariant => Variance::Invariant,
     }
 }
 
@@ -153,7 +153,7 @@ impl Standing {
     fn inside(self) -> Self {
         match self {
             Self::Covariant => Self::Invariant,
-            other => other,
+            other @ (Self::Irrelevant | Self::Binder(_) | Self::Invariant) => other,
         }
     }
 }
@@ -184,7 +184,23 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                 let parameters = match block.declaration(former).map(Declaration::type_) {
                     Some(former) => match block.form(former) {
                         Form::FunctionType { binders, .. } => binders.len(),
-                        _ => 0,
+                        Form::Variable(_)
+                        | Form::Mention(..)
+                        | Form::Sort(..)
+                        | Form::Function { .. }
+                        | Form::Application { .. }
+                        | Form::Sequence { .. }
+                        | Form::TupleType { .. }
+                        | Form::Tuple { .. }
+                        | Form::Projection { .. }
+                        | Form::Primitive { .. }
+                        | Form::Cast { .. }
+                        | Form::Decided { .. }
+                        | Form::Ap { .. }
+                        | Form::Number { .. }
+                        | Form::Offset { .. }
+                        | Form::List { .. }
+                        | Form::Unknown { .. } => 0,
                     },
                     None => 0,
                 };
@@ -206,7 +222,23 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         }
                         work.push((result, Standing::Irrelevant, false));
                     }
-                    _ => work.push((type_, Standing::Irrelevant, false)),
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => work.push((type_, Standing::Irrelevant, false)),
                 }
             }
             Declaration::Declared { type_ } | Declaration::Definition { type_, .. } => {
@@ -231,7 +263,22 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         }
                         work.push((under, inside, false));
                     }
-                    _ => work.push((term, inside, false)),
+                    Form::Variable(_)
+                    | Form::Mention(..)
+                    | Form::Sort(..)
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => work.push((term, inside, false)),
                 };
                 function(type_, Standing::Invariant);
                 if let Declaration::Definition { body, .. } = declaration {
@@ -281,7 +328,22 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             Form::Application { function, .. } => {
                 matches!(block.form(function.term()), Form::Mention(target, _) if gives_proof(target))
             }
-            _ => false,
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => false,
         };
         let standing = if proof {
             Standing::Irrelevant
@@ -331,7 +393,22 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         work.push((function.term(), inside, false));
                         Standing::Irrelevant
                     }
-                    _ => {
+                    Form::Variable(_)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => {
                         work.push((function.term(), inside, false));
                         inside
                     }
