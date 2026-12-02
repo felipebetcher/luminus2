@@ -247,7 +247,57 @@ pub(crate) fn token_end(kind: TokenKind, bytes: &[u8], start: usize) -> usize {
         TokenKind::Float => float_end(bytes, start),
         TokenKind::String | TokenKind::UnclosedString => string_end(bytes, start).0,
         TokenKind::Unknown => unknown_end(bytes, start),
-        _ => start,
+        TokenKind::LeftParenthesis
+        | TokenKind::RightParenthesis
+        | TokenKind::LeftBrace
+        | TokenKind::RightBrace
+        | TokenKind::LeftBracket
+        | TokenKind::RightBracket
+        | TokenKind::Comma
+        | TokenKind::Colon
+        | TokenKind::Semicolon
+        | TokenKind::Dot
+        | TokenKind::Ellipsis
+        | TokenKind::Equal
+        | TokenKind::EqualEqual
+        | TokenKind::NotEqual
+        | TokenKind::Arrow
+        | TokenKind::FatArrow
+        | TokenKind::Star
+        | TokenKind::Slash
+        | TokenKind::Percent
+        | TokenKind::Plus
+        | TokenKind::Minus
+        | TokenKind::Less
+        | TokenKind::LessEqual
+        | TokenKind::Greater
+        | TokenKind::GreaterEqual
+        | TokenKind::Bar
+        | TokenKind::Hash
+        | TokenKind::Underscore
+        | TokenKind::Sort
+        | TokenKind::Type
+        | TokenKind::Function
+        | TokenKind::Match
+        | TokenKind::As
+        | TokenKind::Else
+        | TokenKind::Loop
+        | TokenKind::Break
+        | TokenKind::Unbounded
+        | TokenKind::Public
+        | TokenKind::External
+        | TokenKind::SelfValue
+        | TokenKind::SelfType
+        | TokenKind::Constant
+        | TokenKind::Free
+        | TokenKind::Linear
+        | TokenKind::Ghost
+        | TokenKind::Tracked
+        | TokenKind::Proposition
+        | TokenKind::Pointer
+        | TokenKind::Mutable
+        | TokenKind::Dereference
+        | TokenKind::End => start,
     }
 }
 

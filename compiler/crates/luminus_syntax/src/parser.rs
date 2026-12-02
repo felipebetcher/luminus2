@@ -94,7 +94,15 @@ impl ListKind {
     fn closer(self) -> TokenKind {
         match self {
             Self::Items | Self::Attributes => TokenKind::RightBracket,
-            _ => TokenKind::RightParenthesis,
+            Self::Call
+            | Self::UnnamedConstructor
+            | Self::Tuple
+            | Self::LambdaParameters
+            | Self::Binders
+            | Self::Parameters
+            | Self::VariadicParameters
+            | Self::Given
+            | Self::AttributeArguments => TokenKind::RightParenthesis,
         }
     }
 }
@@ -300,7 +308,26 @@ impl Frame {
                 TokenKind::Comma | TokenKind::Semicolon | TokenKind::RightBrace
             ),
             Self::Close { .. } => kind == TokenKind::RightBracket,
-            _ => false,
+            Self::Statement { .. }
+            | Self::StatementHead { .. }
+            | Self::WritePath { .. }
+            | Self::Entry { .. }
+            | Self::Operand { .. }
+            | Self::Postfix { .. }
+            | Self::Chain { .. }
+            | Self::Alternatives { .. }
+            | Self::List { .. }
+            | Self::BinderType { .. }
+            | Self::BranchBody { .. }
+            | Self::TypeBody { .. }
+            | Self::Constructors { .. }
+            | Self::ConstructorResult { .. }
+            | Self::FunctionAfterBinders { .. }
+            | Self::FunctionBody { .. }
+            | Self::LambdaBody { .. }
+            | Self::MatchBody { .. }
+            | Self::LoopHead { .. }
+            | Self::Finish { .. } => false,
         }
     }
 
@@ -318,7 +345,25 @@ impl Frame {
             | Self::TypedAfterType { .. }
             | Self::HeadEnd { .. }
             | Self::BindingAfterValue { .. } => Some(Anchor::Statement),
-            _ => None,
+            Self::File
+            | Self::Statement { .. }
+            | Self::StatementHead { .. }
+            | Self::WritePath { .. }
+            | Self::Entry { .. }
+            | Self::Operand { .. }
+            | Self::Postfix { .. }
+            | Self::Chain { .. }
+            | Self::Alternatives { .. }
+            | Self::BinderType { .. }
+            | Self::BranchBody { .. }
+            | Self::TypeBody { .. }
+            | Self::ConstructorResult { .. }
+            | Self::FunctionAfterBinders { .. }
+            | Self::FunctionBody { .. }
+            | Self::LambdaBody { .. }
+            | Self::MatchBody { .. }
+            | Self::LoopHead { .. }
+            | Self::Finish { .. } => None,
         }
     }
 }
@@ -497,6 +542,10 @@ impl Parser {
 
     /// Passes the group that opens at the token the parser stands at, to
     /// its closing bracket or the end of the file.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other token inside a group is skipped"
+    )]
     fn skip_group(&mut self) {
         let mut depth = 0_u32;
         loop {
@@ -684,7 +733,57 @@ impl Parser {
             }
             TokenKind::Comma => round.max(square).max(curly),
             TokenKind::Semicolon => last(Anchor::Statement).max(square).max(curly),
-            _ => None,
+            TokenKind::LeftParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::LeftBracket
+            | TokenKind::Colon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::EqualEqual
+            | TokenKind::NotEqual
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Name
+            | TokenKind::Number
+            | TokenKind::Float
+            | TokenKind::String
+            | TokenKind::UnclosedString
+            | TokenKind::Unknown => None,
         };
         state.filter(|&state| self.stack[state].awaits(kind))
     }
@@ -722,7 +821,35 @@ impl Parser {
             .iter()
             .find_map(|frame| match frame {
                 Frame::Block { errors, .. } => Some(*errors as usize),
-                _ => None,
+                Frame::File
+                | Frame::Statement { .. }
+                | Frame::StatementHead { .. }
+                | Frame::ExternalType { .. }
+                | Frame::TypedAfterType { .. }
+                | Frame::HeadEnd { .. }
+                | Frame::BindingAfterValue { .. }
+                | Frame::WritePath { .. }
+                | Frame::StatementEnd { .. }
+                | Frame::Entry { .. }
+                | Frame::Operand { .. }
+                | Frame::Postfix { .. }
+                | Frame::Chain { .. }
+                | Frame::Alternatives { .. }
+                | Frame::List { .. }
+                | Frame::FirstItem { .. }
+                | Frame::BinderType { .. }
+                | Frame::Branches
+                | Frame::BranchBody { .. }
+                | Frame::TypeBody { .. }
+                | Frame::Constructors { .. }
+                | Frame::ConstructorResult { .. }
+                | Frame::FunctionAfterBinders { .. }
+                | Frame::FunctionBody { .. }
+                | Frame::LambdaBody { .. }
+                | Frame::MatchBody { .. }
+                | Frame::LoopHead { .. }
+                | Frame::Close { .. }
+                | Frame::Finish { .. } => None,
             });
         if let Some(opened) = opened {
             let mut index = 0;
@@ -746,6 +873,10 @@ impl Parser {
 
     /// Reports the entry that started at `mark` where it is no pattern.
     /// O(the nodes of the entry).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no pattern"
+    )]
     fn check_pattern(&mut self, mark: Mark) {
         let Some(root) = self.entry_root(mark) else {
             return;
@@ -831,7 +962,46 @@ impl Parser {
                 NodeKind::Alternatives => TokenKind::Bar,
                 NodeKind::As => TokenKind::As,
                 NodeKind::Entry if record.flags & flag::PUBLIC != 0 => TokenKind::Public,
-                _ => continue,
+                NodeKind::Error
+                | NodeKind::Definition
+                | NodeKind::Declaration
+                | NodeKind::External
+                | NodeKind::Binding
+                | NodeKind::Write
+                | NodeKind::Path
+                | NodeKind::Attributes
+                | NodeKind::Attribute
+                | NodeKind::Name
+                | NodeKind::Number
+                | NodeKind::Float
+                | NodeKind::String
+                | NodeKind::Hole
+                | NodeKind::Sort
+                | NodeKind::SelfValue
+                | NodeKind::SelfType
+                | NodeKind::Constructor
+                | NodeKind::Marked
+                | NodeKind::Operand
+                | NodeKind::Call
+                | NodeKind::Field
+                | NodeKind::Dereference
+                | NodeKind::Pointer
+                | NodeKind::Break
+                | NodeKind::Index
+                | NodeKind::UnnamedConstructor
+                | NodeKind::Entry
+                | NodeKind::Binders
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Variadic
+                | NodeKind::Tuple
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::ConstructorDeclaration
+                | NodeKind::Branch
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison => continue,
             };
             fault = Some((record.first_token, record.token_count, found));
         }
@@ -849,6 +1019,10 @@ impl Parser {
 
     // ---- The states ------------------------------------------------------
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other token is unexpected where a frame stands: the grammar's refusal"
+    )]
     fn step(&mut self, frame: Frame) {
         match frame {
             Frame::File => {
@@ -1018,7 +1192,58 @@ impl Parser {
                     TokenKind::Ghost => 3,
                     TokenKind::Tracked => 4,
                     TokenKind::Proposition => 5,
-                    _ => 0,
+                    TokenKind::LeftParenthesis
+                    | TokenKind::RightParenthesis
+                    | TokenKind::LeftBrace
+                    | TokenKind::RightBrace
+                    | TokenKind::LeftBracket
+                    | TokenKind::RightBracket
+                    | TokenKind::Comma
+                    | TokenKind::Colon
+                    | TokenKind::Semicolon
+                    | TokenKind::Dot
+                    | TokenKind::Ellipsis
+                    | TokenKind::Equal
+                    | TokenKind::EqualEqual
+                    | TokenKind::NotEqual
+                    | TokenKind::Arrow
+                    | TokenKind::FatArrow
+                    | TokenKind::Star
+                    | TokenKind::Slash
+                    | TokenKind::Percent
+                    | TokenKind::Plus
+                    | TokenKind::Minus
+                    | TokenKind::Less
+                    | TokenKind::LessEqual
+                    | TokenKind::Greater
+                    | TokenKind::GreaterEqual
+                    | TokenKind::Bar
+                    | TokenKind::Hash
+                    | TokenKind::Underscore
+                    | TokenKind::Sort
+                    | TokenKind::Type
+                    | TokenKind::Function
+                    | TokenKind::Match
+                    | TokenKind::As
+                    | TokenKind::Else
+                    | TokenKind::Loop
+                    | TokenKind::Break
+                    | TokenKind::Unbounded
+                    | TokenKind::Public
+                    | TokenKind::External
+                    | TokenKind::SelfValue
+                    | TokenKind::SelfType
+                    | TokenKind::Constant
+                    | TokenKind::Pointer
+                    | TokenKind::Mutable
+                    | TokenKind::Dereference
+                    | TokenKind::Name
+                    | TokenKind::Number
+                    | TokenKind::Float
+                    | TokenKind::String
+                    | TokenKind::UnclosedString
+                    | TokenKind::Unknown
+                    | TokenKind::End => 0,
                 };
                 if flags != 0 {
                     self.advance();
@@ -1457,6 +1682,10 @@ impl Parser {
     }
 
     /// A primary, at the token the parser stands at.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other token after `loop` is unexpected: the grammar's refusal"
+    )]
     fn primary(&mut self, mode: Mode) {
         let mark = self.mark();
         let postfix = Frame::Postfix {
@@ -1474,7 +1703,54 @@ impl Parser {
             TokenKind::Sort => Some(NodeKind::Sort),
             TokenKind::SelfValue => Some(NodeKind::SelfValue),
             TokenKind::SelfType => Some(NodeKind::SelfType),
-            _ => None,
+            TokenKind::LeftParenthesis
+            | TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::EqualEqual
+            | TokenKind::NotEqual
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Unknown
+            | TokenKind::End => None,
         };
         if let Some(kind) = leaf {
             self.leaf(kind, 1);
@@ -1678,7 +1954,52 @@ impl Parser {
             | TokenKind::GreaterEqual
             | TokenKind::EqualEqual
             | TokenKind::NotEqual => COMPARISON,
-            _ => 0,
+            TokenKind::LeftParenthesis
+            | TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Name
+            | TokenKind::Number
+            | TokenKind::Float
+            | TokenKind::String
+            | TokenKind::UnclosedString
+            | TokenKind::Unknown
+            | TokenKind::End => 0,
         };
         let operators = matches!(mode, Mode::Expression | Mode::Either);
         let at = |(record, token): (u32, u32)| Mark {
@@ -1899,7 +2220,51 @@ impl Parser {
                 last.flags & flag::NAMED != 0
                     || self.records[count as usize - 2].kind == NodeKind::Name
             }
-            _ => false,
+            NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Number
+            | NodeKind::Float
+            | NodeKind::String
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::UnnamedConstructor
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => false,
         };
         if !allowed {
             self.report(SyntaxErrorKind::Grouped, mark.token, self.taken);
@@ -1907,6 +2272,10 @@ impl Parser {
     }
 
     /// Between two constructors of a `type`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other token after a constructor is unexpected: the grammar's refusal"
+    )]
     fn constructors(&mut self, mark: Mark, flags: u8, after: bool, count: u32, unnamed: u32) {
         let again = Frame::Constructors {
             mark,
@@ -1955,7 +2324,61 @@ impl Parser {
                 self.advance();
             }
             TokenKind::LeftParenthesis => unnamed = self.position,
-            _ => {
+            TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::EqualEqual
+            | TokenKind::NotEqual
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Number
+            | TokenKind::Float
+            | TokenKind::String
+            | TokenKind::UnclosedString
+            | TokenKind::Unknown
+            | TokenKind::End => {
                 self.push(Frame::Constructors {
                     mark,
                     flags,

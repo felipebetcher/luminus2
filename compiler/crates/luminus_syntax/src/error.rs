@@ -126,7 +126,20 @@ impl SyntaxErrorKind {
             Self::StringNotClosed => Code::StringNotClosed,
             Self::UnknownEscape => Code::UnknownEscape,
             Self::NotAllowedHere(_) => Code::StatementNotAllowedHere,
-            _ => Code::SyntaxError,
+            Self::Unexpected { .. }
+            | Self::Grouped
+            | Self::ArgumentByColon
+            | Self::ListPattern
+            | Self::PathAsPattern
+            | Self::PointerInWrite
+            | Self::AsAfterScrutinee
+            | Self::LoopWithoutName
+            | Self::LoopWithResult
+            | Self::BreakAlone
+            | Self::SemicolonAfterConstructor
+            | Self::UnnamedConstructorBesideAnother
+            | Self::PublicBeforePattern
+            | Self::SymbolNotC => Code::SyntaxError,
         }
     }
 
@@ -136,7 +149,22 @@ impl SyntaxErrorKind {
         match self {
             Self::UnnamedConstructorBesideAnother => "syntax.md#inductive-types",
             Self::SymbolNotC => "syntax.md#definitions",
-            _ => "syntax.md#grammar",
+            Self::Unexpected { .. }
+            | Self::Grouped
+            | Self::ArgumentByColon
+            | Self::ListPattern
+            | Self::PathAsPattern
+            | Self::PointerInWrite
+            | Self::AsAfterScrutinee
+            | Self::LoopWithoutName
+            | Self::LoopWithResult
+            | Self::BreakAlone
+            | Self::SemicolonAfterConstructor
+            | Self::PublicBeforePattern
+            | Self::CharacterStartsNoToken
+            | Self::StringNotClosed
+            | Self::UnknownEscape
+            | Self::NotAllowedHere(_) => "syntax.md#grammar",
         }
     }
 
@@ -197,7 +225,57 @@ fn written(kind: TokenKind) -> String {
             TokenKind::Number | TokenKind::Float => "a number",
             TokenKind::String | TokenKind::UnclosedString => "a string",
             TokenKind::Unknown => "a character that starts no token",
-            _ => "the end of the file",
+            TokenKind::LeftParenthesis
+            | TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::EqualEqual
+            | TokenKind::NotEqual
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Free
+            | TokenKind::Linear
+            | TokenKind::Ghost
+            | TokenKind::Tracked
+            | TokenKind::Proposition
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::End => "the end of the file",
         }
         .to_owned(),
     }
@@ -235,7 +313,21 @@ impl SyntaxError {
             SyntaxErrorKind::ArgumentByColon => diagnostic.with_edit(end - 1..end, " ="),
             // The error stands at the `;`.
             SyntaxErrorKind::SemicolonAfterConstructor => diagnostic.with_edit(start..end, ","),
-            _ => diagnostic,
+            SyntaxErrorKind::Unexpected { .. }
+            | SyntaxErrorKind::ListPattern
+            | SyntaxErrorKind::PathAsPattern
+            | SyntaxErrorKind::PointerInWrite
+            | SyntaxErrorKind::AsAfterScrutinee
+            | SyntaxErrorKind::LoopWithoutName
+            | SyntaxErrorKind::LoopWithResult
+            | SyntaxErrorKind::BreakAlone
+            | SyntaxErrorKind::UnnamedConstructorBesideAnother
+            | SyntaxErrorKind::PublicBeforePattern
+            | SyntaxErrorKind::CharacterStartsNoToken
+            | SyntaxErrorKind::StringNotClosed
+            | SyntaxErrorKind::UnknownEscape
+            | SyntaxErrorKind::SymbolNotC
+            | SyntaxErrorKind::NotAllowedHere(_) => diagnostic,
         }
     }
 }
