@@ -571,11 +571,29 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
     Ok(matches!(answered, Tried::Kept(())))
 }
 
+/// Walks `walk`, a part written under binders that close before its
+/// statement ends, and then runs the stages that read the scope over
+/// the unknowns it made (`Ending::Scope`): a hypothesis among those
+/// binders answers while they are in scope. The unknowns stay for the
+/// end of their statement. A walk that stops is not ended: its statement
+/// fails, and nothing more of it is asked, as where a statement ends
+/// (`luminus_checker`, `ends.rs`, `settled`). The one end of the
+/// hypotheses of a part: where it begins and where it ends are not
+/// written apart. O(the unknowns the part made) for each stage, beside
+/// `walk` and what each solution wakes.
+pub fn settled_in_scope<'s, L: crate::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
+    walk: impl FnOnce(&mut L) -> Stopping<T>,
+) -> Stopping<T> {
+    let since = Since::begin(check.asking());
+    let walked = walk(check)?;
+    settle_hypotheses(check.tokens(), since)?;
+    Ok(walked)
+}
+
 /// Runs the stages that read the scope over the unknowns made since
-/// `since` (`Ending::Scope`): where a type is written under binders that
-/// close before its statement ends, its hypotheses are found while they
-/// are in scope. The unknowns stay for the end of their statement.
-pub fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
+/// `since` (`settled_in_scope`).
+fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::Unsettled(since.unknowns), Ending::Scope)

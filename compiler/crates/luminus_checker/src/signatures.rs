@@ -19,8 +19,9 @@ use crate::expression::{check_against, not_built, written_type};
 use crate::layer::Walking;
 use luminus_checker_asking::function_drivers::of_signature;
 use luminus_checker_report::blame::text;
-use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_checker_tokens::stages::settled_in_scope;
 
 /// The binders of a list as they are written, with none added.
 pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
@@ -140,9 +141,7 @@ impl<'a> SourceBinders<'a> {
                 let (mark, constant, type_node) = marked_type(check, declared_type);
                 // A fact the type leaves out is found among the binders
                 // before this one, while they are in scope.
-                let since = luminus_checker_asking::unify::Since::begin(check);
-                let type_ = written_type(check, type_node)?;
-                luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
+                let type_ = settled_in_scope(check, |check| written_type(check, type_node))?;
                 // What the rule says of the mark is said at the type as
                 // written.
                 stand_at(check, at_node(declared_type));
@@ -310,11 +309,10 @@ pub(crate) fn binders_to<'s>(
         |check, _| {
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
-            let since = luminus_checker_asking::unify::Since::begin(check);
             let parameters = crate::layer::ResultParameters(Some(depth));
-            let result = luminus_checker_state::setting::with(check, parameters, result)?;
-            luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
-            Ok::<_, Stop>(result)
+            settled_in_scope(check, |check| {
+                luminus_checker_state::setting::with(check, parameters, result)
+            })
         },
     );
     check.statement_walk.signature_holes.truncate(holes);

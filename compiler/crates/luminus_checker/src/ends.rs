@@ -70,7 +70,9 @@
 //! (`Hypotheses`). Then the decider of the goal's head, through one
 //! driver (`luminus_checker_search`, `deciders.rs`). A type
 //! written under binders that close before their statement ends, and the
-//! value of a block, are answered while their scope stands. The signature
+//! value of a block, are answered while their scope stands, once they
+//! are walked (`luminus_checker_tokens`, `stages.rs`, `settled_in_scope`).
+//! The signature
 //! of a function written with its body, compared first with the type
 //! expected of the function, and the written type of a binding, are each
 //! ended so before what they type is read (`functions.rs`, `Before`).

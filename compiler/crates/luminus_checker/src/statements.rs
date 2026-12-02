@@ -34,7 +34,7 @@ use crate::ends::{Settled, settled};
 use crate::expression::{check_against, infer, not_built, operand, written_type};
 use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
-use luminus_checker_asking::unify::{Since, unknown_at};
+use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Refused, Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::roles::role_mention;
@@ -43,6 +43,7 @@ use luminus_checker_tokens::called::{no_value, refuted_body};
 use luminus_checker_tokens::checked::{checked, stand_at};
 use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Writing;
+use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
 use luminus_names::role_table::Role;
@@ -115,13 +116,12 @@ fn block_in<'s>(
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
-        let since = Since::begin(check);
         let depth = check.state.scope().len();
-        let written = luminus_checker_state::setting::with(check, Lent(true), |check| {
-            leave(check, node, value, Leaves::Block(depth), expected)
+        return settled_in_scope(check, |check| {
+            luminus_checker_state::setting::with(check, Lent(true), |check| {
+                leave(check, node, value, Leaves::Block(depth), expected)
+            })
         });
-        luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
-        return written;
     }
     let depth = check.state.scope().len();
     // The block is a front: a part of a statement, or of its value, that
@@ -193,10 +193,9 @@ fn statements_and_value<'s>(
     // The block's value leaves it, and the cells it bound end on the way
     // (`paths.rs`).
     walked.map_err(Stop::from).and_then(|()| {
-        let since = Since::begin(check);
-        let written = leave(check, node, value, Leaves::Block(depth), expected)?;
-        luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
-        Ok(written)
+        settled_in_scope(check, |check| {
+            leave(check, node, value, Leaves::Block(depth), expected)
+        })
     })
 }
 
