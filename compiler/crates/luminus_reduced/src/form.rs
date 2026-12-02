@@ -242,7 +242,9 @@ impl Pattern<'_> {
     pub fn bare(self) -> Option<Name> {
         match self {
             Self::Binder { name, alias: None } => name,
-            _ => None,
+            Self::Binder { .. } | Self::Apart { .. } | Self::Alternatives { .. } | Self::Error => {
+                None
+            }
         }
     }
 }
@@ -345,7 +347,11 @@ impl<'file> Statement<'file> {
             StatementForm::Declaration { .. } if self.has(node, bit::ATTRIBUTES) => {
                 self.children(node).next().map(|list| self.children(list))
             }
-            _ => None,
+            StatementForm::Declaration { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
         }
     }
 
@@ -419,7 +425,47 @@ impl<'file> Statement<'file> {
                     })
             }
             NodeKind::Error => None,
-            _ => Some(StatementForm::Expression(node)),
+            NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Literal
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => Some(StatementForm::Expression(node)),
         };
         form.unwrap_or(StatementForm::Error)
     }
@@ -529,7 +575,30 @@ impl<'file> Statement<'file> {
             NodeKind::Product => Some(self.operation(node, Level::Product, children)),
             NodeKind::Sum => Some(self.operation(node, Level::Sum, children)),
             NodeKind::Comparison => Some(self.operation(node, Level::Comparison, children)),
-            _ => None,
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Branch
+            | NodeKind::Alternatives
+            | NodeKind::As => None,
         };
         form.unwrap_or(Expression::Error)
     }
@@ -563,7 +632,46 @@ impl<'file> Statement<'file> {
             NodeKind::Break => Postfix::Break,
             NodeKind::Index => children.next().map_or(Postfix::Error, Postfix::Index),
             NodeKind::ConstructorStep => Postfix::Constructor,
-            _ => Postfix::Error,
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Literal
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => Postfix::Error,
         }
     }
 
@@ -601,7 +709,28 @@ impl<'file> Statement<'file> {
                     fields: self.children(node),
                     alias,
                 }),
-                _ => None,
+                Expression::Name(_)
+                | Expression::Literal { .. }
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::FunctionType { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => None,
             },
             // A constructor and the `Call` of its fields.
             NodeKind::Operand => {
@@ -630,7 +759,47 @@ impl<'file> Statement<'file> {
                 sides: children,
                 alias,
             }),
-            _ => None,
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Literal
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Marked
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Binder
+            | NodeKind::Given
+            | NodeKind::Variadic
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::As => None,
         };
         form.unwrap_or(Pattern::Error)
     }
@@ -693,7 +862,50 @@ impl<'file> Statement<'file> {
                 default: children.next(),
             },
             NodeKind::Variadic => BinderForm::Variadic,
-            _ => BinderForm::Error,
+            NodeKind::Error
+            | NodeKind::Definition
+            | NodeKind::Declaration
+            | NodeKind::External
+            | NodeKind::Binding
+            | NodeKind::Write
+            | NodeKind::Path
+            | NodeKind::Attributes
+            | NodeKind::Attribute
+            | NodeKind::Name
+            | NodeKind::Literal
+            | NodeKind::Hole
+            | NodeKind::Sort
+            | NodeKind::SelfValue
+            | NodeKind::SelfType
+            | NodeKind::Constructor
+            | NodeKind::Marked
+            | NodeKind::Operand
+            | NodeKind::Call
+            | NodeKind::Field
+            | NodeKind::Dereference
+            | NodeKind::Pointer
+            | NodeKind::Break
+            | NodeKind::Index
+            | NodeKind::ConstructorStep
+            | NodeKind::Entry
+            | NodeKind::Binders
+            | NodeKind::Tuple
+            | NodeKind::List
+            | NodeKind::Array
+            | NodeKind::Block
+            | NodeKind::Type
+            | NodeKind::ConstructorDeclaration
+            | NodeKind::Function
+            | NodeKind::FunctionType
+            | NodeKind::Lambda
+            | NodeKind::Match
+            | NodeKind::Branch
+            | NodeKind::Loop
+            | NodeKind::Product
+            | NodeKind::Sum
+            | NodeKind::Comparison
+            | NodeKind::Alternatives
+            | NodeKind::As => BinderForm::Error,
         }
     }
 
