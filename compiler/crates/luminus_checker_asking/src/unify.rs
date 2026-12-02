@@ -366,6 +366,21 @@ pub fn give_fitted(
     answered_kept(check, fitted)
 }
 
+/// The next field of a record given a value fitted to its type
+/// (`Check::give_record_field`), as `applied`.
+///
+/// # Errors
+///
+/// As `Check::give_record_field`.
+pub fn give_record_field(
+    check: &mut Asking<'_>,
+    record: &mut luminus_rules::RecordFields,
+    value: Value,
+) -> Result<(), Refusal> {
+    let fitted = check.give_record_field(record, value)?;
+    answered_kept(check, fitted)
+}
+
 /// The constructors of the `type` a value is of, given fields
 /// (`Check::constructor_fields`), as `applied`.
 ///
@@ -968,19 +983,19 @@ fn solved_as(
     type_: Value,
     number: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<bool> {
-    let mut fields = Vec::new();
-    let value = loop {
-        let Some(at) = crate::unify::constructor_fields(check, type_, number, &fields)? else {
-            return Ok(false);
-        };
-        if let Some(value) = at.value {
-            break value;
-        }
-        let Some(&field_type) = at.fields.get(fields.len()) else {
-            return Ok(false);
-        };
+    let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+        return Ok(false);
+    };
+    while let Some(field_type) = check.next_record_field(&record)? {
         let (_, typed) = check.hole_of(field_type)?;
-        fields.push(check.value(&typed)?);
+        let field = check.value(&typed)?;
+        // A field given goes on from what its fit left blocked, which may
+        // solve another unknown as a constructor in turn: a level of the
+        // stack for each.
+        check.nested(|check| give_record_field(check, &mut record, field))?;
+    }
+    let Some(value) = check.record_value(&record)? else {
+        return Ok(false);
     };
     Ok(check
         .solve_to(unknown, value, None)?

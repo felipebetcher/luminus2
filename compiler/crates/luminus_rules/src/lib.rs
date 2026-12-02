@@ -163,11 +163,12 @@ pub use luminus_work::run::{
 };
 pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows, Unanswered};
 pub use luminus_writer::applied::Callee;
+pub use luminus_writer::applied::{ConstructorAt, RecordFields};
 pub use luminus_writer::layer::Writing;
 pub use luminus_writer::proof::{
     DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
 };
-pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
+pub use luminus_writer::writes::{Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
 pub use value::{
     Addressed, Arguments, Blocking, Closure, Environment, Flexible, Instance, Local, MetMark,

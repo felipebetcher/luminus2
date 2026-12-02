@@ -44,13 +44,6 @@ fn escaped(escape: Escape) -> Refusal {
     }
 }
 
-/// A constructor of a `type` at its arguments: the types of its fields
-/// asked, and its value where every field was given.
-pub struct ConstructorAt {
-    pub fields: Vec<Value>,
-    pub value: Option<Value>,
-}
-
 impl<'s> Writing<'s> {
     /// The rule of a solution: an unknown is the value a comparison found
     /// it equals, written in the unknown's scope, through `renaming`
@@ -316,94 +309,6 @@ impl<'s> Writing<'s> {
     pub fn hole_of(&mut self, type_: Value) -> Result<(Unknown, Typed), Refusal> {
         let expected = self.as_type(type_)?;
         self.hole(expected)
-    }
-
-    /// The constructors of the `type` a value is of at its arguments, where
-    /// it is one: for each, the type of each field, given the fields
-    /// before it as `fields` says, and the value of the constructor at
-    /// fields. `fields` has a value for each field of the constructor
-    /// asked; a field it has none for yet is asked with `None`.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn constructor_fields(
-        &mut self,
-        of: Value,
-        number: luminus_terms::ConstructorNumber,
-        fields: &[Value],
-    ) -> Result<Fitted<Option<ConstructorAt>>, Refusal> {
-        let mut waits = Vec::new();
-        let answer = self.constructor_fields_waiting(of, number, fields, &mut waits)?;
-        Ok(Fitted::new(answer, waits, true))
-    }
-
-    /// `constructor_fields`, with what its fields leave blocked added to
-    /// `waits`.
-    fn constructor_fields_waiting(
-        &mut self,
-        of: Value,
-        number: luminus_terms::ConstructorNumber,
-        fields: &[Value],
-        waits: &mut luminus_typing::writes::Waits,
-    ) -> Result<Option<ConstructorAt>, Refusal> {
-        let Some(former) = self.weak_head(of)?.member_applied(self.state().region()) else {
-            return Ok(None);
-        };
-        let Some(constructor) =
-            self.state()
-                .constructor_mention(self.work(), former.mention(), number)
-        else {
-            return Ok(None);
-        };
-        let parameters = self.state().parameters(self.work(), former.global())?;
-        let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
-            // A constructor with no binder is its value, at no run: what
-            // its former is given are its indices.
-            let value = match fields.is_empty() {
-                true => Some(self.evaluating(|machine, work| {
-                    machine.member_at(work, crate::value::RigidNode::new(constructor, None))
-                })?),
-                false => None,
-            };
-            return Ok(Some(ConstructorAt {
-                fields: Vec::new(),
-                value,
-            }));
-        };
-        let count = telescope.count() - parameters;
-        let mut types = Vec::with_capacity(count as usize);
-        for position in 0..count as usize {
-            types.push(self.parameter(&telescope)?);
-            match fields.get(position) {
-                Some(field) => self.given_waiting(&mut telescope, *field, waits)?,
-                None => break,
-            }
-        }
-        let value =
-            if fields.len() == count as usize {
-                let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
-                let mut arguments = Vec::with_capacity((parameters + count) as usize);
-                for position in 0..parameters {
-                    arguments.push(
-                        self.state()
-                            .region()
-                            .argument(given, position)
-                            .ok_or(Wrong::malformed())?,
-                    );
-                }
-                arguments.extend_from_slice(fields);
-                let arguments = self.state_mut().run_of(&arguments);
-                Some(self.evaluating(|machine, work| {
-                    machine.constructed(work, former, number, arguments)
-                })?)
-            } else {
-                None
-            };
-        Ok(Some(ConstructorAt {
-            fields: types,
-            value,
-        }))
     }
 
     /// Fills an unknown that stood for a part whose walk waited: the

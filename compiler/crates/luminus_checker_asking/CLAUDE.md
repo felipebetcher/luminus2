@@ -82,8 +82,9 @@ What is written about a module is in the `//!` header of its file.
   the one answer every driver gives a rule that waits (`went_on`,
   `answered`), the askers of the rules' questions that go on from what
   they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
-  `tuple_at`, `constructor_fields`, `written_back`), and the
-  hypotheses of the scope kept by head (`Hypotheses`).
+  `tuple_at`, `give_record_field`, `constructor_fields`,
+  `written_back`), and the hypotheses of the scope kept by head
+  (`Hypotheses`).
 - `operands`: an operand of a call the checker writes (`Operand`).
 - `views`: the view of a type into a number system, an instance of
   `View` the table holds at its former, and the facts the checker makes

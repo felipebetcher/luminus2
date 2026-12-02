@@ -26,7 +26,8 @@ those are `luminus_rules`'.
 - `proof.rs` writes a proof a proposer found as the solution of a hole.
 - `applied.rs` is the rule of a call run over values, the one way a
   proposer applies a member, a function value or a function a record
-  holds to values.
+  holds to values, and gives a record, a tuple or a constructor, its
+  fields one at a time (`RecordFields`).
 - `rule_stands.rs` is whether a lemma states a rule (LUS2051), which
   the admission of its block asks once the block is frozen
   (`luminus_rules`, `admitted.rs`).

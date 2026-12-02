@@ -2657,30 +2657,29 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             else {
                 return Ok(None);
             };
-            let mut values = Vec::new();
+            let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+                return Ok(None);
+            };
             for field in fields {
                 let entry = statement.entry(field);
                 if entry.name.is_some() {
                     return Ok(None);
                 }
-                let Some(at) = luminus_checker_asking::unify::constructor_fields(
-                    check, type_, number, &values,
-                )?
-                else {
-                    return Ok(None);
-                };
-                let Some(&of) = at.fields.get(values.len()) else {
+                let Some(of) = check.next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
-                    Some(value) => values.push(value),
+                    Some(value) => {
+                        luminus_checker_asking::unify::give_record_field(
+                            check,
+                            &mut record,
+                            value,
+                        )?;
+                    }
                     None => return Ok(None),
                 }
             }
-            Ok(
-                luminus_checker_asking::unify::constructor_fields(check, type_, number, &values)?
-                    .and_then(|at| at.value),
-            )
+            Ok(check.record_value(&record)?)
         }
         Pattern::Apart {
             head: Head::Tuple,
@@ -2688,7 +2687,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             alias: None,
         } => {
             let Some(luminus_rules::Fields {
-                telescope: Some(mut telescope),
+                telescope: Some(_),
                 count,
                 ..
             }) = check.fields(type_)?
@@ -2702,20 +2701,23 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             if entries.len() != count || entries.iter().any(|entry| entry.name.is_some()) {
                 return Ok(None);
             }
-            let mut values = Vec::with_capacity(entries.len());
+            let mut record = check.tuple_fields(type_)?;
             for entry in entries {
-                let of = check.parameter(&telescope)?;
+                let Some(of) = check.next_record_field(&record)? else {
+                    return Ok(None);
+                };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
                     Some(value) => {
-                        luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
-                        values.push(value);
+                        luminus_checker_asking::unify::give_record_field(
+                            check,
+                            &mut record,
+                            value,
+                        )?;
                     }
                     None => return Ok(None),
                 }
             }
-            Ok(Some(luminus_checker_asking::unify::tuple_at(
-                check, type_, &values,
-            )?))
+            Ok(check.record_value(&record)?)
         }
         Pattern::Binder { .. }
         | Pattern::Apart { .. }

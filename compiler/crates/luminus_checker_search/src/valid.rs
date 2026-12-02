@@ -60,9 +60,8 @@
 //! LUS3005 where the hole fails, naming what failed.
 //!
 //! Time: the walk is O(the nodes of the layout read and the bytes
-//! written), each node a weak head, but a record of a constructor, whose
-//! fields are each asked at the fields before it (`constructor_fields`),
-//! O(its fields squared); each field a part, whose cost is
+//! written), each node a weak head, and each field of a record given
+//! once to its binder (`RecordFields`); each field a part, whose cost is
 //! that of its goal; a tag read from the scope asks at most the digits of
 //! the constructors at each of its bytes. The proof of `read` over an
 //! array of many cells is a tuple a cell deep, which the rules type
@@ -1805,15 +1804,6 @@ fn initialized_cells(
     list_value(check, cell_type, &cells, None)
 }
 
-/// What the fields of a record are read against: the binders of a tuple
-/// type, or a constructor of a `type`, each of whose fields is asked at
-/// the fields before it (`constructor_fields`), whatever their count, as
-/// every reader of the fields of a constructor asks them.
-enum Fields {
-    Tuple(luminus_rules::Telescope),
-    Constructor(ConstructorNumber),
-}
-
 /// A record read from the bytes, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
@@ -1825,8 +1815,11 @@ fn record(
     chosen: Option<u64>,
 ) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
+    // The fields, read through the one reader of a record's fields: of
+    // the tuple type, or of the constructor chosen at the type's
+    // arguments, each given once.
     let weak = check.weak_head(held)?;
-    let mut of = match luminus_checker_asking::shapes::called(
+    let record = match luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         weak,
@@ -1837,11 +1830,7 @@ fn record(
             weak,
         )? == luminus_checker_asking::shapes::Kind::TupleType =>
         {
-            Fields::Tuple(
-                check
-                    .open(weak)
-                    .map_err(luminus_checker_state::checker::Stop::from)?,
-            )
+            Some(check.tuple_fields(weak)?)
         }
         Some((former, _)) => {
             let Some(constructors) = check.state.constructors(former.block, former.member) else {
@@ -1850,14 +1839,16 @@ fn record(
             let place = usize::try_from(chosen.unwrap_or(0))
                 .answer()
                 .unwrap_or(usize::MAX);
-            let Some(number) = ConstructorNumber::each(constructors.len()).nth(place) else {
-                return not_read;
-            };
-            Fields::Constructor(number)
+            match ConstructorNumber::each(constructors.len()).nth(place) {
+                Some(number) => check.constructor_fields_of(weak, number)?,
+                None => None,
+            }
         }
-        _ => return not_read,
+        _ => None,
     };
-    let mut fields = Vec::new();
+    let Some(mut record) = record else {
+        return not_read;
+    };
     let mut chain = chain;
     loop {
         match check.layout_node(chain)? {
@@ -1870,42 +1861,21 @@ fn record(
                 let Some(offset) = closed_number(check, offset)? else {
                     return not_read;
                 };
-                let field_type = match &of {
-                    Fields::Tuple(telescope) => check.parameter(telescope)?,
-                    Fields::Constructor(number) => {
-                        let at = luminus_checker_asking::unify::constructor_fields(
-                            check, weak, *number, &fields,
-                        )?;
-                        let Some(&field_type) =
-                            at.as_ref().and_then(|at| at.fields.get(fields.len()))
-                        else {
-                            return not_read;
-                        };
-                        field_type
-                    }
+                let Some(field_type) = check.next_record_field(&record)? else {
+                    return not_read;
                 };
                 let value = match value_at(check, reading, layout, field_type, start + offset)? {
                     Ok(value) => value,
                     Err(unread) => return Ok(Err(unread)),
                 };
-                if let Fields::Tuple(telescope) = &mut of {
-                    luminus_checker_asking::unify::give_fitted(check, telescope, value)?;
-                }
-                fields.push(value);
+                luminus_checker_asking::unify::give_record_field(check, &mut record, value)?;
                 chain = rest;
             }
             // `whole` refuses an erased field.
             _ => return Ok(Err(Unread::Because(NOT_WHOLE))),
         }
     }
-    Ok(match of {
-        Fields::Tuple(_) => Ok(luminus_checker_asking::unify::tuple_at(
-            check, weak, &fields,
-        )?),
-        Fields::Constructor(number) => {
-            luminus_checker_asking::unify::constructor_fields(check, weak, number, &fields)?
-                .and_then(|at| at.value)
-                .ok_or(Unread::Because(NOT_READ))
-        }
-    })
+    Ok(check
+        .record_value(&record)?
+        .ok_or(Unread::Because(NOT_READ)))
 }

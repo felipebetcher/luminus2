@@ -1737,48 +1737,39 @@ fn one_constructor_built<'s>(
         let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)? else {
             return Ok(Err(Answer::NotMine));
         };
-        let Some(mut telescope) = fields.telescope else {
+        if fields.telescope.is_none() {
             return Ok(Err(Answer::NotMine));
-        };
-        let mut values = Vec::with_capacity(fields.count);
-        for _ in 0..fields.count {
-            let field = check.parameter(&telescope)?;
+        }
+        let mut record = check.tuple_fields(type_)?;
+        while let Some(field) = check.next_record_field(&record)? {
             match goal.named_part(check, field, &[], &mut steps)? {
-                Ok(value) => values.push(value),
+                Ok(value) => {
+                    luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
+                }
                 Err(answer) => return Ok(Err(not_proved(answer))),
             }
-            luminus_checker_asking::unify::give_fitted(
-                check,
-                &mut telescope,
-                *values.last().ok_or(luminus_rules::Wrong::malformed())?,
-            )?;
         }
-        let tuple = luminus_checker_asking::unify::tuple_at(check, type_, &values)?;
+        let tuple = check
+            .record_value(&record)?
+            .ok_or(luminus_rules::Wrong::malformed())?;
         return Ok(Ok(Proof {
             steps,
             result: ProofPart::Value(tuple),
         }));
     };
     // The fields, each at the fields before it.
-    let mut fields = Vec::new();
-    loop {
-        let Some(at) = luminus_checker_asking::unify::constructor_fields(
-            check,
-            type_,
-            ConstructorNumber::ONLY,
-            &fields,
-        )?
-        else {
-            return Ok(Err(Answer::NotMine));
-        };
-        let Some(&field) = at.fields.get(fields.len()) else {
-            break;
-        };
+    let Some(mut record) = check.constructor_fields_of(type_, ConstructorNumber::ONLY)? else {
+        return Ok(Err(Answer::NotMine));
+    };
+    while let Some(field) = check.next_record_field(&record)? {
         match goal.named_part(check, field, &[], &mut steps)? {
-            Ok(value) => fields.push(value),
+            Ok(value) => {
+                luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
+            }
             Err(answer) => return Ok(Err(not_proved(answer))),
         }
     }
+    let fields = record.fields();
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
     let target = check.rules.import(block, constructor);
@@ -1798,7 +1789,7 @@ fn one_constructor_built<'s>(
         };
         given.push(check.argument_at(arguments, position as u32)?);
     }
-    given.extend(fields);
+    given.extend_from_slice(fields);
     let (value, built) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),

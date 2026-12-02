@@ -140,25 +140,22 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
     let mut found = Vec::with_capacity(count);
     for number in ConstructorNumber::each(count) {
         let mut fields: Vec<(Local, Value)> = Vec::new();
-        loop {
-            let given: Vec<Value> = fields
-                .iter()
-                .map(|&(local, _)| Value::Local(local))
-                .collect();
-            let Some(at) =
-                luminus_checker_asking::unify::constructor_fields(check, type_, number, &given)?
-            else {
-                return Ok(None);
-            };
-            let Some(&field) = at.fields.get(fields.len()) else {
-                break;
-            };
+        let Some(mut record) = check.constructor_fields_of(type_, number)? else {
+            return Ok(None);
+        };
+        while let Some(field) = check.next_record_field(&record)? {
             // A field is a goal: a proposition, or a disjunction.
             if !check.is_proposition(field)? && check.nested(|check| cases(check, field))?.is_none()
             {
                 return Ok(None);
             }
-            fields.push((check.proof_binder(field), field));
+            let local = check.proof_binder(field);
+            luminus_checker_asking::unify::give_record_field(
+                check,
+                &mut record,
+                Value::Local(local),
+            )?;
+            fields.push((local, field));
         }
         // A constructor that holds nothing is a value, not a case.
         if fields.is_empty() {
