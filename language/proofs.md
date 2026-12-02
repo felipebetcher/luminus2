@@ -654,10 +654,12 @@ asks no more of each byte than to be a number or free. A declared former
 answers by its instance: the integer types and `Byte` are plain, each proved by
 the hole of `Valid` under the two binders, and so is `Unaligned` of a plain type
 and an array of one whose cells have a byte; a `Pointer` is not. Tuples and
-records of plain types are plain, and so is a `type` whose indices leave one
-constructor that can be built, of plain fields. A type with a tag, a type of no
-value, a function type, an erased or tracked field and a type whose layout is
-not known are not (LUS3005). A type
+records of plain types are plain, and so is a `type` of which exactly one
+constructor can be built (rule 5 of [Rules](theory.md#rules)), of plain fields,
+which is laid out as that one alone ([Layout](compilation.md#layout)). A type
+with a tag, a type with no tag whose indices tell its constructors apart, whose
+bytes are not whole (above), a type of no value, a function type, an erased or
+tracked field and a type whose layout is not known are not (LUS3005). A type
 variable takes it as a premise. `device.read` asks it.
 
 **The length.** The hole owes `Equal(length(bytes), size(T))` first, a goal of

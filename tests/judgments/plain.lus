@@ -1,6 +1,6 @@
 // proofs.md, `Valid`, `Plain`: a judgment read off the type.
 (Pointer) = std.memory;
-(Plain) = std.bytes;
+(Valid, Plain, whole, numbers) = std.bytes;
 Choice = type { First(a: u8), Second(b: u8) };
 word = function () -> Plain(u32) { _ }; //~ RULE proofs.md#valid/plain
 record = function () -> Plain((a: u8, b: u32)) { _ };
@@ -9,3 +9,17 @@ byte = function () -> Plain(Byte) { _ };
 premise = function (T: Type, h: Plain(T)) -> Plain(T) { _ };
 address = function () -> Plain(Pointer(u8)) { _ }; //~ ERROR LUS3005
 tagged = function () -> Plain(Choice) { _ }; //~ ERROR LUS3005
+// One constructor that can be built is laid out alone, and is plain by its
+// fields (proofs.md, `Plain`).
+Alone = type { Some(x: u8), None(e: Empty) };
+alone = function () -> Plain(Alone) { _ };
+// A type with no tag whose indices tell its constructors apart is laid out
+// with every record at offset 0, which is not whole: no bytes are `Valid`
+// at it, so it is not plain, and a proof of `Empty` through it stops here.
+Pair = type (on: Bool) { Both(x: u8): Self(.Yes), Neither: Self(.No) };
+not_whole: Equal(whole(layout(Pair(.Yes))), .No) = .Reflexivity;
+pair: Plain(Pair(.Yes)) = _; //~ ERROR LUS3005
+seven: Valid(Pair(.Yes), contents(numbers([7]))) = pair(values = [7], long = _);
+claims: Equal(whole(layout(Pair(.Yes))), .Yes) = seven.whole;
+absurd: Equal(Bool.No, Bool.Yes) = transitivity(symmetry(not_whole), claims);
+nothing: Empty = match absurd { };

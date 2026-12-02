@@ -68,11 +68,15 @@
 //! byte, so `NoSize` holds there and `Plain` fails: a type of class
 //! `ghost`, `tracked` or `proposition`, and a field held at one. A
 //! function type that runs is a code address, which has a byte and is no
-//! number. A `type` is read at the constructors that can be built: for
-//! `NoSize`, none holds, and two of a `type` that needs a tag fail; for
-//! `Plain`, the one its indices leave (`Check::alone`), and none fails,
-//! as zerocopy's `FromBytes` and bytemuck's `AnyBitPattern` ask a type
-//! with a value. A declared former of class `free` or `linear` answers by
+//! number. A `type` is read as its layout lays it out, by the one
+//! decision the layout takes (`layout.rs`, `constructors_laid`), a
+//! constructor whose building waits read as one that may be built: for
+//! `NoSize`, none built holds, a tag fails, and each constructor built is
+//! read; for `Plain`, the one constructor laid out alone is read, and a
+//! tag, a type with no tag whose indices tell its constructors apart
+//! (not whole, `language/proofs.md`, `Valid`) and none built fail, as
+//! zerocopy's `FromBytes` and bytemuck's `AnyBitPattern` ask a type with
+//! a value. So neither says of a shape what its layout does not. A declared former of class `free` or `linear` answers by
 //! its instance, so one with no instance has a byte and is not plain:
 //! the integer types and `Byte` are plain by theirs, a `Pointer` has
 //! none. `NoMask` holds where no `tracked` former without an instance is
@@ -131,18 +135,16 @@
 //! part. Space: the `type`s and `match`es being read and read to their
 //! end, and what was read.
 
-use luminus_terms::{
-    AtDeclared, Class, ConstructorNumber, Declaration, Kind, Known, Member, Polarity, Target,
-};
+use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::built::Built;
 use crate::class::Answer;
 use crate::enumerations::BoundForm;
 
 use crate::goals::GoalHead;
 use crate::known::Premise;
 use crate::layer::Converting;
+use crate::layout::{ConstructorsLaid, Waiting};
 use crate::value::{Arguments, Elimination, Environment, Local, Neutral, RigidNode, Value};
 use crate::walk::{Kept, Part, Property, Shape};
 use luminus_work::run::{Refusal, Wrong};
@@ -909,34 +911,31 @@ impl<'s> Property<'s> for Judging<'_, '_> {
         }
     }
 
-    // What is in memory is what can be built: `NoSize` reads each
-    // constructor that can be, and `Plain` the one its indices leave,
-    // which its `former` leaf asked for.
+    // What is in memory is what the layout lays out
+    // (`Converting::constructors_laid`): `NoSize` reads each constructor
+    // that can be built, `Plain` the one laid out alone, which its
+    // `former` leaf asked for.
     fn constructors_read(
         &mut self,
         check: &mut Converting<'s>,
         node: RigidNode,
     ) -> Rule<Option<Vec<bool>>> {
         match self.judgment {
-            Judgment::NoSize => Ok(Some(
-                check
-                    .constructors_built(node)?
-                    .into_iter()
-                    .map(|built| built != Built::Never)
-                    .collect(),
-            )),
-            Judgment::Plain => {
-                let type_ = check.evaluating(|machine, work| machine.member_at(work, node))?;
-                let alone = check.alone(type_)?;
+            Judgment::NoSize | Judgment::Plain => {
                 let count = check
                     .state()
                     .constructor_mentions(check.work(), node.mention())
                     .len();
-                Ok(Some(
-                    ConstructorNumber::each(count)
-                        .map(|number| alone == Some(number))
-                        .collect(),
-                ))
+                let read = match check.constructors_laid(node, Waiting::MayBeBuilt)? {
+                    Some(ConstructorsLaid::Alone(alone)) => {
+                        (0..count).map(|place| place == alone).collect()
+                    }
+                    Some(ConstructorsLaid::Untagged(built)) => built,
+                    Some(ConstructorsLaid::Empty | ConstructorsLaid::Tagged) | None => {
+                        vec![false; count]
+                    }
+                };
+                Ok(Some(read))
             }
             Judgment::Objective
             | Judgment::Splits
@@ -1114,11 +1113,15 @@ impl<'s> Judging<'_, '_> {
 
     /// A `type` at its arguments. Of sort `proposition` as its declaration
     /// states, it holds, its class by its fields no question here, but
-    /// for `Splits`. For `NoSize`, one with no constructor that can be
-    /// built has no byte, and one with two that needs a tag has one
-    /// (`language/compilation.md`, Layout); for `Plain`, the indices must
-    /// leave one constructor that can be built, so a tag fails, and so
-    /// does a type of no value, which no list of numbers is.
+    /// for `Splits`. `NoSize` and `Plain` read it as its layout lays it
+    /// out (`Converting::constructors_laid`, `language/compilation.md`,
+    /// Layout), a constructor whose building waits read as one that may
+    /// be built: for `NoSize`, one with no constructor that can be built
+    /// has no byte, and a tag is one; for `Plain`, one constructor must be
+    /// laid out alone, so a tag fails, a type with no tag whose indices
+    /// tell its constructors apart fails, since its bytes are no whole
+    /// value (`language/proofs.md`, `Valid`), and so does a type of no
+    /// value, which no list of numbers is.
     fn former(
         &mut self,
         check: &mut Converting<'s>,
@@ -1127,24 +1130,21 @@ impl<'s> Judging<'_, '_> {
     ) -> Rule<Option<Judged>> {
         let (holds, fails) = (Ok(Some(None)), Ok(Some(Some(type_))));
         match self.judgment {
-            Judgment::NoSize => {
-                let built = check.constructors_built(node)?;
-                let can = built.iter().filter(|&&built| built != Built::Never).count();
-                if can == 0 {
-                    holds
-                } else if can > 1 && check.needs_tag(node.global())? {
-                    fails
-                } else {
-                    Ok(None)
-                }
-            }
-            Judgment::Plain => {
-                if check.alone(type_)?.is_none() {
-                    fails
-                } else {
-                    Ok(None)
-                }
-            }
+            Judgment::NoSize => match check.constructors_laid(node, Waiting::MayBeBuilt)? {
+                Some(ConstructorsLaid::Empty) => holds,
+                Some(ConstructorsLaid::Tagged) => fails,
+                Some(ConstructorsLaid::Alone(_) | ConstructorsLaid::Untagged(_)) => Ok(None),
+                None => Err(Wrong::malformed().into()),
+            },
+            Judgment::Plain => match check.constructors_laid(node, Waiting::MayBeBuilt)? {
+                Some(ConstructorsLaid::Alone(_)) => Ok(None),
+                Some(
+                    ConstructorsLaid::Empty
+                    | ConstructorsLaid::Untagged(_)
+                    | ConstructorsLaid::Tagged,
+                ) => fails,
+                None => Err(Wrong::malformed().into()),
+            },
             Judgment::Splits => Ok(None),
             _ if check.stated_class(node)? == Some(Class::Proposition) => holds,
             // Of one value by eta where it is a record, by its fields.
