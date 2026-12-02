@@ -716,6 +716,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_conversion/src/known.rs method instance_premises",
                 "a match that names every judgment: which an instance states premises for",
             ),
+            (
+                "luminus_rules/src/known.rs method is_instance",
+                "a match that names every judgment: which an instance leaves a part out of",
+            ),
         ],
     ),
     (

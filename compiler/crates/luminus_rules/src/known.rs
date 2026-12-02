@@ -60,7 +60,17 @@ impl<'s> Check<'s> {
                 let node = self.state().region()[rigid];
                 Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
-            other => match self.state().flexible(other) {
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => match self.state().flexible(other) {
                 Some(unknown) => Err(Refusal::Stuck(unknown)),
                 None => Ok(false),
             },
@@ -92,14 +102,30 @@ impl<'s> Check<'s> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
-            _ => 0,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => 0,
         };
         let part = match judgment {
             Judgment::Splits => match self.part_binder(declared)? {
                 Some((position, of)) => Some((position, of)),
                 None => return Ok(false),
             },
-            _ => None,
+            Judgment::Objective
+            | Judgment::Capturable
+            | Judgment::NoSize
+            | Judgment::Plain
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => None,
         };
         // The instance's own binders: the former's, but its part.
         let own = arity - u32::from(part.is_some());
@@ -348,7 +374,17 @@ impl<'s> Check<'s> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
-            _ => 0,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => 0,
         };
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut parameters = Vec::with_capacity(arity as usize);
@@ -625,7 +661,17 @@ impl<'s> Check<'s> {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
                 let binders = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.telescope(type_)?.count(),
-                    _ => 0,
+                    Value::Sort(..)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => 0,
                 };
                 binders == first + operands
             }
@@ -645,7 +691,24 @@ impl<'s> Check<'s> {
             Some(Known::Fraction { .. }) => match operation {
                 Operation::Less => self.stated_fraction_order(global, true, of)?,
                 Operation::LessOrEqual { .. } => self.stated_fraction_order(global, false, of)?,
-                _ => self.stated_fraction_function(global, operation, of)?,
+                Operation::Sum
+                | Operation::Difference
+                | Operation::SignedDifference { .. }
+                | Operation::Negation
+                | Operation::Product { .. }
+                | Operation::Half
+                | Operation::Quotient
+                | Operation::Remainder
+                | Operation::FlooredQuotient
+                | Operation::Modulo
+                | Operation::Minimum
+                | Operation::Maximum
+                | Operation::Inverse
+                | Operation::PowerOfTwo { .. }
+                | Operation::QuotientCount
+                | Operation::RemainderCount => {
+                    self.stated_fraction_function(global, operation, of)?
+                }
             },
             _ => false,
         })
@@ -1316,7 +1379,17 @@ impl<'s> Check<'s> {
                 let node = self.state().region()[rigid];
                 self.state().same_global(node.global(), list)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         };
         Ok(owed
             && matches!(
@@ -1636,7 +1709,17 @@ impl<'s> Check<'s> {
                 let node = self.state().region()[rigid];
                 self.state().same_global(node.global(), former)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         })
     }
 
@@ -2102,7 +2185,17 @@ impl<'s> Check<'s> {
                 let node = self.state().region()[rigid];
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         })
     }
 
@@ -2127,7 +2220,17 @@ impl<'s> Check<'s> {
                 let node = self.state().region()[rigid];
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         })
     }
 
@@ -2175,7 +2278,17 @@ impl<'s> Check<'s> {
                     let former = self.state().region()[rigid].global();
                     self.has_fields(former, &[0, 0])?
                 }
-                _ => false,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => false,
             },
             (Table::Vector { count }, [sign, width, lanes]) => {
                 let count = self.companion(former, count)?;
@@ -2407,7 +2520,17 @@ impl<'s> Check<'s> {
                 let flag = self.state().region()[flag];
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
-            _ => Ok(false),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(false),
         }
     }
 

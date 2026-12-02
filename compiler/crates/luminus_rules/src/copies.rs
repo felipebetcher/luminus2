@@ -233,7 +233,17 @@ impl<'s> Check<'s> {
                 Value::Rigid(rigid) => {
                     Some(RigidNode::new(self.state().region()[rigid].mention(), None))
                 }
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             },
             None => None,
         };
@@ -530,7 +540,9 @@ impl<'s> Check<'s> {
                             value,
                             rest: match ends {
                                 luminus_terms::Ends::Rest(names) => Some(names.len() as u32),
-                                _ => None,
+                                luminus_terms::Ends::Order(_) | luminus_terms::Ends::Unbounded => {
+                                    None
+                                }
                             },
                         },
                     })
@@ -627,11 +639,31 @@ impl<'s> Check<'s> {
             .definition_named(head)?
             .or(match self.weak_head(head)? {
                 Value::Rigid(rigid) => Some(self.state().region()[rigid].mention()),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             });
         let telescope = match self.weak_head(head)? {
             Value::Function(closure) => Some(self.telescope_of(closure)?),
-            other => {
+            other @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => {
                 let type_ = match mention {
                     Some(mention) => {
                         Some(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
