@@ -1127,7 +1127,12 @@ impl<'s> TermBuilder<'s> {
         let type_ = type_.into();
         let start = self.store.extra.len();
         let mut range = self.store.free_range(type_.0);
-        let [word, second] = crate::store::pack_primitive(&primitive);
+        // A constructor past what the word holds makes the builder too
+        // large, which `freeze` refuses; the word written is of none.
+        let [word, second] = crate::store::pack_primitive(&primitive).unwrap_or_else(|_| {
+            self.too_large = true;
+            [0, 0]
+        });
         // The count of the parts, written once they are.
         self.store.extra.extend([type_.0.word(), word, second, 0]);
         primitive.parts(|part| {

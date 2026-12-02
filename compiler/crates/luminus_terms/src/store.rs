@@ -331,11 +331,12 @@ const PRIMITIVE_BITS: u32 = 4;
 /// The two words of a primitive: what it is with its number above, and
 /// its second number.
 ///
-/// # Panics
+/// # Errors
 ///
 /// Where the constructor of a `FieldAddress` is past what the word holds
-/// above its four bits.
-pub(crate) fn pack_primitive<I, C>(primitive: &Primitive<I, C>) -> [u32; 2] {
+/// above its four bits, which a block of so many constructors is refused
+/// for (`TooLarge`).
+pub(crate) fn pack_primitive<I, C>(primitive: &Primitive<I, C>) -> Result<[u32; 2], TooLarge> {
     let (kind, number, second) = match *primitive {
         Primitive::FieldAddress {
             constructor, field, ..
@@ -351,11 +352,10 @@ pub(crate) fn pack_primitive<I, C>(primitive: &Primitive<I, C>) -> [u32; 2] {
         Primitive::Viewed { into, .. } => (6, u32::from(into), 0),
         Primitive::Tag { .. } => (7, 0, 0),
     };
-    assert!(
-        number < 1 << (32 - PRIMITIVE_BITS),
-        "a constructor of a type is counted in 28 bits"
-    );
-    [number << PRIMITIVE_BITS | kind, second]
+    if number >= 1 << (32 - PRIMITIVE_BITS) {
+        return Err(TooLarge);
+    }
+    Ok([number << PRIMITIVE_BITS | kind, second])
 }
 
 /// The primitive whose record starts at `start` in `extra`, past its

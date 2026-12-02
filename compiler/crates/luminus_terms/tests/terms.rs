@@ -695,6 +695,29 @@ fn the_binders_of_an_unknown_are_read_set_aside() {
     assert_eq!(builder.binder_serial(level(1)), None);
 }
 
+/// The address of a field of a constructor past what the word of a
+/// primitive holds: the builder writes on, and freezing refuses the block.
+#[test]
+fn a_constructor_past_what_a_primitive_holds_is_refused_at_freeze() {
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let sort = builder.sort(None, Some(site));
+    let constructor = luminus_terms::ConstructorNumber::each((1 << 28) + 1)
+        .next_back()
+        .expect("a constructor of that number");
+    let address = builder.primitive(
+        sort,
+        WrittenPrimitive::FieldAddress {
+            constructor,
+            field: 0,
+            address: sort,
+        },
+    );
+    builder.external(member, address);
+    assert!(matches!(builder.freeze(), Err(FreezeError::TooLarge)));
+}
+
 /// A primitive is read back by name, and bytes whose record of a
 /// primitive says another count of parts than it takes are no block.
 #[test]

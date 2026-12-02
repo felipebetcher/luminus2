@@ -288,6 +288,9 @@ at `lib.rs`), so a new tag does not compile until each says what its
 children are. The first word of a statement and of a node that binds
 names packs a count over two bits, written and read by `head_word`,
 `head_count` and `head_kind` alone; the word that holds the default of a
-packed binder refuses past its 28 bits (`with_default_word`).
+packed binder refuses past its 28 bits (`with_default_word`), and so
+does the word of a primitive, past a constructor of 28 bits
+(`pack_primitive`): the builder records it and `freeze` refuses the
+block (`FreezeError::TooLarge`).
 
 It depends on `luminus_structures`.
