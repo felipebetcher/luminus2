@@ -483,11 +483,12 @@ fn under_number(
             | Shape::TupleType
             | Shape::Tuple(_)
             | Shape::Rigid(..)
+            | Shape::Constructed(..)
             | Shape::Local(_)
             | Shape::Unknown { .. }
             | Shape::Literal(_) => continue,
         };
-        let (Shape::Rigid(of, None), _) = check.shape(head)? else {
+        let Some((of, None)) = check.shape(head)?.0.member_applied() else {
             continue;
         };
         if of.member != member
@@ -498,7 +499,7 @@ fn under_number(
             continue;
         }
         let word = check.argument_at(arguments, arguments.count() - 1)?;
-        let (Shape::Unknown { unknown, .. }, _) = check.shape(word)? else {
+        let Some((unknown, _)) = check.shape(word)?.0.unknown() else {
             continue;
         };
         let Some(words) = check.closed_natural(other)? else {
@@ -532,14 +533,8 @@ fn solved_with(
 ) -> Result<Solving, Wrong> {
     // One unknown read in two environments that hold the same values for
     // its scope is one value, whatever it is solved to.
-    if let (Shape::Unknown { environment, .. }, _) = check.shape(flexible)?
-        && let (
-            Shape::Unknown {
-                unknown: found,
-                environment: read_in,
-            },
-            _,
-        ) = check.shape(other)?
+    if let Some((_, environment)) = check.shape(flexible)?.0.unknown()
+        && let Some((found, read_in)) = check.shape(other)?.0.unknown()
         && found == unknown
     {
         let depth = check.writer().unknown_depth(unknown);
@@ -599,7 +594,8 @@ fn solved_with(
             },
         }
     }
-    let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
+    let (shape, flexible) = check.shape(flexible)?;
+    let Some((_, environment)) = shape.unknown() else {
         // The unknown applied to distinct variables out of its scope is
         // the function of them (Miller's pattern rule).
         if let Some(spine) = spine(check, unknown, flexible, home)?
@@ -609,13 +605,7 @@ fn solved_with(
             // the function applied, before the function is pruned to what
             // the deeper one could be: a callee's binder left out, met
             // with a part of a loop's head (`heads.rs`).
-            if let (
-                Shape::Unknown {
-                    unknown: found,
-                    environment: read_in,
-                },
-                _,
-            ) = check.shape(other)?
+            if let Some((found, read_in)) = check.shape(other)?.0.unknown()
                 && found != unknown
                 && Some(read_in) == check.entry_environment(found)
                 && check.scope_within(unknown, found)
@@ -641,11 +631,13 @@ fn solved_with(
         }
         // What eliminates the unknown computes once it is solved. A case
         // on it may be inverted (`inverted`).
-        if let (Shape::Neutral(neutral), _) = check.shape(flexible)? {
+        if let Some(neutral) = check.shape(flexible)?.0.neutral() {
             let shape = check.neutral(neutral);
-            if let (HeadShape::Unknown { unknown: met, .. }, Some(EliminationShape::Case(..)), None) =
-                (shape.head, shape.elimination, shape.of)
-                && met == unknown
+            if let (Some((met, _)), Some(_), None) = (
+                shape.head.unknown(),
+                shape.elimination.and_then(EliminationShape::case),
+                shape.of,
+            ) && met == unknown
             {
                 return Ok(Solving::Inverts);
             }
@@ -675,6 +667,7 @@ fn solved_with(
         | Shape::TupleType
         | Shape::Tuple(_)
         | Shape::Rigid(..)
+        | Shape::Constructed(..)
         | Shape::Local(_)
         | Shape::Neutral(_)
         | Shape::Literal(_) => None,
@@ -718,13 +711,13 @@ fn spine(
     flexible: Value,
     home: Environment,
 ) -> Result<Option<Vec<luminus_rules::Local>>, Wrong> {
-    let (Shape::Neutral(mut at), _) = check.shape(flexible)? else {
+    let Some(mut at) = check.shape(flexible)?.0.neutral() else {
         return Ok(None);
     };
     let mut layers = Vec::new();
     loop {
         let shape = check.neutral(at);
-        let Some(EliminationShape::Apply(arguments)) = shape.elimination else {
+        let Some(arguments) = shape.elimination.and_then(EliminationShape::arguments) else {
             return Ok(None);
         };
         layers.push(arguments);
@@ -2065,7 +2058,7 @@ enum Side {
 fn side_of(check: &mut Asking<'_>, value: Value) -> Stopping<Side> {
     Ok(match check.shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
-        Shape::Rigid(mentioned, _) => Side::Member(
+        Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => Side::Member(
             luminus_checker_state::checker::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         ),
@@ -2495,17 +2488,10 @@ pub fn role_at(
     roles: &[luminus_names::role_table::Role],
 ) -> Stopping<Option<luminus_names::role_table::Role>> {
     let mentioned = match check.shape(head)?.0 {
-        Shape::Rigid(mentioned, _) => mentioned,
-        Shape::Neutral(neutral) => match check.neutral(neutral).head {
-            HeadShape::Definition(mentioned) => mentioned,
-            HeadShape::Local(_)
-            | HeadShape::Unknown { .. }
-            | HeadShape::Cast { .. }
-            | HeadShape::Member(_)
-            | HeadShape::Unopened(_)
-            | HeadShape::Ap { .. }
-            | HeadShape::Join { .. }
-            | HeadShape::Decided(_) => return Ok(None),
+        Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => mentioned,
+        Shape::Neutral(neutral) => match check.neutral(neutral).head.definition() {
+            Some(mentioned) => mentioned,
+            None => return Ok(None),
         },
         Shape::Sort(..)
         | Shape::FunctionType

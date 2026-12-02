@@ -3335,10 +3335,12 @@ impl<'s> Converting<'s> {
         let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(luminus_terms::Declaration::Former { .. })
-        ) || self.values_of(node.global()).by_constructors().is_none()
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(luminus_terms::Declaration::former)
+            .is_some()
+            || self.values_of(node.global()).by_constructors().is_none()
         {
             return Ok(false);
         }

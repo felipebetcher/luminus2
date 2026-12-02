@@ -112,7 +112,7 @@ use crate::value::{
 };
 use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::Map;
-use luminus_terms::{Form, Primitive, Term};
+use luminus_terms::{Primitive, Term};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -726,11 +726,9 @@ impl<'s> Check<'s> {
         let case = self.state().case_at(self.work(), node, cursor)?;
         let in_cell = matches!(
             self.state()
-                .form(self.work(), node.instance(), case.scrutinee.term()),
-            Form::Primitive {
-                primitive: Primitive::Tag { .. },
-                ..
-            }
+                .form(self.work(), node.instance(), case.scrutinee.term())
+                .primitive(),
+            Some((_, Primitive::Tag { .. }))
         );
         let Some(former) = former.filter(|_| !chooses && !again && !in_cell) else {
             return Ok(!self.occurs(reading, whole, false)?);
@@ -789,11 +787,12 @@ impl<'s> Check<'s> {
             Body(Value),
         }
         let former = match callee {
-            Itself::Member(mention) => matches!(
-                self.state().declaration(self.work(), mention.global()),
-                Some(Declaration::Former { .. })
-            )
-            .then_some(mention),
+            Itself::Member(mention) => self
+                .state()
+                .declaration(self.work(), mention.global())
+                .and_then(Declaration::former)
+                .is_some()
+                .then_some(mention),
             Itself::Join { .. } => None,
         };
         let (read, variables) = match former {
@@ -873,8 +872,10 @@ impl<'s> Check<'s> {
     fn body_at_variables(&mut self, callee: Itself) -> Rule<Option<(Value, Vec<Option<Local>>)>> {
         let function = match callee {
             Itself::Member(mention) => {
-                let Some(Declaration::Definition { body, .. }) =
-                    self.state().declaration(self.work(), mention.global())
+                let Some((_, body)) = self
+                    .state()
+                    .declaration(self.work(), mention.global())
+                    .and_then(Declaration::definition)
                 else {
                     return Ok(None);
                 };

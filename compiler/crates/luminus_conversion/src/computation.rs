@@ -361,11 +361,7 @@ impl<'s> Converting<'s> {
     /// is written. O(the layers, each costing its words).
     fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
         if let Value::Literal(literal) = value
-            && let crate::value::LiteralNode::Word {
-                negative,
-                magnitude,
-                ..
-            } = self.state().region()[literal]
+            && let Some((_, negative, magnitude)) = self.state().region()[literal].word()
         {
             let words = self.state().region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));

@@ -217,8 +217,10 @@ impl<'s> Converting<'s> {
         if !self.state().same_global(from.global(), to.global()) {
             return Ok(None);
         }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), from.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), from.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };

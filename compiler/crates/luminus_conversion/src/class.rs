@@ -578,8 +578,10 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(type_)?;
         if let Some(node) = weak.member_applied(self.state().region())
             && self.stated_class(node)? == Some(Class::Ghost)
-            && let Some(Declaration::Former { .. }) =
-                self.state().declaration(self.work(), node.global())
+            && let Some(_) = self
+                .state()
+                .declaration(self.work(), node.global())
+                .and_then(Declaration::former)
         {
             return self.nested(|check| check.class_by_fields(node));
         }

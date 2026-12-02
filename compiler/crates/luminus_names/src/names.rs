@@ -47,7 +47,7 @@ use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
 use luminus_reduced::{Node, Statement, Text};
-use luminus_rules::terms::{Block, Known, Member, Read as _, Target};
+use luminus_rules::terms::{AskedBy, Block, Known, Member, Read as _, Target};
 use luminus_rules::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::{Map, PersistentMap, Set};
 
@@ -640,22 +640,11 @@ fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
 /// The row of a known name that names no other member, where a rule
 /// asks a member by it: the name alone for `Content`, `List` and the
 /// types of `main`, or what it states of no member. O(1).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other known name is what `stating` gives, which names each"
-)]
 pub(crate) fn row_alone(known: Known) -> Option<StatedRow> {
-    match known {
-        Known::Content
-        | Known::List
-        | Known::Effects
-        | Known::Event
-        | Known::Exited
-        | Known::Result => Some(StatedRow::Alone(known)),
-        _ => match known.stating()? {
-            (stating, None) => Some(StatedRow::Stating(stating, None)),
-            (_, Some(_)) => None,
-        },
+    match known.asked_by()? {
+        AskedBy::Alone => Some(StatedRow::Alone(known)),
+        AskedBy::Stating(stating, None) => Some(StatedRow::Stating(stating, None)),
+        AskedBy::Stating(_, Some(_)) => None,
     }
 }
 
@@ -810,10 +799,10 @@ impl Names {
             block
                 .members()
                 .filter(|&member| {
-                    matches!(
-                        block.declaration(member),
-                        Some(luminus_rules::terms::Declaration::StaticCell { .. })
-                    )
+                    block
+                        .declaration(member)
+                        .and_then(luminus_rules::terms::Declaration::static_cell)
+                        .is_some()
                 })
                 .map(move |member| (block, member))
         })

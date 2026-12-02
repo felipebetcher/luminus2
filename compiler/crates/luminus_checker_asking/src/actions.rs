@@ -117,7 +117,12 @@ pub fn settle(check: &mut Asking<'_>) {
     // Every definition is decided now: an action at its rank, or none.
     let members: Vec<Member> = check.writer().members().collect();
     for member in members {
-        if let Some(Declaration::Definition { .. }) = check.writer().declaration(member) {
+        if check
+            .writer()
+            .declaration(member)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             let acts =
                 NonZeroU32::new(rank[member.index()]).map_or(Acts::No, |rank| Acts::Yes { rank });
             check.rules.state_acts(member, acts);

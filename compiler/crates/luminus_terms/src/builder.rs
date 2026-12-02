@@ -329,7 +329,7 @@ impl<'s> TermBuilder<'s> {
         let Some(entry) = &mut self.store.members[member.index()] else {
             panic!("a body is rewritten of a definition");
         };
-        let Declaration::Definition { type_, .. } = entry.declaration else {
+        let Some((type_, _)) = entry.declaration.definition() else {
             panic!("a body is rewritten of a definition");
         };
         entry.declaration = Declaration::Definition { type_, body };
@@ -378,7 +378,7 @@ impl<'s> TermBuilder<'s> {
     pub fn assume(&mut self, member: Member) {
         let entry = self.store.members[member.index()].as_mut();
         let entry = entry.expect("a member is declared before it is assumed");
-        if let Declaration::Definition { type_, .. } = entry.declaration {
+        if let Some((type_, _)) = entry.declaration.definition() {
             entry.declaration = Declaration::External {
                 type_,
                 mark: None,
@@ -450,20 +450,17 @@ impl<'s> TermBuilder<'s> {
 
     pub(crate) fn declare(&mut self, member: Member, declaration: Declaration) {
         let entry = &mut self.store.members[member.index()];
-        let ahead = matches!(
-            entry,
-            Some(Entry {
-                declaration: Declaration::Declared { .. },
-                ..
-            })
-        );
-        let finishes = matches!(
-            declaration,
+        let ahead = entry
+            .as_ref()
+            .and_then(|entry| entry.declaration.declared())
+            .is_some();
+        let finishes = match declaration {
             Declaration::Definition { .. }
-                | Declaration::External { .. }
-                | Declaration::StaticCell { .. }
-                | Declaration::Former { .. }
-        );
+            | Declaration::External { .. }
+            | Declaration::StaticCell { .. }
+            | Declaration::Former { .. } => true,
+            Declaration::Declared { .. } | Declaration::Constructor { .. } => false,
+        };
         assert!(
             entry.is_none() || ahead && finishes,
             "a member is declared once"
@@ -586,7 +583,7 @@ impl<'s> TermBuilder<'s> {
             let entry = self.store.members[member.index()].as_mut();
             let entry = entry.expect("a definition is declared before its cycle is closed");
             assert!(
-                matches!(entry.declaration, Declaration::Definition { .. }),
+                entry.declaration.definition().is_some(),
                 "a cycle that is closed holds definitions with their bodies"
             );
             entry.stated.termination = Some(Termination {

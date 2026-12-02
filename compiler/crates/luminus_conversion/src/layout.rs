@@ -74,7 +74,7 @@ use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag}
 use crate::numbers::Numeric;
 use crate::reading::{Relation, StandsFor};
 use crate::telescope::Telescope;
-use crate::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Global, Rigid, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -995,10 +995,12 @@ impl<'s> Converting<'s> {
             }
             _ => {}
         }
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::former)
+            .is_some()
+        {
             // A declared type the table does not hold.
             return Ok(None);
         }
@@ -1369,12 +1371,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let LiteralNode::Word {
-            negative: false,
-            magnitude,
-            ..
-        } = self.state().region()[literal]
-        else {
+        let Some((_, false, magnitude)) = self.state().region()[literal].word() else {
             return Ok(None);
         };
         let words = self.state().region().words(magnitude).to_vec();

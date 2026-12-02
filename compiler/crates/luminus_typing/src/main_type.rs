@@ -270,10 +270,12 @@ impl Typing<'_> {
             return Ok(None);
         }
         let global = rigid.global();
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(luminus_terms::Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(luminus_terms::Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;

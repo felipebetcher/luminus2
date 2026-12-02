@@ -3620,10 +3620,11 @@ impl<'s> Converting<'s> {
         right: crate::value::RigidNode,
         fit: bool,
     ) -> Answer<bool> {
-        let former = matches!(
-            self.state().declaration(self.work(), left.global()),
-            Some(Declaration::Former { .. })
-        );
+        let former = self
+            .state()
+            .declaration(self.work(), left.global())
+            .and_then(Declaration::former)
+            .is_some();
         let kind = if fit && former {
             OneKind::Fits
         } else {
@@ -4304,8 +4305,10 @@ impl<'s> Converting<'s> {
                     // A decided hole is of its goal.
                     Head::Decided(closure) => {
                         let node = self.state().region()[closure];
-                        let luminus_terms::Form::Decided { goal, .. } =
-                            self.state().form(self.work(), node.instance(), node.term())
+                        let Some((goal, _, _)) = self
+                            .state()
+                            .form(self.work(), node.instance(), node.term())
+                            .decided()
                         else {
                             return Err(Wrong::malformed());
                         };

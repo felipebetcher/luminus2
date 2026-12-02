@@ -319,8 +319,10 @@ impl<'s> Check<'s> {
     ) -> Result<Option<CopyFails>, Refusal> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
-        if let Some(Declaration::External { variadic, .. }) =
-            self.state().declaration(self.work(), copy.mention.global())
+        if let Some((_, _, variadic, _, _, _)) = self
+            .state()
+            .declaration(self.work(), copy.mention.global())
+            .and_then(Declaration::external)
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
@@ -387,8 +389,7 @@ impl<'s> Check<'s> {
         {
             return Ok(Some(fails));
         }
-        let Form::Function { body: inside, .. } = self.state().form(self.work(), instance, body)
-        else {
+        let Some((_, _, inside)) = self.state().form(self.work(), instance, body).function() else {
             return Err(Wrong::malformed().into());
         };
         let mut parts = vec![Part2 {
@@ -583,7 +584,10 @@ impl<'s> Check<'s> {
             }
             self.bind(&mut telescope)?;
         }
-        let Form::Function { body, .. } = self.state().form(self.work(), instance, part.term)
+        let Some((_, _, body)) = self
+            .state()
+            .form(self.work(), instance, part.term)
+            .function()
         else {
             return Err(Wrong::malformed().into());
         };
@@ -611,10 +615,25 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let at = |term| Part2 { term, environment };
-        if !matches!(
-            self.state().form(self.work(), instance, function),
-            Form::Mention(..) | Form::Variable(_)
-        ) {
+        if !match self.state().form(self.work(), instance, function) {
+            Form::Mention(..) | Form::Variable(..) => true,
+            Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => false,
+        } {
             parts.push(at(function));
         }
         let head = self

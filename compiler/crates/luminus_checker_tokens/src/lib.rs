@@ -1345,7 +1345,7 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
     };
     for (position, &argument) in asked.arguments.iter().enumerate() {
         let weak = check.weak_head(argument)?;
-        let (luminus_rules::Shape::Unknown { unknown, .. }, _) = check.shape(weak)? else {
+        let Some((unknown, _)) = check.shape(weak)?.0.unknown() else {
             continue;
         };
         let goal = asked.types[position];

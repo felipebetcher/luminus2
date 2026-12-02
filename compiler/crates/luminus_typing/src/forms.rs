@@ -1167,9 +1167,10 @@ impl<'s> Typing<'s> {
         // A declared value whose name holds it erased is mentioned where
         // nothing runs.
         if !self.position_here().erased()
-            && let Some(Declaration::External {
-                mark: Some(mark), ..
-            }) = self.state().declaration(self.work(), global)
+            && let Some((_, Some(mark), _, _, _, _)) = self
+                .state()
+                .declaration(self.work(), global)
+                .and_then(Declaration::external)
             && matches!(
                 self.held(Some(mark), type_, Held::Linear),
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))
@@ -2655,7 +2656,10 @@ impl<'s> Typing<'s> {
         let Form::Sequence { statements, .. } = self.work().form(term) else {
             return Err(Wrong::malformed());
         };
-        let Some((SequenceStatement::Case(case), _)) = statements.read(cursor) else {
+        let Some(case) = statements
+            .read(cursor)
+            .and_then(|(statement, _)| statement.case())
+        else {
             return Err(Wrong::malformed());
         };
         let motive = self.work().branch_form(case.motive);
@@ -2846,7 +2850,10 @@ impl<'s> Typing<'s> {
         let Form::Sequence { statements, .. } = self.work().form(term) else {
             return Err(Wrong::malformed());
         };
-        let Some((SequenceStatement::Case(case), _)) = statements.read(cursor) else {
+        let Some(case) = statements
+            .read(cursor)
+            .and_then(|(statement, _)| statement.case())
+        else {
             return Err(Wrong::malformed());
         };
         Ok(match arm {

@@ -96,7 +96,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;
-use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
+use crate::value::{Elimination, Head, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::Aside;
 use luminus_work::run::Rule;
@@ -231,7 +231,7 @@ impl<'s> Counting<'s> {
                 | Value::Over(_)
                 | Value::Function(_) => {}
                 Value::Literal(literal) => {
-                    if let LiteralNode::List { items, .. } = self.state().region()[literal] {
+                    if let Some((_, items, _)) = self.state().region()[literal].list() {
                         for at in 0..items.count() {
                             let item = self.state().region().argument(items, at);
                             work.push((item.ok_or(Wrong::malformed())?, None));

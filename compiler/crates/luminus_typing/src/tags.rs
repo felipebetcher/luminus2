@@ -62,11 +62,8 @@ impl<'s> Typing<'s> {
     /// `match` takes apart in the cell.
     pub(crate) fn reads_tag(&self, term: luminus_terms::Term) -> bool {
         matches!(
-            self.work().form(term),
-            luminus_terms::Form::Primitive {
-                primitive: Primitive::Tag { .. },
-                ..
-            }
+            self.work().form(term).primitive(),
+            Some((_, Primitive::Tag { .. }))
         )
     }
 

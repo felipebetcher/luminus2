@@ -79,10 +79,12 @@ impl<'s> Converting<'s> {
         precision: Value,
         bits: &[u32],
     ) -> Result<Option<Value>, Wrong> {
-        if !matches!(
-            self.state().declaration(self.work(), from_bits),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), from_bits)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let mention = self.state_mut().by_rule(from_bits)?;

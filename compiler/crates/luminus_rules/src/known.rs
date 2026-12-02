@@ -579,10 +579,11 @@ impl<'s> Check<'s> {
                 }) && self.is_waited(global, obligations)?
             }
             Known::EndCell => self.is_end_cell(global)?,
-            Known::Held => matches!(
-                self.state().declaration(self.work(), global),
-                Some(Declaration::External { .. })
-            ),
+            Known::Held => self
+                .state()
+                .declaration(self.work(), global)
+                .and_then(Declaration::external)
+                .is_some(),
             Known::Opened => self.is_opened(global)?,
             Known::Mask { first, bound } => {
                 let first = self.companion(global, first)?;
@@ -708,10 +709,11 @@ impl<'s> Check<'s> {
             let fixed = self.companion(global, fixed)?;
             if !(of
                 && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
-                && matches!(
-                    self.state().declaration(self.work(), global),
-                    Some(Declaration::External { .. })
-                ))
+                && self
+                    .state()
+                    .declaration(self.work(), global)
+                    .and_then(Declaration::external)
+                    .is_some())
             {
                 return Ok(false);
             }
@@ -770,10 +772,12 @@ impl<'s> Check<'s> {
         natural: Global,
     ) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let Some((_, operands)) = luminus_values::numbers::computed_operands(operation) else {
@@ -1183,10 +1187,12 @@ impl<'s> Check<'s> {
     /// an `Array` of them, to an `Equal` at the `Natural` whose right
     /// side is the second binder.
     fn is_array_length(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1227,10 +1233,12 @@ impl<'s> Check<'s> {
     /// (`convert.rs`, `repeated_step`), so the equations are what makes it
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1285,10 +1293,12 @@ impl<'s> Check<'s> {
     /// `Frame`: a declared former of a type and an address of it to the
     /// `tracked` sort.
     fn is_frame(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1311,10 +1321,12 @@ impl<'s> Check<'s> {
     /// `static`: a declared function of two binders, a sort and a value
     /// of it, to the known address of a cell of that type.
     fn is_static_cell(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1334,10 +1346,12 @@ impl<'s> Check<'s> {
     /// `Obligations(thread, owed)`: a declared former of two binders, the
     /// second a `List` of `list`, to a `tracked` sort.
     fn is_obligations(&mut self, global: Global, list: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1361,10 +1375,12 @@ impl<'s> Check<'s> {
     /// `end_cell`: a declared function to `Unit` with a binder of a
     /// `Frame`.
     fn is_end_cell(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1404,10 +1420,12 @@ impl<'s> Check<'s> {
     /// third of one `List`: the kinds `.Atomic`, `.Local(thread)` and
     /// `.Sequential(cells)` of an invariant.
     fn is_opened(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1474,10 +1492,12 @@ impl<'s> Check<'s> {
     /// of one.
     fn is_mask(&mut self, global: Global, first: Global, bound: Global) -> Rule<bool> {
         for declared in [global, first] {
-            if !matches!(
-                self.state().declaration(self.work(), declared),
-                Some(Declaration::External { .. })
-            ) {
+            if !self
+                .state()
+                .declaration(self.work(), declared)
+                .and_then(Declaration::external)
+                .is_some()
+            {
                 return Ok(false);
             }
         }
@@ -1542,10 +1562,12 @@ impl<'s> Check<'s> {
     /// is tracked for an observation. One on a sequential cell takes an
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1598,10 +1620,12 @@ impl<'s> Check<'s> {
     /// `List`, the signals, and whose result is the former `obligations`
     /// applied, which the type of one of its binders is too.
     fn is_waited(&mut self, global: Global, obligations: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1633,10 +1657,12 @@ impl<'s> Check<'s> {
     /// known `Effects` applied. The rest of its type the checker checks
     /// where the role is declared. O(its binders).
     fn is_progressed(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1677,10 +1703,12 @@ impl<'s> Check<'s> {
 
     /// A declared former of a `sign` and a `width`.
     fn is_fixed_integer(&mut self, global: Global, sign: Global, width: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1722,8 +1750,10 @@ impl<'s> Check<'s> {
     }
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1782,8 +1812,10 @@ impl<'s> Check<'s> {
     /// equal, which is what a rule of computation reads
     /// (`computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
         else {
             return Ok(false);
         };
@@ -1810,8 +1842,10 @@ impl<'s> Check<'s> {
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
     fn is_gives(&mut self, global: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
         else {
             return Ok(false);
         };
@@ -2093,10 +2127,12 @@ impl<'s> Check<'s> {
     /// Whether a member is a declared former that gives a sort, of the
     /// shape its row of the backend's table reads. O(the binders).
     fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2122,10 +2158,12 @@ impl<'s> Check<'s> {
     /// Whether a member is a declared function of a type and a value of
     /// it to `natural`. O(1).
     fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2151,10 +2189,12 @@ impl<'s> Check<'s> {
     /// Whether a member is a declared function of one type to `natural`.
     /// O(1).
     fn is_depth(&mut self, global: Global, natural: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2186,10 +2226,11 @@ impl<'s> Check<'s> {
         // their bodies where nothing asks the judgment; the others are
         // names that only the judgment proves.
         let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
-        let external = matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        );
+        let external = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some();
         if judgment == Judgment::Depth || external == defined {
             return Ok(false);
         }
@@ -2241,10 +2282,12 @@ impl<'s> Check<'s> {
     /// layout reads by computing it, so no place of a constructor means
     /// a count. O(1).
     fn is_lane_count(&mut self, count: Global, lanes: Value) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), count),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), count)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, count))?;
@@ -2257,10 +2300,12 @@ impl<'s> Check<'s> {
     /// `lane`: a declared function whose last two binders are a vector and
     /// a `Natural`, to a `Natural`. O(the binders).
     fn is_lane(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2286,10 +2331,12 @@ impl<'s> Check<'s> {
     /// What a vector literal is written with: a declared function whose
     /// result is a tuple whose first field is a vector. O(the binders).
     fn is_vector_literal(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2330,10 +2377,12 @@ impl<'s> Check<'s> {
     /// gives is checked where it is given: each word is compared with
     /// the type `rep` states (`rep.rs`).
     fn is_rep(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2351,10 +2400,12 @@ impl<'s> Check<'s> {
     /// integer, or the type and an address. Its result is compared with
     /// the type `rep` states where it is given (`rep.rs`).
     fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let count = match word {
@@ -2370,10 +2421,12 @@ impl<'s> Check<'s> {
     /// `language/memory.md` says (`layout.rs`), with a kind of scalar of
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2506,10 +2559,12 @@ impl<'s> Check<'s> {
     /// `from_bits`: a declared function of a precision and an integer
     /// type to a tuple of a float and a proof.
     fn is_from_bits(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2533,10 +2588,12 @@ impl<'s> Check<'s> {
     /// `bits_of`: a declared function of a precision and a float to the
     /// `Natural`.
     fn is_bits_of(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2554,10 +2611,12 @@ impl<'s> Check<'s> {
     /// at compile time, so its value is fixed when the program is built.
     /// O(the binders).
     fn is_static_address(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2589,10 +2648,12 @@ impl<'s> Check<'s> {
     /// address reads its arguments by their places (`cells.rs`,
     /// `address_step`).
     fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2617,10 +2678,12 @@ impl<'s> Check<'s> {
     /// Whether a member stated `outer` is a declared function of a type
     /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
     fn is_outer(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2658,10 +2721,12 @@ impl<'s> Check<'s> {
     /// `unaligned` is a declared function of a type `T` and a value of
     /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
     fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2693,10 +2758,12 @@ impl<'s> Check<'s> {
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;

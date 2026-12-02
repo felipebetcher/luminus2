@@ -663,8 +663,10 @@ fn a_member_settled_inside_a_bracket_is_a_fault_of_the_driver() {
 #[test]
 fn a_frozen_block_reads_as_it_was_written() {
     let naturals = naturals();
-    let Some(Declaration::Constructor { former, number, .. }) =
-        naturals.block.declaration(naturals.successor)
+    let Some((_, former, number, _)) = naturals
+        .block
+        .declaration(naturals.successor)
+        .and_then(Declaration::constructor)
     else {
         panic!("the successor is a constructor");
     };

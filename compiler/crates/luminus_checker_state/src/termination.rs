@@ -99,10 +99,11 @@ pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<
         .iter()
         .copied()
         .filter(|&member| {
-            !matches!(
-                writer.writer().declaration(member),
-                Some(Declaration::StaticCell { .. })
-            )
+            !writer
+                .writer()
+                .declaration(member)
+                .and_then(Declaration::static_cell)
+                .is_some()
         })
         .collect();
     let bodies = &bodies[..];
@@ -112,10 +113,11 @@ pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<
     }
     for mention in mentions {
         if !bodies.contains(&mention.callee)
-            && matches!(
-                writer.writer().declaration(mention.callee),
-                Some(Declaration::Declared { .. })
-            )
+            && writer
+                .writer()
+                .declaration(mention.callee)
+                .and_then(Declaration::declared)
+                .is_some()
         {
             run.cycles.awaited.insert(mention.callee);
         }

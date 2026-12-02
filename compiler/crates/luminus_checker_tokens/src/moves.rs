@@ -172,7 +172,7 @@ fn field_instance(
         return Ok(None);
     };
     let shape = check.neutral(neutral);
-    let Some(EliminationShape::Project(projected)) = shape.elimination else {
+    let Some(projected) = shape.elimination.and_then(EliminationShape::projection) else {
         return Ok(None);
     };
     let record = match (shape.of, shape.head) {

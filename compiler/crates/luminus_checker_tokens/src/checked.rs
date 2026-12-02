@@ -29,7 +29,6 @@ use luminus_diagnostics::Message;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
-use luminus_rules::Shape;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Inferable, Unknown};
@@ -472,7 +471,7 @@ pub(crate) fn view_at(
 ) -> Stopping<Typed> {
     for &value in &values {
         let value = check.read_through(value)?;
-        if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
+        if let Some((unknown, _)) = check.shape(value)?.0.unknown() {
             let step = crate::waiting::TokensStep::View {
                 node,
                 value: walked,

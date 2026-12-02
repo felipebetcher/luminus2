@@ -66,9 +66,10 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let global = rigid.global();
-        if let Some(luminus_terms::Declaration::External {
-            on_values: true, ..
-        }) = self.state().declaration(self.work(), global)
+        if let Some((_, _, _, _, _, true)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(luminus_terms::Declaration::external)
         {
             return Ok(Some(Instructed::OnValues));
         }

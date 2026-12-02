@@ -66,7 +66,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
-use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Variable};
+use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{BinderPart, DefaultPart};
@@ -1154,7 +1154,7 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Misplaced.into());
         }
         self.take_place(type_)?;
-        let Form::FunctionType { binders, .. } = self.work().form(type_.term()) else {
+        let Some((_, binders, _)) = self.work().form(type_.term()).function_type() else {
             return Err(Wrong::malformed().into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();

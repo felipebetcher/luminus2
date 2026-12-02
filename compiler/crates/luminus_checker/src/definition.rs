@@ -987,7 +987,10 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     None => Ok(()),
                 }
                 .and_then(|()| {
-                    let Some(Declaration::Declared { type_ }) = check.writer().declaration(member)
+                    let Some(type_) = check
+                        .writer()
+                        .declaration(member)
+                        .and_then(Declaration::declared)
                     else {
                         return Err(Wrong::malformed().into());
                     };
@@ -1531,7 +1534,11 @@ fn declaration_converts(
     written_type: Node,
     first: usize,
 ) -> Stopping<()> {
-    let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
+    let Some(type_) = check
+        .writer()
+        .declaration(member)
+        .and_then(Declaration::declared)
+    else {
         return Err(Wrong::malformed().into());
     };
     let environment = check.writer().environment_now();
@@ -1549,7 +1556,11 @@ fn define_ahead(
     value: Node,
     first: usize,
 ) -> Stopping<luminus_rules::Declared> {
-    let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
+    let Some(type_) = check
+        .writer()
+        .declaration(member)
+        .and_then(Declaration::declared)
+    else {
         return Err(Wrong::malformed().into());
     };
     body(check, member, value, first)?;

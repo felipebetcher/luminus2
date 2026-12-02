@@ -87,7 +87,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Declaration, Measure, Member, Read};
+use luminus_terms::{Declaration, Giving, Measure, Member, Read};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -751,13 +751,19 @@ impl<'s> Typing<'s> {
         }
         // A `type` declared ahead, before its statement, is no
         // definition: the block holds it as the former it becomes.
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
-        ) || matches!(
-            self.work().declaration(global.member()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !match self
+            .state()
+            .declaration(self.work(), global)
+            .map(Declaration::giving)
+        {
+            Some(Giving::Body) => true,
+            Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
+        } || self
+            .work()
+            .declaration(global.member())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return;
         }
         self.recursion.callee = Some(self.recursion.mentions.len());

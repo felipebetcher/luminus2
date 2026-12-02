@@ -380,9 +380,7 @@ impl<'s> Converting<'s> {
                 },
                 // A row type mentions what its two types mention.
                 Value::Over(over) => {
-                    let crate::value::RowNode::Over { left, right, .. } =
-                        check.state().region()[over]
-                    else {
+                    let Some((_, _, left, right, _)) = check.state().region()[over].over() else {
                         return Err(Wrong::malformed());
                     };
                     let mut mentions = Mentions::No;
@@ -607,33 +605,16 @@ impl<'s> Converting<'s> {
                 }
                 None => {}
             }
-            match self.state().form(self.work(), instance, term) {
-                Form::Unknown { unknown, under } => match self.work().solution(unknown) {
+            match self.state().form(self.work(), instance, term).unknown() {
+                Some((unknown, under)) => match self.work().solution(unknown) {
                     Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
-                Form::Variable(_)
-                | Form::Mention(..)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. } => {
-                    self.state()
-                        .parts(self.work(), instance, term, &mut |part, binders| {
-                            work.push((part, inside.under(binders)));
-                        })
-                }
+                None => self
+                    .state()
+                    .parts(self.work(), instance, term, &mut |part, binders| {
+                        work.push((part, inside.under(binders)));
+                    }),
             }
         }
         Ok(mentions)

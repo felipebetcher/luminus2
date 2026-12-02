@@ -448,9 +448,11 @@ fn waited_variable(
         return Ok(None);
     };
     let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Case(..)), None, HeadShape::Local(variable)) =
-        (shape.elimination, shape.of, shape.head)
-    else {
+    let (Some(_), None, Some(variable)) = (
+        shape.elimination.and_then(EliminationShape::case),
+        shape.of,
+        shape.head.local(),
+    ) else {
         return Ok(None);
     };
     if check.local_value(variable).is_some() {
@@ -496,10 +498,12 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                         // variable among them is one it waits on.
                         (None, HeadShape::Member(given)) => {
                             found.push(Waited::Value(given));
-                            if let (Shape::Rigid(_, Some(arguments)), _) = check.shape(given)? {
+                            if let Some((_, Some(arguments))) =
+                                check.shape(given)?.0.member_applied()
+                            {
                                 for position in 0..arguments.count() {
                                     let argument = check.argument_at(arguments, position)?;
-                                    if let (Shape::Local(local), _) = check.shape(argument)?
+                                    if let Some(local) = check.shape(argument)?.0.local()
                                         && check.local_value(local).is_none()
                                     {
                                         found.push(Waited::Variable(local));
@@ -521,6 +525,12 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                 }
             }
             Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
+                for position in 0..arguments.count() {
+                    next.push(check.argument_at(arguments, position)?);
+                }
+            }
+            Shape::Constructed(_, node) => {
+                let arguments = node.arguments();
                 for position in 0..arguments.count() {
                     next.push(check.argument_at(arguments, position)?);
                 }

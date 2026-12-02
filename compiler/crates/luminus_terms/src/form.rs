@@ -578,10 +578,11 @@ pub enum Known {
     /// `Unaligned` of a record reads its fields through them
     /// (`luminus_rules`, `cells.rs`).
     Packing { packs: bool, unaligned: Target },
-    /// `from_bits(precision, bits)` of `floats.lus`: a declared function
-    /// of a precision and an unsigned word to the tuple of a float and a
-    /// proof, whose bits `bits_of` (`NumberOf::Bits`) reads. A call of it at a closed word, projected to
-    /// its float, is a float literal (`language/values.md`, Literals).
+    /// `from_bits(precision, bits)` of `floats.lus`: a declared function of
+    /// a precision and an unsigned word to the tuple of a float and a
+    /// proof, whose bits `bits_of` (`NumberOf::Bits`) reads. A call of it
+    /// at a closed word, projected to its float, is a float literal
+    /// (`language/values.md`, Literals).
     FromBits { bits_of: Target },
     /// `lane(v, i)` of `simd.lus`, a declared function of a vector and a
     /// `Natural` to a `Natural`: the number lane `i` holds, which a vector
@@ -928,44 +929,45 @@ impl Known {
                 memory,
                 cells: cells.map(|[list, content]| [target(list), target(content)]),
             },
-            Self::Unit
-            | Self::Empty
-            | Self::Equivalent
-            | Self::Judged(_)
-            | Self::Fractional
-            | Self::Divisible
-            | Self::Shelled
-            | Self::Gives
-            | Self::Layout
-            | Self::Lane
-            | Self::VectorLiteral
-            | Self::Allocates
-            | Self::StaticAddress
-            | Self::AtOffset
-            | Self::Retype
-            | Self::Outer
-            | Self::Natural
-            | Self::List
-            | Self::Content
-            | Self::Effects
-            | Self::Progressed
-            | Self::Event
-            | Self::Exited
-            | Self::Result
-            | Self::ArrayLength
-            | Self::Replicate
-            | Self::StaticCell
-            | Self::Frame
-            | Self::EndCell
-            | Self::Held
-            | Self::Sign
-            | Self::Width
-            | Self::Part
-            | Self::Rational
-            | Self::Opened
-            | Self::Device
-            | Self::View
-            | Self::Instruction(_) => self,
+            // A name that names no member gives its fields as they are.
+            Self::Unit => Self::Unit,
+            Self::Empty => Self::Empty,
+            Self::Equivalent => Self::Equivalent,
+            Self::Judged(inner) => Self::Judged(inner),
+            Self::Fractional => Self::Fractional,
+            Self::Divisible => Self::Divisible,
+            Self::Shelled => Self::Shelled,
+            Self::Gives => Self::Gives,
+            Self::Layout => Self::Layout,
+            Self::Lane => Self::Lane,
+            Self::VectorLiteral => Self::VectorLiteral,
+            Self::Allocates => Self::Allocates,
+            Self::StaticAddress => Self::StaticAddress,
+            Self::AtOffset => Self::AtOffset,
+            Self::Retype => Self::Retype,
+            Self::Outer => Self::Outer,
+            Self::Natural => Self::Natural,
+            Self::List => Self::List,
+            Self::Content => Self::Content,
+            Self::Effects => Self::Effects,
+            Self::Progressed => Self::Progressed,
+            Self::Event => Self::Event,
+            Self::Exited => Self::Exited,
+            Self::Result => Self::Result,
+            Self::ArrayLength => Self::ArrayLength,
+            Self::Replicate => Self::Replicate,
+            Self::StaticCell => Self::StaticCell,
+            Self::Frame => Self::Frame,
+            Self::EndCell => Self::EndCell,
+            Self::Held => Self::Held,
+            Self::Sign => Self::Sign,
+            Self::Width => Self::Width,
+            Self::Part => Self::Part,
+            Self::Rational => Self::Rational,
+            Self::Opened => Self::Opened,
+            Self::Device => Self::Device,
+            Self::View => Self::View,
+            Self::Instruction(inner) => Self::Instruction(inner),
             Self::Fraction {
                 of,
                 top,
@@ -1205,30 +1207,50 @@ impl FractionLaw {
     }
 }
 
+/// How a rule asks for a member stated a known name (`Known::asked_by`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AskedBy {
+    /// By the name alone: `Content`, `List` and the types of `main`.
+    Alone,
+    /// By what a block states it read of it, and the member the name
+    /// names, where it names one.
+    Stating(Stating, Option<Target>),
+}
+
 impl Known {
-    /// What a block states it read of a member stated this name, and the
-    /// member the name names, where a rule asks for it by that member;
-    /// none for a name no rule asks for so.
+    /// How a rule asks for a member stated this name: by the name alone,
+    /// or by what a block states it read of it and the member the name
+    /// names; none for a name no rule asks for. O(1).
     #[must_use]
-    pub fn stating(self) -> Option<(Stating, Option<Target>)> {
+    pub fn asked_by(self) -> Option<AskedBy> {
         Some(match self {
             Self::NumberOf {
                 number: NumberOf::Natural { fixed },
                 ..
-            } => (Stating::NaturalOf, Some(fixed)),
+            } => AskedBy::Stating(Stating::NaturalOf, Some(fixed)),
             Self::NumberOf {
                 number: NumberOf::Integer { fixed },
                 ..
-            } => (Stating::IntegerOf, Some(fixed)),
-            Self::FromBits { bits_of } => (Stating::FromBits, Some(bits_of)),
-            Self::RepWord { word, rep } => (Stating::RepWord(word), Some(rep)),
-            Self::Fraction { of, .. } => (Stating::Fraction, Some(of)),
-            Self::FractionLaw { law, of } => (Stating::Law(law.kind()), Some(of)),
-            Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
-            Self::Layout => (Stating::Layout, None),
-            Self::Replicate => (Stating::Replicate, None),
-            Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),
-            Self::ViewOf { former, .. } => (Stating::View, Some(former)),
+            } => AskedBy::Stating(Stating::IntegerOf, Some(fixed)),
+            Self::FromBits { bits_of } => AskedBy::Stating(Stating::FromBits, Some(bits_of)),
+            Self::RepWord { word, rep } => AskedBy::Stating(Stating::RepWord(word), Some(rep)),
+            Self::Fraction { of, .. } => AskedBy::Stating(Stating::Fraction, Some(of)),
+            Self::FractionLaw { law, of } => AskedBy::Stating(Stating::Law(law.kind()), Some(of)),
+            Self::Packing { packs, unaligned } => {
+                AskedBy::Stating(Stating::Packing { packs }, Some(unaligned))
+            }
+            Self::Layout => AskedBy::Stating(Stating::Layout, None),
+            Self::Replicate => AskedBy::Stating(Stating::Replicate, None),
+            Self::Instance { judgment, former } => {
+                AskedBy::Stating(Stating::Instance(judgment), Some(former))
+            }
+            Self::ViewOf { former, .. } => AskedBy::Stating(Stating::View, Some(former)),
+            Self::Content
+            | Self::List
+            | Self::Effects
+            | Self::Event
+            | Self::Exited
+            | Self::Result => AskedBy::Alone,
             Self::Unit
             | Self::Empty
             | Self::Equal { .. }
@@ -1253,12 +1275,6 @@ impl Known {
             | Self::Gives
             | Self::Natural
             | Self::Integer { .. }
-            | Self::List
-            | Self::Content
-            | Self::Effects
-            | Self::Event
-            | Self::Exited
-            | Self::Result
             | Self::ArrayLength
             | Self::Obligations { .. }
             | Self::Waited { .. }
@@ -1280,6 +1296,17 @@ impl Known {
             | Self::Device
             | Self::Instruction(_) => return None,
         })
+    }
+
+    /// What a block states it read of a member stated this name, and the
+    /// member the name names, where a rule asks for it by that member;
+    /// none for a name no rule asks for so (`asked_by`). O(1).
+    #[must_use]
+    pub fn stating(self) -> Option<(Stating, Option<Target>)> {
+        match self.asked_by()? {
+            AskedBy::Stating(stating, member) => Some((stating, member)),
+            AskedBy::Alone => None,
+        }
     }
 }
 
@@ -1710,6 +1737,21 @@ impl std::fmt::Display for ConstructorNumber {
     }
 }
 
+/// How a member gives its value (`Declaration::giving`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Giving {
+    /// A definition, its body written or not yet: a call of it unfolds
+    /// once the body is there.
+    Body,
+    /// An `external`: a call of it is the C function's.
+    External,
+    /// A cell of static memory.
+    StaticCell,
+    /// A `type` or one of its constructors: two calls of two such are
+    /// never one.
+    Data,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
@@ -1782,6 +1824,136 @@ pub enum Declaration {
 }
 
 impl Declaration {
+    /// How the member gives its value, the groups its readers split
+    /// members by. O(1).
+    #[must_use]
+    pub fn giving(self) -> Giving {
+        match self {
+            Self::Definition { .. } | Self::Declared { .. } => Giving::Body,
+            Self::External { .. } => Giving::External,
+            Self::StaticCell { .. } => Giving::StaticCell,
+            Self::Former { .. } | Self::Constructor { .. } => Giving::Data,
+        }
+    }
+
+    /// The type of a definition whose body is not written yet. O(1).
+    #[must_use]
+    pub fn declared(self) -> Option<Term> {
+        match self {
+            Self::Declared { type_ } => Some(type_),
+            Self::Definition { .. }
+            | Self::External { .. }
+            | Self::StaticCell { .. }
+            | Self::Former { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
+    /// The type and the body of a definition. O(1).
+    #[must_use]
+    pub fn definition(self) -> Option<(Term, Term)> {
+        match self {
+            Self::Definition { type_, body } => Some((type_, body)),
+            Self::Declared { .. }
+            | Self::External { .. }
+            | Self::StaticCell { .. }
+            | Self::Former { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
+    /// What an `external` states: its type, its mark, its binders before
+    /// `...`, its polarities, its depth binder, and whether it is an
+    /// operation on values. O(1).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the fields of the variant, each in its place"
+    )]
+    #[must_use]
+    pub fn external(
+        self,
+    ) -> Option<(
+        Term,
+        Option<Class>,
+        Option<u32>,
+        Polarities,
+        Option<u8>,
+        bool,
+    )> {
+        match self {
+            Self::External {
+                type_,
+                mark,
+                variadic,
+                polarities,
+                depth,
+                on_values,
+            } => Some((type_, mark, variadic, polarities, depth, on_values)),
+            Self::Declared { .. }
+            | Self::Definition { .. }
+            | Self::StaticCell { .. }
+            | Self::Former { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
+    /// The type of a cell of static memory, and the call it was written as.
+    /// O(1).
+    #[must_use]
+    pub fn static_cell(self) -> Option<(Term, Term)> {
+        match self {
+            Self::StaticCell { type_, call } => Some((type_, call)),
+            Self::Declared { .. }
+            | Self::Definition { .. }
+            | Self::External { .. }
+            | Self::Former { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
+    /// The type of a `type`, how many of its binders are parameters, and
+    /// its tag. O(1).
+    #[must_use]
+    pub fn former(self) -> Option<(Term, u32, Option<TagWidth>)> {
+        match self {
+            Self::Former {
+                type_,
+                parameters,
+                tag,
+            } => Some((type_, parameters, tag)),
+            Self::Declared { .. }
+            | Self::Definition { .. }
+            | Self::External { .. }
+            | Self::StaticCell { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
+    /// The type of a constructor, its former, its number and its name. O(1).
+    #[must_use]
+    pub fn constructor(
+        self,
+    ) -> Option<(
+        Term,
+        Member,
+        ConstructorNumber,
+        Option<luminus_structures::Name>,
+    )> {
+        match self {
+            Self::Constructor {
+                type_,
+                former,
+                number,
+                name,
+            } => Some((type_, former, number, name)),
+            Self::Declared { .. }
+            | Self::Definition { .. }
+            | Self::External { .. }
+            | Self::StaticCell { .. }
+            | Self::Former { .. } => None,
+        }
+    }
+
     #[must_use]
     pub fn type_(self) -> Term {
         match self {
@@ -1913,6 +2085,485 @@ pub enum Form<'t, U> {
 }
 
 impl<'t, U> Form<'t, U> {
+    /// The variable a term is, by its index. O(1).
+    #[must_use]
+    pub fn variable(self) -> Option<crate::Index> {
+        match self {
+            Self::Variable(index) => Some(index),
+            Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The member a term mentions, and the site it is read at. O(1).
+    #[must_use]
+    pub fn mention(self) -> Option<(Target, Option<Site>)> {
+        match self {
+            Self::Mention(target, site) => Some((target, site)),
+            Self::Variable(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The class of a sort, and the site of its level. O(1).
+    #[must_use]
+    pub fn sort(self) -> Option<(Option<Class>, Option<Site>)> {
+        match self {
+            Self::Sort(class, site) => Some((class, site)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The kind, the binders and the result of a function type. O(1).
+    #[must_use]
+    pub fn function_type(self) -> Option<(Kinded<U>, Binders<'t>, Term)> {
+        match self {
+            Self::FunctionType {
+                kind,
+                binders,
+                result,
+            } => Some((kind, binders, result)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The kind, the binders and the body of a function. O(1).
+    #[must_use]
+    pub fn function(self) -> Option<(Kinded<U>, Binders<'t>, Term)> {
+        match self {
+            Self::Function {
+                kind,
+                binders,
+                body,
+            } => Some((kind, binders, body)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The function and the arguments of an application. O(1).
+    #[must_use]
+    pub fn application(self) -> Option<(Inferable, Terms<'t>)> {
+        match self {
+            Self::Application {
+                function,
+                arguments,
+            } => Some((function, arguments)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The statements and the result of a sequence. O(1).
+    #[must_use]
+    pub fn sequence(self) -> Option<(Statements<'t>, Option<Term>)> {
+        match self {
+            Self::Sequence { statements, result } => Some((statements, result)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The binders of a tuple type. O(1).
+    #[must_use]
+    pub fn tuple_type(self) -> Option<Binders<'t>> {
+        match self {
+            Self::TupleType { binders } => Some(binders),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The fields of a tuple. O(1).
+    #[must_use]
+    pub fn tuple(self) -> Option<Terms<'t>> {
+        match self {
+            Self::Tuple { fields } => Some(fields),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The value a field is read of, and the field. O(1).
+    #[must_use]
+    pub fn projection(self) -> Option<(Inferable, u32)> {
+        match self {
+            Self::Projection { value, field } => Some((value, field)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The type and the primitive of a call of a primitive. O(1).
+    #[must_use]
+    pub fn primitive(self) -> Option<(Term, Primitive<Inferables<'t>, Terms<'t>>)> {
+        match self {
+            Self::Primitive { type_, primitive } => Some((type_, primitive)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The two types, the proof and the value of a cast. O(1).
+    #[must_use]
+    pub fn cast(self) -> Option<(Term, Term, Inferable, Term)> {
+        match self {
+            Self::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => Some((from, to, proof, value)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The goal, the locals and the certificate of a decided hole. O(1).
+    #[must_use]
+    pub fn decided(self) -> Option<(Term, u32, &'t [u32])> {
+        match self {
+            Self::Decided {
+                goal,
+                locals,
+                certificate,
+            } => Some((goal, locals, certificate)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The family, the two sides and the proof of an `ap`. O(1).
+    #[must_use]
+    pub fn ap(self) -> Option<(Inferable, Term, Term, Term)> {
+        match self {
+            Self::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => Some((family, left, right, proof)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The type, the sign and the magnitude of a number. O(1).
+    #[must_use]
+    pub fn number(self) -> Option<(Term, bool, &'t [u32])> {
+        match self {
+            Self::Number {
+                type_,
+                negative,
+                magnitude,
+            } => Some((type_, negative, magnitude)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Offset { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The type of a number above another, by how much, and the rest. O(1).
+    #[must_use]
+    pub fn offset(self) -> Option<(Term, &'t [u32], Term)> {
+        match self {
+            Self::Offset { type_, by, rest } => Some((type_, by, rest)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::List { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// The type and the items of a list. O(1).
+    #[must_use]
+    pub fn list(self) -> Option<(Term, Terms<'t>)> {
+        match self {
+            Self::List { type_, items } => Some((type_, items)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::Unknown { .. } => None,
+        }
+    }
+
+    /// An unknown, and how many binders were opened since its scope. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<(U, u32)> {
+        match self {
+            Self::Unknown { unknown, under } => Some((unknown, under)),
+            Self::Variable(..)
+            | Self::Mention(..)
+            | Self::Sort(..)
+            | Self::FunctionType { .. }
+            | Self::Function { .. }
+            | Self::Application { .. }
+            | Self::Sequence { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::Projection { .. }
+            | Self::Primitive { .. }
+            | Self::Cast { .. }
+            | Self::Decided { .. }
+            | Self::Ap { .. }
+            | Self::Number { .. }
+            | Self::Offset { .. }
+            | Self::List { .. } => None,
+        }
+    }
+
     /// Each part of a term of this form, one level deep, with how many
     /// binders of the term stand around it; `branch_form` opens a branch.
     /// A variable, a mention, a sort and an unknown have none. This is
@@ -2363,6 +3014,60 @@ pub enum Arm {
 }
 
 impl<'t> SequenceStatement<'t> {
+    /// A statement that binds a name: its type, its name, its mark, whether
+    /// it is a constant, and its value. O(1).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the fields of the variant, each in its place"
+    )]
+    #[must_use]
+    pub fn bind(self) -> Option<(Term, Option<Name>, Option<Class>, bool, Term)> {
+        match self {
+            Self::Bind {
+                type_,
+                name,
+                mark,
+                constant,
+                value,
+            } => Some((type_, name, mark, constant, value)),
+            Self::Open { .. } | Self::Case(..) | Self::Join { .. } => None,
+        }
+    }
+
+    /// A statement that opens a value into names: the value and the names.
+    /// O(1).
+    #[must_use]
+    pub fn open(self) -> Option<(Inferable, BranchNames<'t>)> {
+        match self {
+            Self::Open { value, names } => Some((value, names)),
+            Self::Bind { .. } | Self::Case(..) | Self::Join { .. } => None,
+        }
+    }
+
+    /// A case that takes a value apart. O(1).
+    #[must_use]
+    pub fn case(self) -> Option<Case<'t>> {
+        match self {
+            Self::Case(case) => Some(case),
+            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => None,
+        }
+    }
+
+    /// A join point: its type, its name, its value and where its paths end.
+    /// O(1).
+    #[must_use]
+    pub fn join(self) -> Option<(Term, Option<Name>, Term, Ends<'t>)> {
+        match self {
+            Self::Join {
+                type_,
+                name,
+                value,
+                ends,
+            } => Some((type_, name, value, ends)),
+            Self::Bind { .. } | Self::Open { .. } | Self::Case(..) => None,
+        }
+    }
+
     /// Each part of the statement, with how many names of the sequence
     /// it stands under past those before the statement: the parts of
     /// `Form::parts`. The value a case takes apart is its first.

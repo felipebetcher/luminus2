@@ -2248,9 +2248,7 @@ impl<'s> Counting<'s> {
                 | Value::FunctionType(_)
                 | Value::TupleType(_) => {}
                 Value::Literal(literal) => {
-                    if let crate::value::LiteralNode::List { of, items, .. } =
-                        self.state().region()[literal]
-                    {
+                    if let Some((of, items, _)) = self.state().region()[literal].list() {
                         let element = self.state().region()[of]
                             .arguments()
                             .and_then(|given| self.state().region().argument(given, 0))
@@ -2282,10 +2280,10 @@ impl<'s> Counting<'s> {
                             value
                                 .member_applied(self.state().region())
                                 .is_some_and(|member| {
-                                    matches!(
-                                        self.state().declaration(self.work(), member.global()),
-                                        Some(luminus_terms::Declaration::Former { .. })
-                                    )
+                                    self.state()
+                                        .declaration(self.work(), member.global())
+                                        .and_then(luminus_terms::Declaration::former)
+                                        .is_some()
                                 });
                         if former {
                             continue;

@@ -39,7 +39,7 @@ use std::sync::{Arc, OnceLock};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::{BinderForm, Expression, Node, ReducedFile, Statement, StatementForm};
 use luminus_rules::terms::{Block, Member, Target};
-use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
+use luminus_rules::{Asked, EliminationShape, Fresh, Typed, Value};
 
 use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::{ConstructorsRead, Role};
@@ -340,10 +340,8 @@ pub fn played_call(
     value: Value,
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
-    let (block, member, arguments) = match (value, check.shape(value)?.0) {
-        (_, luminus_rules::Shape::Rigid(mentioned, Some(arguments))) => {
-            (mentioned.block, mentioned.member, arguments)
-        }
+    let (block, member, arguments) = match (value, check.shape(value)?.0.member_applied()) {
+        (_, Some((mentioned, Some(arguments)))) => (mentioned.block, mentioned.member, arguments),
         (Value::Neutral(neutral), _) => match crate::roles::called(check, neutral) {
             Some(call) => call,
             None => return Ok(None),
@@ -413,9 +411,10 @@ pub fn called<'s>(
     neutral: luminus_rules::Neutral,
 ) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
-    let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
-        (shape.head, shape.elimination)
-    else {
+    let (Some(mentioned), Some(arguments)) = (
+        shape.head.definition(),
+        shape.elimination.and_then(EliminationShape::arguments),
+    ) else {
         return None;
     };
     // The call eliminates the head itself, or the head alone.

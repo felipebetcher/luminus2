@@ -186,29 +186,13 @@ impl<'s> State<'s> {
                     }
                 }
                 Form::Projection { value, field } => {
-                    match self.form(work, instance, value.term()) {
-                        Form::Variable(index) => {
+                    match self.form(work, instance, value.term()).variable() {
+                        Some(index) => {
                             if let Some(index) = inside.outside(index) {
                                 found.push((index, field));
                             }
                         }
-                        Form::Mention(..)
-                        | Form::Sort(..)
-                        | Form::FunctionType { .. }
-                        | Form::Function { .. }
-                        | Form::Application { .. }
-                        | Form::Sequence { .. }
-                        | Form::TupleType { .. }
-                        | Form::Tuple { .. }
-                        | Form::Projection { .. }
-                        | Form::Primitive { .. }
-                        | Form::Cast { .. }
-                        | Form::Decided { .. }
-                        | Form::Ap { .. }
-                        | Form::Number { .. }
-                        | Form::Offset { .. }
-                        | Form::List { .. }
-                        | Form::Unknown { .. } => pending.push((value.term(), inside)),
+                        None => pending.push((value.term(), inside)),
                     }
                 }
                 Form::Unknown { unknown, under } => {

@@ -226,10 +226,11 @@ impl<'s> Converting<'s> {
                 return Ok(Some(Allocation::ReadOnly));
             }
             if node.arguments().is_none_or(|given| given.count() == 0)
-                && matches!(
-                    self.state().declaration(self.work(), node.global()),
-                    Some(luminus_terms::Declaration::StaticCell { .. })
-                )
+                && self
+                    .state()
+                    .declaration(self.work(), node.global())
+                    .and_then(luminus_terms::Declaration::static_cell)
+                    .is_some()
             {
                 return Ok(Some(Allocation::Static(node.global())));
             }
@@ -332,8 +333,10 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let global = node.global();
-        let Some(luminus_terms::Declaration::StaticCell { call, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, call)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(luminus_terms::Declaration::static_cell)
         else {
             return Ok(None);
         };

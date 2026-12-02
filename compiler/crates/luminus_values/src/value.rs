@@ -761,11 +761,9 @@ impl<'s> crate::evaluate::State<'s> {
         work: &TermBuilder<'s>,
         constructor: Mention,
     ) -> Option<Mention> {
-        let Some(luminus_terms::Declaration::Constructor { former, .. }) =
-            self.declaration(work, constructor.global)
-        else {
-            return None;
-        };
+        let (_, former, _, _) = self
+            .declaration(work, constructor.global)
+            .and_then(luminus_terms::Declaration::constructor)?;
         Some(Mention {
             global: Global {
                 source: constructor.global.source,
@@ -1449,6 +1447,95 @@ pub enum Seen {
     Sized(Value),
     /// `Primitive::Array`: the list of `.Initialized` of each item.
     Array,
+}
+
+impl LiteralNode {
+    /// A closed number of a `type` stated `Natural`: the type and the
+    /// number. O(1).
+    #[must_use]
+    pub fn natural(self) -> Option<(Rigid, Magnitude)> {
+        match self {
+            Self::Natural { of, magnitude } => Some((of, magnitude)),
+            Self::Offset { .. } | Self::Word { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// A number above another: its type, by how much, and the rest. O(1).
+    #[must_use]
+    pub fn offset(self) -> Option<(Rigid, Magnitude, Value)> {
+        match self {
+            Self::Offset { of, by, rest } => Some((of, by, rest)),
+            Self::Natural { .. } | Self::Word { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// An integer of a fixed type: its type, its sign and its magnitude. O(1).
+    #[must_use]
+    pub fn word(self) -> Option<(Value, bool, Magnitude)> {
+        match self {
+            Self::Word {
+                of,
+                negative,
+                magnitude,
+            } => Some((of, negative, magnitude)),
+            Self::Natural { .. } | Self::Offset { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// The values of a list: its type, its items and how many times one
+    /// item is taken. O(1).
+    #[must_use]
+    pub fn list(self) -> Option<(Rigid, Arguments, Option<Magnitude>)> {
+        match self {
+            Self::List {
+                of,
+                items,
+                repeated,
+            } => Some((of, items, repeated)),
+            Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
+        }
+    }
+}
+
+impl RowNode {
+    /// A row over the binders of a function type: its former and its two
+    /// sides. O(1).
+    #[must_use]
+    pub fn pointwise(self) -> Option<(RigidNode, Value, Value)> {
+        match self {
+            Self::Pointwise {
+                former,
+                left,
+                right,
+            } => Some((former, left, right)),
+            Self::Fields { .. } | Self::Over { .. } => None,
+        }
+    }
+
+    /// A row over the fields of a tuple type or a constructor: their types
+    /// and how many parameters are given. O(1).
+    #[must_use]
+    pub fn fields(self) -> Option<(Arguments, u32)> {
+        match self {
+            Self::Fields { types, parameters } => Some((types, parameters)),
+            Self::Pointwise { .. } | Self::Over { .. } => None,
+        }
+    }
+
+    /// A part of the equality of two types of one shape. O(1).
+    #[must_use]
+    pub fn over(self) -> Option<(RigidNode, Value, Value, Value, Part)> {
+        match self {
+            Self::Over {
+                former,
+                sort,
+                left,
+                right,
+                part,
+            } => Some((former, sort, left, right, part)),
+            Self::Pointwise { .. } | Self::Fields { .. } => None,
+        }
+    }
 }
 
 /// What a telescope that shows the row of an `Equal` adds to the
@@ -2672,10 +2759,11 @@ impl Region {
 
     /// What a reading that began at `start` read that may change, for an
     /// answer to be kept with (`answers.rs`): the deepest refinement in
-    /// force it read, whether it read the position, and the unknowns it
-    /// met that `unsolved` says are still not solved. None where it read
-    /// a refinement in force where it began that is no longer (`deepest_read`). The
-    /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
+    /// force it read, whether it read the position, and the unknowns it met
+    /// that `unsolved` says are still not solved. None where it read a
+    /// refinement in force where it began that is no longer
+    /// (`deepest_read`). The one maker of `Reads`. O(`read_under`, and the
+    /// unknowns it met).
     pub(crate) fn reads_since(
         &self,
         start: ReadingStart,

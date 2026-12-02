@@ -47,7 +47,7 @@ use luminus_rules::terms::{
     Form, Index, Inside, Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement,
     Target, Term, Unknown,
 };
-use luminus_rules::{Arguments, Check, Judged, Reads, Shape, Sign, Value, Wrong};
+use luminus_rules::{Arguments, Check, Judged, Reads, Sign, Value, Wrong};
 
 use luminus_checker_state::checker::{Checker, Stopping};
 use luminus_structures::Set;
@@ -576,26 +576,11 @@ impl<R: Read> Printer<'_, R> {
                 Named::Outside(level) => Some(TypeAtHand::Read(FieldsOf::Local(level))),
                 Named::Unbound => None,
             },
-            Form::Application { function, .. } => match self.terms.form(function.term()) {
-                Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => None,
-            },
+            Form::Application { function, .. } => self
+                .terms
+                .form(function.term())
+                .mention()
+                .map(|(target, _)| TypeAtHand::Read(FieldsOf::Result(target))),
             Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
             Form::Sort(..)
             | Form::FunctionType { .. }
@@ -617,46 +602,11 @@ impl<R: Read> Printer<'_, R> {
 
     /// The member at the head of a type written in the term.
     fn head(&self, type_: Term) -> Option<Target> {
-        let head = match self.terms.form(type_) {
-            Form::Application { function, .. } => function.term(),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => type_,
+        let head = match self.terms.form(type_).application() {
+            Some((function, _)) => function.term(),
+            None => type_,
         };
-        match self.terms.form(head) {
-            Form::Mention(target, _) => Some(target),
-            Form::Variable(_)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
-        }
+        self.terms.form(head).mention().map(|(target, _)| target)
     }
 
     /// The names of the fields of a type the term states: a tuple type's
@@ -688,25 +638,9 @@ impl<R: Read> Printer<'_, R> {
             | Form::List { .. }
             | Form::Unknown { .. } => type_,
         };
-        match self.terms.form(head) {
-            Form::Mention(target, _) => self.naming.fields(FieldsOf::Former(target)),
-            Form::Variable(_)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
+        match self.terms.form(head).mention() {
+            Some((target, _)) => self.naming.fields(FieldsOf::Former(target)),
+            None => None,
         }
     }
 
@@ -729,7 +663,7 @@ impl<R: Read> Printer<'_, R> {
         around: Around,
         then: &mut Vec<Work>,
     ) {
-        let Form::Mention(target, _) = self.terms.form(function) else {
+        let Some((target, _)) = self.terms.form(function).mention() else {
             then.push(Work::Term(function, Around::Given));
             then.push(Work::Text("("));
             self.list(arguments.iter().copied(), then);
@@ -818,22 +752,12 @@ impl<R: Read> Printer<'_, R> {
         mut each: impl Iterator<Item = SequenceStatement<'t>>,
         result: Term,
     ) -> Option<Term> {
-        let (
-            Some(SequenceStatement::Bind {
-                name: None,
-                mark: None,
-                constant: false,
-                value,
-                ..
-            }),
-            None,
-        ) = (each.next(), each.next())
+        let (Some((_, None, None, false, value)), None) =
+            (each.next().and_then(SequenceStatement::bind), each.next())
         else {
             return None;
         };
-        let Form::Variable(index) = self.terms.form(result) else {
-            return None;
-        };
+        let index = self.terms.form(result).variable()?;
         match self.terms.inferable(value) {
             Ok(_) => None,
             Err(value) => (index == Index::INNERMOST).then_some(value),
@@ -1091,54 +1015,20 @@ impl<'a> Reader<'a> {
     /// with, where that is a function type, or the type itself.
     fn result_of(self, member: Member) -> Option<Term> {
         let type_ = self.declaration(member)?.type_();
-        Some(match self.form(type_) {
-            Form::FunctionType { result, .. } => result,
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => type_,
+        Some(match self.form(type_).function_type() {
+            Some((_, _, result)) => result,
+            None => type_,
         })
     }
 
     /// The former at the head of the type a member gives, where one is.
     fn former_of_result(self, member: Member) -> Option<(Self, Member)> {
         let result = self.result_of(member)?;
-        let head = match self.form(result) {
-            Form::Application { function, .. } => function.term(),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => result,
+        let head = match self.form(result).application() {
+            Some((function, _)) => function.term(),
+            None => result,
         };
-        let Form::Mention(target, _) = self.form(head) else {
-            return None;
-        };
+        let (target, _) = self.form(head).mention()?;
         Some(self.target(target))
     }
 
@@ -1199,22 +1089,18 @@ impl<'a> Reader<'a> {
             | Form::List { .. }
             | Form::Unknown { .. } => type_,
         };
-        let Form::Mention(target, _) = self.form(head) else {
-            return None;
-        };
+        let (target, _) = self.form(head).mention()?;
         let (reader, former) = self.target(target);
         reader.fields_of_former(former)
     }
 
     fn fields_of_former(self, former: Member) -> Option<Vec<Option<String>>> {
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
-            return None;
-        };
+        let (_, parameters, _) = self.declaration(former).and_then(Declaration::former)?;
         let [constructor] = self.constructors(former) else {
             return None;
         };
         let type_ = self.declaration(*constructor)?.type_();
-        let Form::FunctionType { binders, .. } = self.form(type_) else {
+        let Some((_, binders, _)) = self.form(type_).function_type() else {
             return Some(Vec::new());
         };
         Some(
@@ -1332,7 +1218,7 @@ impl Naming for Spelling<'_, '_> {
             }
         };
         let operator = block.and_then(|block| self.operator(block, member));
-        if let Some(Declaration::Constructor { former, .. }) = declaration {
+        if let Some((_, former, _, _)) = declaration.and_then(Declaration::constructor) {
             let name = self
                 .run
                 .constructors(block, former)
@@ -1453,7 +1339,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                 let mut before = 0;
                 let mut read = Vec::new();
                 for statement in statements.iter() {
-                    if let SequenceStatement::Case(case) = statement {
+                    if let Some(case) = statement.case() {
                         read.push((case.scrutinee.term(), before));
                     }
                     before += statement.slots();
@@ -1482,7 +1368,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
             | Form::Unknown { .. } => Vec::new(),
         };
         for (read, under) in read {
-            if let Form::Variable(index) = writer.form(read)
+            if let Some(index) = writer.form(read).variable()
                 && let Some(outside) = around.under(under).outside(index)
                 && let Some(level) = depth.binder_of(outside)
                 && !levels.contains(&level)
@@ -1548,8 +1434,8 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
     let Some(declaration) = declaration else {
         return Vec::new();
     };
-    match terms.form(declaration.type_()) {
-        Form::FunctionType { binders, .. } => (0..binders.len())
+    match terms.form(declaration.type_()).function_type() {
+        Some((_, binders, _)) => (0..binders.len())
             .map(|index| {
                 let binder = binders.get(index);
                 (
@@ -1558,23 +1444,7 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
                 )
             })
             .collect(),
-        Form::Variable(_)
-        | Form::Mention(..)
-        | Form::Sort(..)
-        | Form::Function { .. }
-        | Form::Application { .. }
-        | Form::Sequence { .. }
-        | Form::TupleType { .. }
-        | Form::Tuple { .. }
-        | Form::Projection { .. }
-        | Form::Primitive { .. }
-        | Form::Cast { .. }
-        | Form::Decided { .. }
-        | Form::Ap { .. }
-        | Form::Number { .. }
-        | Form::Offset { .. }
-        | Form::List { .. }
-        | Form::Unknown { .. } => Vec::new(),
+        None => Vec::new(),
     }
 }
 
@@ -1697,17 +1567,10 @@ pub fn mismatch<'s, C: Says<'s>>(
     {
         // Down the arguments that differ to the first one with a name.
         let core = |term| written(Some(term), Mode::Core);
-        while let (
-            Form::Application {
-                function: left_function,
-                arguments: left_arguments,
-            },
-            Form::Application {
-                function: right_function,
-                arguments: right_arguments,
-            },
-        ) = (writer.form(left), writer.form(right))
-        {
+        while let (Some((left_function, left_arguments)), Some((right_function, right_arguments))) = (
+            writer.form(left).application(),
+            writer.form(right).application(),
+        ) {
             if core(left_function.term()) != core(right_function.term())
                 || left_arguments.len() != right_arguments.len()
             {
@@ -1720,29 +1583,13 @@ pub fn mismatch<'s, C: Says<'s>>(
             };
             let (left_argument, right_argument) =
                 (left_arguments.get(index), right_arguments.get(index));
-            let name = match writer.form(left_function.term()) {
-                Form::Mention(target, _) => spelling
+            let name = match writer.form(left_function.term()).mention() {
+                Some((target, _)) => spelling
                     .mention(target)
                     .binders
                     .get(index)
                     .and_then(|(_, name)| name.clone()),
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => None,
+                None => None,
             };
             if let Some(name) = name {
                 message = Message::new(
@@ -1912,7 +1759,7 @@ impl Naming for Dumped<'_> {
         let (block, member) = self.resolve(target);
         let declaration = block.declaration(member);
         let binders = binders_of(&**block, declaration);
-        if let Some(Declaration::Constructor { former, .. }) = declaration {
+        if let Some((_, former, _, _)) = declaration.and_then(Declaration::constructor) {
             let parameters = match block.declaration(former) {
                 Some(Declaration::Former { parameters, .. }) => parameters as usize,
                 _ => 0,
@@ -2026,7 +1873,7 @@ pub(crate) fn signs_of(
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
         let weak = check.weak_head(type_)?;
-        if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {
+        if let Some((unknown, _)) = check.shape(weak)?.0.unknown() {
             return Err(luminus_checker_state::checker::waits(unknown));
         }
         return Ok(None);
@@ -2048,16 +1895,5 @@ pub fn called_as_it_stands<'s>(
     value: Value,
 ) -> Result<Option<(luminus_rules::Mentioned<'s>, Option<Arguments>)>, Wrong> {
     let weak = check.weak_head(value)?;
-    Ok(match check.shape(weak)?.0 {
-        Shape::Rigid(mentioned, arguments) => Some((mentioned, arguments)),
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Local(_)
-        | Shape::Unknown { .. }
-        | Shape::Neutral(_)
-        | Shape::Literal(_) => None,
-    })
+    Ok(check.shape(weak)?.0.member_applied())
 }

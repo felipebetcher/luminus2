@@ -2183,26 +2183,8 @@ impl<'s> Items {
         let sort = Value::sort(None);
         let typed = match ends {
             ItemsEnd::List { type_, head } => {
-                let stated = check.stated(node, head, sort, |form| match form {
-                    Form::List { type_, .. } => Some(type_),
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::Unknown { .. } => None,
-                })?;
+                let stated =
+                    check.stated(node, head, sort, |form| form.list().map(|(type_, _)| type_))?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
                 check.typed(node, type_, None, |builder| {
                     builder.list(stated, &items).term()
@@ -2242,10 +2224,7 @@ impl<'s> Items {
                 // list where it is a closed number, and a value nothing
                 // opens otherwise.
                 if repeated
-                    && !matches!(
-                        check.work().form(type_term),
-                        Form::Application { arguments, .. } if arguments.iter().nth(1).is_some()
-                    )
+                    && !matches!(check.work().form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
                 {
                     return Err(Wrong::Mismatch.into());
                 }

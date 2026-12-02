@@ -1179,10 +1179,10 @@ impl<'s> Judging<'_, '_> {
             Some(Class::Ghost | Class::Proposition)
         );
         let enters = if facts { Some(None) } else { None };
-        let Some(Declaration::External {
-            depth: Some(position),
-            ..
-        }) = check.state().declaration(check.work(), node.global())
+        let Some((_, _, _, _, Some(position), _)) = check
+            .state()
+            .declaration(check.work(), node.global())
+            .and_then(Declaration::external)
         else {
             return Ok(enters);
         };

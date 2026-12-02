@@ -40,10 +40,12 @@ impl<'s> Converting<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        if !matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(None);
         }
         let constructors = self

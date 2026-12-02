@@ -53,16 +53,22 @@ pub fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
 /// that gives a sort. A constructor is none.
 pub fn is_former(check: &Asking<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
     use luminus_rules::terms::Read as _;
-    matches!(
-        match mentioned.block {
-            Some(block) => block.declaration(mentioned.member),
-            None => check.writer().declaration(mentioned.member),
-        },
+    match match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
+    } {
         Some(
             luminus_rules::terms::Declaration::Former { .. }
-                | luminus_rules::terms::Declaration::External { .. }
+            | luminus_rules::terms::Declaration::External { .. },
+        ) => true,
+        Some(
+            luminus_rules::terms::Declaration::Declared { .. }
+            | luminus_rules::terms::Declaration::Definition { .. }
+            | luminus_rules::terms::Declaration::StaticCell { .. }
+            | luminus_rules::terms::Declaration::Constructor { .. },
         )
-    )
+        | None => false,
+    }
 }
 
 /// The slot of the table a type is at (`language/tokens.md`, The table

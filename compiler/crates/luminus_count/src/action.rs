@@ -55,9 +55,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::Raised;
-use crate::value::{
-    Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
-};
+use crate::value::{Closure, Elimination, Global, Head, Holding, Local, Neutral, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
@@ -176,11 +174,9 @@ impl<'s> Counting<'s> {
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
-                    return match self.state().region()[literal] {
-                        LiteralNode::List { items, .. } => self.all_known(items, members),
-                        LiteralNode::Natural { .. }
-                        | LiteralNode::Offset { .. }
-                        | LiteralNode::Word { .. } => Ok(Verdict::Term),
+                    return match self.state().region()[literal].list() {
+                        Some((_, items, _)) => self.all_known(items, members),
+                        None => Ok(Verdict::Term),
                     };
                 }
                 Value::Local(local) => match self.state_mut().opened_local(local) {

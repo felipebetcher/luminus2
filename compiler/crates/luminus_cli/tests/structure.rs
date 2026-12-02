@@ -385,10 +385,6 @@ const DECIDERS: &[Decider] = &[
                 "luminus_terms/src/form.rs method of",
                 "a match that names every role, asking which judgment one is",
             ),
-            (
-                "luminus_values/src/numbers.rs method computed_call",
-                "a match that names every role, asking which a call computes",
-            ),
         ],
     ),
     // A step of a rule that compares reads the bottom of a spine through
@@ -863,52 +859,6 @@ const DECIDERS: &[Decider] = &[
                  relation of two addresses",
             ),
         ],
-    ),
-    (
-        "Declaration::Constructor",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
-        &[
-            (
-                "luminus_values/src/evaluate.rs method constructor_shape",
-                "the one reader of what a constructor applied holds, which the one maker of its \
-                 node takes (`ConstructedNode::new`): a constructor at its arguments, or of no \
-                 binder alone, is its node, never a rigid value",
-            ),
-            (
-                "luminus_values/src/evaluate.rs method former_of",
-                "the one answer: the former of a constructor, a member of its block",
-            ),
-            (
-                "luminus_values/src/value.rs method former_mention",
-                "the former of a constructor as a mention, read where the constructor is",
-            ),
-            (
-                "luminus_typing/src/call.rs method builds_a_value",
-                "what a name before a dot builds: a declaration, not a value",
-            ),
-            (
-                "luminus_rules/src/positive.rs method occurs",
-                "positivity reads the constructors of a former",
-            ),
-            (
-                "luminus_typing/src/holds.rs method fields_never_called",
-                "a field of a record read as its constructor declares it, not as a value",
-            ),
-            (
-                "luminus_work/src/rules_in_force.rs method head_stated",
-                "a match that names every declaration, asking which states a type",
-            ),
-        ],
-    ),
-    // The variance of a level is found where the levels are: the walk of
-    // the sites of a block reads a constructor as the rules do.
-    (
-        "Declaration::Constructor",
-        "luminus_levels/",
-        &[(
-            "luminus_levels/src/variance.rs free places",
-            "the site walk: a constructor's type stands where its former's fields do",
-        )],
     ),
     (
         ".plain",
@@ -1495,104 +1445,6 @@ const DECIDERS: &[Decider] = &[
                 "luminus_writer/src/writes.rs method with_its_type_bound",
                 "a part that only checks where the rules infer, typed by the rules of a \
                  sequence over the term written",
-            ),
-        ],
-    ),
-    // A part that only checks, for a part the rules type where they infer
-    // (`Check::with_its_type`).
-    (
-        "Form::Function",
-        "luminus_checker",
-        &[
-            (
-                "luminus_checker_report/src/printer.rs free binders_of",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method fields_of_former",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method result_of",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method term",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs free local_names",
-                "a match that names every form of a term, asking which takes a value apart, for the names it binds",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs free mismatch",
-                "a match that names every form of a term, asking which is a mention, for the names of its binders",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method fields_of_type",
-                "a match that names every form of a term, asking which type is a tuple type or a former, for the names of its fields",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method former_of_result",
-                "a match that names every form of a term, asking which result is a former, bare or applied",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method head",
-                "a match that names every form of a term, asking which type is a former, bare or applied",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method pointed_field_name",
-                "a match that names every form of a term, asking which type of a pointer is a former applied, for the name of a field",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method type_at_hand",
-                "a match that names every form of a term, asking which value has its type at hand",
-            ),
-        ],
-    ),
-    (
-        "Form::Tuple",
-        "luminus_checker",
-        &[
-            (
-                "luminus_checker_report/src/printer.rs method fields_of_type",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method term",
-                "the printer writes each form as text and decides nothing of it",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs free binders_of",
-                "a match that names every form of a term, asking which declared type is a function type, for its binders",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs free local_names",
-                "a match that names every form of a term, asking which takes a value apart, for the names it binds",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs free mismatch",
-                "a match that names every form of a term, asking which is a mention, for the names of its binders",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method former_of_result",
-                "a match that names every form of a term, asking which result is a former, bare or applied",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method head",
-                "a match that names every form of a term, asking which type is a former, bare or applied",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method pointed_field_name",
-                "a match that names every form of a term, asking which type of a pointer is a former applied, for the name of a field",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method result_of",
-                "a match that names every form of a term, asking which type is a function type, for its result",
-            ),
-            (
-                "luminus_checker_report/src/printer.rs method type_at_hand",
-                "a match that names every form of a term, asking which value has its type at hand",
             ),
         ],
     ),
@@ -5671,84 +5523,382 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
     );
 }
 
-/// A question asked of a value, of the head of a neutral or of what
-/// takes it apart is written once, beside its enum, by a
-/// `match` that names every variant, and every reader asks it
-/// (`compiler/CLAUDE.md`, A defect that recurs). A test for one variant
-/// by `matches!`, `if let`, `while let` or `let ... else` says "no" in
-/// silence for a variant added later, and for a value not known yet: it
-/// fails here outside the module of its enum, each variant with the
-/// question that answers it. The question of a type whose head may be an
-/// unknown has three answers (`luminus_conversion`, `weak_head.rs`); the
-/// view of a value as it stands has two.
-const QUESTIONS: &[(&str, &str, &str)] = &[
+/// A question asked of a value, a shape, a form or a declaration is
+/// written once, beside its enum, by a `match` that names every variant,
+/// and every reader asks it (`compiler/CLAUDE.md`, A defect that recurs).
+/// A test for one variant by `matches!`, `if let`, `while let` or
+/// `let ... else` says "no" in silence for a variant added later, and for
+/// a value not known yet: it fails here outside the modules of its enum,
+/// each variant with the question that answers it. The third column names
+/// those modules, and the crates where the name means another enum; the
+/// driver of a finished term reads a form by a pattern that names every
+/// part (`the_driver_names_every_part_of_a_form`). The
+/// question of a type whose head may be an unknown has three answers
+/// (`luminus_conversion`, `weak_head.rs`); the view of a value as it
+/// stands has two.
+const QUESTIONS: &[(&str, &str, &[&str])] = &[
     (
         "Value::Local(",
         "Value::local",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Value::Neutral(",
         "Value::neutral",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Value::Sort(",
         "Value::sort_parts, or Converting::sort_at_head",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Value::FunctionType(",
         "Value::function_type, or Converting::function_type_at_head",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Value::TupleType(",
         "Value::tuple_type, or Converting::tuple_type_at_head",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
-    ("Head::Local(", "Head::local", "luminus_values/src/value.rs"),
+    (
+        "Head::Local(",
+        "Head::local",
+        &["luminus_values/src/value.rs"],
+    ),
     (
         "Head::Unknown(",
         "Head::unknown",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Head::Definition(",
         "Head::definition",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
-    ("Head::Cast(", "Head::cast", "luminus_values/src/value.rs"),
+    (
+        "Head::Cast(",
+        "Head::cast",
+        &["luminus_values/src/value.rs"],
+    ),
     (
         "Head::Member(",
         "Head::member",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Head::Unopened(",
         "Head::unopened",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
-    ("Head::Join(", "Head::join", "luminus_values/src/value.rs"),
+    (
+        "Head::Join(",
+        "Head::join",
+        &["luminus_values/src/value.rs"],
+    ),
     (
         "Elimination::Apply(",
         "Elimination::arguments",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Elimination::Case(",
         "Elimination::case",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Elimination::Project(",
         "Elimination::projection",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
     ),
     (
         "Elimination::Address(",
         "Elimination::address",
-        "luminus_values/src/value.rs",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "LiteralNode::Natural {",
+        "LiteralNode::natural",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "LiteralNode::Offset {",
+        "LiteralNode::offset",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "LiteralNode::Word {",
+        "LiteralNode::word",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "LiteralNode::List {",
+        "LiteralNode::list",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "RowNode::Pointwise {",
+        "RowNode::pointwise",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "RowNode::Fields {",
+        "RowNode::fields",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "RowNode::Over {",
+        "RowNode::over",
+        &["luminus_values/src/value.rs"],
+    ),
+    (
+        "Shape::Local(",
+        "Shape::local",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Neutral(",
+        "Shape::neutral",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Literal(",
+        "Shape::literal",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Tuple(",
+        "Shape::tuple",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Unknown {",
+        "Shape::unknown",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Rigid(",
+        "Shape::member_applied, or a match that names Constructed",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "Shape::Constructed(",
+        "Shape::member_applied, or a match that names Rigid",
+        &[
+            "luminus_typing/src/shape.rs",
+            "luminus_conversion/",
+            "luminus_values/src/shape.rs",
+        ],
+    ),
+    (
+        "HeadShape::Local(",
+        "HeadShape::local",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "HeadShape::Definition(",
+        "HeadShape::definition",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "HeadShape::Member(",
+        "HeadShape::member",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "HeadShape::Unknown {",
+        "HeadShape::unknown",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "EliminationShape::Apply(",
+        "EliminationShape::arguments",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "EliminationShape::Case(",
+        "EliminationShape::case",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "EliminationShape::Project(",
+        "EliminationShape::projection",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "EliminationShape::Address(",
+        "EliminationShape::address",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "LiteralShape::List {",
+        "LiteralShape::list",
+        &["luminus_typing/src/shape.rs"],
+    ),
+    (
+        "Form::Variable(",
+        "Form::variable",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Mention(",
+        "Form::mention",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Sort(",
+        "Form::sort",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::FunctionType {",
+        "Form::function_type",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Function {",
+        "Form::function",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Application {",
+        "Form::application",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Sequence {",
+        "Form::sequence",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::TupleType {",
+        "Form::tuple_type",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Tuple {",
+        "Form::tuple",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Projection {",
+        "Form::projection",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Primitive {",
+        "Form::primitive",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Cast {",
+        "Form::cast",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Decided {",
+        "Form::decided",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Ap {",
+        "Form::ap",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Number {",
+        "Form::number",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Offset {",
+        "Form::offset",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::List {",
+        "Form::list",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "Form::Unknown {",
+        "Form::unknown",
+        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
+    ),
+    (
+        "SequenceStatement::Bind {",
+        "SequenceStatement::bind",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "SequenceStatement::Open {",
+        "SequenceStatement::open",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "SequenceStatement::Case(",
+        "SequenceStatement::case",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "SequenceStatement::Join {",
+        "SequenceStatement::join",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::Declared {",
+        "Declaration::declared",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::Definition {",
+        "Declaration::definition",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::External {",
+        "Declaration::external",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::StaticCell {",
+        "Declaration::static_cell",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::Former {",
+        "Declaration::former",
+        &["luminus_terms/src/form.rs"],
+    ),
+    (
+        "Declaration::Constructor {",
+        "Declaration::constructor",
+        &["luminus_terms/src/form.rs"],
     ),
 ];
 
@@ -5808,8 +5958,10 @@ fn a_value_is_asked_by_its_questions() {
         let name = name_of(&file);
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         for (at, pattern) in tested_patterns(&text) {
-            for (variant, question, module) in QUESTIONS {
-                if name != *module && pattern.contains(variant) {
+            for (variant, question, allowed) in QUESTIONS {
+                if !allowed.iter().any(|prefix| name.starts_with(prefix))
+                    && pattern.contains(variant)
+                {
                     let line = text[..at].matches('\n').count() + 1;
                     found.insert(format!("{name}:{line}: {variant} asked of {question}"));
                 }

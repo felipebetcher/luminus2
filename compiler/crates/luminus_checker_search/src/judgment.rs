@@ -349,11 +349,13 @@ fn bound_at(
             }
             let result = check.result(&telescope)?;
             // The bounded side, the first operand of the order.
-            let (luminus_rules::Shape::Neutral(neutral), _) = check.shape(result)? else {
+            let Some(neutral) = check.shape(result)?.0.neutral() else {
                 return Ok(None);
             };
-            let Some(luminus_rules::EliminationShape::Apply(arguments)) =
-                check.neutral(neutral).elimination
+            let Some(arguments) = check
+                .neutral(neutral)
+                .elimination
+                .and_then(luminus_rules::EliminationShape::arguments)
             else {
                 return Ok(None);
             };

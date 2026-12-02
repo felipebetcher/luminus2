@@ -2012,13 +2012,12 @@ pub(crate) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
             luminus_checker_asking::shapes::Stands::AsItStands,
             value,
         )? {
-            Some((mentioned, _)) => matches!(
-                match mentioned.block {
-                    Some(block) => block.declaration(mentioned.member),
-                    None => check.writer().declaration(mentioned.member),
-                },
-                Some(luminus_rules::terms::Declaration::Former { .. })
-            ),
+            Some((mentioned, _)) => match mentioned.block {
+                Some(block) => block.declaration(mentioned.member),
+                None => check.writer().declaration(mentioned.member),
+            }
+            .and_then(luminus_rules::terms::Declaration::former)
+            .is_some(),
             _ => false,
         },
     )
@@ -2382,10 +2381,17 @@ pub(crate) fn walked(check: &mut Walking<'_>, node: Node) -> Stopping<Operand> {
 /// unknown or on a variable.
 fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     let weak = check.weak_head(type_)?;
-    Ok(matches!(
-        check.shape(weak)?.0,
-        Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_)
-    ))
+    Ok(match check.shape(weak)?.0 {
+        Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,
+        Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Rigid(..)
+        | Shape::Constructed(..)
+        | Shape::Local(_)
+        | Shape::Literal(_) => false,
+    })
 }
 
 /// What a function is as a callee, by the kind of its type: erased, or

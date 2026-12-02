@@ -204,10 +204,12 @@ impl<'s> Converting<'s> {
         runs: &[crate::value::Arguments],
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        if !matches!(
-            self.state().declaration(self.work(), member.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), member.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         match self.known_name(member.global()) {
@@ -333,10 +335,12 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let callee = self.state().region()[call.member()];
-        if !matches!(
-            self.state().declaration(self.work(), callee.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), callee.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let type_ =

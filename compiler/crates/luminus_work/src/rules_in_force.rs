@@ -251,12 +251,8 @@ pub fn named(block: &Arc<Block>, target: Target) -> (&Arc<Block>, Member) {
 /// `.Nil` and `.Prepend` of the `List` a list term is of, its type
 /// written `List(T)`.
 pub fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]> {
-    let Form::Application { function, .. } = block.form(type_) else {
-        return None;
-    };
-    let Form::Mention(target, _) = block.form(function.term()) else {
-        return None;
-    };
+    let (function, _) = block.form(type_).application()?;
+    let (target, _) = block.form(function.term()).mention()?;
     let (of, former) = named(block, target);
     if of.known(former) != Some(Known::List) {
         return None;
@@ -274,38 +270,12 @@ pub fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]>
 /// or `Gives`, or one of them itself: how many binders, the left side,
 /// and the right side of an equation, none for a rule of a goal.
 fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Option<Term>)> {
-    let (binders, result) = match block.form(type_) {
-        Form::FunctionType {
-            binders, result, ..
-        } => (binders.len() as u32, result),
-        Form::Variable(_)
-        | Form::Mention(..)
-        | Form::Sort(..)
-        | Form::Function { .. }
-        | Form::Application { .. }
-        | Form::Sequence { .. }
-        | Form::TupleType { .. }
-        | Form::Tuple { .. }
-        | Form::Projection { .. }
-        | Form::Primitive { .. }
-        | Form::Cast { .. }
-        | Form::Decided { .. }
-        | Form::Ap { .. }
-        | Form::Number { .. }
-        | Form::Offset { .. }
-        | Form::List { .. }
-        | Form::Unknown { .. } => (0, type_),
+    let (binders, result) = match block.form(type_).function_type() {
+        Some((_, binders, result)) => (binders.len() as u32, result),
+        None => (0, type_),
     };
-    let Form::Application {
-        function,
-        arguments,
-    } = block.form(result)
-    else {
-        return None;
-    };
-    let Form::Mention(target, _) = block.form(function.term()) else {
-        return None;
-    };
+    let (function, arguments) = block.form(result).application()?;
+    let (target, _) = block.form(function.term()).mention()?;
     let (of, member) = named(block, target);
     match (of.known(member), arguments.len()) {
         (Some(Known::Computes { .. }), 3) => {
@@ -321,10 +291,7 @@ impl Rule {
     /// side is. O(1).
     #[must_use]
     pub fn is_stated(block: &Arc<Block>, member: Member) -> bool {
-        matches!(
-            block.declaration(member),
-            Some(Declaration::Definition { type_, .. }) if stated(block, type_).is_some()
-        )
+        matches!(block.declaration(member).and_then(Declaration::definition), Some((type_, _)) if stated(block, type_).is_some())
     }
 
     /// The block of the head of the left side a member's type states,
@@ -343,25 +310,9 @@ impl Rule {
         let (_, lhs, _) = stated(block, type_)?;
         let target = match block.form(lhs) {
             Form::Mention(target, _) => target,
-            Form::Application { function, .. } => match block.form(function.term()) {
-                Form::Mention(target, _) => target,
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return None,
+            Form::Application { function, .. } => match block.form(function.term()).mention() {
+                Some((target, _)) => target,
+                None => return None,
             },
             Form::Variable(_)
             | Form::Sort(..)
@@ -390,9 +341,9 @@ impl Rule {
     /// the left side does not name is a condition. O(the left side).
     #[must_use]
     pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
-        let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
-            return None;
-        };
+        let (type_, _) = block
+            .declaration(member)
+            .and_then(Declaration::definition)?;
         let (binders, lhs, rhs) = stated(block, type_)?;
         let (mut keys, mut terms) = (Vec::new(), Vec::new());
         let mut named_parameters = vec![false; binders as usize];
@@ -402,9 +353,7 @@ impl Rule {
             let term = match written {
                 Written::Term(term) => term,
                 Written::List { list, from } => {
-                    let Form::List { type_, items } = block.form(list) else {
-                        return None;
-                    };
+                    let (type_, items) = block.form(list).list()?;
                     let [nil, prepend] = list_constructors(block, type_)?;
                     let element = match block.form(type_) {
                         Form::Application { arguments, .. } if arguments.len() == 1 => {
@@ -478,25 +427,9 @@ impl Rule {
                 Form::Application {
                     function,
                     arguments,
-                } => match block.form(function.term()) {
-                    Form::Mention(target, _) => (target, Some(arguments)),
-                    Form::Variable(_)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => return None,
+                } => match block.form(function.term()).mention() {
+                    Some((target, _)) => (target, Some(arguments)),
+                    None => return None,
                 },
                 Form::Variable(_)
                 | Form::Sort(..)
@@ -514,16 +447,22 @@ impl Rule {
                 | Form::Unknown { .. } => return None,
             };
             let (of, named_member) = named(block, target);
-            let call = matches!(
-                of.declaration(named_member),
-                Some(Declaration::Definition { .. } | Declaration::External { .. })
-            );
+            let call = match of.declaration(named_member) {
+                Some(Declaration::Definition { .. } | Declaration::External { .. }) => true,
+                Some(
+                    Declaration::Declared { .. }
+                    | Declaration::StaticCell { .. }
+                    | Declaration::Former { .. }
+                    | Declaration::Constructor { .. },
+                )
+                | None => false,
+            };
             // A definition below the head that names no parameter.
             if !keys.is_empty()
-                && matches!(
-                    of.declaration(named_member),
-                    Some(Declaration::Definition { .. })
-                )
+                && of
+                    .declaration(named_member)
+                    .and_then(Declaration::definition)
+                    .is_some()
                 && !names_parameter(block, term, binders)
             {
                 keys.push(Key::Any);
@@ -587,8 +526,8 @@ impl Rule {
     /// rule (`language/theory.md`, Rules of a goal).
     #[must_use]
     pub fn of_a_judgment(&self) -> bool {
-        let target = match self.lemma.form(self.lhs) {
-            Form::Application { function, .. } => match self.lemma.form(function.term()) {
+        let target = match self.lemma.form(self.lhs).application() {
+            Some((function, _)) => match self.lemma.form(function.term()) {
                 Form::Mention(target, _) => target,
                 Form::Variable(_)
                 | Form::Sort(..)
@@ -608,23 +547,7 @@ impl Rule {
                 | Form::List { .. }
                 | Form::Unknown { .. } => return false,
             },
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => return false,
+            None => return false,
         };
         let (of, member) = named(&self.lemma, target);
         self.of_a_goal()
@@ -651,30 +574,10 @@ impl Rule {
         let Written::Term(term) = self.terms[position] else {
             return None;
         };
-        match self.lemma.form(term) {
-            Form::Number {
-                negative,
-                magnitude,
-                ..
-            } => Some((negative, magnitude)),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
-        }
+        self.lemma
+            .form(term)
+            .number()
+            .map(|(_, negative, magnitude)| (negative, magnitude))
     }
 
     /// The constructors of the `Natural` a number written at a position
@@ -684,12 +587,8 @@ impl Rule {
         let Written::Term(term) = self.terms[position] else {
             return None;
         };
-        let Form::Number { type_, .. } = self.lemma.form(term) else {
-            return None;
-        };
-        let Form::Mention(target, _) = self.lemma.form(type_) else {
-            return None;
-        };
+        let (type_, _, _) = self.lemma.form(term).number()?;
+        let (target, _) = self.lemma.form(type_).mention()?;
         let (of, former) = named(&self.lemma, target);
         if of.known(former) != Some(Known::Natural) {
             return None;

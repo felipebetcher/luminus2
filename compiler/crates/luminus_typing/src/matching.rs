@@ -1038,8 +1038,10 @@ impl<'s> Typing<'s> {
             | Value::Over(_)
             | Value::Literal(_)) => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
@@ -1096,10 +1098,11 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        Ok(matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::Former { .. })
-        ))
+        Ok(self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
+            .is_some())
     }
 
     /// How many constructors a proof by cases on a value of a type asks the
@@ -1115,8 +1118,10 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1148,8 +1153,10 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let Some(Declaration::Former { .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some(_) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };

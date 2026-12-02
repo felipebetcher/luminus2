@@ -194,7 +194,11 @@ impl<'s> Typing<'s> {
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
     pub(crate) fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
-        let Some(Declaration::Former { type_, .. }) = self.work().declaration(former) else {
+        let Some((type_, _, _)) = self
+            .work()
+            .declaration(former)
+            .and_then(Declaration::former)
+        else {
             return Ok(());
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;

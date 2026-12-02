@@ -366,7 +366,24 @@ enum Repeated {
 /// Whether evaluating a term makes a node: anything but a variable, a
 /// mention and a sort, whose value is one wherever it is read.
 fn makes_a_node(form: Form<'_, Unknown>) -> bool {
-    !matches!(form, Form::Variable(_) | Form::Mention(..) | Form::Sort(..))
+    !match form {
+        Form::Variable(..) | Form::Mention(..) | Form::Sort(..) => true,
+        Form::FunctionType { .. }
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => false,
+    }
 }
 
 /// Whether a value is the weak head of whatever opens to it under every
@@ -719,16 +736,19 @@ impl<'s> State<'s> {
     /// a function of that kind, which the function states whatever way
     /// its declared type is written. O(1), and nothing is evaluated.
     pub fn runs_in_checker(&self, work: &TermBuilder<'s>, mention: crate::value::Mention) -> bool {
-        let Some(Declaration::Definition { body, .. }) = self.declaration(work, mention.global())
+        let Some((_, body)) = self
+            .declaration(work, mention.global())
+            .and_then(Declaration::definition)
         else {
             return false;
         };
         matches!(
-            self.form(work, mention.reading(), body),
-            Form::Function {
-                kind: luminus_terms::Kinded::Is(luminus_terms::Kind::Checked),
-                ..
-            }
+            self.form(work, mention.reading(), body).function(),
+            Some((
+                luminus_terms::Kinded::Is(luminus_terms::Kind::Checked),
+                _,
+                _
+            ))
         )
     }
 
@@ -929,7 +949,7 @@ impl<'s> State<'s> {
     where
         's: 'a,
     {
-        let Form::Sequence { statements, .. } = self.form(work, closure.instance, closure.term)
+        let Some((statements, _)) = self.form(work, closure.instance, closure.term).sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -1372,17 +1392,12 @@ impl<'s> State<'s> {
     /// member that is no constructor. O(1).
     #[inline]
     pub fn former_of(&mut self, work: &TermBuilder<'s>, constructor: Global) -> Option<Global> {
-        match self.declaration(work, constructor)? {
-            Declaration::Constructor { former, .. } => Some(Global {
+        self.declaration(work, constructor)?
+            .constructor()
+            .map(|(_, former, _, _)| Global {
                 source: constructor.source,
                 member: former,
-            }),
-            Declaration::Declared { .. }
-            | Declaration::Definition { .. }
-            | Declaration::External { .. }
-            | Declaration::StaticCell { .. }
-            | Declaration::Former { .. } => None,
-        }
+            })
     }
 
     #[inline]
@@ -1834,28 +1849,12 @@ impl<'s> State<'s> {
                 // A number whose type is the `Natural` itself is of it;
                 // any other is an integer of a fixed type, which its
                 // rule checked.
-                let natural = match self.form(work, instance, type_) {
-                    Form::Mention(target, site) => {
+                let natural = match self.form(work, instance, type_).mention() {
+                    Some((target, site)) => {
                         let global = self.resolve(work, instance, target);
                         (self.known(work, global) == Some(Known::Natural)).then_some((target, site))
                     }
-                    Form::Variable(_)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => None,
+                    None => None,
                 };
                 match natural {
                     Some((target, site)) => {
@@ -1875,7 +1874,7 @@ impl<'s> State<'s> {
                 }
             }
             Form::Offset { type_, by, rest } => {
-                let Form::Mention(target, site) = self.form(work, instance, type_) else {
+                let Some((target, site)) = self.form(work, instance, type_).mention() else {
                     return Err(Wrong::malformed());
                 };
                 let global = self.resolve(work, instance, target);
@@ -2078,8 +2077,8 @@ impl<'s> State<'s> {
                 cursor,
                 ..
             } => {
-                let Form::Sequence { statements, result } =
-                    self.form(work, closure.instance, closure.term)
+                let Some((statements, result)) =
+                    self.form(work, closure.instance, closure.term).sequence()
                 else {
                     return Err(Wrong::malformed());
                 };
@@ -2282,10 +2281,10 @@ impl<'s> State<'s> {
                 // A statement that binds names for the next is a step; a
                 // case with no rest ends its sequence, a `match`, and is
                 // the step of entering it.
-                if !matches!(statement, SequenceStatement::Case(Case { rest: None, .. })) {
+                if !matches!(statement.case(), Some(Case { rest: None, .. })) {
                     self.step()?;
                 }
-                let reads = !matches!(statement, SequenceStatement::Bind { .. });
+                let reads = !statement.bind().is_some();
                 self.pending.push(Pending::Statement {
                     closure,
                     names: frame,
@@ -2300,11 +2299,9 @@ impl<'s> State<'s> {
                     environment: inside,
                 };
                 // The value a case takes apart is read at once.
-                return Ok(match statement {
-                    SequenceStatement::Case(_) => self.held_or_entered(work, at),
-                    SequenceStatement::Bind { .. }
-                    | SequenceStatement::Open { .. }
-                    | SequenceStatement::Join { .. } => Control::Enter(at),
+                return Ok(match statement.case() {
+                    Some(_) => self.held_or_entered(work, at),
+                    None => Control::Enter(at),
                 });
             };
             match statement {
@@ -2396,7 +2393,7 @@ impl<'s> State<'s> {
             return Ok(Control::Return(self.eliminated(value, waits)?));
         }
         let node = self.region.closures[stopped.0];
-        let Form::Sequence { statements, result } = self.form(work, node.instance, node.term)
+        let Some((statements, result)) = self.form(work, node.instance, node.term).sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -2464,7 +2461,7 @@ impl<'s> State<'s> {
         arguments: Arguments,
     ) -> Result<Control, Wrong> {
         let stopped = self.region.closures[sequence.0];
-        let Form::Sequence { statements, result } = self.form(work, stopped.instance, stopped.term)
+        let Some((statements, result)) = self.form(work, stopped.instance, stopped.term).sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -2508,7 +2505,7 @@ impl<'s> State<'s> {
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<u32, Wrong> {
-        let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
+        let Some((statements, _)) = self.form(work, sequence.instance, sequence.term).sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -2569,14 +2566,10 @@ impl<'s> State<'s> {
         environment: Environment,
         known: Known,
     ) -> Result<(crate::value::Rigid, Vec<Term>), Wrong> {
-        let Form::Application {
-            function,
-            arguments,
-        } = self.form(work, instance, type_)
-        else {
+        let Some((function, arguments)) = self.form(work, instance, type_).application() else {
             return Err(Wrong::malformed());
         };
-        let Form::Mention(target, site) = self.form(work, instance, function.term()) else {
+        let Some((target, site)) = self.form(work, instance, function.term()).mention() else {
             return Err(Wrong::malformed());
         };
         let global = self.resolve(work, instance, target);
@@ -2745,14 +2738,12 @@ impl<'s> State<'s> {
             term,
             environment,
         } = closure;
-        let Form::Primitive {
-            type_,
-            primitive: Primitive::RepeatedArray { .. },
-        } = self.form(work, instance, term)
+        let Some((type_, Primitive::RepeatedArray { .. })) =
+            self.form(work, instance, term).primitive()
         else {
             return Ok(None);
         };
-        let Form::Application { arguments, .. } = self.form(work, instance, type_) else {
+        let Some((_, arguments)) = self.form(work, instance, type_).application() else {
             return Err(Wrong::malformed());
         };
         let Some(count) = arguments.iter().nth(1) else {
@@ -2847,11 +2838,16 @@ impl<'s> State<'s> {
         // Whether it unfolds is read at each mention: a member of the
         // block in work declared ahead is a definition, or no member
         // that unfolds, only from where it is written.
-        let unfolds = matches!(
-            self.declaration(work, mention.global())
-                .ok_or(Wrong::Undeclared)?,
-            Declaration::Definition { .. } | Declaration::Declared { .. }
-        );
+        let unfolds = match self
+            .declaration(work, mention.global())
+            .ok_or(Wrong::Undeclared)?
+            .giving()
+        {
+            luminus_terms::Giving::Body => true,
+            luminus_terms::Giving::External
+            | luminus_terms::Giving::StaticCell
+            | luminus_terms::Giving::Data => false,
+        };
         if !unfolds {
             let key = mention.key();
             let shared = self.takes(Shortcut::Mentions);
@@ -2930,7 +2926,9 @@ impl<'s> State<'s> {
         mention: Mention,
     ) -> Result<Option<ConstructorShape>, Wrong> {
         let global = mention.global();
-        let Some(Declaration::Constructor { type_, number, .. }) = self.declaration(work, global)
+        let Some((type_, _, number, _)) = self
+            .declaration(work, global)
+            .and_then(Declaration::constructor)
         else {
             return Ok(None);
         };
@@ -2941,26 +2939,12 @@ impl<'s> State<'s> {
         let (binders, head) = match self.form(work, reading, type_) {
             Form::FunctionType { binders, .. } => (binders.len(), None),
             Form::Mention(target, _) => (0, Some(target)),
-            Form::Application { function, .. } => match self.form(work, reading, function.term()) {
-                Form::Mention(target, _) => (0, Some(target)),
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return Err(Wrong::malformed()),
-            },
+            Form::Application { function, .. } => {
+                match self.form(work, reading, function.term()).mention() {
+                    Some((target, _)) => (0, Some(target)),
+                    None => return Err(Wrong::malformed()),
+                }
+            }
             Form::Variable(_)
             | Form::Sort(..)
             | Form::Function { .. }
@@ -3171,10 +3155,16 @@ impl<'s> State<'s> {
     /// value, which nothing opens, and no constructor and no former.
     #[inline]
     pub fn has_no_body(&mut self, work: &TermBuilder<'s>, global: Global) -> bool {
-        matches!(
-            self.declaration(work, global),
-            Some(Declaration::External { .. } | Declaration::Declared { .. })
-        )
+        match self.declaration(work, global) {
+            Some(Declaration::External { .. } | Declaration::Declared { .. }) => true,
+            Some(
+                Declaration::Definition { .. }
+                | Declaration::StaticCell { .. }
+                | Declaration::Former { .. }
+                | Declaration::Constructor { .. },
+            )
+            | None => false,
+        }
     }
 
     /// Which constructor a forced value is of, for whoever takes it
@@ -3759,7 +3749,7 @@ impl<'s> State<'s> {
     where
         's: 'a,
     {
-        let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
+        let Some((statements, _)) = self.form(work, sequence.instance, sequence.term).sequence()
         else {
             return Err(Wrong::malformed());
         };

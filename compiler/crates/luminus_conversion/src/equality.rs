@@ -100,7 +100,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::undecided::Conversion;
-use crate::value::{Arguments, Environment, Global, LiteralNode, Part, RigidNode, RowNode, Value};
+use crate::value::{Arguments, Environment, Global, Part, RigidNode, RowNode, Value};
 use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -186,7 +186,7 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
         let block = builder
             .freeze()
             .expect("the block of a tuple type is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         Box::leak(Box::new((Arc::new(block), body)))
@@ -234,7 +234,7 @@ fn conjunction(count: usize) -> OwnBlock {
         let block = builder
             .freeze()
             .expect("the block of a conjunction is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         Box::leak(Box::new((Arc::new(block), body)))
@@ -291,7 +291,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
         let block = builder
             .freeze()
             .expect("the block of the rows is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         (Arc::new(block), body)
@@ -384,19 +384,11 @@ impl<'s> Converting<'s> {
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
                             Ok(match check.weak_head(side)? {
-                                Value::Literal(literal) => match check.state().region()[literal] {
-                                    LiteralNode::Word {
-                                        negative,
-                                        magnitude,
-                                        ..
-                                    } => Some((
-                                        negative,
-                                        check.state().region().words(magnitude).to_vec(),
-                                    )),
-                                    LiteralNode::Natural { .. }
-                                    | LiteralNode::Offset { .. }
-                                    | LiteralNode::List { .. } => None,
-                                },
+                                Value::Literal(literal) => check.state().region()[literal]
+                                    .word()
+                                    .map(|(_, negative, magnitude)| {
+                                        (negative, check.state().region().words(magnitude).to_vec())
+                                    }),
                                 Value::Sort(..)
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
@@ -566,10 +558,12 @@ impl<'s> Converting<'s> {
     /// holds; and where two values are one by a relation (`values_of.rs`),
     /// of the two relations. None for a former that is no `type`.
     fn row_of_one_former(&mut self, node: RigidNode) -> Answer<Option<Vec<Part>>> {
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(None);
         }
         let parameters = self.state().parameters(self.work(), node.global())?;
@@ -625,14 +619,7 @@ impl<'s> Converting<'s> {
         node: RowNode,
         given: Option<Arguments>,
     ) -> Answer<Value> {
-        let RowNode::Over {
-            former,
-            sort,
-            left,
-            right,
-            part,
-        } = node
-        else {
+        let Some((former, sort, left, right, part)) = node.over() else {
             return Err(Wrong::malformed());
         };
         match part {
@@ -724,7 +711,7 @@ impl<'s> Converting<'s> {
     /// binders of `Equivalent` past the three of the first quotient for
     /// its relation. None for a constructor with no binder.
     pub(crate) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
-        let RowNode::Over { left, part, .. } = node else {
+        let Some((_, _, left, _, part)) = node.over() else {
             return Err(Wrong::malformed());
         };
         let telescope = match part {
@@ -923,8 +910,10 @@ impl<'s> Converting<'s> {
         known: &KnownValue<'_, 's>,
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row>> {
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), type_.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), type_.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1197,10 +1186,12 @@ impl<'s> Converting<'s> {
         let Some(node) = of.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let Some(block) = self.state().block_of(node.global()) else {
@@ -1308,10 +1299,12 @@ impl<'s> Converting<'s> {
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
-                    if !matches!(
-                        self.state().declaration(self.work(), global),
-                        Some(Declaration::Former { .. })
-                    ) {
+                    if !self
+                        .state()
+                        .declaration(self.work(), global)
+                        .and_then(Declaration::former)
+                        .is_some()
+                    {
                         continue;
                     }
                     // The result of a constructor mentions its own type.
@@ -1393,10 +1386,12 @@ impl<'s> Converting<'s> {
         let Some(former) = type_.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        if !matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         if self.class_of(type_)? != crate::class::TypeClass::GHOST {

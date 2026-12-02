@@ -62,7 +62,11 @@ impl<'s> Typing<'s> {
     ///
     /// `FieldNotObjective`, and what the classes refuse.
     pub(crate) fn proposition_holds(&mut self, former: Member) -> Rule<()> {
-        let Some(Declaration::Former { parameters, .. }) = self.work().declaration(former) else {
+        let Some((_, parameters, _)) = self
+            .work()
+            .declaration(former)
+            .and_then(Declaration::former)
+        else {
             return Ok(());
         };
         let root = self.state().root();

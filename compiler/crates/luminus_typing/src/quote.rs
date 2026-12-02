@@ -561,146 +561,150 @@ impl Quote {
     /// A value written by its shape, one level deep.
     fn of_shape<'s>(&mut self, check: &mut Typing<'s>, value: Value) -> Result<Term, Escape> {
         let (shape, value) = check.shape(value)?;
-        match shape {
-            Shape::Sort(class, level) => {
-                // A sort at one level is written at that level: the site
-                // of the sort where it is of the block in work, its path
-                // where it is read under a mention. A sort at a `max`, or
-                // steps above a level, gets a new site at least as high
-                // as each of its levels (`Converting::sort_written`). A
-                // sort at the lowest level has no site.
-                if level == luminus_conversion::level::Found::LOWEST {
-                    return Ok(Self::builder(check).sort(class, None).term());
-                }
-                let written = check
-                    .one_level(level)
-                    .and_then(|level| check.level_sites(level));
-                let site = match written.as_deref() {
-                    Some([first, rest @ ..]) => {
-                        let builder = Self::builder(check);
-                        rest.iter()
-                            .fold(*first, |parent, inner| builder.path(parent, *inner))
-                    }
-                    _ => {
-                        let site = check.new_site()?;
-                        check.sort_written(site, level)?;
-                        site
-                    }
-                };
-                Ok(Self::builder(check).sort(class, Some(site)).term())
-            }
-            Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
-            Shape::Function => self.binders(check, value, Binders::Function),
-            Shape::TupleType => self.binders(check, value, Binders::TupleType),
-            Shape::Tuple(fields) => {
-                let terms = self.arguments(check, fields)?;
-                Ok(Self::builder(check).tuple(&terms))
-            }
-            // A number is one node whatever its size, and a list is
-            // written in a loop over its values.
-            Shape::Literal(literal) => match check.literal(literal) {
-                LiteralShape::Natural { of, words } => {
-                    let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check).number(type_, false, &words).term())
-                }
-                LiteralShape::Offset { of, by, rest } => {
-                    let type_ = self.value(check, of)?;
-                    let rest = self.value(check, rest)?;
-                    Ok(Self::builder(check).offset(type_, &by, rest).term())
-                }
-                LiteralShape::Word {
-                    of,
-                    negative,
-                    words,
-                } => {
-                    let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check).number(type_, negative, &words).term())
-                }
-                LiteralShape::List {
-                    of,
-                    items,
-                    repeated,
-                } => {
-                    let type_ = self.value(check, of)?;
-                    let mut terms = self.arguments(check, items)?;
-                    // A list repeated is written as its copies: one node
-                    // of that many words, each the one term of the item.
-                    // A copy past the bytes a check may hold is refused.
-                    if let (Some(count), [item]) = (repeated, &terms[..]) {
-                        let count = luminus_structures::natural::to_word(&count)
-                            .and_then(|count| usize::try_from(count).ok())
-                            .filter(|count| count.saturating_mul(4) <= check.limits().space)
-                            .ok_or(Escape::Wrong(Wrong::Bound(
-                                luminus_work::run::Budget::Space,
-                            )))?;
-                        terms = vec![*item; count];
-                    }
-                    Ok(Self::builder(check).list(type_, &terms).term())
-                }
-            },
-            Shape::Rigid(mentioned, arguments) => {
+        match shape.member_applied() {
+            Some((mentioned, arguments)) => {
                 let head = self.mention(check, mentioned);
                 match arguments {
                     None => Ok(head.term()),
                     Some(arguments) => Ok(self.application(check, head, arguments)?.term()),
                 }
             }
-            Shape::Local(local) => match self.local(check, local) {
-                Err(Escape::OutOfScope) => match check.local_value(local) {
-                    Some(bound_to) => Ok(self.by_value(check, local, bound_to)?.term()),
-                    None => Err(Escape::OutOfScope),
-                },
-                term => Ok(term?.term()),
-            },
-            Shape::Unknown {
-                unknown,
-                environment,
-            } => Ok(self.unknown(check, unknown, environment)?.term()),
-            Shape::Neutral(neutral) => {
-                if self.escaped.contains(&Value::Neutral(neutral)) {
-                    return Err(Escape::OutOfScope);
-                }
-                let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
-                match self.of_neutral(check, neutral) {
-                    // A list of cells seen as an array opens to the list,
-                    // a value of another type than the array: written so,
-                    // it would stand where the array does and be refused.
-                    // Where its proof of length cannot be written, it
-                    // escapes.
-                    Err(Escape::OutOfScope)
-                        if check.state().sized_cells(Value::Neutral(neutral)).is_some() =>
-                    {
-                        Self::builder(check).abandon(depth);
-                        self.bound.truncate(bound);
-                        self.escaped.insert(Value::Neutral(neutral));
-                        Err(Escape::OutOfScope)
+            None => match shape {
+                Shape::Sort(class, level) => {
+                    // A sort at one level is written at that level: the site
+                    // of the sort where it is of the block in work, its path
+                    // where it is read under a mention. A sort at a `max`, or
+                    // steps above a level, gets a new site at least as high
+                    // as each of its levels (`Converting::sort_written`). A
+                    // sort at the lowest level has no site.
+                    if level == luminus_conversion::level::Found::LOWEST {
+                        return Ok(Self::builder(check).sort(class, None).term());
                     }
-                    Err(Escape::OutOfScope) => {
-                        Self::builder(check).abandon(depth);
-                        self.bound.truncate(bound);
-                        let opened = match check.unfold(neutral)? {
-                            Some(opened) => {
-                                if self.unfolding >= check.limits().unfoldings {
-                                    return Err(Wrong::Bound(
-                                        luminus_work::run::Budget::Unfoldings,
-                                    )
-                                    .into());
-                                }
-                                self.unfolding += 1;
-                                let opened = self.value(check, opened);
-                                self.unfolding -= 1;
-                                opened
-                            }
-                            None => Err(Escape::OutOfScope),
-                        };
-                        if let Err(Escape::OutOfScope) = opened {
-                            self.escaped.insert(Value::Neutral(neutral));
+                    let written = check
+                        .one_level(level)
+                        .and_then(|level| check.level_sites(level));
+                    let site = match written.as_deref() {
+                        Some([first, rest @ ..]) => {
+                            let builder = Self::builder(check);
+                            rest.iter()
+                                .fold(*first, |parent, inner| builder.path(parent, *inner))
                         }
-                        opened
-                    }
-                    term => term,
+                        _ => {
+                            let site = check.new_site()?;
+                            check.sort_written(site, level)?;
+                            site
+                        }
+                    };
+                    Ok(Self::builder(check).sort(class, Some(site)).term())
                 }
-            }
+                Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
+                Shape::Function => self.binders(check, value, Binders::Function),
+                Shape::TupleType => self.binders(check, value, Binders::TupleType),
+                Shape::Tuple(fields) => {
+                    let terms = self.arguments(check, fields)?;
+                    Ok(Self::builder(check).tuple(&terms))
+                }
+                // A number is one node whatever its size, and a list is
+                // written in a loop over its values.
+                Shape::Literal(literal) => match check.literal(literal) {
+                    LiteralShape::Natural { of, words } => {
+                        let type_ = self.value(check, of)?;
+                        Ok(Self::builder(check).number(type_, false, &words).term())
+                    }
+                    LiteralShape::Offset { of, by, rest } => {
+                        let type_ = self.value(check, of)?;
+                        let rest = self.value(check, rest)?;
+                        Ok(Self::builder(check).offset(type_, &by, rest).term())
+                    }
+                    LiteralShape::Word {
+                        of,
+                        negative,
+                        words,
+                    } => {
+                        let type_ = self.value(check, of)?;
+                        Ok(Self::builder(check).number(type_, negative, &words).term())
+                    }
+                    LiteralShape::List {
+                        of,
+                        items,
+                        repeated,
+                    } => {
+                        let type_ = self.value(check, of)?;
+                        let mut terms = self.arguments(check, items)?;
+                        // A list repeated is written as its copies: one node
+                        // of that many words, each the one term of the item.
+                        // A copy past the bytes a check may hold is refused.
+                        if let (Some(count), [item]) = (repeated, &terms[..]) {
+                            let count = luminus_structures::natural::to_word(&count)
+                                .and_then(|count| usize::try_from(count).ok())
+                                .filter(|count| count.saturating_mul(4) <= check.limits().space)
+                                .ok_or(Escape::Wrong(Wrong::Bound(
+                                    luminus_work::run::Budget::Space,
+                                )))?;
+                            terms = vec![*item; count];
+                        }
+                        Ok(Self::builder(check).list(type_, &terms).term())
+                    }
+                },
+                Shape::Local(local) => match self.local(check, local) {
+                    Err(Escape::OutOfScope) => match check.local_value(local) {
+                        Some(bound_to) => Ok(self.by_value(check, local, bound_to)?.term()),
+                        None => Err(Escape::OutOfScope),
+                    },
+                    term => Ok(term?.term()),
+                },
+                Shape::Unknown {
+                    unknown,
+                    environment,
+                } => Ok(self.unknown(check, unknown, environment)?.term()),
+                Shape::Neutral(neutral) => {
+                    if self.escaped.contains(&Value::Neutral(neutral)) {
+                        return Err(Escape::OutOfScope);
+                    }
+                    let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
+                    match self.of_neutral(check, neutral) {
+                        // A list of cells seen as an array opens to the list,
+                        // a value of another type than the array: written so,
+                        // it would stand where the array does and be refused.
+                        // Where its proof of length cannot be written, it
+                        // escapes.
+                        Err(Escape::OutOfScope)
+                            if check.state().sized_cells(Value::Neutral(neutral)).is_some() =>
+                        {
+                            Self::builder(check).abandon(depth);
+                            self.bound.truncate(bound);
+                            self.escaped.insert(Value::Neutral(neutral));
+                            Err(Escape::OutOfScope)
+                        }
+                        Err(Escape::OutOfScope) => {
+                            Self::builder(check).abandon(depth);
+                            self.bound.truncate(bound);
+                            let opened = match check.unfold(neutral)? {
+                                Some(opened) => {
+                                    if self.unfolding >= check.limits().unfoldings {
+                                        return Err(Wrong::Bound(
+                                            luminus_work::run::Budget::Unfoldings,
+                                        )
+                                        .into());
+                                    }
+                                    self.unfolding += 1;
+                                    let opened = self.value(check, opened);
+                                    self.unfolding -= 1;
+                                    opened
+                                }
+                                None => Err(Escape::OutOfScope),
+                            };
+                            if let Err(Escape::OutOfScope) = opened {
+                                self.escaped.insert(Value::Neutral(neutral));
+                            }
+                            opened
+                        }
+                        term => term,
+                    }
+                }
+                // A member applied is written above.
+                Shape::Rigid(..) | Shape::Constructed(..) => Err(Wrong::malformed().into()),
+            },
         }
     }
 
@@ -1153,21 +1157,16 @@ impl Quote {
         type_: Value,
         list: Value,
     ) -> Result<Term, Escape> {
-        let (Shape::Literal(literal), _) = check.shape(list)? else {
+        let Some(literal) = check.shape(list)?.0.literal() else {
             return Err(Wrong::malformed().into());
         };
-        let LiteralShape::List {
-            of,
-            items,
-            repeated,
-        } = check.literal(literal)
-        else {
+        let Some((of, items, repeated)) = check.literal(literal).list() else {
             return Err(Wrong::malformed().into());
         };
         let mut terms = Vec::with_capacity(1 + items.count() as usize);
         for position in 0..items.count() {
             let cell = check.argument_at(items, position)?;
-            let (Shape::Rigid(_, Some(fields)), _) = check.shape(cell)? else {
+            let Some((_, Some(fields))) = check.shape(cell)?.0.member_applied() else {
                 return Err(Wrong::malformed().into());
             };
             let item = check.argument_at(fields, 1)?;
@@ -1331,8 +1330,7 @@ impl Quote {
             Ok(term) => return Ok(term),
             Err(term) => term,
         };
-        let luminus_terms::Form::Function { kind, binders, .. } =
-            luminus_terms::Read::form(check.work(), term)
+        let Some((kind, binders, _)) = luminus_terms::Read::form(check.work(), term).function()
         else {
             return Err(Wrong::malformed().into());
         };
@@ -1438,13 +1436,17 @@ impl Quote {
         // a definition that calls itself once for each branch it writes.
         // In a message, a number is written by its layers
         // (`settled_number`); a call still stuck is written as the call.
-        if let Some(EliminationShape::Case(closure, cursor)) = shape.elimination {
+        if let Some((closure, cursor)) = shape.elimination.and_then(EliminationShape::case) {
             let now = check.weak_head(Value::Neutral(neutral))?;
             let same_case = |check: &mut Typing<'s>, now: Value| {
                 let Some(now) = now.neutral() else {
                     return false;
                 };
-                let Some(EliminationShape::Case(again, at)) = check.neutral(now).elimination else {
+                let Some((again, at)) = check
+                    .neutral(now)
+                    .elimination
+                    .and_then(EliminationShape::case)
+                else {
                     return false;
                 };
                 let region = check.state().region();
@@ -1465,11 +1467,11 @@ impl Quote {
         // opened no further: the field of an instance read by its name is
         // what the instance holds, whoever spelled it.
         if self.settled
-            && let Some(EliminationShape::Project(field)) = shape.elimination
+            && let Some(field) = shape.elimination.and_then(EliminationShape::projection)
             && let Some(of) = check.state().region()[neutral].eliminated()
         {
             let opened = check.weak_head(of)?;
-            let written = matches!(check.shape(opened)?.0, Shape::Tuple(_))
+            let written = check.shape(opened)?.0.tuple().is_some()
                 || check
                     .evaluating(|machine, work| machine.constructor_of(work, opened))?
                     .is_some();
@@ -1508,9 +1510,9 @@ impl Quote {
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             // The scrutinee at the head of a call is its binder, as it is
             // anywhere: `x(n)` over `x`.
-            None if let (HeadShape::Local(local), Some((scrutinee, level))) =
-                (&shape.head, self.abstracted)
-                && Value::Local(*local) == scrutinee =>
+            None if let (Some(local), Some((scrutinee, level))) =
+                (shape.head.local(), self.abstracted)
+                && Value::Local(local) == scrutinee =>
             {
                 self.occurred = true;
                 Self::builder(check).at(level).term()
@@ -1695,13 +1697,10 @@ impl Quote {
                 // elimination around it.
                 HeadShape::Decided(closure) => {
                     let node = check.state().region()[closure];
-                    let luminus_terms::Form::Decided {
-                        goal,
-                        locals,
-                        certificate,
-                    } = check
+                    let Some((goal, locals, certificate)) = check
                         .state()
                         .form(check.work(), node.instance(), node.term())
+                        .decided()
                     else {
                         return Err(Wrong::malformed().into());
                     };

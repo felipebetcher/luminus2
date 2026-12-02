@@ -929,13 +929,13 @@ fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64
                 return Ok(number.checked_add(above));
             }
             // `.Zero`, or `.Successor` of a number.
-            Shape::Rigid(_, None) => return Ok(Some(above)),
-            Shape::Rigid(_, Some(arguments)) if arguments.count() == 1 => {
+            Shape::Constructed(_, node) if node.fields().count() == 0 => return Ok(Some(above)),
+            Shape::Constructed(_, node) if node.fields().count() == 1 => {
                 above = match above.checked_add(1) {
                     Some(above) => above,
                     None => return Ok(None),
                 };
-                value = check.argument_at(arguments, 0)?;
+                value = check.argument_at(node.fields(), 0)?;
             }
             Shape::Sort(..)
             | Shape::FunctionType
@@ -943,6 +943,7 @@ fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64
             | Shape::TupleType
             | Shape::Tuple(_)
             | Shape::Rigid(..)
+            | Shape::Constructed(..)
             | Shape::Local(_)
             | Shape::Unknown { .. }
             | Shape::Neutral(_) => return Ok(None),
