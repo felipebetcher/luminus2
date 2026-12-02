@@ -1,5 +1,5 @@
-//! The roles the compiler reads (`language/library.md`, Roles), and the
-//! run's table of the declaration that plays each.
+//! The roles the compiler reads (`language/library.md`, Roles), what it
+//! reads of each, and the run's table of the declaration that plays each.
 //!
 //! A form of the language that stands for a definition of the library
 //! reads it through a role. The roles are one closed list, `Role`, as
@@ -9,13 +9,30 @@
 //! searched by it, so a file that binds the name to something else changes
 //! no role.
 //!
+//! A row of `roles!` is a role and every fact the compiler reads of it,
+//! and the macro writes a method of `Role` for each kind of fact, as
+//! rustc's `language_item_table!` holds the name and the target of a lang
+//! item in one row, and as Cranelift's meta crate and LLVM's TableGen
+//! generate each question about an instruction from its one definition.
+//! So a role is added by one row, and no reader names the roles it
+//! answers none for. A row is `Variant = "name"`, then, where the role has
+//! them, in this order:
+//! - `: "type" { number: "type" }`: the type a declaration that plays it
+//!   has, and that of each constructor the compiler reads, as source text
+//!   whose names are roles and binders of the text and whose `_` stands
+//!   where the compiler reads nothing (`Expected`), which the checker
+//!   checks (`luminus_checker_state`, `roles.rs`);
+//! - `constructors(table)` or `constructors(one)`: how the rules read the
+//!   constructors of its type (`ConstructorsRead`);
+//! - `operator("/")`: the operator a call of it is written as in a
+//!   message, where no instance says one.
+//!
+//! A row that leaves one out has none of it.
+//!
 //! The run's table (`Roles`, in `Program`) holds the module and the
 //! statement of the one declaration of each role, made from the syntax
 //! when the run loads (`declared`): a second declaration is LUS1007 where
-//! it is read (`luminus_checker_state`, `attributes.rs`), and plays nothing. A role the checker
-//! writes into terms has the type it is read at, written beside its
-//! variant as source text (`Expected`), which the checker checks
-//! (`luminus_checker_state`, `roles.rs`).
+//! it is read (`luminus_checker_state`, `attributes.rs`), and plays nothing.
 //!
 //! Time: O(1) for a lookup. `declared` is O(the attributes of a file),
 //! and `Roles::new` O(the roles declared), keeping the row each answers
@@ -53,9 +70,16 @@ macro_rules! roles {
     (@constructors $names:expr) => {
         Some(ConstructorsRead::Named($names))
     };
+    (@operator) => {
+        None
+    };
+    (@operator $operator:literal) => {
+        Some($operator)
+    };
     ($($variant:ident = $name:literal
         $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?
-        $(constructors($($constructors:tt)*))?,)*) => {
+        $(constructors($($constructors:tt)*))?
+        $(operator($operator:literal))?,)*) => {
         /// A role the compiler reads.
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
         pub enum Role {
@@ -137,6 +161,13 @@ macro_rules! roles {
             pub fn constructors_read(self) -> Option<ConstructorsRead> {
                 match self {
                     $(Self::$variant => roles!(@constructors $($($constructors)*)?),)*
+                }
+            }
+
+            /// The operator its row writes a call of the role as.
+            fn operator_written(self) -> Option<&'static str> {
+                match self {
+                    $(Self::$variant => roles!(@operator $($operator)?),)*
                 }
             }
         }
@@ -223,7 +254,8 @@ roles! {
     Effects = "Effects": "function (done: List(Event)) -> tracked Type",
     Event = "Event": "ghost Type",
     Exited = "Exited": "tracked Type",
-    Result = "Result": "ghost function (T: Type, E: Type) -> Type" constructors(enumerations::ResultSide::NAMES),
+    Result = "Result": "ghost function (T: Type, E: Type) -> Type"
+        constructors(enumerations::ResultSide::NAMES),
     Access = "Access",
     // The traits of the moves of a token (`language/tokens.md`, The
     // moves), whose instances the search writes its moves through.
@@ -278,7 +310,8 @@ roles! {
     LayoutOf = "layout": "function (T: Type) -> Layout",
     Layout = "Layout": "ghost Type" { 0: "function (kind: Scalar, size: Natural, align: Natural) -> Layout" }
         constructors(LayoutNode::<Value>::NAMES),
-    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" } constructors(ScalarKind::<Value>::NAMES),
+    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" }
+        constructors(ScalarKind::<Value>::NAMES),
     // A read and a write of a cell (`language/memory.md`).
     Allocate = "allocate",
     Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))",
@@ -309,7 +342,8 @@ roles! {
     Congruence = "congruence": "function (A: Type = _, B: Type = _, f: ghost function (x: A) -> B, a: A = _, b: A = _, equal: a == b) -> f(a) == f(b)",
     // What the checker writes for a form of the language.
     Not = "Not": "function (P: Type) -> proposition Type",
-    Decision = "Decision": "ghost function (P: ghost Type) -> free Type" constructors(enumerations::DecisionForm::NAMES),
+    Decision = "Decision": "ghost function (P: ghost Type) -> free Type"
+        constructors(enumerations::DecisionForm::NAMES),
     // What a cell holds, and its full form (`language/memory.md`).
     Content = "Content" constructors(enumerations::ContentForm::NAMES),
     ArrayLength = "array_length",
@@ -383,7 +417,7 @@ roles! {
     FixedIntegerMaximum = "fixed_integer_maximum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (maximum: FixedInteger(sign, width), same: _)",
     FixedIntegerLess = "FixedIntegerLess": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
     FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
-    PartFraction = "part_fraction",
+    PartFraction = "part_fraction" operator("/"),
     PartQuotient = "part_quotient",
     PartInverse = "part_inverse",
     PartSum = "part_sum",
@@ -402,7 +436,7 @@ roles! {
     PartsOfEqualCrossProductsAreEqual = "parts_of_equal_cross_products_are_equal",
     RationalTop = "rational_top": "function (x: Rational) -> Integer",
     RationalBottom = "rational_bottom": "function (x: Rational) -> Natural",
-    RationalFraction = "rational_fraction",
+    RationalFraction = "rational_fraction" operator("/"),
     RationalSum = "rational_sum",
     RationalProduct = "rational_product",
     RationalNegation = "rational_negation",
@@ -470,8 +504,10 @@ roles! {
     FloatDifference = "float_difference": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (difference: Float(precision), same: _)",
     FloatProduct = "float_product": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (product: Float(precision), same: _)",
     FloatQuotient = "float_quotient": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (quotient: Float(precision), same: _)",
-    Before = "Before": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
-    BeforeOrSame = "BeforeOrSame": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
+    Before = "Before": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type"
+        operator("<"),
+    BeforeOrSame = "BeforeOrSame": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type"
+        operator("<="),
     Same = "Same": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
     DecideBefore = "decide_before": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a < b)",
     DecideBeforeOrSame = "decide_before_or_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a <= b)",
@@ -627,6 +663,21 @@ pub enum ConstructorsRead {
 }
 
 impl Role {
+    /// The operator a call of the member that plays the role is written
+    /// as in a message, where it is one: the function of each operation
+    /// over any instance of its trait (`operations.rs`, `FUNCTIONS`), and
+    /// what its row writes, as the fractions that write a part and a
+    /// rational and the orders of two floats, which no instance says.
+    /// O(the functions of the operations).
+    #[must_use]
+    pub fn operator(self) -> Option<&'static str> {
+        self.operator_written().or_else(|| {
+            crate::operations::FUNCTIONS
+                .into_iter()
+                .find_map(|(operation, function)| (self == function).then(|| operation.symbol())?)
+        })
+    }
+
     /// The role of the trait whose instance at a former is the instance of
     /// a judgment there: the judgment's former, and `Fractional` for
     /// `Splits` (`language/proofs.md`, `Splits`).
