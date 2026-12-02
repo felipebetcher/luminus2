@@ -472,10 +472,9 @@ impl<'s> Typing<'s> {
             (Value::FunctionType(_), _) | (_, Value::FunctionType(_)) => return Err(differ()),
             (found, expected) => (found, expected, None),
         };
-        let value = self
-            .state_mut()
-            .values()
-            .rigid(crate::value::RigidNode::new(mention, arguments));
+        let value = self.evaluating(|machine, work| {
+            machine.member_at(work, crate::value::RigidNode::new(mention, arguments))
+        });
         match self
             .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
             .map_err(whole)?

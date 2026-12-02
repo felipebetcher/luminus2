@@ -3049,10 +3049,9 @@ impl<'s> Converting<'s> {
                 );
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self
-                .state_mut()
-                .values()
-                .rigid(crate::value::RigidNode::new(constructor, arguments));
+            let value = self.evaluating(|machine, work| {
+                machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
+            });
             let negated = self.member_called(global, &[value])?;
             let mut reader = Reader::new(Some(global));
             let mut read = |check: &mut Self, member, at, sort| {
@@ -3201,10 +3200,9 @@ impl<'s> Converting<'s> {
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self
-                .state_mut()
-                .values()
-                .rigid(crate::value::RigidNode::new(constructor, arguments));
+            let value = self.evaluating(|machine, work| {
+                machine.member_at(work, crate::value::RigidNode::new(constructor, arguments))
+            });
             let mut reader = Reader::new(Some(global));
             // A value whose top is zero is where no quotient reads it.
             let value_top = self.member_called(top, &[value])?;
@@ -3395,7 +3393,7 @@ impl<'s> Converting<'s> {
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.state_mut().values().rigid(node.at(Some(run)))
+            check.evaluating(|machine, work| machine.member_at(work, node.at(Some(run))))
         };
         // A closed number, or one more than a value, read in one step.
         let layer = self.evaluating(|machine, work| machine.layer(work, counted));
@@ -3500,7 +3498,8 @@ impl<'s> Converting<'s> {
                         return Ok(None);
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self.state_mut().values().rigid(node.at(Some(run)));
+                    let part_depth = self
+                        .evaluating(|machine, work| machine.member_at(work, node.at(Some(run))));
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };

@@ -158,12 +158,12 @@ impl Value {
     }
 
     /// The member a value applies, with its arguments, where the value is
-    /// a member at its arguments or alone: a former, a member declared
-    /// with no body, or a constructor. None for any other value. The head
-    /// of a type and a call of a member with no body are read here; a
-    /// reader of a constructor asks `State::constructor_of` or `taken`,
-    /// which read a number and a list as the constructor they stand for.
-    /// O(1).
+    /// a member at its arguments or alone that is no constructor applied:
+    /// a former, a member declared with no body, or a constructor that
+    /// takes binders alone. None for any other value. The head of a type
+    /// and a call of a member with no body are read here; a reader of a
+    /// constructor asks `State::constructor_applied`, `constructor_of` or
+    /// `taken`. O(1).
     #[must_use]
     pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
         match self {
@@ -3058,6 +3058,13 @@ impl Region {
                 (None, _) => return None,
             }
         }
+    }
+
+    /// A constructor at its arguments, which `State::member_at` and
+    /// `State::constructed` alone make.
+    #[inline]
+    pub(crate) fn constructed(&mut self, node: ConstructedNode) -> Value {
+        Value::Constructed(Constructed(self.constructeds.push(node)))
     }
 
     #[inline]

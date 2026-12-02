@@ -299,11 +299,15 @@ impl<'s> State<'s> {
         let mention = self
             .constructor_mention(work, former.mention, number)
             .ok_or(Wrong::malformed())?;
-        // A constructor of no binder is its mention alone, as a term
-        // writes it: no call of it exists.
-        Ok(self.region.rigid(RigidNode {
+        let parameters = self.parameters(work, former.global())?;
+        if arguments.count < parameters {
+            return Err(Wrong::malformed());
+        }
+        Ok(self.region.constructed(crate::value::ConstructedNode {
             mention,
-            arguments: (arguments.count > 0).then_some(arguments),
+            number,
+            arguments,
+            parameters,
         }))
     }
 

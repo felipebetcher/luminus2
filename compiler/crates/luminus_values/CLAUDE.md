@@ -108,8 +108,11 @@ one another.
   parts (`Value::application`).
 - A constructor at its arguments has a node of its own
   (`ConstructedNode`): one run, the parameters of its type and then its
-  fields, and where the fields begin. No maker makes one yet: every
-  reader reads one as the rigid value of the constructor it stands for.
+  fields, and where the fields begin, which its maker reads off the type.
+  Every value a member heads is made by `State::member_at`, which reads
+  the declaration, or by `constructed`, so a constructor at its
+  arguments, or one of no binder alone, is never a rigid value; a
+  constructor that takes binders is one alone, a function.
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.

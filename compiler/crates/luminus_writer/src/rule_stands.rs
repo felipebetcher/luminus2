@@ -872,10 +872,9 @@ impl<'s> Writing<'s> {
             .state()
             .constructor_mention(self.work(), mention, number)
             .ok_or(Wrong::malformed())?;
-        Ok(self
-            .state_mut()
-            .values()
-            .rigid(crate::value::RigidNode::new(constructor, None)))
+        Ok(self.evaluating(|machine, work| {
+            machine.member_at(work, crate::value::RigidNode::new(constructor, None))
+        }))
     }
 
     /// Whether the type of each condition of a rule is a proposition;

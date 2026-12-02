@@ -87,10 +87,9 @@ impl<'s> Converting<'s> {
         let [type_, value] = given[..] else {
             return Ok(None);
         };
-        let rep = self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(member.mention(), None));
+        let rep = self.evaluating(|machine, work| {
+            machine.member_at(work, RigidNode::new(member.mention(), None))
+        });
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
         };

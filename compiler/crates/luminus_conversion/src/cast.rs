@@ -317,8 +317,10 @@ impl<'s> Converting<'s> {
             }
         }
         // A constructor that takes nothing holds no arguments.
-        Ok(Some(Constructed::Whole(self.state_mut().values().rigid(
-            written.at((given.count() > 0).then_some(arguments)),
+        Ok(Some(Constructed::Whole(self.evaluating(
+            |machine, work| {
+                machine.member_at(work, written.at((given.count() > 0).then_some(arguments)))
+            },
         ))))
     }
 

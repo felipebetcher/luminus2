@@ -899,10 +899,9 @@ impl<'s> Converting<'s> {
         let equivalent = self.companion(node.global(), related.equivalent)?;
         let arguments = self.values(&arguments);
         let mention = self.mentioned_here(equivalent, node.mention().reading())?;
-        Ok(self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(mention, Some(arguments))))
+        Ok(self.evaluating(|machine, work| {
+            machine.member_at(work, RigidNode::new(mention, Some(arguments)))
+        }))
     }
 
     /// The tuple type of propositions with no names: their conjunction.
@@ -958,7 +957,7 @@ impl<'s> Converting<'s> {
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
-                let of = self.state_mut().values().rigid(type_);
+                let of = self.evaluating(|machine, work| machine.member_at(work, type_));
                 let row = self.classes_one(of, values, None)?;
                 return Ok(Some(Row::Type(row)));
             }
@@ -1554,7 +1553,7 @@ impl<'s> Converting<'s> {
         right: Value,
     ) -> Value {
         let arguments = self.values(&[of, left, right]);
-        self.state_mut().values().rigid(former.at(Some(arguments)))
+        self.evaluating(|machine, work| machine.member_at(work, former.at(Some(arguments))))
     }
 
     /// A run of values of the region.

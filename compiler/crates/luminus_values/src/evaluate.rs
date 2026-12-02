@@ -2672,10 +2672,7 @@ impl<'s> State<'s> {
             let fields = self.region.reserve(2);
             self.region.give(fields.start, held);
             self.region.give(fields.start + 1, value);
-            let cell = self.region.rigid(RigidNode {
-                mention: initialized,
-                arguments: Some(fields),
-            });
+            let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)));
             self.region.give(given.start + position as u32, cell);
         }
         let list = match repeated {
@@ -2838,7 +2835,20 @@ impl<'s> State<'s> {
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
         if !unfolds {
-            return Ok(Value::Rigid(self.rigid_member(mention)));
+            let key = mention.key();
+            let shared = self.takes(Shortcut::Mentions);
+            if shared
+                && let Some(value) = self.region.mentions.get(key)
+                && value.application(&self.region).is_some()
+            {
+                return Ok(value);
+            }
+            let value = self.member_at(work, RigidNode::new(mention, None));
+            if shared {
+                // Over a neutral kept before the member was written.
+                self.region.mentions.insert_since(key, value, usize::MAX);
+            }
+            return Ok(value);
         }
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
@@ -2851,6 +2861,51 @@ impl<'s> State<'s> {
             self.region.mentions.insert_since(key, value, usize::MAX);
         }
         Ok(value)
+    }
+
+    /// The value of a member at its arguments, or alone: a constructor at
+    /// a run of arguments, or one of no binder alone, is that constructor
+    /// applied (`ConstructedNode`), its parameters apart from its fields;
+    /// any other member, and a constructor that takes binders alone, as a
+    /// function is, is a member applied (`RigidNode`). Every value a member
+    /// heads is made here or by `constructed`, so no constructor applied is
+    /// a rigid value. A constructor at fewer arguments than its type has
+    /// parameters, which no rule writes, stays the member applied as
+    /// written. O(1).
+    pub fn member_at(&mut self, work: &TermBuilder<'s>, member: RigidNode) -> Value {
+        let global = member.global();
+        let Some(Declaration::Constructor { type_, number, .. }) = self.declaration(work, global)
+        else {
+            return self.region.rigid(member);
+        };
+        let Some(former) = self.former_of(work, global) else {
+            return self.region.rigid(member);
+        };
+        let Ok(parameters) = self.parameters(work, former) else {
+            return self.region.rigid(member);
+        };
+        let arguments = match member.arguments {
+            Some(arguments) => arguments,
+            // A constructor that takes binders is a function alone.
+            None if parameters > 0
+                || matches!(
+                    self.form(work, member.mention.reading(), type_),
+                    Form::FunctionType { .. }
+                ) =>
+            {
+                return self.region.rigid(member);
+            }
+            None => Arguments::NONE,
+        };
+        if arguments.count < parameters {
+            return self.region.rigid(member);
+        }
+        self.region.constructed(crate::value::ConstructedNode {
+            mention: member.mention,
+            number,
+            arguments,
+            parameters,
+        })
     }
 
     /// The one value of a member that never unfolds as a mention reads
@@ -2940,10 +2995,13 @@ impl<'s> State<'s> {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
-                Ok(Control::Return(self.region.rigid(RigidNode {
-                    arguments: Some(arguments),
-                    ..node
-                })))
+                Ok(Control::Return(self.member_at(
+                    work,
+                    RigidNode {
+                        arguments: Some(arguments),
+                        ..node
+                    },
+                )))
             }
             stuck @ (Value::Sort(..)
             | Value::FunctionType(_)
@@ -3117,8 +3175,7 @@ impl<'s> State<'s> {
             self.region
                 .give(arguments.start + parameters + position as u32, *field);
         }
-        let arguments = (count > 0).then_some(arguments);
-        Ok(self.region.rigid(RigidNode::new(constructor, arguments)))
+        Ok(self.member_at(work, RigidNode::new(constructor, Some(arguments))))
     }
 
     /// The value of a constructor a value is written with, with its

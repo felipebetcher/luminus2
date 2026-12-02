@@ -456,10 +456,12 @@ impl<'s> Converting<'s> {
         }
         let given = record.telescope.map(|telescope| self.given(&telescope));
         Ok(Some(match record.constructor {
-            Some(constructor) => self
-                .state_mut()
-                .values()
-                .rigid(constructor.at(given.filter(|given| given.count() > 0))),
+            Some(constructor) => self.evaluating(|machine, work| {
+                machine.member_at(
+                    work,
+                    constructor.at(given.filter(|given| given.count() > 0)),
+                )
+            }),
             None => self.state_mut().values().tuple(match given {
                 Some(given) => given.skipping(before).ok_or(Wrong::malformed())?,
                 None => Arguments::NONE,

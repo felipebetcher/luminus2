@@ -483,10 +483,9 @@ impl<'s> Typing<'s> {
                 continue;
             }
             let given = self.state_mut().run_of(&[binder.type_]);
-            let type_ = self
-                .state_mut()
-                .values()
-                .rigid(RigidNode::new(former.mention(), Some(given)));
+            let type_ = self.evaluating(|machine, work| {
+                machine.member_at(work, RigidNode::new(former.mention(), Some(given)))
+            });
             let local = match valued {
                 true => match self.packing(former, true, binder.type_, binder.local)? {
                     Some(packed) => packed,

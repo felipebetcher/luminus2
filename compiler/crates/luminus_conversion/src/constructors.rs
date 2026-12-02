@@ -343,10 +343,12 @@ impl<'s> Converting<'s> {
             Some(telescope) => self.result(telescope)?,
             None => declared,
         };
-        let value = self.state_mut().values().rigid(RigidNode::new(
-            constructor,
-            (given.count() > 0).then_some(given),
-        ));
+        let value = self.evaluating(|machine, work| {
+            machine.member_at(
+                work,
+                RigidNode::new(constructor, (given.count() > 0).then_some(given)),
+            )
+        });
         Ok(Constructed {
             value,
             type_,

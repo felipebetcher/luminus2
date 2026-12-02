@@ -864,6 +864,11 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
             ),
             (
+                "luminus_values/src/evaluate.rs method member_at",
+                "the one maker of a value a member heads: a constructor at its arguments, or of \
+                 no binder alone, is its node, never a rigid value",
+            ),
+            (
                 "luminus_values/src/evaluate.rs method constructor_applied",
                 "the one answer: whether a value is written with a constructor as it stands, which \
                  `constructor_of` asks after reading a number or a list as one",

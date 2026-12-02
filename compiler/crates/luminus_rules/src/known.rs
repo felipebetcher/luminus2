@@ -780,10 +780,9 @@ impl<'s> Check<'s> {
                     else {
                         return Ok(false);
                     };
-                    let unsigned = self
-                        .state_mut()
-                        .values()
-                        .rigid(RigidNode::new(unsigned, None));
+                    let unsigned = self.evaluating(|machine, work| {
+                        machine.member_at(work, RigidNode::new(unsigned, None))
+                    });
                     [unsigned, variables[0]]
                 }
             };

@@ -578,9 +578,12 @@ impl<'s> Typing<'s> {
             _ => return Ok(None),
         }
         let arguments = self.values(arguments);
-        Ok(Some(self.state_mut().values().rigid(
-            crate::value::RigidNode::new(node.mention(), Some(arguments)),
-        )))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.member_at(
+                work,
+                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+            )
+        })))
     }
 
     /// The mention the reading of a block stands under; none for the
@@ -778,7 +781,7 @@ impl<'s> Typing<'s> {
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
-                let alone = self.state_mut().values().rigid(node.at(None));
+                let alone = self.evaluating(|machine, work| machine.member_at(work, node.at(None)));
                 (alone, arguments)
             }
             Value::Neutral(neutral) => {

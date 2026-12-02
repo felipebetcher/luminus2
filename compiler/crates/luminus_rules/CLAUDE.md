@@ -770,8 +770,8 @@ The block in work is the check's writer (`Check::work`).
   given up marks the facts kept (`Keeping::mark`) and gives them back
   with the pairs found equal since, and a checkpoint of the check does
   the same with the rest of what it takes back.
-- A value of a mention, a rigid or the head of a definition, holds a
-  `Mention`: the member and the reading of its block, the instance its
+- A value of a mention, a rigid, a constructor applied or the head of a
+  definition, holds a `Mention`: the member and the reading of its block, the instance its
   type and its body are read at (`luminus_values`, `value.rs`). The block is said once, by
   the reading. A mention is made from a term (`State::mention_of`), by a
   rule at no site (`by_rule`, `unsited`), or from a mention of the same
