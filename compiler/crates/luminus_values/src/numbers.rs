@@ -619,9 +619,7 @@ impl<'s> State<'s> {
             return None;
         }
         let node = self.region.neutrals[neutral.0];
-        let Some(Elimination::Apply(arguments)) = node.elimination else {
-            return None;
-        };
+        let arguments = node.elimination.and_then(Elimination::arguments)?;
         let (global, function) = match (node.head, node.of) {
             (Head::Definition(mention), Some(of)) => {
                 let below = self.region.neutrals[of.0];

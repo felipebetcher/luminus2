@@ -770,7 +770,9 @@ impl<'s> Typing<'s> {
             None => match forced {
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
-                    let Some(crate::value::Elimination::Apply(arguments)) = node.elimination()
+                    let Some(arguments) = node
+                        .elimination()
+                        .and_then(crate::value::Elimination::arguments)
                     else {
                         return Ok(None);
                     };

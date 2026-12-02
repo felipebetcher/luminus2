@@ -275,7 +275,7 @@ impl<'s> Converting<'s> {
             {
                 next = self.compared_step(neutral)?;
                 if next.is_none()
-                    && let Head::Definition(mention) = self.state().region()[neutral].head()
+                    && let Some(mention) = self.state().region()[neutral].head().definition()
                     && self.state().only_when_closed(self.work(), mention.global())
                 {
                     next = self.held_step(neutral, true)?;

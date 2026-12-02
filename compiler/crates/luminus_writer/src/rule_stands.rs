@@ -996,7 +996,7 @@ impl<'s> Writing<'s> {
             let weak = self.weak_head(unfolded)?;
             if let Some(waiting) = weak.neutral() {
                 let node = self.state().region()[waiting];
-                if let crate::value::Head::Local(local) = node.head()
+                if let Some(local) = node.head().local()
                     && !node.plain()
                     && let Some(parameter) = opened
                         .variables

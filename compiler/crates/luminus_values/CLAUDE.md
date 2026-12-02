@@ -117,9 +117,13 @@ one another.
   of a sort (`sort_parts`), the binders of a function type
   (`function_type`), the fields of a tuple type (`tuple_type`). How a
   value stands is a grouping (`blocking`, `Blocking`): whole, on a
-  variable, on an unknown, not forced; a reader matches it naming each
+  variable (with the variable or the neutral, `StuckOn`), on an
+  unknown, not forced; a reader matches it naming each
   group, so a variant is weighed once, in the method, and a group added
-  at every reader.
+  at every reader. The head of a neutral and what takes it apart are
+  asked the same way (`Head::local`, `definition`, `cast`, `member`,
+  `unknown`, `unopened`, `join`; `Elimination::arguments`, `case`,
+  `projection`, `address`).
 - A constructor at its arguments has a node of its own
   (`ConstructedNode`): one run, the parameters of its type and then its
   fields, and where the fields begin, which its maker reads off the type.

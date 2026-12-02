@@ -148,11 +148,19 @@ pub enum Blocking {
     Whole,
     /// A variable, or a neutral: it waits on a variable, or on the
     /// unknown at its head (`State::flexible` tells which).
-    OnAVariable,
+    OnAVariable(StuckOn),
     /// An unknown alone, not solved where it was read.
     OnAnUnknown,
     /// A value not forced yet (`Value::Suspended`).
     Suspended,
+}
+
+/// A value that waits on a variable (`Blocking::OnAVariable`): the
+/// variable alone, or a neutral, a head with what takes it apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StuckOn {
+    Local(Local),
+    Neutral(Neutral),
 }
 
 impl Value {
@@ -179,7 +187,8 @@ impl Value {
     #[must_use]
     pub fn blocking(self) -> Blocking {
         match self {
-            Self::Local(_) | Self::Neutral(_) => Blocking::OnAVariable,
+            Self::Local(local) => Blocking::OnAVariable(StuckOn::Local(local)),
+            Self::Neutral(neutral) => Blocking::OnAVariable(StuckOn::Neutral(neutral)),
             Self::Unknown(_) => Blocking::OnAnUnknown,
             Self::Suspended(_) => Blocking::Suspended,
             Self::Sort(..)
@@ -1205,6 +1214,165 @@ pub enum Head {
     /// cursor of the statement. Its function stands under one more name,
     /// this head itself, so nothing holds a cycle.
     Join(Closure, u32),
+}
+
+impl Head {
+    /// The variable a neutral waits on, where its head is one. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The unknown a neutral waits on, where its head is one. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<Flexible> {
+        match self {
+            Self::Unknown(flexible) => Some(flexible),
+            Self::Local(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The definition a neutral is a call of, where its head is one.
+    /// O(1).
+    #[must_use]
+    pub fn definition(self) -> Option<Mention> {
+        match self {
+            Self::Definition(mention) => Some(mention),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The cast at the head of a neutral, where it is one. O(1).
+    #[must_use]
+    pub fn cast(self) -> Option<Cast> {
+        match self {
+            Self::Cast(cast) => Some(cast),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The member with no body at the head of a neutral, at its
+    /// arguments, where it is one. O(1).
+    #[must_use]
+    pub fn member(self) -> Option<Rigid> {
+        match self {
+            Self::Member(rigid) => Some(rigid),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The term nothing opens at the head of a neutral, in its
+    /// environment, where it is one. O(1).
+    #[must_use]
+    pub fn unopened(self) -> Option<Closure> {
+        match self {
+            Self::Unopened(closure) => Some(closure),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The join point at the head of a neutral, its sequence and its
+    /// cursor, where it is one. O(1).
+    #[must_use]
+    pub fn join(self) -> Option<(Closure, u32)> {
+        match self {
+            Self::Join(sequence, cursor) => Some((sequence, cursor)),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_) => None,
+        }
+    }
+}
+
+impl Elimination {
+    /// The arguments a neutral is applied to, where it is a call. O(1).
+    #[must_use]
+    pub fn arguments(self) -> Option<Arguments> {
+        match self {
+            Self::Apply(arguments) => Some(arguments),
+            Self::Case(..) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The case that takes a neutral apart, its sequence and its cursor,
+    /// where it is one. O(1).
+    #[must_use]
+    pub fn case(self) -> Option<(Closure, u32)> {
+        match self {
+            Self::Case(sequence, cursor) => Some((sequence, cursor)),
+            Self::Apply(_) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The number of the field a neutral is read at, where it is a
+    /// projection. O(1).
+    #[must_use]
+    pub fn projection(self) -> Option<u32> {
+        match self {
+            Self::Project(field) => Some(field),
+            Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
+        }
+    }
+
+    /// The address a primitive makes of a neutral, its type and its
+    /// step, where it is one. O(1).
+    #[must_use]
+    pub fn address(self) -> Option<(Closure, Addressed)> {
+        match self {
+            Self::Address(type_, step) => Some((type_, step)),
+            Self::Apply(_) | Self::Case(..) | Self::Project(_) => None,
+        }
+    }
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the

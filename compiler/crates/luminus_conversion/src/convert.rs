@@ -1930,9 +1930,10 @@ impl<'s> Converting<'s> {
         }
         // The two mentions are one beside their spines: where those are
         // blocked, the answer is once they are solved.
-        let (Some(Head::Definition(left_mention)), Some(Head::Definition(right_mention))) =
-            (self.head(left), self.head(right))
-        else {
+        let (Some(left_mention), Some(right_mention)) = (
+            self.head(left).and_then(Head::definition),
+            self.head(right).and_then(Head::definition),
+        ) else {
             return Ok(Step::Answer(written));
         };
         let kind = if self.is_call(left) && self.is_call(right) {
@@ -2038,7 +2039,7 @@ impl<'s> Converting<'s> {
                 (left, left_head, right, true),
                 (right, right_head, left, false),
             ] {
-                if let (Some(neutral), Head::Definition(held)) = (one.neutral(), one_head)
+                if let (Some(neutral), Some(held)) = (one.neutral(), one_head.definition())
                     && self.state().only_when_closed(self.work(), held.global())
                 {
                     // Against a number the call is an atom, and the
@@ -2413,10 +2414,15 @@ impl<'s> Converting<'s> {
             // What two cases wait on is compared as two values, so two
             // proofs are one whatever their heads; any other elimination is
             // of one head, compared from the head outward.
-            if matches!(
-                (left_node.elimination(), right_node.elimination()),
-                (Some(Elimination::Case(..)), Some(Elimination::Case(..)))
-            ) {
+            if left_node
+                .elimination()
+                .and_then(Elimination::case)
+                .is_some()
+                && right_node
+                    .elimination()
+                    .and_then(Elimination::case)
+                    .is_some()
+            {
                 let (one, other) = (
                     left_node.eliminated().ok_or(Wrong::malformed())?,
                     right_node.eliminated().ok_or(Wrong::malformed())?,
@@ -2917,7 +2923,7 @@ impl<'s> Converting<'s> {
             return Ok(next);
         }
         let waits = |value: Value| match value.blocking() {
-            Blocking::OnAVariable => true,
+            Blocking::OnAVariable(_) => true,
             Blocking::Whole | Blocking::OnAnUnknown | Blocking::Suspended => false,
         };
         match (waits(left), waits(right)) {
@@ -3645,7 +3651,12 @@ impl<'s> Converting<'s> {
             let node = self.state().region()[neutral];
             match node.of() {
                 Some(of) => neutral = of,
-                None => return matches!(node.elimination(), Some(Elimination::Apply(_))),
+                None => {
+                    return node
+                        .elimination()
+                        .and_then(Elimination::arguments)
+                        .is_some();
+                }
             }
         }
     }
@@ -3700,7 +3711,7 @@ impl<'s> Converting<'s> {
             let Some(neutral) = one.neutral() else {
                 continue;
             };
-            let Head::Definition(held) = self.state().region()[neutral].head() else {
+            let Some(held) = self.state().region()[neutral].head().definition() else {
                 continue;
             };
             if self.state().only_when_closed(self.work(), held.global())
@@ -3841,7 +3852,7 @@ impl<'s> Converting<'s> {
     /// None where the block states none. Time: the count's weak head, and
     /// the array.
     pub(crate) fn repeated_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let Head::Unopened(closure) = self.state().region()[spine.lowest()].head() else {
+        let Some(closure) = self.state().region()[spine.lowest()].head().unopened() else {
             return Ok(None);
         };
         let closure = self.state().region()[closure];
@@ -3862,7 +3873,7 @@ impl<'s> Converting<'s> {
         };
         match self.evaluating(|machine, work| machine.array_at(work, closure, copies))? {
             Value::Neutral(neutral)
-                if matches!(self.state().region()[neutral].head(), Head::Unopened(_)) =>
+                if self.state().region()[neutral].head().unopened().is_some() =>
             {
                 Ok(None)
             }
@@ -3915,38 +3926,30 @@ impl<'s> Converting<'s> {
     /// A value that waits, opened one step: a binding as its value, and a
     /// neutral with its head opened.
     pub(crate) fn opened_value(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        match value {
-            Value::Local(local) => Ok(self.state_mut().opened_local(local)),
-            Value::Neutral(neutral) => self.opened_neutral(neutral),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(None),
+        match value.blocking() {
+            luminus_values::value::Blocking::OnAVariable(
+                luminus_values::value::StuckOn::Local(local),
+            ) => Ok(self.state_mut().opened_local(local)),
+            luminus_values::value::Blocking::OnAVariable(
+                luminus_values::value::StuckOn::Neutral(neutral),
+            ) => self.opened_neutral(neutral),
+            luminus_values::value::Blocking::Whole
+            | luminus_values::value::Blocking::OnAnUnknown
+            | luminus_values::value::Blocking::Suspended => Ok(None),
         }
     }
 
     fn head(&self, value: Value) -> Option<Head> {
-        match value {
-            Value::Local(local) => Some(Head::Local(local)),
-            Value::Neutral(neutral) => Some(self.state().region()[neutral].head()),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        match value.blocking() {
+            luminus_values::value::Blocking::OnAVariable(
+                luminus_values::value::StuckOn::Local(local),
+            ) => Some(Head::Local(local)),
+            luminus_values::value::Blocking::OnAVariable(
+                luminus_values::value::StuckOn::Neutral(neutral),
+            ) => Some(self.state().region()[neutral].head()),
+            luminus_values::value::Blocking::Whole
+            | luminus_values::value::Blocking::OnAnUnknown
+            | luminus_values::value::Blocking::Suspended => None,
         }
     }
 
@@ -3957,7 +3960,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
-        let (Head::Cast(cast), None) = (node.head(), node.of()) else {
+        let (Some(cast), None) = (node.head().cast(), node.of()) else {
             return Ok(None);
         };
         let to = self.state().region()[cast].to();

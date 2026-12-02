@@ -134,7 +134,7 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(value)?;
         match weak.blocking() {
             Blocking::Whole => Ok(weak),
-            Blocking::OnAVariable | Blocking::OnAnUnknown | Blocking::Suspended => {
+            Blocking::OnAVariable(_) | Blocking::OnAnUnknown | Blocking::Suspended => {
                 match self.state().flexible(weak).or(self.rests_on(start).unknown) {
                     Some(unknown) => Err(Refusal::Stuck(unknown)),
                     None => Ok(weak),

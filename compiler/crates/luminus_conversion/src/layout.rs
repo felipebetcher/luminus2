@@ -773,7 +773,7 @@ impl<'s> Converting<'s> {
         let Some(neutral) = count.neutral() else {
             return Err(Wrong::malformed());
         };
-        let crate::value::Head::Definition(mention) = self.state().region()[neutral].head() else {
+        let Some(mention) = self.state().region()[neutral].head().definition() else {
             return Err(Wrong::malformed());
         };
         Ok(self.evaluating(|machine, work| machine.declared_type(work, mention))?)

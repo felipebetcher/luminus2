@@ -393,10 +393,10 @@ impl<'s> Converting<'s> {
             }
             Value::Constructed(_) => return Err(self.refuse(type_, Wrong::NotAType)),
             Value::Neutral(neutral)
-                if matches!(
-                    self.state().region()[neutral].elimination(),
-                    Some(Elimination::Case(..))
-                ) =>
+                if self.state().region()[neutral]
+                    .elimination()
+                    .and_then(Elimination::case)
+                    .is_some() =>
             {
                 Shape::Branches(neutral)
             }
@@ -790,7 +790,10 @@ impl<'s> Converting<'s> {
         neutral: Neutral,
     ) -> Rule<P::Answer> {
         let node = self.state().region()[neutral];
-        let Some(elimination @ Elimination::Case(stopped, cursor)) = node.elimination() else {
+        let Some(elimination) = node.elimination() else {
+            return Err(Wrong::malformed().into());
+        };
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let closure = self.state().region()[stopped];
@@ -942,7 +945,7 @@ impl<'s> Converting<'s> {
         arm: Arm,
         taken: Option<(usize, Value)>,
     ) -> Rule<Option<P::Answer>> {
-        let Elimination::Case(stopped, cursor) = elimination else {
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let branch = self.evaluating(|machine, work| match (arm, taken) {
@@ -953,7 +956,9 @@ impl<'s> Converting<'s> {
         })?;
         let branch = self.weak_head(branch)?;
         if let Some(neutral) = branch.neutral()
-            && let Some(Elimination::Case(inner, at)) = self.state().region()[neutral].elimination()
+            && let Some((inner, at)) = self.state().region()[neutral]
+                .elimination()
+                .and_then(Elimination::case)
         {
             let inner = self.state().region()[inner];
             if at == cursor && self.state().same_term(inner, closure) {

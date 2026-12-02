@@ -559,17 +559,15 @@ impl<'s> Check<'s> {
         chain: &[(Neutral, Option<Elimination>)],
         callee: Itself,
     ) -> Rule<bool> {
-        let [
-            (_, None),
-            (_, Some(Elimination::Apply(arguments))),
-            over @ ..,
-        ] = chain
-        else {
+        let [(_, None), (_, Some(called)), over @ ..] = chain else {
+            return Ok(!self.occurs(reading, whole, false)?);
+        };
+        let Some(arguments) = called.arguments() else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         if over
             .iter()
-            .any(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))))
+            .any(|(_, elimination)| elimination.and_then(Elimination::case).is_some())
         {
             return self.strictly_on_chain(reading, whole, chain, None);
         }
@@ -591,7 +589,7 @@ impl<'s> Check<'s> {
         }
         let positive = self.positive_parameters(reading, callee)?;
         for position in 0..arguments.count() {
-            let value = self.state().region().argument(*arguments, position);
+            let value = self.state().region().argument(arguments, position);
             let value = value.ok_or(Wrong::malformed())?;
             let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                 self.strictly(reading, value)?
@@ -655,7 +653,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let first = chain
             .iter()
-            .position(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))));
+            .position(|(_, elimination)| elimination.and_then(Elimination::case).is_some());
         let scrutinee = match first {
             Some(0) => alone,
             Some(first) => Some(Value::Neutral(chain[first - 1].0)),
@@ -664,7 +662,10 @@ impl<'s> Check<'s> {
         let (Some(first), Some(scrutinee)) = (first, scrutinee) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
-        let Some(elimination @ Elimination::Case(..)) = chain[first].1 else {
+        let Some(elimination) = chain[first]
+            .1
+            .filter(|elimination| elimination.case().is_some())
+        else {
             return Err(Wrong::malformed().into());
         };
         let after: Vec<Elimination> = chain[first + 1..]
@@ -686,7 +687,7 @@ impl<'s> Check<'s> {
         elimination: Elimination,
         after: &[Elimination],
     ) -> Rule<bool> {
-        let Elimination::Case(closure, cursor) = elimination else {
+        let Some((closure, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let node = self.state().region()[closure];

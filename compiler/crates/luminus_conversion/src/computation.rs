@@ -269,9 +269,10 @@ impl<'s> Converting<'s> {
                 (None, Some(elimination), Head::Member(rigid)) => {
                     // A member alone is called by the elimination nearest
                     // it, as a call of one the machine computes stands.
-                    if let (None, Elimination::Apply(arguments)) =
-                        (self.state().region()[rigid].arguments(), elimination)
-                    {
+                    if let (None, Some(arguments)) = (
+                        self.state().region()[rigid].arguments(),
+                        elimination.arguments(),
+                    ) {
                         eliminations.reverse();
                         return Some((
                             Call {
@@ -289,7 +290,7 @@ impl<'s> Converting<'s> {
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.state().region()[of];
-                    if let (None, Elimination::Apply(arguments)) = (below.of(), elimination)
+                    if let (None, Some(arguments)) = (below.of(), elimination.arguments())
                         && below.elimination().is_none()
                     {
                         eliminations.reverse();
@@ -336,9 +337,11 @@ impl<'s> Converting<'s> {
         match value {
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                let (Some(of), Some(Elimination::Apply(arguments)), Head::Definition(mention)) =
-                    (node.of(), node.elimination(), node.head())
-                else {
+                let (Some(of), Some(arguments), Some(mention)) = (
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                    node.head().definition(),
+                ) else {
                     return Written::Other;
                 };
                 let global = mention.global();
@@ -595,7 +598,7 @@ impl<'s> Converting<'s> {
         let Some(neutral) = lemma.neutral() else {
             return Err(Wrong::NoRule);
         };
-        let Head::Definition(lemma) = self.state().region()[neutral].head() else {
+        let Some(lemma) = self.state().region()[neutral].head().definition() else {
             return Err(Wrong::NoRule);
         };
         Ok(Some(lemma))

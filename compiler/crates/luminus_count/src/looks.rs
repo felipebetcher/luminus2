@@ -173,11 +173,15 @@ impl Counting<'_> {
         let mut read = Vec::new();
         let mut at = self.evaluating(|machine, work| machine.force(work, value))?;
         let local = loop {
-            match at {
-                Value::Local(local) => break local,
-                Value::Neutral(neutral) => {
+            match at.blocking() {
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Local(local),
+                ) => break local,
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Neutral(neutral),
+                ) => {
                     let node = self.state().region()[neutral];
-                    let Some(Elimination::Project(field)) = node.elimination() else {
+                    let Some(field) = node.elimination().and_then(Elimination::projection) else {
                         return Ok(None);
                     };
                     read.push((at, field));
@@ -187,17 +191,9 @@ impl Counting<'_> {
                         _ => return Ok(None),
                     };
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+                luminus_values::value::Blocking::Whole
+                | luminus_values::value::Blocking::OnAnUnknown
+                | luminus_values::value::Blocking::Suspended => return Ok(None),
             }
         };
         read.reverse();

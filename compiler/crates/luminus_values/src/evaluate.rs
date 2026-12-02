@@ -375,7 +375,7 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
 pub(crate) fn is_whole(value: Value) -> bool {
     match value.blocking() {
         Blocking::Whole => true,
-        Blocking::OnAVariable | Blocking::OnAnUnknown | Blocking::Suspended => false,
+        Blocking::OnAVariable(_) | Blocking::OnAnUnknown | Blocking::Suspended => false,
     }
 }
 
@@ -1980,7 +1980,7 @@ impl<'s> State<'s> {
     pub fn sized_cells(&self, value: Value) -> Option<Value> {
         let neutral = value.neutral()?;
         let node = self.region.neutrals[neutral.0];
-        let (Head::Cast(cast), None, None) = (node.head, node.of, node.elimination) else {
+        let (Some(cast), None, None) = (node.head.cast(), node.of, node.elimination) else {
             return None;
         };
         let cast = self.region.casts[cast.0];
@@ -2008,9 +2008,7 @@ impl<'s> State<'s> {
                 Some(control) => control,
                 None => Control::Deliver(value),
             },
-            Value::Neutral(neutral)
-                if matches!(self.region.neutrals[neutral.0].head, Head::Unknown(_)) =>
-            {
+            Value::Neutral(neutral) if self.region.neutrals[neutral.0].head.unknown().is_some() => {
                 Control::Unfold(neutral)
             }
             Value::Sort(..)
@@ -2125,32 +2123,26 @@ impl<'s> State<'s> {
                 self.region.keep_step(neutral, value, since);
                 Control::Return(value)
             }
-            Pending::Opening { first, since } => match value {
-                Value::Neutral(neutral) => {
+            Pending::Opening { first, since } => match value.blocking() {
+                crate::value::Blocking::OnAVariable(crate::value::StuckOn::Neutral(neutral)) => {
                     self.step()?;
                     let first = first.or(Some(neutral));
                     self.pending.push(Pending::Opening { first, since });
                     self.towards_weak_head(work, neutral)
                 }
-                Value::Local(local) => match self.opened_local(local) {
-                    Some(opened) => {
-                        self.step()?;
-                        self.pending.push(Pending::Opening { first, since });
-                        Control::Return(opened)
+                crate::value::Blocking::OnAVariable(crate::value::StuckOn::Local(local)) => {
+                    match self.opened_local(local) {
+                        Some(opened) => {
+                            self.step()?;
+                            self.pending.push(Pending::Opening { first, since });
+                            Control::Return(opened)
+                        }
+                        None => Control::Deliver(value),
                     }
-                    None => Control::Deliver(value),
-                },
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => {
+                }
+                crate::value::Blocking::Whole
+                | crate::value::Blocking::OnAnUnknown
+                | crate::value::Blocking::Suspended => {
                     if let Some(first) = first {
                         self.region.keep_weak_head(first, value, since);
                     }
@@ -3283,7 +3275,7 @@ impl<'s> State<'s> {
                     node.solved
                 }
                 Value::Neutral(neutral)
-                    if matches!(self.region.neutrals[neutral.0].head, Head::Unknown(_)) =>
+                    if self.region.neutrals[neutral.0].head.unknown().is_some() =>
                 {
                     self.region.neutrals[neutral.0].unfolded
                 }
@@ -3413,25 +3405,29 @@ impl<'s> State<'s> {
         // opens here where they are closed as they stand; otherwise a rule
         // that compares, which computes them, opens it (`convert.rs`,
         // `held_step`).
-        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+        if let (Some(of), Some(arguments)) =
+            (node.of, node.elimination.and_then(Elimination::arguments))
             && let crate::value::NeutralNode {
-                head: Head::Definition(mention),
+                head,
                 of: None,
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
+            && let Some(mention) = head.definition()
             && self.only_when_closed(work, mention.global())
             && !self.closed_as_they_stand(arguments)?
         {
             return Ok(Control::Kept(neutral));
         }
-        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+        if let (Some(of), Some(arguments)) =
+            (node.of, node.elimination.and_then(Elimination::arguments))
             && let crate::value::NeutralNode {
-                head: Head::Join(sequence, cursor),
+                head,
                 of: None,
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
+            && let Some((sequence, cursor)) = head.join()
             && let (_, _, Ends::Rest(_)) =
                 self.join_statement(work, self.region.closures[sequence.0], cursor)?
         {
@@ -3440,13 +3436,15 @@ impl<'s> State<'s> {
             self.pending.push(Pending::Unfolded { neutral, since });
             return self.label_called(work, sequence, cursor, of, arguments);
         }
-        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+        if let (Some(of), Some(arguments)) =
+            (node.of, node.elimination.and_then(Elimination::arguments))
             && let crate::value::NeutralNode {
-                head: head @ (Head::Definition { .. } | Head::Join(..)),
+                head,
                 of: None,
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
+            && (head.definition().is_some() || head.join().is_some())
             && let Some((argument, next)) = self.measured(work, head, arguments, measure)?
         {
             self.pending.push(Pending::Piece {
@@ -3624,8 +3622,8 @@ impl<'s> State<'s> {
             return;
         }
         let mut reads = self.reads_since(work, start);
-        if let (Some(reads), Head::Unknown(flexible)) =
-            (&mut reads, self.region.neutrals[neutral.0].head)
+        if let (Some(reads), Some(flexible)) =
+            (&mut reads, self.region.neutrals[neutral.0].head.unknown())
         {
             reads.wait_on(self.region.flexibles[flexible.0].unknown);
         }
@@ -3823,17 +3821,10 @@ impl<'s> State<'s> {
     pub fn flexible(&self, value: Value) -> Option<Unknown> {
         match value {
             Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
-            Value::Neutral(neutral) => match self.region.neutrals[neutral.0].head {
-                Head::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
-                Head::Local(_)
-                | Head::Definition(_)
-                | Head::Cast(_)
-                | Head::Ap(_)
-                | Head::Decided(_)
-                | Head::Member(_)
-                | Head::Unopened(_)
-                | Head::Join(..) => None,
-            },
+            Value::Neutral(neutral) => self.region.neutrals[neutral.0]
+                .head
+                .unknown()
+                .map(|flexible| self.region.flexibles[flexible.0].unknown),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)

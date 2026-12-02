@@ -664,8 +664,8 @@ fn in_hand_read(
         if !seen.insert(value) {
             continue;
         }
-        match value {
-            Value::Local(local) => {
+        match value.blocking() {
+            luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local)) => {
                 if !found.iter().any(|(other, _)| *other == local)
                     && check.in_hand(local).refused_as_none()? == Some(true)
                 {
@@ -673,7 +673,7 @@ fn in_hand_read(
                     found.push((local, type_));
                 }
             }
-            Value::Neutral(neutral) => {
+            luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Neutral(neutral)) => {
                 if let Some((_, _, arguments)) =
                     luminus_checker_state::roles::called(check, neutral)
                 {
@@ -682,17 +682,9 @@ fn in_hand_read(
                     }
                 }
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {
+            luminus_rules::Blocking::Whole
+            | luminus_rules::Blocking::OnAnUnknown
+            | luminus_rules::Blocking::Suspended => {
                 if let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
                     check,
                     luminus_checker_asking::shapes::Stands::AsItStands,

@@ -164,5 +164,5 @@ pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
 pub use value::{
     Addressed, Arguments, Blocking, Closure, Environment, Flexible, Instance, Local, MetMark,
-    Neutral, ReadUnder, ReadingStart, Refinement, Region, Rigid, Suspended, Tuple, Value,
+    Neutral, ReadUnder, ReadingStart, Refinement, Region, Rigid, StuckOn, Suspended, Tuple, Value,
 };

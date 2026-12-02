@@ -345,7 +345,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if !matches!(node.elimination(), Some(Elimination::Address(..))) {
+            if !node.elimination().and_then(Elimination::address).is_some() {
                 return false;
             }
             match node.of() {
@@ -433,7 +433,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if matches!(node.elimination(), Some(Elimination::Case(..))) {
+            if node.elimination().and_then(Elimination::case).is_some() {
                 lowest = match node.of() {
                     Some(of) => (Subject::Node(of), true),
                     None => (Subject::Head(node.head()), true),

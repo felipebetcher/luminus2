@@ -91,7 +91,7 @@ use luminus_terms::{Declaration, Measure, Member, Read};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
-use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
+use crate::value::{Arguments, Elimination, Global, Local, Neutral, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -783,8 +783,8 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
-        let (Head::Definition(definition), None, None) =
-            (node.head(), node.of(), node.elimination())
+        let (Some(definition), None, None) =
+            (node.head().definition(), node.of(), node.elimination())
         else {
             return Ok(None);
         };
@@ -1168,7 +1168,7 @@ impl<'s> Typing<'s> {
     /// The value a cast with nothing applied to it sees at another type.
     fn cast_of(&self, neutral: Neutral) -> Option<Value> {
         let node = self.state().region()[neutral];
-        let (Head::Cast(cast), None, None) = (node.head(), node.of(), node.elimination()) else {
+        let (Some(cast), None, None) = (node.head().cast(), node.of(), node.elimination()) else {
             return None;
         };
         Some(self.state().region()[cast].value())
@@ -1218,10 +1218,10 @@ impl<'s> Typing<'s> {
         while let Some(of) = self.state().region()[at].of() {
             at = of;
         }
-        let projected = matches!(
-            self.state().region()[at].elimination(),
-            Some(Elimination::Project(_))
-        );
+        let projected = self.state().region()[at]
+            .elimination()
+            .and_then(Elimination::projection)
+            .is_some();
         Some((local, projected))
     }
 }

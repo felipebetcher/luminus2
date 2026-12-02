@@ -225,11 +225,14 @@ why nothing can.
   written once beside `Value` in the same way: the local it is, the
   neutral, the parts of a sort, the binders of a function type, the
   fields of a tuple type, and how it stands (`Value::blocking`, an enum
-  of its groups, which a reader matches naming each). A question of the
-  head of a type has a third answer, not known yet, which `?` passes up
-  (`luminus_conversion`, `weak_head.rs`). `if let`, `let ... else` and
-  `matches!`, which the lints do not read, fail the structure test on
-  those variants outside `value.rs` (`QUESTIONS`). What a review still
+  of its groups, which a reader matches naming each); and so is each
+  question of the head of a neutral and of what takes it apart (`Head`,
+  `Elimination`). A question of the head of a type has a third answer,
+  not known yet, which `?` passes up (`luminus_conversion`,
+  `weak_head.rs`), asked where a rule would refuse what it does not
+  find. `if let`, `let ... else` and `matches!`, which the lints do not
+  read, fail the structure test on those variants outside `value.rs`
+  (`QUESTIONS`). What a review still
   refuses: such a test on another variant or another enum; a `match`
   over an `Option` or a `Result` of an enum, or over a tuple; and a
   variant whose fields an arm refutes, the rest of which a

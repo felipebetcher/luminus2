@@ -1157,7 +1157,7 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let Some(Elimination::Apply(_)) = node.elimination() else {
+        let Some(_) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(false);
         };
         let global = match (node.head(), node.of()) {
@@ -1238,7 +1238,7 @@ impl<'s> Converting<'s> {
             });
         }
         let node = self.state().region()[neutral];
-        let Some(Elimination::Apply(arguments)) = node.elimination() else {
+        let Some(arguments) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {
@@ -1974,7 +1974,7 @@ impl<'s> Converting<'s> {
         neutral: crate::value::Neutral,
     ) -> Result<Option<(Global, Vec<Value>)>, Wrong> {
         let node = self.state().region()[neutral];
-        let Some(Elimination::Apply(arguments)) = node.elimination() else {
+        let Some(arguments) = node.elimination().and_then(Elimination::arguments) else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {

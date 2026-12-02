@@ -85,7 +85,7 @@ impl<'s> Converting<'s> {
         if !self.converts_as_it_stands(gives, type_)? {
             return Ok(None);
         }
-        let Elimination::Case(stopped, cursor) = elimination else {
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed());
         };
         let only = (luminus_terms::ConstructorNumber::ONLY, fields.len());

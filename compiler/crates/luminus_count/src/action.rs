@@ -191,7 +191,7 @@ impl<'s> Counting<'s> {
                 },
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
-                    if let (Head::Definition(mention), None) = (node.head(), node.elimination()) {
+                    if let (Some(mention), None) = (node.head().definition(), node.elimination()) {
                         let global = mention.global();
                         return Ok(match self.acts_of(global)? {
                             Some(true) => Verdict::NoTerm,
@@ -349,7 +349,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         let local = loop {
             let node = self.state().region()[at];
-            let Some(Elimination::Project(field)) = node.elimination() else {
+            let Some(field) = node.elimination().and_then(Elimination::projection) else {
                 return Ok(false);
             };
             fields.push(field);

@@ -94,7 +94,8 @@ impl<'s> Converting<'s> {
     /// At the bound of the check, and for a value no typed term has.
     pub(crate) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let lowest = self.state().region()[spine.lowest()];
-        let (Head::Member(rigid), Some(elimination)) = (lowest.head(), lowest.elimination()) else {
+        let (Some(rigid), Some(elimination)) = (lowest.head().member(), lowest.elimination())
+        else {
             return Ok(None);
         };
         let member = self.state().region()[rigid];
@@ -191,7 +192,7 @@ impl<'s> Converting<'s> {
             return false;
         };
         let node = self.state().region()[neutral];
-        matches!(node.elimination(), Some(Elimination::Project(at)) if at == field)
+        matches!(node.elimination().and_then(Elimination::projection), Some(at) if at == field)
             && node.eliminated() == Some(call)
     }
 
@@ -1127,9 +1128,11 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-            (node.head(), node.of(), node.elimination())
-        else {
+        let (Some(mention), Some(of), Some(arguments)) = (
+            node.head().definition(),
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+        ) else {
             return Ok(false);
         };
         let global = mention.global();
@@ -1171,9 +1174,11 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of(), node.elimination(), node.head())
-        else {
+        let (None, Some(arguments), Some(rigid)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+            node.head().member(),
+        ) else {
             return Ok(false);
         };
         let global = self.state().region()[rigid].global();

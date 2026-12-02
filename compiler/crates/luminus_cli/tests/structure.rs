@@ -5671,7 +5671,8 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
     );
 }
 
-/// A question asked of a value is written once, beside its enum, by a
+/// A question asked of a value, of the head of a neutral or of what
+/// takes it apart is written once, beside its enum, by a
 /// `match` that names every variant, and every reader asks it
 /// (`compiler/CLAUDE.md`, A defect that recurs). A test for one variant
 /// by `matches!`, `if let`, `while let` or `let ... else` says "no" in
@@ -5704,6 +5705,49 @@ const QUESTIONS: &[(&str, &str, &str)] = &[
     (
         "Value::TupleType(",
         "Value::tuple_type, or Converting::tuple_type_at_head",
+        "luminus_values/src/value.rs",
+    ),
+    ("Head::Local(", "Head::local", "luminus_values/src/value.rs"),
+    (
+        "Head::Unknown(",
+        "Head::unknown",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Head::Definition(",
+        "Head::definition",
+        "luminus_values/src/value.rs",
+    ),
+    ("Head::Cast(", "Head::cast", "luminus_values/src/value.rs"),
+    (
+        "Head::Member(",
+        "Head::member",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Head::Unopened(",
+        "Head::unopened",
+        "luminus_values/src/value.rs",
+    ),
+    ("Head::Join(", "Head::join", "luminus_values/src/value.rs"),
+    (
+        "Elimination::Apply(",
+        "Elimination::arguments",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Elimination::Case(",
+        "Elimination::case",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Elimination::Project(",
+        "Elimination::projection",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Elimination::Address(",
+        "Elimination::address",
         "luminus_values/src/value.rs",
     ),
 ];

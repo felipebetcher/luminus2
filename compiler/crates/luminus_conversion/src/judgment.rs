@@ -143,7 +143,7 @@ use crate::enumerations::BoundForm;
 use crate::goals::GoalHead;
 use crate::known::Premise;
 use crate::layer::Converting;
-use crate::value::{Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Environment, Local, Neutral, RigidNode, Value};
 use crate::walk::{Kept, Part, Property, Shape};
 use luminus_work::run::{Refusal, Wrong};
 
@@ -274,9 +274,11 @@ impl<'s> Converting<'s> {
             }
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-                    (node.head(), node.of(), node.elimination())
-                    && self.state().region()[of].elimination().is_none()
+                if let (Some(mention), Some(of), Some(arguments)) = (
+                    node.head().definition(),
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                ) && self.state().region()[of].elimination().is_none()
                     && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
                 {
                     return self.judgment_of(judgment, Some(arguments));
@@ -663,12 +665,13 @@ impl<'s> Converting<'s> {
             self.state().region()[pattern],
             self.state().region()[target],
         );
-        let (Head::Local(head), Head::Local(other_head)) = (one.head(), other.head()) else {
+        let (Some(head), Some(other_head)) = (one.head().local(), other.head().local()) else {
             return Ok(None);
         };
-        let (Some(Elimination::Apply(arguments)), Some(Elimination::Apply(other_arguments))) =
-            (one.elimination(), other.elimination())
-        else {
+        let (Some(arguments), Some(other_arguments)) = (
+            one.elimination().and_then(Elimination::arguments),
+            other.elimination().and_then(Elimination::arguments),
+        ) else {
             return Ok(None);
         };
         if head != other_head {

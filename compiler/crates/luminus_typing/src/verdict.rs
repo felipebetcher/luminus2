@@ -10,7 +10,6 @@
 use crate::layer::Typing;
 use crate::value::Closure;
 use crate::value::Global;
-use crate::value::Head;
 use crate::value::Value;
 use luminus_count::action::Ran;
 use luminus_count::action::Reason;
@@ -101,7 +100,7 @@ impl<'s> Typing<'s> {
         let named = match callee.neutral() {
             Some(neutral) => {
                 let node = self.state().region()[neutral];
-                matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
+                node.head().definition().is_some() && node.elimination().is_none()
             }
             None => false,
         };

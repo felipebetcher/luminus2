@@ -92,7 +92,7 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::{Aside, Converting, Gives};
-use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
+use crate::value::{Arguments, Global, Holding, Local, Origin, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -782,22 +782,16 @@ impl<'s> Converting<'s> {
             // A type whose head is a variable is what the value of that
             // variable makes it, at each call: an `Owes` of a trait is
             // `Unit` at one instance and a fact at another.
-            let open = match self.weak_head(type_)? {
-                Value::Local(_) => true,
-                Value::Neutral(neutral) => {
-                    matches!(self.state().region()[neutral].head(), Head::Local(_))
-                }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+            let open = match self.weak_head(type_)?.blocking() {
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Local(_),
+                ) => true,
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Neutral(neutral),
+                ) => self.state().region()[neutral].head().local().is_some(),
+                luminus_values::value::Blocking::Whole
+                | luminus_values::value::Blocking::OnAnUnknown
+                | luminus_values::value::Blocking::Suspended => false,
             };
             // A key is given at each call that is compiled.
             let key = self

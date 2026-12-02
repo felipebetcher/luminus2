@@ -16,7 +16,6 @@ use crate::typed::Expected;
 use crate::typed::Typed;
 use crate::value::Elimination;
 use crate::value::Environment;
-use crate::value::Head;
 use crate::value::LiteralNode;
 use crate::value::Value;
 use crate::waiting::Compared;
@@ -207,9 +206,11 @@ impl<'s> Typing<'s> {
             // function type, at them.
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
-                    (node.head(), node.of(), node.elimination())
-                else {
+                let (Some(flexible), None, Some(given)) = (
+                    node.head().unknown(),
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                ) else {
                     return Ok(None);
                 };
                 let unknown = self.state().region()[flexible].unknown();

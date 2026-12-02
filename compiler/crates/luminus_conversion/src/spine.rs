@@ -231,7 +231,7 @@ impl<'s> Converting<'s> {
     /// but under a cast at the head, and is marked down to a level marked
     /// already. O(the levels marked).
     pub(crate) fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
-        let whole = !matches!(self.state().region()[neutral].head(), Head::Cast(_));
+        let whole = self.state().region()[neutral].head().cast().is_none();
         let mut at = Some(neutral);
         while let Some(here) = at {
             if here != neutral && self.evaluating(|machine, work| machine.waits(work, here, true)) {

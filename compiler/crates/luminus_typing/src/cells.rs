@@ -1102,11 +1102,11 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (
-            crate::value::Head::Definition(mention),
-            Some(crate::value::Elimination::Apply(arguments)),
-        ) = (node.head(), node.elimination())
-        else {
+        let (Some(mention), Some(arguments)) = (
+            node.head().definition(),
+            node.elimination()
+                .and_then(crate::value::Elimination::arguments),
+        ) else {
             return Ok(false);
         };
         if !matches!(

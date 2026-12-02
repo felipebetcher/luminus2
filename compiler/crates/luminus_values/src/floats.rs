@@ -73,9 +73,7 @@ impl<'s> State<'s> {
     pub fn field_of_call(&self, value: Value) -> Option<(Call, u32)> {
         let neutral = value.neutral()?;
         let node = self.region.neutrals[neutral.0];
-        let Some(Elimination::Project(field)) = node.elimination else {
-            return None;
-        };
+        let field = node.elimination.and_then(Elimination::projection)?;
         let call = match (node.of, node.head) {
             (None, Head::Member(rigid)) => Call {
                 member: rigid,

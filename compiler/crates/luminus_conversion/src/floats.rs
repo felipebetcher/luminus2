@@ -8,7 +8,7 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
-use crate::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
+use crate::value::{Elimination, Global, LiteralNode, RigidNode, Value};
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
@@ -35,9 +35,11 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
-        let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of(), node.elimination(), node.head())
-        else {
+        let (None, Some(arguments), Some(rigid)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+            node.head().member(),
+        ) else {
             return Ok(None);
         };
         let global = self.state().region()[rigid].global();

@@ -2303,7 +2303,10 @@ impl<'s> Counting<'s> {
                 }
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
-                    let Some(crate::value::Elimination::Project(_)) = node.elimination() else {
+                    let Some(_) = node
+                        .elimination()
+                        .and_then(crate::value::Elimination::projection)
+                    else {
                         return Ok(false);
                     };
                     // A field in the program: of a type not erased.
