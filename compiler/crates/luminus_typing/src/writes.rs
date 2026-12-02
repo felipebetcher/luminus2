@@ -172,36 +172,33 @@ impl<'s> Typing<'s> {
         if let Some(type_) = self.type_of_waiting(forced)? {
             return Ok(Some(type_));
         }
+        if let Some(node) = forced.application(self.state().region()) {
+            let declared =
+                self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+            return Ok(match node.arguments() {
+                None => Some(declared),
+                Some(given) => {
+                    let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                        return Err(Wrong::malformed().into());
+                    };
+                    let mut telescope = self.telescope_of(closure)?;
+                    for position in 0..given.count() {
+                        let argument = self
+                            .state()
+                            .region()
+                            .argument(given, position)
+                            .ok_or(Wrong::malformed())?;
+                        self.give(&mut telescope, argument)?;
+                    }
+                    Some(self.call_result(forced, &telescope)?)
+                }
+            });
+        }
         Ok(match forced {
             Value::Sort(_, level) => Some(Value::Sort(
                 None,
                 self.state_mut().values().raised(level, 1)?,
             )),
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(node) = forced.application(self.state().region()) else {
-                    return Ok(None);
-                };
-                let declared =
-                    self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-                match node.arguments() {
-                    None => Some(declared),
-                    Some(given) => {
-                        let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                            return Err(Wrong::malformed().into());
-                        };
-                        let mut telescope = self.telescope_of(closure)?;
-                        for position in 0..given.count() {
-                            let argument = self
-                                .state()
-                                .region()
-                                .argument(given, position)
-                                .ok_or(Wrong::malformed())?;
-                            self.give(&mut telescope, argument)?;
-                        }
-                        Some(self.call_result(forced, &telescope)?)
-                    }
-                }
-            }
             Value::Unknown(flexible) => {
                 let unknown = self.state().region()[flexible].unknown();
                 self.entries().type_of(unknown)
@@ -241,8 +238,11 @@ impl<'s> Typing<'s> {
             }),
             // A function, a tuple, a function type or a tuple type: its
             // type is not on its head. A function is checked against a
-            // type, never inferred (`fitted`).
-            Value::FunctionType(_)
+            // type, never inferred (`fitted`). A member applied is read
+            // above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
             | Value::Tuple(_)

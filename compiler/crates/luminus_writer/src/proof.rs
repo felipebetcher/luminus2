@@ -286,31 +286,36 @@ impl<'s> Writing<'s> {
     ///
     /// What reading the declared type refuses.
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let mention = match self.evaluating(|machine, work| machine.force(work, value))? {
-            Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Constructed(constructed) => self.state().region()[constructed].mention(),
-            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                crate::value::Head::Definition(mention) => mention,
-                // A member with no body, at its arguments.
-                crate::value::Head::Member(rigid) => self.state().region()[rigid].mention(),
-                crate::value::Head::Local(_)
-                | crate::value::Head::Unknown(_)
-                | crate::value::Head::Cast(_)
-                | crate::value::Head::Ap(_)
-                | crate::value::Head::Decided(_)
-                | crate::value::Head::Unopened(_)
-                | crate::value::Head::Join(..) => return Ok(None),
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let mention = match value.application(self.state().region()) {
+            Some(node) => node.mention(),
+            None => match value {
+                Value::Neutral(neutral) => match self.state().region()[neutral].head() {
+                    crate::value::Head::Definition(mention) => mention,
+                    // A member with no body, at its arguments.
+                    crate::value::Head::Member(rigid) => self.state().region()[rigid].mention(),
+                    crate::value::Head::Local(_)
+                    | crate::value::Head::Unknown(_)
+                    | crate::value::Head::Cast(_)
+                    | crate::value::Head::Ap(_)
+                    | crate::value::Head::Decided(_)
+                    | crate::value::Head::Unopened(_)
+                    | crate::value::Head::Join(..) => return Ok(None),
+                },
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(None),
             },
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
         };
         Ok(Some(self.evaluating(|machine, work| {
             machine.declared_type(work, mention)

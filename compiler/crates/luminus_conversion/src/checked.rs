@@ -88,30 +88,28 @@ impl<'s> Converting<'s> {
             }
             Ok::<_, Wrong>(check.state_mut().run_of(&parts))
         };
+        if let Some(node) = value.application(self.state().region()) {
+            let Some(given) = node.arguments() else {
+                return Ok(value);
+            };
+            let arguments = parts(self, given)?;
+            return Ok(self.evaluating(|machine, work| {
+                machine.member_at(
+                    work,
+                    crate::value::RigidNode::new(node.mention(), Some(arguments)),
+                )
+            })?);
+        }
         Ok(match value {
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(node) = value.application(self.state().region()) else {
-                    return Ok(value);
-                };
-                match node.arguments() {
-                    Some(given) => {
-                        let arguments = parts(self, given)?;
-                        self.evaluating(|machine, work| {
-                            machine.member_at(
-                                work,
-                                crate::value::RigidNode::new(node.mention(), Some(arguments)),
-                            )
-                        })?
-                    }
-                    None => value,
-                }
-            }
             Value::Tuple(tuple) => {
                 let fields = self.state().region()[tuple].fields();
                 let fields = parts(self, fields)?;
                 self.state_mut().values().tuple(fields)
             }
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

@@ -308,64 +308,64 @@ impl<'s> Check<'s> {
     fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
         self.state_mut().step()?;
         let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
-        self.nested(|check| match type_ {
-            Value::Sort(..) => Ok(true),
-            Value::Unknown(flexible) => {
-                Err(Refusal::Stuck(check.state().region()[flexible].unknown()))
+        self.nested(|check| {
+            if let Some(node) = type_.application(check.state().region()) {
+                return check.strictly_applied(reading, type_, node);
             }
-            Value::Local(local) => match check.state().region()[local].value() {
-                Some(value) => check.strictly(reading, value),
-                None => Ok(true),
-            },
-            // A function is read as a function type: what a definition
-            // gives may be a family of types, which a call applies.
-            Value::FunctionType(closure) | Value::Function(closure) => {
-                let mut telescope = check.telescope_of(closure)?;
-                let stopped = check.over_binders(&mut telescope, |check, _, binder| {
-                    Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
-                        true => Gives::Stops(()),
-                        false => Gives::Variable,
-                    })
-                })?;
-                if stopped.is_some() {
-                    return Ok(false);
+            match type_ {
+                Value::Sort(..) => Ok(true),
+                Value::Unknown(flexible) => {
+                    Err(Refusal::Stuck(check.state().region()[flexible].unknown()))
                 }
-                let result = check.result(&telescope)?;
-                check.strictly(reading, result)
-            }
-            Value::TupleType(closure) => {
-                let mut telescope = check.telescope_of(closure)?;
-                let not_strict = check.over_binders(&mut telescope, |check, _, field| {
-                    Ok::<_, Refusal>(match check.strictly(reading, field)? {
-                        true => Gives::Variable,
-                        false => Gives::Stops(()),
-                    })
-                })?;
-                Ok(not_strict.is_none())
-            }
-            Value::Rigid(rigid) => {
-                let node = check.state().region()[rigid];
-                check.strictly_applied(reading, type_, node)
-            }
-            Value::Constructed(constructed) => {
-                let node = check.state().region()[constructed].as_member();
-                check.strictly_applied(reading, type_, node)
-            }
-            // A tuple is read field by field: what a definition gives may
-            // be a record of types, of which a projection takes one.
-            Value::Tuple(tuple) => {
-                let fields = check.state().region()[tuple].fields();
-                for position in 0..fields.count() {
-                    let field = check.state().region().argument(fields, position);
-                    if !check.strictly(reading, field.ok_or(Wrong::malformed())?)? {
+                Value::Local(local) => match check.state().region()[local].value() {
+                    Some(value) => check.strictly(reading, value),
+                    None => Ok(true),
+                },
+                // A function is read as a function type: what a definition
+                // gives may be a family of types, which a call applies.
+                Value::FunctionType(closure) | Value::Function(closure) => {
+                    let mut telescope = check.telescope_of(closure)?;
+                    let stopped = check.over_binders(&mut telescope, |check, _, binder| {
+                        Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
+                            true => Gives::Stops(()),
+                            false => Gives::Variable,
+                        })
+                    })?;
+                    if stopped.is_some() {
                         return Ok(false);
                     }
+                    let result = check.result(&telescope)?;
+                    check.strictly(reading, result)
                 }
-                Ok(true)
-            }
-            Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
-            Value::Suspended(_) | Value::Over(_) | Value::Literal(_) => {
-                Ok(!check.occurs(reading, type_, false)?)
+                Value::TupleType(closure) => {
+                    let mut telescope = check.telescope_of(closure)?;
+                    let not_strict = check.over_binders(&mut telescope, |check, _, field| {
+                        Ok::<_, Refusal>(match check.strictly(reading, field)? {
+                            true => Gives::Variable,
+                            false => Gives::Stops(()),
+                        })
+                    })?;
+                    Ok(not_strict.is_none())
+                }
+                // A tuple is read field by field: what a definition gives may
+                // be a record of types, of which a projection takes one.
+                Value::Tuple(tuple) => {
+                    let fields = check.state().region()[tuple].fields();
+                    for position in 0..fields.count() {
+                        let field = check.state().region().argument(fields, position);
+                        if !check.strictly(reading, field.ok_or(Wrong::malformed())?)? {
+                            return Ok(false);
+                        }
+                    }
+                    Ok(true)
+                }
+                Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => Ok(!check.occurs(reading, type_, false)?),
             }
         })
     }

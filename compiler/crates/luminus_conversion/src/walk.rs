@@ -1154,17 +1154,15 @@ impl<'s> Converting<'s> {
                 return Ok(true);
             }
             let at = self.weak_head(at)?;
-            match at {
-                Value::Rigid(_) | Value::Constructed(_) => {
-                    let given = at
-                        .application(self.state().region())
-                        .and_then(|node| node.arguments())
-                        .unwrap_or(Arguments::NONE);
-                    for position in 0..given.count() {
-                        let argument = self.state().region().argument(given, position);
-                        work.push(argument.ok_or(Wrong::malformed())?);
-                    }
+            if let Some(node) = at.application(self.state().region()) {
+                let given = node.arguments().unwrap_or(Arguments::NONE);
+                for position in 0..given.count() {
+                    let argument = self.state().region().argument(given, position);
+                    work.push(argument.ok_or(Wrong::malformed())?);
                 }
+                continue;
+            }
+            match at {
                 Value::TupleType(closure) => {
                     let mut telescope = self.telescope_of(closure)?;
                     work.extend(
@@ -1173,7 +1171,10 @@ impl<'s> Converting<'s> {
                             .map(|(type_, _)| type_),
                     );
                 }
-                Value::Sort(..)
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Tuple(_)

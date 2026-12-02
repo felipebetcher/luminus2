@@ -230,27 +230,31 @@ impl<'s> Converting<'s> {
             Some(mention) => self.evaluate(mention, Environment::EMPTY)?,
         };
         // A member alone: a definition waits as its head until opened.
-        let found = match value {
-            Value::Rigid(rigid) => self.state().region()[rigid].global(),
-            Value::Constructed(constructed) => self.state().region()[constructed].global(),
-            Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
-                match (node.head(), node.elimination(), node.of()) {
-                    (Head::Member(rigid), None, _) => self.state().region()[rigid].global(),
-                    (Head::Definition(mention), None, None) => mention.global(),
-                    _ => return Err(Wrong::NoRule),
+        let found = match value.application(self.state().region()) {
+            Some(node) => node.global(),
+            None => match value {
+                Value::Neutral(neutral) => {
+                    let node = self.state().region()[neutral];
+                    match (node.head(), node.elimination(), node.of()) {
+                        (Head::Member(rigid), None, _) => self.state().region()[rigid].global(),
+                        (Head::Definition(mention), None, None) => mention.global(),
+                        _ => return Err(Wrong::NoRule),
+                    }
                 }
-            }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::NoRule),
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Err(Wrong::NoRule),
+            },
         };
         let names = match stating {
             Stating::Rule => Some(found),

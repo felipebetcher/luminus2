@@ -325,39 +325,37 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn member_alone(&mut self, value: Value) -> Result<Option<Mentioned<'s>>, Wrong> {
-        Ok(
-            match self.evaluating(|machine, work| machine.force(work, value))? {
-                Value::Rigid(rigid) => {
-                    let node = self.state().region()[rigid];
-                    node.arguments()
-                        .is_none()
-                        .then(|| self.mentioned(node.mention()))
-                }
-                Value::Constructed(constructed) => {
-                    let node = self.state().region()[constructed];
-                    (node.arguments().count() == 0).then(|| self.mentioned(node.mention()))
-                }
-                Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
-                    match (node.head(), node.of(), node.elimination()) {
-                        (crate::value::Head::Definition(mention), None, None) => {
-                            Some(self.mentioned(mention))
-                        }
-                        _ => None,
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        if let Some(node) = value.application(self.state().region()) {
+            return Ok(node
+                .arguments()
+                .is_none()
+                .then(|| self.mentioned(node.mention())));
+        }
+        Ok(match value {
+            Value::Neutral(neutral) => {
+                let node = self.state().region()[neutral];
+                match (node.head(), node.of(), node.elimination()) {
+                    (crate::value::Head::Definition(mention), None, None) => {
+                        Some(self.mentioned(mention))
                     }
+                    _ => None,
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            },
-        )
+            }
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        })
     }
 
     /// A value one level deep, and the value forced, which is the one the
@@ -368,6 +366,10 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn shape(&mut self, value: Value) -> Result<Shaped<'s>, Wrong> {
         let value = self.force(value)?;
+        if let Some(node) = value.application(self.state().region()) {
+            let shape = Shape::Rigid(self.mentioned(node.mention()), node.arguments());
+            return Ok((shape, value));
+        }
         let shape = match value {
             Value::Sort(class, level) => Shape::Sort(class, level),
             // A row type is read as the function type it is.
@@ -375,14 +377,6 @@ impl<'s> Typing<'s> {
             Value::Function(_) => Shape::Function,
             Value::TupleType(_) => Shape::TupleType,
             Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                Shape::Rigid(self.mentioned(node.mention()), node.arguments())
-            }
-            Value::Constructed(constructed) => {
-                let node = self.state().region()[constructed].as_member();
-                Shape::Rigid(self.mentioned(node.mention()), node.arguments())
-            }
             Value::Local(local) => Shape::Local(local),
             Value::Unknown(flexible) => {
                 let (unknown, environment) = self.flexible_shape(flexible);
@@ -393,7 +387,10 @@ impl<'s> Typing<'s> {
             }
             Value::Neutral(neutral) => Shape::Neutral(neutral),
             Value::Literal(literal) => Shape::Literal(literal),
-            Value::Suspended(_) => return Err(Wrong::malformed()),
+            // A member applied is read above.
+            Value::Rigid(_) | Value::Constructed(_) | Value::Suspended(_) => {
+                return Err(Wrong::malformed());
+            }
         };
         Ok((shape, value))
     }
@@ -556,22 +553,10 @@ impl<'s> Typing<'s> {
         value: Value,
         arguments: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        // A value of each kind: a member applied of every kind is called
-        // again, so a kind added is read here too.
-        let node = match self.force(value)? {
-            Value::Rigid(rigid) => self.state().region()[rigid],
-            Value::Constructed(constructed) => self.state().region()[constructed].as_member(),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
+        // A member applied of every kind is called again.
+        let forced = self.force(value)?;
+        let Some(node) = forced.application(self.state().region()) else {
+            return Ok(None);
         };
         match node.arguments() {
             Some(held) if held.count() as usize == arguments.len() => {}
@@ -773,11 +758,8 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
         let forced = self.force(value)?;
-        let (function, arguments) = match forced {
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(node) = forced.application(self.state().region()) else {
-                    return Ok(None);
-                };
+        let (function, arguments) = match forced.application(self.state().region()) {
+            Some(node) => {
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
@@ -785,31 +767,37 @@ impl<'s> Typing<'s> {
                     self.evaluating(|machine, work| machine.member_at(work, node.at(None)))?;
                 (alone, arguments)
             }
-            Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
-                let Some(crate::value::Elimination::Apply(arguments)) = node.elimination() else {
-                    return Ok(None);
-                };
-                let function = match (node.eliminated(), node.head()) {
-                    (Some(function), _) => function,
-                    // A definition is called alone.
-                    (None, head @ Head::Definition(_)) => {
-                        self.state_mut().values().neutral(head, None, None)
-                    }
-                    (None, _) => return Ok(None),
-                };
-                (function, arguments)
-            }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(None),
+            None => match forced {
+                Value::Neutral(neutral) => {
+                    let node = self.state().region()[neutral];
+                    let Some(crate::value::Elimination::Apply(arguments)) = node.elimination()
+                    else {
+                        return Ok(None);
+                    };
+                    let function = match (node.eliminated(), node.head()) {
+                        (Some(function), _) => function,
+                        // A definition is called alone.
+                        (None, head @ Head::Definition(_)) => {
+                            self.state_mut().values().neutral(head, None, None)
+                        }
+                        (None, _) => return Ok(None),
+                    };
+                    (function, arguments)
+                }
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(None),
+            },
         };
         let values = (0..arguments.count())
             .map(|at| self.state().region().argument(arguments, at))

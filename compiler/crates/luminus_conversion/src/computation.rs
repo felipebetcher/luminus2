@@ -214,22 +214,29 @@ impl<'s> Converting<'s> {
 
     /// The call at the head of a value, where the head has a rule.
     fn head_call(&mut self, value: Value, conditional: bool) -> Option<(Call, &'s Node)> {
-        let rigid_call = |check: &mut Self, call: Value, eliminations| {
-            let node = call.application(check.state().region())?;
-            let tree = check.tree_of(node.global(), conditional)?;
-            Some((
-                Call {
-                    arguments: node.arguments()?,
-                    call,
-                    eliminations,
-                },
-                tree,
-            ))
-        };
+        // A call of a member that never unfolds, `node`, which `call` is or
+        // eliminates.
+        let rigid_call =
+            |check: &mut Self, call: Value, node: crate::value::RigidNode, eliminations| {
+                let tree = check.tree_of(node.global(), conditional)?;
+                Some((
+                    Call {
+                        arguments: node.arguments()?,
+                        call,
+                        eliminations,
+                    },
+                    tree,
+                ))
+            };
+        if let Some(node) = value.application(self.state().region()) {
+            return rigid_call(self, value, node, Vec::new());
+        }
         let mut neutral = match value {
-            Value::Rigid(_) | Value::Constructed(_) => return rigid_call(self, value, Vec::new()),
             Value::Neutral(neutral) => neutral,
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -277,7 +284,8 @@ impl<'s> Converting<'s> {
                     }
                     eliminations.push(elimination);
                     eliminations.reverse();
-                    return rigid_call(self, Value::Rigid(rigid), eliminations);
+                    let member = self.state().region()[rigid];
+                    return rigid_call(self, Value::Rigid(rigid), member, eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.state().region()[of];
@@ -319,16 +327,13 @@ impl<'s> Converting<'s> {
         else {
             return Written::Other;
         };
+        if let Some(node) = value.application(self.state().region()) {
+            return Written::Applied(
+                self.symbol(node.global()),
+                node.arguments().unwrap_or(Arguments::NONE),
+            );
+        }
         match value {
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(node) = value.application(self.state().region()) else {
-                    return Written::Other;
-                };
-                Written::Applied(
-                    self.symbol(node.global()),
-                    node.arguments().unwrap_or(Arguments::NONE),
-                )
-            }
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
                 let (Some(of), Some(Elimination::Apply(arguments)), Head::Definition(mention)) =
@@ -344,7 +349,10 @@ impl<'s> Converting<'s> {
                     Written::Other
                 }
             }
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -670,6 +678,24 @@ impl<'s> Converting<'s> {
     fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
+        let region = self.state().region();
+        if let Some(left) = left.application(region) {
+            let Some(right) = right.application(region) else {
+                return Ok(different(self));
+            };
+            let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
+            else {
+                return Ok(different(self));
+            };
+            if !self.state().same_global(left.global(), right.global()) {
+                return Ok(different(self));
+            }
+            let answer = self.arguments_compared(left_given, right_given)?;
+            if answer.is_equal() && !self.rigids_one(left, right, false)? {
+                return Ok(different(self));
+            }
+            return Ok(answer);
+        }
         match left {
             Value::Neutral(_) => {
                 if !matches!(right, Value::Neutral(_)) {
@@ -677,27 +703,10 @@ impl<'s> Converting<'s> {
                 }
                 self.written_compared(left, right)
             }
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let region = self.state().region();
-                let (Some(left), Some(right)) =
-                    (left.application(region), right.application(region))
-                else {
-                    return Ok(different(self));
-                };
-                let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
-                else {
-                    return Ok(different(self));
-                };
-                if !self.state().same_global(left.global(), right.global()) {
-                    return Ok(different(self));
-                }
-                let answer = self.arguments_compared(left_given, right_given)?;
-                if answer.is_equal() && !self.rigids_one(left, right, false)? {
-                    return Ok(different(self));
-                }
-                Ok(answer)
-            }
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

@@ -275,6 +275,21 @@ impl<'s> State<'s> {
     fn shape_of(&self, shapes: &mut Shapes, value: Value) -> Result<Shape, Wrong> {
         let of = |shapes: &Shapes, part: Value| shapes.of[&part];
         let region = &self.region;
+        if let Some(node) = value.application(region) {
+            let arguments = match node.arguments {
+                Some(arguments) => Some(
+                    self.run(arguments)?
+                        .iter()
+                        .map(|&part| of(shapes, part))
+                        .collect(),
+                ),
+                None => None,
+            };
+            return Ok(Shape::Rigid(
+                self.mention_key(shapes, node.mention),
+                arguments,
+            ));
+        }
         Ok(match value {
             Value::Literal(literal) => match region.literals[literal.0] {
                 LiteralNode::Natural { magnitude, .. } => {
@@ -285,35 +300,6 @@ impl<'s> State<'s> {
                 }
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => Shape::Itself(value),
             },
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let node = match value {
-                    Value::Rigid(rigid) => region.rigids[rigid.0],
-                    Value::Constructed(constructed) => {
-                        region.constructeds[constructed.0].as_member()
-                    }
-                    Value::Sort(..)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => unreachable!("read in their own arms"),
-                };
-                let arguments = match node.arguments {
-                    Some(arguments) => Some(
-                        self.run(arguments)?
-                            .iter()
-                            .map(|&part| of(shapes, part))
-                            .collect(),
-                    ),
-                    None => None,
-                };
-                Shape::Rigid(self.mention_key(shapes, node.mention), arguments)
-            }
             Value::Neutral(neutral) => {
                 let node = region.neutrals[neutral.0];
                 let below = match (node.head, node.of) {
@@ -353,7 +339,10 @@ impl<'s> State<'s> {
                     _ => Shape::Itself(value),
                 }
             }
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

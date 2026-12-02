@@ -598,21 +598,19 @@ impl<'s> Converting<'s> {
                 };
             }
             let target = check.weak_head(target)?;
+            let region = check.state().region();
+            if let Some(one) = pattern.application(region)
+                && let Some(other) = target.application(region)
+                && check.state().same_global(one.global(), other.global())
+            {
+                let none = Arguments::NONE;
+                let (one, other) = (
+                    one.arguments().unwrap_or(none),
+                    other.arguments().unwrap_or(none),
+                );
+                return check.arguments_matched(one, other, binders, found);
+            }
             match pattern {
-                Value::Rigid(_) | Value::Constructed(_) => {
-                    let region = check.state().region();
-                    if let (Some(one), Some(other)) =
-                        (pattern.application(region), target.application(region))
-                        && check.state().same_global(one.global(), other.global())
-                    {
-                        let none = Arguments::NONE;
-                        let (one, other) = (
-                            one.arguments().unwrap_or(none),
-                            other.arguments().unwrap_or(none),
-                        );
-                        return check.arguments_matched(one, other, binders, found);
-                    }
-                }
                 Value::Neutral(one) => {
                     if let Value::Neutral(other) = target
                         && let Some(answer) = check.spine_matched(one, other, binders, found)?
@@ -620,7 +618,9 @@ impl<'s> Converting<'s> {
                         return Ok(answer);
                     }
                 }
-                Value::Sort(..)
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)

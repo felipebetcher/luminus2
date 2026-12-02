@@ -2936,6 +2936,62 @@ impl<'s> Converting<'s> {
                 _ => Step::Answer(self.different()),
             });
         }
+        // A member applied, of any kind, against another.
+        let region = self.state().region();
+        if let Some(left) = left.application(region) {
+            let Some(right) = right.application(region) else {
+                return Ok(Step::Answer(self.different()));
+            };
+            // Two proofs are one, with or without the shortcut that
+            // asks it before either is opened (`single`).
+            if self.state().gives_proof(self.work(), left.global())
+                && self.state().gives_proof(self.work(), right.global())
+            {
+                return Ok(Step::Answer(Conversion::Equal));
+            }
+            if !self.state().same_global(left.global(), right.global()) {
+                // An array is the list of its cells: it fits a list
+                // of the contents of its element.
+                if fit {
+                    let met = self.state().region().met_mark();
+                    if let Some(next) = self.array_as_cells(left, right, mode)? {
+                        return Ok(next);
+                    }
+                    self.state_mut().values().unmet(met);
+                }
+                return Ok(Step::Answer(self.different()));
+            }
+            let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
+            else {
+                let bare = left.arguments().is_none() && right.arguments().is_none();
+                let one = bare && self.rigids_one(left, right, fit)?;
+                return Ok(Step::Answer(self.equal_if(one)));
+            };
+            // The arguments first: two mentions are one where their
+            // arguments are. Where the mentions read one instance
+            // nothing is asked, and the last pair is left to the loop.
+            let (left_at, right_at) = (left.mention().reading(), right.mention().reading());
+            let skipped = self.skipped_positions(left.global(), left_given.count())?;
+            if left_at == right_at {
+                return self.compare_calls(rests, left_given, right_given, mode, skipped);
+            }
+            let trial = self.trial();
+            let then = ArgumentsThen::Mentions {
+                left,
+                right,
+                fit,
+                trial,
+            };
+            return self.arguments_begin(
+                rests,
+                left_given,
+                right_given,
+                left_given.count(),
+                mode,
+                skipped,
+                then,
+            );
+        }
         // Two values of two kinds differ: each kind of the left reads the
         // right as its own kind or answers that.
         let answer = match left {
@@ -2968,63 +3024,6 @@ impl<'s> Converting<'s> {
                 };
                 return self.compare_functions(left, right, mode);
             }
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let region = self.state().region();
-                let (Some(left), Some(right)) =
-                    (left.application(region), right.application(region))
-                else {
-                    return Ok(Step::Answer(self.different()));
-                };
-                // Two proofs are one, with or without the shortcut that
-                // asks it before either is opened (`single`).
-                if self.state().gives_proof(self.work(), left.global())
-                    && self.state().gives_proof(self.work(), right.global())
-                {
-                    return Ok(Step::Answer(Conversion::Equal));
-                }
-                if !self.state().same_global(left.global(), right.global()) {
-                    // An array is the list of its cells: it fits a list
-                    // of the contents of its element.
-                    if fit {
-                        let met = self.state().region().met_mark();
-                        if let Some(next) = self.array_as_cells(left, right, mode)? {
-                            return Ok(next);
-                        }
-                        self.state_mut().values().unmet(met);
-                    }
-                    return Ok(Step::Answer(self.different()));
-                }
-                let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
-                else {
-                    let bare = left.arguments().is_none() && right.arguments().is_none();
-                    let one = bare && self.rigids_one(left, right, fit)?;
-                    return Ok(Step::Answer(self.equal_if(one)));
-                };
-                // The arguments first: two mentions are one where their
-                // arguments are. Where the mentions read one instance
-                // nothing is asked, and the last pair is left to the loop.
-                let (left_at, right_at) = (left.mention().reading(), right.mention().reading());
-                let skipped = self.skipped_positions(left.global(), left_given.count())?;
-                if left_at == right_at {
-                    return self.compare_calls(rests, left_given, right_given, mode, skipped);
-                }
-                let trial = self.trial();
-                let then = ArgumentsThen::Mentions {
-                    left,
-                    right,
-                    fit,
-                    trial,
-                };
-                return self.arguments_begin(
-                    rests,
-                    left_given,
-                    right_given,
-                    left_given.count(),
-                    mode,
-                    skipped,
-                    then,
-                );
-            }
             Value::Tuple(left) => {
                 let Value::Tuple(right) = right else {
                     return Ok(Step::Answer(self.different()));
@@ -3035,8 +3034,11 @@ impl<'s> Converting<'s> {
                 );
                 return self.compare_calls(rests, left, right, mode, None);
             }
-            // Read before: a value that waits, a number or a list.
-            Value::Local(_)
+            // Read before: a member applied, a value that waits, a number
+            // or a list.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
             | Value::Unknown(_)
             | Value::Neutral(_)
             | Value::Suspended(_)
@@ -3467,6 +3469,9 @@ impl<'s> Converting<'s> {
     /// gives, and a call or a field of one of those. O(1) beside the walk
     /// of the type of a variable, which is kept.
     pub(crate) fn single(&mut self, value: Value) -> Answer<bool> {
+        if let Some(node) = value.application(self.state().region()) {
+            return Ok(self.state().gives_proof(self.work(), node.global()));
+        }
         let head = match value {
             Value::Local(local) => Head::Local(local),
             Value::Neutral(neutral) => {
@@ -3476,15 +3481,10 @@ impl<'s> Converting<'s> {
                 }
                 node.head()
             }
-            Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
-                return Ok(self.state().gives_proof(self.work(), global));
-            }
-            Value::Constructed(constructed) => {
-                let global = self.state().region()[constructed].global();
-                return Ok(self.state().gives_proof(self.work(), global));
-            }
-            Value::Sort(..)
+            // A member applied is read above.
+            Value::Rigid(_)
+            | Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

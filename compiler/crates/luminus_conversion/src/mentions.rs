@@ -311,18 +311,8 @@ impl<'s> Converting<'s> {
                 Mentions::Somewhere
             }
         };
-        self.nested(|check| match value {
-            Value::Sort(..) | Value::Suspended(_) => Ok(Mentions::No),
-            Value::Local(local) => check.mentions_local(walk, local, under_constructors),
-            Value::Unknown(flexible) => {
-                let unknown = check.state().region()[flexible].unknown();
-                (walk.sought)(Met::Unknown(unknown));
-                Ok(Mentions::Waits(unknown))
-            }
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(rigid) = value.application(check.state().region()) else {
-                    return Ok(Mentions::No);
-                };
+        self.nested(|check| {
+            if let Some(rigid) = value.application(check.state().region()) {
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
@@ -353,129 +343,150 @@ impl<'s> Converting<'s> {
                     }
                     None => (arguments, Arguments::NONE),
                 };
-                Ok(check
+                return Ok(check
                     .mentions_arguments(walk, before_fields, false)?
-                    .and(check.mentions_arguments(walk, fields, under_constructors)?))
+                    .and(check.mentions_arguments(walk, fields, under_constructors)?));
             }
-            Value::Tuple(tuple) => {
-                let fields = check.state().region()[tuple].fields();
-                check.mentions_arguments(walk, fields, under_constructors)
-            }
-            // A literal mentions its type, and what it holds stands
-            // under the constructors it is read as.
-            Value::Literal(literal) => match check.state().region()[literal] {
-                LiteralNode::Natural { of, .. } => check.mentions(walk, Value::Rigid(of), false),
-                LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
-                LiteralNode::Offset { of, rest, .. } => {
-                    let type_ = check.mentions(walk, Value::Rigid(of), false)?;
-                    Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
+            match value {
+                // A member applied is read above.
+                Value::Rigid(_) | Value::Constructed(_) | Value::Sort(..) | Value::Suspended(_) => {
+                    Ok(Mentions::No)
                 }
-                LiteralNode::List { of, items, .. } => {
-                    let type_ = check.mentions(walk, Value::Rigid(of), false)?;
-                    Ok(type_.and(check.mentions_arguments(walk, items, under_constructors)?))
+                Value::Local(local) => check.mentions_local(walk, local, under_constructors),
+                Value::Unknown(flexible) => {
+                    let unknown = check.state().region()[flexible].unknown();
+                    (walk.sought)(Met::Unknown(unknown));
+                    Ok(Mentions::Waits(unknown))
                 }
-            },
-            // A row type mentions what its two types mention.
-            Value::Over(over) => {
-                let crate::value::RowNode::Over { left, right, .. } = check.state().region()[over]
-                else {
-                    return Err(Wrong::malformed());
-                };
-                let mut mentions = Mentions::No;
-                for side in [left, right] {
-                    mentions = mentions.and(match check.mentions(walk, side, false)? {
-                        Mentions::UnderConstructors => Mentions::Somewhere,
-                        other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => other,
-                    });
+                Value::Tuple(tuple) => {
+                    let fields = check.state().region()[tuple].fields();
+                    check.mentions_arguments(walk, fields, under_constructors)
                 }
-                Ok(mentions)
-            }
-            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
-                let node = check.state().region()[closure];
-                check.mentions_term(walk, node)
-            }
-            Value::Neutral(neutral) => {
-                let node = check.state().region()[neutral];
-                let mut mentions = match node.of() {
-                    Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
-                    None => match node.head() {
-                        Head::Local(local) => check.mentions_local(walk, local, false)?,
-                        Head::Unknown(flexible) => {
-                            let unknown = check.state().region()[flexible].unknown();
-                            (walk.sought)(Met::Unknown(unknown));
-                            Mentions::Waits(unknown)
-                        }
-                        Head::Definition(mention) => {
-                            if (walk.sought)(Met::Global(mention.global())) {
-                                Mentions::Somewhere
-                            } else {
-                                Mentions::No
+                // A literal mentions its type, and what it holds stands
+                // under the constructors it is read as.
+                Value::Literal(literal) => match check.state().region()[literal] {
+                    LiteralNode::Natural { of, .. } => {
+                        check.mentions(walk, Value::Rigid(of), false)
+                    }
+                    LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
+                    LiteralNode::Offset { of, rest, .. } => {
+                        let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                        Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
+                    }
+                    LiteralNode::List { of, items, .. } => {
+                        let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                        Ok(type_.and(check.mentions_arguments(walk, items, under_constructors)?))
+                    }
+                },
+                // A row type mentions what its two types mention.
+                Value::Over(over) => {
+                    let crate::value::RowNode::Over { left, right, .. } =
+                        check.state().region()[over]
+                    else {
+                        return Err(Wrong::malformed());
+                    };
+                    let mut mentions = Mentions::No;
+                    for side in [left, right] {
+                        mentions = mentions.and(match check.mentions(walk, side, false)? {
+                            Mentions::UnderConstructors => Mentions::Somewhere,
+                            other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => {
+                                other
                             }
-                        }
-                        Head::Cast(cast) => {
-                            let cast = check.state().region()[cast];
-                            let mut mentions = Mentions::No;
-                            for part in [
-                                Some(cast.from()),
-                                Some(cast.to()),
-                                Some(cast.value()),
-                                cast.proof(),
-                                match cast.seen() {
-                                    Some(crate::value::Seen::Sized(statement)) => Some(statement),
-                                    _ => None,
-                                },
-                            ]
-                            .into_iter()
-                            .flatten()
-                            {
-                                mentions = mentions.and(check.mentions(walk, part, false)?);
+                        });
+                    }
+                    Ok(mentions)
+                }
+                Value::FunctionType(closure)
+                | Value::Function(closure)
+                | Value::TupleType(closure) => {
+                    let node = check.state().region()[closure];
+                    check.mentions_term(walk, node)
+                }
+                Value::Neutral(neutral) => {
+                    let node = check.state().region()[neutral];
+                    let mut mentions = match node.of() {
+                        Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
+                        None => match node.head() {
+                            Head::Local(local) => check.mentions_local(walk, local, false)?,
+                            Head::Unknown(flexible) => {
+                                let unknown = check.state().region()[flexible].unknown();
+                                (walk.sought)(Met::Unknown(unknown));
+                                Mentions::Waits(unknown)
                             }
-                            mentions
-                        }
-                        Head::Member(rigid) => {
-                            match check.mentions(walk, Value::Rigid(rigid), false)? {
-                                Mentions::UnderConstructors => Mentions::Somewhere,
-                                other @ (Mentions::No
-                                | Mentions::Somewhere
-                                | Mentions::Waits(_)) => other,
+                            Head::Definition(mention) => {
+                                if (walk.sought)(Met::Global(mention.global())) {
+                                    Mentions::Somewhere
+                                } else {
+                                    Mentions::No
+                                }
                             }
+                            Head::Cast(cast) => {
+                                let cast = check.state().region()[cast];
+                                let mut mentions = Mentions::No;
+                                for part in [
+                                    Some(cast.from()),
+                                    Some(cast.to()),
+                                    Some(cast.value()),
+                                    cast.proof(),
+                                    match cast.seen() {
+                                        Some(crate::value::Seen::Sized(statement)) => {
+                                            Some(statement)
+                                        }
+                                        _ => None,
+                                    },
+                                ]
+                                .into_iter()
+                                .flatten()
+                                {
+                                    mentions = mentions.and(check.mentions(walk, part, false)?);
+                                }
+                                mentions
+                            }
+                            Head::Member(rigid) => {
+                                match check.mentions(walk, Value::Rigid(rigid), false)? {
+                                    Mentions::UnderConstructors => Mentions::Somewhere,
+                                    other @ (Mentions::No
+                                    | Mentions::Somewhere
+                                    | Mentions::Waits(_)) => other,
+                                }
+                            }
+                            Head::Join(closure, _)
+                            | Head::Decided(closure)
+                            | Head::Unopened(closure) => {
+                                let node = check.state().region()[closure];
+                                check.mentions_term(walk, node)?
+                            }
+                            Head::Ap(ap) => {
+                                let ap = check.state().region()[ap];
+                                let mut mentions = Mentions::No;
+                                for part in [ap.family(), ap.left(), ap.right(), ap.proof()] {
+                                    mentions = mentions.and(check.mentions(walk, part, false)?);
+                                }
+                                mentions
+                            }
+                        },
+                    };
+                    mentions = mentions.and(match node.elimination() {
+                        Some(Elimination::Apply(arguments)) => {
+                            check.mentions_arguments(walk, arguments, false)?
                         }
-                        Head::Join(closure, _)
-                        | Head::Decided(closure)
-                        | Head::Unopened(closure) => {
+                        Some(
+                            Elimination::Case(closure, _)
+                            | Elimination::Address(closure, Addressed::Field(_)),
+                        ) => {
                             let node = check.state().region()[closure];
                             check.mentions_term(walk, node)?
                         }
-                        Head::Ap(ap) => {
-                            let ap = check.state().region()[ap];
-                            let mut mentions = Mentions::No;
-                            for part in [ap.family(), ap.left(), ap.right(), ap.proof()] {
-                                mentions = mentions.and(check.mentions(walk, part, false)?);
-                            }
-                            mentions
+                        Some(Elimination::Address(closure, Addressed::View(values))) => {
+                            let node = check.state().region()[closure];
+                            check
+                                .mentions_term(walk, node)?
+                                .and(check.mentions_arguments(walk, values, false)?)
                         }
-                    },
-                };
-                mentions = mentions.and(match node.elimination() {
-                    Some(Elimination::Apply(arguments)) => {
-                        check.mentions_arguments(walk, arguments, false)?
-                    }
-                    Some(
-                        Elimination::Case(closure, _)
-                        | Elimination::Address(closure, Addressed::Field(_)),
-                    ) => {
-                        let node = check.state().region()[closure];
-                        check.mentions_term(walk, node)?
-                    }
-                    Some(Elimination::Address(closure, Addressed::View(values))) => {
-                        let node = check.state().region()[closure];
-                        check
-                            .mentions_term(walk, node)?
-                            .and(check.mentions_arguments(walk, values, false)?)
-                    }
-                    Some(Elimination::Project(_)) | None => Mentions::No,
-                });
-                Ok(mentions)
+                        Some(Elimination::Project(_)) | None => Mentions::No,
+                    });
+                    Ok(mentions)
+                }
             }
         })
     }

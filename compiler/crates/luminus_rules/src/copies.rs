@@ -638,25 +638,11 @@ impl<'s> Check<'s> {
                 machine.argument(work, instance, argument, environment)
             })?);
         }
-        let mention = self
-            .definition_named(head)?
-            .or(match self.weak_head(head)? {
-                Value::Rigid(rigid) => Some(self.state().region()[rigid].mention()),
-                Value::Constructed(constructed) => {
-                    Some(self.state().region()[constructed].mention())
-                }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            });
+        let named = self.definition_named(head)?;
+        let weak = self.weak_head(head)?;
+        let mention = named.or(weak
+            .application(self.state().region())
+            .map(|node| node.mention()));
         let telescope = match self.weak_head(head)? {
             Value::Function(closure) => Some(self.telescope_of(closure)?),
             other @ (Value::Sort(..)

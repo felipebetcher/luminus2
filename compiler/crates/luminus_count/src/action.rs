@@ -164,19 +164,22 @@ impl<'s> Counting<'s> {
     pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
+            if let Some(node) = value.application(self.state().region()) {
+                let Some(arguments) = node.arguments() else {
+                    return Ok(Verdict::Term);
+                };
+                return self.all_known(arguments, members);
+            }
             match value {
                 Value::Function(closure) => return Ok(self.ran_by(closure, members)),
-                Value::Sort(..) | Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
+                // A member applied is read above.
+                Value::Rigid(_)
+                | Value::Constructed(_)
+                | Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::TupleType(_)
+                | Value::Over(_) => {
                     return Ok(Verdict::Term);
-                }
-                Value::Rigid(_) | Value::Constructed(_) => {
-                    let Some(arguments) = value
-                        .application(self.state().region())
-                        .and_then(|node| node.arguments())
-                    else {
-                        return Ok(Verdict::Term);
-                    };
-                    return self.all_known(arguments, members);
                 }
                 Value::Tuple(tuple) => {
                     let fields = self.state().region()[tuple].fields();
