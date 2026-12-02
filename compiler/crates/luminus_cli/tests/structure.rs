@@ -5669,3 +5669,110 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
          a trait of a layer named twice in the workspace: {defined_twice:?}"
     );
 }
+
+/// A question asked of a value is written once, beside its enum, by a
+/// `match` that names every variant, and every reader asks it
+/// (`compiler/CLAUDE.md`, A defect that recurs). A test for one variant
+/// by `matches!`, `if let`, `while let` or `let ... else` says "no" in
+/// silence for a variant added later, and for a value not known yet: it
+/// fails here outside the module of its enum, each variant with the
+/// question that answers it. The question of a type whose head may be an
+/// unknown has three answers (`luminus_conversion`, `weak_head.rs`); the
+/// view of a value as it stands has two.
+const QUESTIONS: &[(&str, &str, &str)] = &[
+    (
+        "Value::Local(",
+        "Value::local",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Value::Neutral(",
+        "Value::neutral",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Value::Sort(",
+        "Value::sort_parts, or Converting::sort_at_head",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Value::FunctionType(",
+        "Value::function_type, or Converting::function_type_at_head",
+        "luminus_values/src/value.rs",
+    ),
+    (
+        "Value::TupleType(",
+        "Value::tuple_type, or Converting::tuple_type_at_head",
+        "luminus_values/src/value.rs",
+    ),
+];
+
+/// The patterns of the tests for one variant in a text: what `matches!`
+/// tests, after its first entry, and what a `let` binds, up to its `=`.
+fn tested_patterns(text: &str) -> Vec<(usize, &str)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices("matches!(") {
+        let open = at + "matches!".len();
+        let close = closing(bytes, open) - 1;
+        let mut depth = 0;
+        let comma = (open + 1..close).find(|&index| {
+            match bytes[index] {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth -= 1,
+                _ => {}
+            }
+            depth == 0 && bytes[index] == b','
+        });
+        if let Some(comma) = comma {
+            found.push((at, &text[comma..close]));
+        }
+    }
+    for (at, _) in text.match_indices("let ") {
+        if at > 0 && is_word(bytes[at - 1]) {
+            continue;
+        }
+        let mut depth = 0;
+        let mut end = None;
+        for index in at + 4..bytes.len() {
+            match bytes[index] {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth -= 1,
+                b';' if depth <= 0 => break,
+                b'=' if depth == 0
+                    && !matches!(bytes[index + 1], b'=' | b'>')
+                    && !matches!(bytes[index - 1], b'=' | b'!' | b'<' | b'>') =>
+                {
+                    end = Some(index);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(end) = end {
+            found.push((at, &text[at..end]));
+        }
+    }
+    found
+}
+
+#[test]
+fn a_value_is_asked_by_its_questions() {
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        for (at, pattern) in tested_patterns(&text) {
+            for (variant, question, module) in QUESTIONS {
+                if name != *module && pattern.contains(variant) {
+                    let line = text[..at].matches('\n').count() + 1;
+                    found.insert(format!("{name}:{line}: {variant} asked of {question}"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a variant tested for where its question answers: {found:#?}"
+    );
+}

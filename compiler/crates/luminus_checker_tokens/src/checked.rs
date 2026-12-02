@@ -252,7 +252,7 @@ pub(crate) fn met(
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
-    if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
+    if !(sorts.0.sort_parts().is_some() && sorts.1.sort_parts().is_some())
         && let Some(cast) = cast_where_equal(check, node, typed, wanted)?.answer()
     {
         return Ok(cast);

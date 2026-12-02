@@ -67,7 +67,7 @@ pub(crate) fn signals_of(
         .map(|entry| entry.local)
         .collect();
     for (at, local) in locals.into_iter().enumerate() {
-        let Value::Local(local) = local else {
+        let Some(local) = local.local() else {
             continue;
         };
         let type_ = check.local_type(local);

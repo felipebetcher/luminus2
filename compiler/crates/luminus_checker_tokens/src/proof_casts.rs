@@ -460,7 +460,7 @@ pub(crate) fn arguments(
     let mut opened_types = Vec::with_capacity(asked.len());
     for _ in &asked {
         opened_types.push(check.parameter(&open)?);
-        let Value::Local(local) = check.bind(&mut open)? else {
+        let Some(local) = check.bind(&mut open)?.local() else {
             return Ok(false);
         };
         binders.push(local);

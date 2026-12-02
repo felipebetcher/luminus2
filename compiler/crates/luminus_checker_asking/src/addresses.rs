@@ -316,20 +316,9 @@ pub fn key(
     // of a part of a loop's head, so the part stays open to the decision
     // until a search at an address compares with it.
     let root = root(check, address)?;
-    Ok(match root {
-        Value::Local(local) => Root::Local(local),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => match check.waits_on(root)? {
+    Ok(match root.local() {
+        Some(local) => Root::Local(local),
+        None => match check.waits_on(root)? {
             Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::PartOfAHead,
             _ => Root::Head(head.clone()),
         },

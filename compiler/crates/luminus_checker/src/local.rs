@@ -233,7 +233,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     while at < closed.len() {
         let type_ = closed[at].1.type_;
         for &(depth, name, local) in &scope {
-            let (Value::Local(local), Some(name)) = (local, name) else {
+            let (Some(local), Some(name)) = (local.local(), name) else {
                 continue;
             };
             if closed.iter().any(|(_, held)| held.local == local) {
@@ -266,7 +266,7 @@ fn standing_for<'s>(
         let level = closed.level.ok_or(luminus_rules::Wrong::malformed())?;
         let level = luminus_checker_state::checker::position_of(run.scope(), level)
             .ok_or(luminus_rules::Wrong::malformed())?;
-        let Some(Value::Local(local)) = run.scope().get(level).map(|entry| entry.local) else {
+        let Some(local) = run.scope().get(level).and_then(|entry| entry.local.local()) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push((level, closed.name, local));
@@ -781,7 +781,7 @@ pub(crate) fn member_at<'s>(
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let Value::Local(local) = check.state.scope()[level].local else {
+        let Some(local) = check.state.scope()[level].local.local() else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let part =

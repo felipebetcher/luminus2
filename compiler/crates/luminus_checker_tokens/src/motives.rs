@@ -24,7 +24,7 @@ use luminus_rules::{
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
 pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
-    Ok(!matches!(check.weak_head(value)?, Value::Local(_))
+    Ok(check.weak_head(value)?.local().is_none()
         && !check.one_value_type(type_)?
         && check.one_value(type_).refused_as_none()? == Some(None))
 }

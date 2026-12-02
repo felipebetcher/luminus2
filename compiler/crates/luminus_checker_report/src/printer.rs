@@ -1501,7 +1501,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
         let scope = &check.state.scope();
         let local =
             luminus_checker_state::checker::position_of(scope, level).map(|at| scope[at].local);
-        let Some(Value::Local(local)) = local else {
+        let Some(local) = local.and_then(Value::local) else {
             continue;
         };
         let type_ = check.local_type(local);

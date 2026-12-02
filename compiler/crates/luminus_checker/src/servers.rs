@@ -112,7 +112,7 @@ pub(crate) fn progressed_at(
         let Some(entry) = check.state.scope().get(binders + carried) else {
             continue;
         };
-        let Value::Local(binder) = entry.local else {
+        let Some(binder) = entry.local.local() else {
             continue;
         };
         let binder_type = check.local_type(binder);

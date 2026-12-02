@@ -3360,20 +3360,9 @@ fn definition_of<'s>(
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();
-        let signature = match check.weak_head(found)? {
-            Value::FunctionType(_) => check.written_signature(found, awaited)?,
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => check.written_typed(found)?,
+        let signature = match check.weak_head(found)?.function_type() {
+            Some(_) => check.written_signature(found, awaited)?,
+            None => check.written_typed(found)?,
         };
         Ok::<_, Stop>((typed, found, signature))
     });
@@ -4025,7 +4014,10 @@ fn at_parameters(
         &subject,
         count,
         |check, parameter| {
-            let Value::Local(local) = check.state.scope()[depth + parameter.position].local else {
+            let Some(local) = check.state.scope()[depth + parameter.position]
+                .local
+                .local()
+            else {
                 return Err(Stop::from(luminus_rules::Wrong::malformed()));
             };
             Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)

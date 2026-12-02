@@ -167,7 +167,7 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
         let entry = &check.state.scope[position];
         let (value, binder) = (entry.local, entry.binder);
         index(check, read).indexed.push(binder);
-        let Value::Local(local) = value else {
+        let Some(local) = value.local() else {
             continue;
         };
         let dependent = Dependent {

@@ -666,10 +666,10 @@ pub fn case_bound(
 ) -> Stopping<Option<CaseBound>> {
     let mut fields = Vec::with_capacity(probe.fields.len());
     for field in &probe.fields {
-        let Value::Local(local) = field else {
+        let Some(local) = field.local() else {
             return Ok(None);
         };
-        fields.push(*local);
+        fields.push(local);
     }
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {

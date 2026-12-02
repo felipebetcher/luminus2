@@ -143,7 +143,7 @@ pub fn at_call(
     at: At,
 ) -> Option<Stopping<Typed>> {
     let position = parameter.position;
-    if let Value::Local(join) = function
+    if let Some(join) = function.local()
         && check.logs.fueled.contains(&(join, position))
     {
         let inside = check.frames.iter::<Fuel>().find_map(|(at, fuel)| {

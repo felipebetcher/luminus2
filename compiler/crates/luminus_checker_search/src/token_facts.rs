@@ -378,7 +378,7 @@ fn of_term(
 /// the arithmetic: through it, three programs of `tests/` broke
 /// (`scratchpad/foundation/unit-35.md`).
 fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
-    let Value::Local(root) = luminus_checker_asking::addresses::root(check, at)? else {
+    let Some(root) = luminus_checker_asking::addresses::root(check, at)?.local() else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();

@@ -218,8 +218,16 @@ why nothing can.
   parameters and fields. What a review still refuses there: a rigid
   value of a constructor's mention made by `bare` or `rigid_member`, and
   a reader of every member applied alike (`Value::application`) that
-  reads what kind it found. What a review still refuses: `if let`,
-  `let ... else` and `matches!`, which the lints do not read; a `match`
+  reads what kind it found. Each other question asked of a value is
+  written once beside `Value` in the same way: the local it is, the
+  neutral, the parts of a sort, the binders of a function type, the
+  fields of a tuple type, and how it stands (`Value::blocking`, an enum
+  of its groups, which a reader matches naming each). A question of the
+  head of a type has a third answer, not known yet, which `?` passes up
+  (`luminus_conversion`, `weak_head.rs`). `if let`, `let ... else` and
+  `matches!`, which the lints do not read, fail the structure test on
+  those variants outside `value.rs` (`QUESTIONS`). What a review still
+  refuses: such a test on another variant or another enum; a `match`
   over an `Option` or a `Result` of an enum, or over a tuple; and a
   variant whose fields an arm refutes, the rest of which a
   `Variant { .. }` takes. Otherwise a process: a unit's report names

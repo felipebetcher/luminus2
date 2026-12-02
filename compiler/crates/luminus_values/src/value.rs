@@ -194,6 +194,26 @@ impl Value {
         }
     }
 
+    /// Whether the value is a type by its form: a function type, a tuple
+    /// type or a row type, which is a type whatever it reads, with no
+    /// sort to ask of it. O(1).
+    #[must_use]
+    pub fn type_by_its_form(self) -> bool {
+        match self {
+            Self::FunctionType(_) | Self::TupleType(_) | Self::Over(_) => true,
+            Self::Sort(..)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Literal(_) => false,
+        }
+    }
+
     /// The local a value is: a variable, or a name bound to a value.
     /// None for any other value. A view of the value as it stands, which
     /// an unknown is not: a reader asks it of a value it made a local, or

@@ -257,24 +257,7 @@ pub fn enters(
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[Value],
 ) {
-    let spine = binders
-        .iter()
-        .filter_map(|binder| match binder {
-            Value::Local(local) => Some(*local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
-        .collect();
+    let spine = binders.iter().filter_map(|binder| binder.local()).collect();
     let body = Body {
         rebinding,
         level,
@@ -1103,6 +1086,15 @@ pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(Value, usize)> {
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
     Some((run.binders()[entry.binder as usize].local, depth))
+}
+
+/// The local a name is bound to where the walk stands, where it is
+/// bound to one, and how many binders stand outside it: none where the
+/// name is not in scope, or is bound to another value. A scope lookup:
+/// what the name is bound to now is the answer.
+pub fn local_named(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
+    let (value, depth) = local_of(check, name)?;
+    Some((value.local()?, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a

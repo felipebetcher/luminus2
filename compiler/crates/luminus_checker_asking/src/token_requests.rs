@@ -490,7 +490,7 @@ pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value
 
 /// Whether a value is closed and computes to a form at its head.
 pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
+    Ok(check.is_closed(value)? && check.weak_head(value)?.neutral().is_none())
 }
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -574,7 +574,7 @@ pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
     let standing: Vec<Value> = check.given_last_standing().collect();
     for variable in standing {
-        if let Value::Local(local) = variable
+        if let Some(local) = variable.local()
             && !found.contains(&local)
             && check.names_local(value, local)?
         {

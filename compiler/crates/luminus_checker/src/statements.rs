@@ -540,7 +540,7 @@ pub(crate) fn addressed<'s>(
     binding: Value,
 ) -> Stopping<()> {
     crate::writes::hiding(check, check.state.statement().text(name), binding);
-    let Value::Local(local) = binding else {
+    let Some(local) = binding.local() else {
         return Ok(());
     };
     if !crate::places::has_cell(check, name, local)? {
@@ -927,7 +927,7 @@ pub(crate) fn opened_statement<'s>(
         let mut locals = Vec::with_capacity(count);
         for (binding, name) in bindings.into_iter().zip(names) {
             writing.entered(check, *name, binding);
-            if let Value::Local(local) = binding {
+            if let Some(local) = binding.local() {
                 locals.push(local);
             }
         }

@@ -199,7 +199,7 @@ fn field_instance(
                 let Some(mut type_) = check.type_of_value(value)? else {
                     return Ok::<_, Stop>(false);
                 };
-                while let Value::FunctionType(_) = check.weak_head(type_)? {
+                while check.weak_head(type_)?.function_type().is_some() {
                     let mut telescope = check.telescope(type_)?;
                     while telescope.given() < telescope.count() {
                         check.bind(&mut telescope)?;

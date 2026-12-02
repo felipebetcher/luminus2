@@ -521,9 +521,10 @@ pub fn signatures_agree(
     expected: Value,
     declared: Value,
 ) -> Stopping<bool> {
-    let (Value::FunctionType(_), Value::FunctionType(_)) =
-        (check.weak_head(expected)?, check.weak_head(declared)?)
-    else {
+    let (Some(_), Some(_)) = (
+        check.weak_head(expected)?.function_type(),
+        check.weak_head(declared)?.function_type(),
+    ) else {
         return Ok(true);
     };
     let expected = check.telescope(expected)?;

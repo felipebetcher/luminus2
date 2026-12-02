@@ -149,7 +149,7 @@ pub(crate) fn instance_field<'s>(
         let read = (|| {
             let mut type_ = check.declared_type_of(target)?;
             let mut binders = 0;
-            while let Value::FunctionType(_) = check.weak_head(type_)? {
+            while check.weak_head(type_)?.function_type().is_some() {
                 let mut telescope = check.telescope(type_)?;
                 while telescope.given() < telescope.count() {
                     check.bind(&mut telescope)?;
@@ -347,7 +347,7 @@ pub fn gives_tuple<'s>(
 ) -> Stopping<bool> {
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
+    while check.weak_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         while telescope.given() < telescope.count() {
             check.bind(&mut telescope)?;
@@ -373,7 +373,7 @@ pub(crate) fn held_by<'s>(
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
+    while check.weak_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         while telescope.given() < telescope.count() {
             let parameter = check.parameter(&telescope)?;

@@ -429,7 +429,7 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
         .map(|(_, held)| held)
         .collect();
     for position in depth..check.state.scope().len() {
-        let Value::Local(local) = check.state.scope()[position].local else {
+        let Some(local) = check.state.scope()[position].local.local() else {
             continue;
         };
         let type_ = check.local_type(local);

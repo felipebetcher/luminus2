@@ -378,7 +378,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                     | Expression::Operation { .. }
                     | Expression::Error => infer(check, operand)?,
                 };
-                if !matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
+                if check.weak_head(typed.type_())?.sort_parts().is_none() {
                     return Err(holding_out_of_place(check, node));
                 }
                 let type_ = check.value(&typed)?;
@@ -861,9 +861,7 @@ pub(crate) fn unapplied<'s>(
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
     let wanted = expected.type_();
-    if check.waits_on(wanted)?.is_some()
-        || !matches!(check.weak_head(wanted)?, Value::FunctionType(_))
-    {
+    if check.waits_on(wanted)?.is_some() || check.weak_head(wanted)?.function_type().is_none() {
         return Ok(None);
     }
     let telescope = check.telescope(wanted)?;
@@ -891,7 +889,7 @@ pub(crate) fn unapplied<'s>(
     // name itself; any other is called by the lambda.
     let target = check.rules.import(block, member);
     let declared = check.declared_type_of(target)?;
-    if !matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
+    if check.weak_head(declared)?.function_type().is_none() {
         return Ok(None);
     }
     // Whether it fits is read, and what fitting did is taken back.
@@ -947,7 +945,7 @@ pub(crate) fn unapplied<'s>(
                     if sign.asked != luminus_rules::Asked::Written {
                         continue;
                     }
-                    let Value::Local(local) = local else {
+                    let Some(local) = local.local() else {
                         return Err(luminus_rules::Wrong::malformed().into());
                     };
                     let part = luminus_rules::Typing::part_apart(check, |check| {
@@ -986,7 +984,7 @@ pub(crate) fn computed(
     } else {
         walk(check)?
     };
-    if matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
+    if check.weak_head(typed.type_())?.sort_parts().is_some() {
         return Err(check.state.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
@@ -1415,7 +1413,7 @@ fn lifted_function(
 /// The kind of the function type expected, where one is and its kind is
 /// found: what a function that writes no kind takes.
 fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option<Kind>> {
-    if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
+    if check.weak_head(expected.type_())?.function_type().is_none() {
         return Ok(None);
     }
     Ok(check.telescope(expected.type_())?.kind())
@@ -1468,7 +1466,7 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Type
     let run = &mut check.below.state;
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
-            let Value::Local(local) = local else {
+            let Some(local) = local.local() else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
             // A token of the scope around a lambda is read through its
@@ -2119,24 +2117,13 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     }
     // A field whose type is a type parameter is copied where the
     // parameter is declared so.
-    let message = match check.weak_head(field_type)? {
-        Value::Local(_) => Message::new(
+    let message = match check.weak_head(field_type)?.local() {
+        Some(_) => Message::new(
             "this field may be used once, as its type is a type parameter, and `{module}` \
              does not export the constructor that holds it: declare the parameter `free \
              Type`, or call a function of the module",
         ),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => Message::new(
+        None => Message::new(
             "this field is used once, and `{module}` does not export the constructor that \
              holds it: call a function of the module",
         ),
@@ -2680,8 +2667,7 @@ fn refined_path<'s>(
     {
         return Ok(None);
     }
-    let Some((Value::Local(mut at), _)) =
-        luminus_checker_asking::heads::local_of(check, statement.text(head))
+    let Some((mut at, _)) = luminus_checker_asking::heads::local_named(check, statement.text(head))
     else {
         return Ok(None);
     };
@@ -2704,7 +2690,7 @@ fn refined_path<'s>(
         else {
             return Ok(None);
         };
-        let Some(Value::Local(field)) = bindings.get(index).copied() else {
+        let Some(field) = bindings.get(index).copied().and_then(Value::local) else {
             return Ok(None);
         };
         at = field;

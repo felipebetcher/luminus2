@@ -666,7 +666,7 @@ pub(crate) fn lambda<'s>(
             let Some((position, kept)) = environment else {
                 return walk(check);
             };
-            let Value::Local(binder) = check.state.scope()[depth + position].local else {
+            let Some(binder) = check.state.scope()[depth + position].local.local() else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
             crate::environment::within(check, (node, binder, kept), walk)
@@ -684,7 +684,7 @@ pub(crate) fn open_binder(
     check: &mut Walking<'_>,
     expected: Expected,
 ) -> Stopping<Option<Unknown>> {
-    if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
+    if check.weak_head(expected.type_())?.function_type().is_none() {
         return Ok(None);
     }
     let telescope = check.telescope(expected.type_())?;

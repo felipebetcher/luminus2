@@ -55,7 +55,7 @@
 
 use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::local_of;
+use luminus_checker_asking::heads::{local_named, local_of};
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
@@ -232,7 +232,7 @@ pub(crate) fn read_after<'s>(
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &Walking<'s>, name: &str| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local));
+    let constant = |check: &Walking<'s>, name: &str| matches!(local_named(check, name), Some((local, _)) if check.is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
@@ -255,7 +255,7 @@ pub(crate) fn read_after<'s>(
         };
         for (other, name) in names.iter().enumerate() {
             if !read[other]
-                && matches!(local_of(check, name), Some((Value::Local(local), _)) if named.contains(&local))
+                && matches!(local_named(check, name), Some((local, _)) if named.contains(&local))
             {
                 read[other] = true;
                 work.push(other);
@@ -424,7 +424,7 @@ pub(crate) fn current_local<'s>(
 /// write stands for what it writes (`write`), so a write of the binding
 /// is passed over with it.
 pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, binding: Value) {
-    let Value::Local(local) = binding else {
+    let Some(local) = binding.local() else {
         return;
     };
     let run = &check.below.state;
@@ -448,7 +448,7 @@ pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::
 
 /// The type of a local a name is bound to where the walk stands.
 pub(crate) fn type_of(check: &Walking<'_>, name: &str) -> Stopping<Value> {
-    let Some((Value::Local(local), _)) = local_of(check, name) else {
+    let Some((local, _)) = local_named(check, name) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.local_type(local))
@@ -675,7 +675,7 @@ pub(crate) fn exit<'s>(
         let part = if position < written.len() {
             current(check, written[position])?
         } else if position == written.len() {
-            let Some(Value::Local(local)) = value else {
+            let Some(local) = value.and_then(Value::local) else {
                 let asked = parameter.expected;
                 return crate::statements::block_value(check, node, None, Some(asked))
                     .map(luminus_checker_tokens::checked::Answer::from);
@@ -796,7 +796,7 @@ pub(crate) fn opened<'s>(
     };
     let value = value?;
     stand_at(check, at_node(node));
-    let Some(Value::Local(value)) = value else {
+    let Some(value) = value.and_then(Value::local) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.variable(Fresh::NEW, value)?)
@@ -870,7 +870,9 @@ pub(crate) fn writing_part<'s>(
     let constants: Vec<&'s str> = written
         .iter()
         .copied()
-        .filter(|name| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local)))
+        .filter(
+            |name| matches!(local_named(check, name), Some((local, _)) if check.is_constant(local)),
+        )
         .collect();
     // The part is bound in front of the statement, as the value of a
     // name of its tuple: it is walked apart, as that value, and stands
@@ -894,7 +896,7 @@ pub(crate) fn writing_part<'s>(
     };
     let opened = opened(check, node, &subject, walked, &written, &after)?;
     for name in constants {
-        let Some((Value::Local(local), _)) = local_of(check, name) else {
+        let Some((local, _)) = local_named(check, name) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let began = check.began();
@@ -921,7 +923,7 @@ pub(crate) fn write<'s>(
     // Where nothing runs, a write to a local bound where something is
     // counted changes nothing after it, whatever it writes of the local:
     // the local whole, a field, or a cell through it.
-    if let Some((Value::Local(local), _)) = local_of(check, text)
+    if let Some((local, _)) = local_named(check, text)
         && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.may_write(local)
     {
         return Err(check.state.error(
@@ -961,7 +963,7 @@ pub(crate) fn write<'s>(
         }
         return crate::places::write(check, item, place, value);
     }
-    let Some((Value::Local(local), _)) = local_of(check, text) else {
+    let Some((local, _)) = local_named(check, text) else {
         return Err(no_local(check, name));
     };
     // A local with an address is written through its cell.
@@ -977,7 +979,7 @@ pub(crate) fn write<'s>(
     let written = crate::statements::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
-    if let Value::Local(written) = written {
+    if let Some(written) = written.local() {
         check.state.stands_for(written, origin);
     }
     Ok(())
@@ -1008,7 +1010,7 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
         if !written {
             continue;
         }
-        if let Some((Value::Local(now), depth)) = local_of(check, name)
+        if let Some((now, depth)) = local_named(check, name)
             && now != local
             && depth > level
         {

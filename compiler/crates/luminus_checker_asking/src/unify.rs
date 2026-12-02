@@ -744,7 +744,7 @@ fn spine(
     for arguments in layers.into_iter().rev() {
         for position in 0..arguments.count() {
             let argument = check.argument_at(arguments, position)?;
-            let Value::Local(local) = check.force(argument)? else {
+            let Some(local) = check.force(argument)?.local() else {
                 return Ok(None);
             };
             let of_scope = check.local_level(local, Some(unknown)).is_some();
@@ -779,7 +779,7 @@ fn inverse(
         ..Renaming::default()
     };
     for slot in differ {
-        let Value::Local(local) = check.force(slot.read)? else {
+        let Some(local) = check.force(slot.read)?.local() else {
             return Ok(None);
         };
         let of_scope = check.local_level(local, Some(unknown)).is_some();
@@ -787,7 +787,7 @@ fn inverse(
             return Ok(None);
         }
         renaming.naming.push((local, slot.level));
-        if let Value::Local(hidden) = check.force(slot.home)? {
+        if let Some(hidden) = check.force(slot.home)?.local() {
             renaming.hidden.push(hidden);
         }
     }
@@ -1366,7 +1366,7 @@ fn entered_scope(
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
         // body in work, which only its list makes stand.
-        let Value::Local(local) = value else {
+        let Some(local) = value.local() else {
             continue;
         };
         if check.is_join_point(local) {
@@ -1394,7 +1394,7 @@ fn entered_scope(
         let held = check.held_local(local);
         let held = stuck_on(check, place, held)?.unwrap_or(luminus_rules::Held::Ghost);
         let type_ = check.local_type(local);
-        if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
+        if check.weak_head(type_)?.neutral().is_some() {
             let waited = check.unknown_held(type_)?;
             let hypotheses = &mut check.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
@@ -2154,7 +2154,7 @@ pub fn candidates(
 /// looked for in scope and has a former at its head; none for any other
 /// type. O(the binders).
 fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
-    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+    if check.weak_head(type_)?.function_type().is_none() {
         return Ok(None);
     }
     let mut telescope = check.telescope(type_)?;
@@ -2174,7 +2174,7 @@ fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
 /// `NaturalLess(depth(P), 3)` is a call of `NaturalLess`. None for any
 /// other type. O(the binders), beside the weak head of the result.
 pub fn result_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
-    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+    if check.weak_head(type_)?.function_type().is_none() {
         return Ok(None);
     }
     let mut telescope = check.telescope(type_)?;

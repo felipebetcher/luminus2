@@ -335,7 +335,7 @@ pub(crate) fn written<'s>(
     let (root, value) = walked.walked();
     // A part the ends leave different is read back over a scrutinee that
     // is a variable (`meetings.rs`, `read_back`).
-    if let Value::Local(variable) = value
+    if let Some(variable) = value.local()
         && check.local_value(variable).is_none()
     {
         crate::meetings::over(check, node, variable);
@@ -467,7 +467,7 @@ impl Rows {
             }
             Stands::Level(_) => {
                 let subject = check.subject();
-                let Value::Local(local) = value else {
+                let Some(local) = value.local() else {
                     return Err(Wrong::malformed().into());
                 };
                 let variable = check.variable(Fresh::NEW, local)?;
@@ -614,7 +614,7 @@ impl Rows {
     ) -> Stopping<()> {
         let Place { at, value, .. } = self.places[0];
         let local =
-            matches!(value, Value::Local(local) if check.state.locals().contains_key(&local));
+            matches!(value.local(), Some(local) if check.state.locals().contains_key(&local));
         // A `match` of the core hands its default branch the scrutinee
         // back (`branch`), so there a row after the first that names it
         // takes it from the rule; an opening hands nothing back.
@@ -643,7 +643,7 @@ impl Rows {
     /// stood where nothing is counted stands again; any other is taken
     /// once.
     fn root(&mut self, check: &mut Walking<'_>) -> Stopping<Typed<Inferable>> {
-        if let Value::Local(local) = self.places[0].value
+        if let Some(local) = self.places[0].value.local()
             && check.state.locals().contains_key(&local)
             && self.root.is_none()
         {
@@ -901,20 +901,9 @@ impl Rows {
             },
         );
         for ((level, binding), sign) in bindings.into_iter().zip(&signs) {
-            let type_ = match binding {
-                Value::Local(local) => check.local_type(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            let type_ = match binding.local() {
+                Some(local) => check.local_type(local),
+                None => return Err(Wrong::malformed().into()),
             };
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
@@ -944,20 +933,9 @@ impl Rows {
         stand_at(check, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &vec![None; count])?;
         for (level, binding) in bindings {
-            let type_ = match binding {
-                Value::Local(local) => check.local_type(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            let type_ = match binding.local() {
+                Some(local) => check.local_type(local),
+                None => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -1035,20 +1013,9 @@ impl Rows {
             let written = name.map(|name| statement.text(name));
             bound.push(written.map(|written| writer.name(written)));
             run.enter(written, *field);
-            let type_ = match field {
-                Value::Local(local) => check.local_type(*local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            let type_ = match field.local() {
+                Some(local) => check.local_type(local),
+                None => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -1564,7 +1531,7 @@ impl Rows {
         }
         stand_at(check, at_node(body));
         let subject = check.subject();
-        let Value::Local(local) = local else {
+        let Some(local) = local.local() else {
             return Err(Wrong::malformed().into());
         };
         let function = check.variable(Fresh::NEW, local)?;
@@ -1809,21 +1776,7 @@ impl Rows {
     ) -> Stopping<Vec<Option<luminus_rules::Local>>> {
         let mut stands_for = Vec::with_capacity(names.len() + carried.len());
         for &(_, _, value) in names {
-            stands_for.push(match value {
-                Value::Local(local) => Some(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            });
+            stands_for.push(value.local());
         }
         for &handed in carried {
             stands_for.push(Some(luminus_checker_asking::heads::standing(
@@ -2056,10 +2009,10 @@ impl Rows {
                                 .split(check, &held, place, &signs, places, |_, _| Ok(true))
                                 .and_then(|split| {
                                     for field in &probe.fields {
-                                        let Value::Local(local) = field else {
+                                        let Some(local) = field.local() else {
                                             return Err(Wrong::malformed().into());
                                         };
-                                        let type_ = check.local_type(*local);
+                                        let type_ = check.local_type(local);
                                         self.places.push(Place {
                                             at: Stands::Level(u32::MAX),
                                             type_,
@@ -2396,20 +2349,9 @@ impl Rows {
         );
         for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs) {
             let level = writing.entered(check, written, binding);
-            let type_ = match binding {
-                Value::Local(local) => check.local_type(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            let type_ = match binding.local() {
+                Some(local) => check.local_type(local),
+                None => return Err(Wrong::malformed().into()),
             };
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
@@ -2510,14 +2452,14 @@ fn respected(
     let outside = check.state.scope().len() - 3;
     for entry in (0..outside).rev() {
         let candidate = check.state.scope()[entry].local;
-        let Value::Local(local) = candidate else {
+        let Some(local) = candidate.local() else {
             continue;
         };
         let type_ = check.local_type(local);
         if check.converts_where_it_stands(type_, goal)? {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
-        if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+        if check.weak_head(type_)?.function_type().is_none() {
             continue;
         }
         let mut telescope = check.telescope(type_)?;
@@ -2526,7 +2468,7 @@ fn respected(
         }
         let mut fits = true;
         for name in names {
-            let Value::Local(given) = name else {
+            let Some(given) = name.local() else {
                 return Err(Wrong::malformed().into());
             };
             let (asked, has) = (check.parameter(&telescope)?, check.local_type(given));
@@ -2549,7 +2491,7 @@ fn respected(
                 &subject,
                 3,
                 |check, parameter| {
-                    let Value::Local(name) = names[parameter.position] else {
+                    let Some(name) = names[parameter.position].local() else {
                         return Err(Stop::from(Wrong::malformed()));
                     };
                     Ok(check.variable(Fresh::NEW, name)?)
