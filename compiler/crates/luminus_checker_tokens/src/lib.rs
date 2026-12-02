@@ -336,7 +336,7 @@ pub fn given_last(
 
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
-pub(crate) fn stands_for(check: &mut Tokens<'_>, position: usize, variable: Value) {
+pub(crate) fn stands_for(check: &mut Tokens<'_>, position: usize, variable: luminus_rules::Local) {
     check.stands_for(position, variable);
 }
 
@@ -353,7 +353,7 @@ pub(crate) fn found_for_last(
     if check
         .innermost_given_last()
         .iter()
-        .any(|(_, standing)| *standing == variable)
+        .any(|(_, standing)| Value::from(*standing) == variable)
     {
         check.frames.change_last::<CallInWork, ()>(|call| {
             call.entries.push((variable, value));

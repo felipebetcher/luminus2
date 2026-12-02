@@ -3075,6 +3075,34 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_checker_asking/src/addresses.rs free key",
+        "the root a token is kept by, as it stands: keeping it reads nothing of a part of a loop's head, and an unknown there is read below (`waits_on`)",
+    ),
+    (
+        "luminus_checker_asking/src/token_requests.rs free headed",
+        "the head of a token type: an unknown has none, which the request waits on",
+    ),
+    (
+        "luminus_checker_asking/src/token_requests.rs free read",
+        "the roles of the binders of the head of a token type, each as it stands: a binder of a type not known yet plays no role in the request (a finding: the request could wait on it)",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs free address_link",
+        "an equation of two addresses, read as it stands as the call it reads is (`shapes::Stands::AsItStands`)",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs free entered_scope",
+        "whether a token of the scope is the mark of a cell in the frame: a type not known yet is no mark, as a token is read by its head where it is asked (`token_head`)",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs free inverse",
+        "the arguments of a pattern are variables as they stand: an unknown there is no pattern, and the pair stays blocked",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs free spine",
+        "the arguments of a pattern are variables as they stand: an unknown there is no pattern, and the pair stays blocked",
+    ),
+    (
         "luminus_rules/src/copies.rs method copy_call",
         "the head of a call a copy walks, as it stands: an unknown there is read by its type (`type_of_waiting`), as every head that is no function",
     ),
@@ -3317,7 +3345,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report|luminus_checker_asking",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

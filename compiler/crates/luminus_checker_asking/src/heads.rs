@@ -255,9 +255,9 @@ pub fn enters(
     check: &mut Asking<'_>,
     head: usize,
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
-    binders: &[Value],
+    binders: &[luminus_rules::Local],
 ) {
-    let spine = binders.iter().filter_map(|binder| binder.local()).collect();
+    let spine = binders.to_vec();
     let body = Body {
         rebinding,
         level,

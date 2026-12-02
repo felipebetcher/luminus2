@@ -384,7 +384,7 @@ pub(crate) fn answered_last(
         let (_, value) = call
             .entries
             .iter()
-            .find(|(standing, _)| *standing == variable)?;
+            .find(|(standing, _)| *standing == Value::from(variable))?;
         Some(*value)
     });
     if let Some(value) = entry {

@@ -49,7 +49,7 @@ luminus_checker_state::frames! { AskingFrame;
 /// it.
 #[derive(Default)]
 pub(crate) struct GivenLast {
-    standing: Vec<(usize, Value)>,
+    standing: Vec<(usize, luminus_rules::Local)>,
 }
 
 /// A layer at or above the askers, which code of this layer is handed
@@ -156,7 +156,7 @@ impl<'s> Asking<'s> {
 
     /// A variable stands for the binder at `position` of the call in work,
     /// until the rule asks it again.
-    pub fn stands_for(&mut self, position: usize, variable: Value) {
+    pub fn stands_for(&mut self, position: usize, variable: luminus_rules::Local) {
         self.frames.change_last::<GivenLast, ()>(|call| {
             call.standing.push((position, variable));
             (
@@ -170,7 +170,7 @@ impl<'s> Asking<'s> {
 
     /// The variables that stand for binders the innermost call in work
     /// gives last, with their positions.
-    pub fn innermost_given_last(&self) -> &[(usize, Value)] {
+    pub fn innermost_given_last(&self) -> &[(usize, luminus_rules::Local)] {
         self.frames
             .last::<GivenLast>()
             .map_or(&[], |call| &call.standing)
@@ -178,7 +178,7 @@ impl<'s> Asking<'s> {
 
     /// The variables that stand for binders the calls in work give last,
     /// innermost first. O(the calls and what they give last).
-    pub fn given_last_standing(&self) -> impl Iterator<Item = Value> + '_ {
+    pub fn given_last_standing(&self) -> impl Iterator<Item = luminus_rules::Local> + '_ {
         self.frames
             .iter::<GivenLast>()
             .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))

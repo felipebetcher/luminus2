@@ -532,7 +532,7 @@ pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value
 
 /// Whether a value is closed and computes to a form at its head.
 pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    Ok(check.is_closed(value)? && check.weak_head(value)?.neutral().is_none())
+    Ok(check.is_closed(value)? && check.settled_head(value)?.neutral().is_none())
 }
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -601,7 +601,7 @@ impl Rooted {
 pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
     check
         .given_last_standing()
-        .any(|standing| standing == value)
+        .any(|standing| Value::from(standing) == value)
 }
 
 /// The binders of the calls in work given last that a value names,
@@ -614,12 +614,9 @@ pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 /// the search compares never names one. O(the binders given last, each a
 /// walk of the value).
 pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
-    let standing: Vec<Value> = check.given_last_standing().collect();
-    for variable in standing {
-        if let Some(local) = variable.local()
-            && !found.contains(&local)
-            && check.names_local(value, local)?
-        {
+    let standing: Vec<Local> = check.given_last_standing().collect();
+    for local in standing {
+        if !found.contains(&local) && check.names_local(value, local)? {
             found.push(local);
         }
     }

@@ -316,7 +316,7 @@ pub fn key(
     // of a part of a loop's head, so the part stays open to the decision
     // until a search at an address compares with it.
     let root = root(check, address)?;
-    Ok(match root.local() {
+    Ok(match root.as_it_stands().local() {
         Some(local) => Root::Local(local),
         None => match check.waits_on(root)? {
             Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::PartOfAHead,

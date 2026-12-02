@@ -432,7 +432,10 @@ impl<'s> InAttempt<Asking> {
     ///
     /// `Malformed` for a binder the call computes, and what the class of
     /// the binder waits on.
-    pub fn answer_last(self, check: &mut Typing<'s>) -> Rule<(CallStep, Value)> {
+    pub fn answer_last(
+        self,
+        check: &mut Typing<'s>,
+    ) -> Rule<(CallStep, luminus_values::value::Local)> {
         let Asking {
             mut call,
             parameter,
@@ -444,7 +447,8 @@ impl<'s> InAttempt<Asking> {
             return Err(Wrong::malformed().into());
         }
         let expected = parameter.expected.type_();
-        let value = Value::from(check.new_variable(expected));
+        let variable = check.new_variable(expected);
+        let value = Value::from(variable);
         check.argument_ends(raised)?;
         call.given_to(check, parameter.position, parameter.mark, expected, value)?;
         if let Some(Builds::Constructor { .. }) = call.builds {
@@ -454,7 +458,7 @@ impl<'s> InAttempt<Asking> {
         call.last.push((parameter.position, parameter, erased));
         call.arguments.push((None, value));
         call.at = At::InTurn(parameter.position + 1);
-        Ok((call.next_in_turn(check)?, value))
+        Ok((call.next_in_turn(check)?, variable))
     }
 }
 

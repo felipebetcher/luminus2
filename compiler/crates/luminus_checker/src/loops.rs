@@ -922,9 +922,10 @@ fn join_in<'s>(
             |check, _, asked| {
                 hand_on(check, body, ends);
                 if let Some(head) = head {
-                    let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
+                    let binders: Vec<luminus_rules::Local> = check.state.scope()
+                        [inside..=inside + layout.written]
                         .iter()
-                        .map(|entry| Value::from(entry.local))
+                        .map(|entry| entry.local)
                         .collect();
                     let reads = (rebinding.clone(), level, layout.given());
                     luminus_checker_asking::heads::enters(check, head, reads, &binders);
