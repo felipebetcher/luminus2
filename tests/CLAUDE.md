@@ -132,7 +132,7 @@ with `net=`, or else those its options are of, or else both
 Meetings make one check of each kind, on the smallest place that has
 it: about a fortieth of the checks of rewrites and pairs. What a kind
 is, and what one of each can miss, is said below. So the run before
-every commit makes those, and the run that closes a phase makes every
+every push makes those, and the run that closes a phase makes every
 check. The smallest of a kind over
 every program is also the smallest in a run that names its program, so
 a failure is repeated by that name.
@@ -150,7 +150,7 @@ so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
 rules gets its switch in `Shortcuts`, and a knob added to `Tuning` does
 not compile in `tunings` until it is run there. A collection at every
-turn costs about seven times the check, so the run before a commit
+turn costs about seven times the check, so the run before a push
 takes it only on the programs of `computation/` and `loops/`, and
 `tunings=all` on every program.
 
@@ -292,7 +292,7 @@ itself:
 
 ## The run that closes a phase
 
-Before each commit `compiler/check.sh` runs both nets over every
+Before each push `compiler/check.sh` runs both nets over every
 program (`CLAUDE.md`), each check of meetings once of each kind. Every
 check, and what each net leaves out for its cost, run
 when a phase closes, before its report, so the phase that broke it

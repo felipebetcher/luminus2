@@ -15,13 +15,15 @@ is your call, and you will keep building on it.
 - A name is whole words that say what the thing is.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
-- While you iterate, run the one test a change concerns. Before a
-  commit run `compiler/check.sh` once: the rows of the model, format,
-  lints and the structure test first, which take seconds, then every
-  test, with the two nets
+- While you iterate, and before each commit, run the tests a change
+  concerns: its program, the tests and the lints of the crates it
+  touched. Before you push a batch of commits run `compiler/check.sh`
+  once, on the last of them, and never two at once on one machine: the
+  rows of the model, format, lints and the structure test first, which
+  take seconds, then every test, with the two nets
   over every program, and meetings one check of each kind; it stops at
   the first failure. Fix a failure and rerun only what
-  failed, then `check.sh` once more before the commit. `check.sh`
+  failed, then `check.sh` once more before the push. `check.sh`
   does not run the closing run: what is on `main` passes that too,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
   (`tests/CLAUDE.md`), about six minutes, which checks every tuning and
