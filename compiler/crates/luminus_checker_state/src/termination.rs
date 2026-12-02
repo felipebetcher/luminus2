@@ -540,14 +540,16 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
                         through: Some((Target::Own(ask.of), Box::default())),
                     }
                 }
-                at => {
+                at @ (HeldWhere::Held(_) | HeldWhere::Runs) => {
                     if check.holds_below(ask.of, &ask.path, &candidates) == Below::Nothing {
                         continue;
                     }
                     Holds {
                         at: match at {
                             HeldWhere::Held(at) => at.clone().into_boxed_slice(),
-                            _ => Box::default(),
+                            HeldWhere::Runs | HeldWhere::Ends | HeldWhere::Called { .. } => {
+                                Box::default()
+                            }
                         },
                         through: None,
                     }
@@ -570,7 +572,7 @@ fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds
             HeldWhere::Called { ends: true } => {
                 check.holds_below(ask.of, &ask.path, &candidates) == Below::Whole
             }
-            _ => false,
+            HeldWhere::Held(_) | HeldWhere::Runs | HeldWhere::Called { .. } => false,
         })
         .filter_map(|ask| Place::of_spot(ask.place))
         .collect();
@@ -620,6 +622,10 @@ pub(crate) fn walks_again(
 /// through the solutions of the unknowns it holds: a type is no body,
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other form is walked through its parts, which `parts` names for each"
+)]
 pub(crate) fn type_names_any(
     writer: &luminus_rules::Writer<'_>,
     member: Member,

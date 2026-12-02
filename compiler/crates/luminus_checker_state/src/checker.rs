@@ -610,7 +610,7 @@ impl From<Refusal> for Stop {
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Stuck(on) => Self::Waits(on),
-            refusal => Self::Refusal(Refused(refusal)),
+            refusal @ (Refusal::Wrong(_) | Refusal::Differs(..)) => Self::Refusal(Refused(refusal)),
         }
     }
 }
@@ -1031,7 +1031,18 @@ impl<'s> CheckerState<'s> {
         let hidden = name.and_then(|name| self.innermost.insert(name, at));
         let hidden_origin = match local {
             Value::Local(local) => self.innermost_of.insert(self.origin_of(local), at),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         self.scope.push(ScopeEntry {
             name,
@@ -1160,7 +1171,18 @@ impl<'s> CheckerState<'s> {
         let at = *self.innermost_of.get(&origin)?;
         match self.scope[at].local {
             Value::Local(local) => Some((at, local)),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 

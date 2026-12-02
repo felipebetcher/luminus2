@@ -1106,6 +1106,18 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_asking/src/crossing.rs free declared",
                 "a match that names every form, asking which is a function or its type, for its result",
             ),
+            (
+                "luminus_checker_state/src/attributes.rs free shaped",
+                "a match that names every form, asking which argument of an attribute is a name or a number",
+            ),
+            (
+                "luminus_checker_state/src/attributes.rs method definition",
+                "a match that names every form, asking which definition is a function or a `type`",
+            ),
+            (
+                "luminus_checker_state/src/resolve.rs free path_of",
+                "a match that names every form, asking which is a name and its fields",
+            ),
         ],
     ),
     // A part walked later is marked through the search's index, which
@@ -2094,6 +2106,18 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_asking/src/crossing.rs free declared",
                 "a match that names every form, asking which is a function or its type, for its result",
+            ),
+            (
+                "luminus_checker_state/src/attributes.rs free shaped",
+                "a match that names every form, asking which argument of an attribute is a name or a number",
+            ),
+            (
+                "luminus_checker_state/src/attributes.rs method definition",
+                "a match that names every form, asking which definition is a function or a `type`",
+            ),
+            (
+                "luminus_checker_state/src/resolve.rs free path_of",
+                "a match that names every form, asking which is a name and its fields",
             ),
         ],
     ),

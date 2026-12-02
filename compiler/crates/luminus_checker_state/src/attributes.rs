@@ -251,7 +251,9 @@ impl Target {
     pub fn definition(statement: Statement<'_>, value: Node) -> Self {
         let form = match marking(statement, value) {
             Marking::Kind(_, operand) | Marking::Type(_, operand) => operand,
-            _ => value,
+            Marking::Plain | Marking::Sort(..) | Marking::Constant(_) | Marking::Holding { .. } => {
+                value
+            }
         };
         match statement.expression(form) {
             Expression::Function { .. } | Expression::Lambda { .. } => Self::Definition {
@@ -262,7 +264,25 @@ impl Target {
                 function: false,
                 type_: true,
             },
-            _ => Self::Definition {
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::Marked { .. }
+            | Expression::Operand { .. }
+            | Expression::TupleType { .. }
+            | Expression::Tuple { .. }
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Block { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => Self::Definition {
                 function: false,
                 type_: false,
             },
@@ -428,7 +448,7 @@ pub fn read(
                     Argument::Name("u8") => TagWidth::U8,
                     Argument::Name("u16") => TagWidth::U16,
                     Argument::Name("u32") => TagWidth::U32,
-                    _ => TagWidth::U64,
+                    Argument::Name(_) | Argument::Number(_) | Argument::Other => TagWidth::U64,
                 };
                 read.tag = Some((width, node));
                 read.ahead.tag = Some(width);
@@ -579,7 +599,27 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         .collect();
     let name = |node: Node| match statement.expression(node) {
         Expression::Name(token) => Some(statement.text(token)),
-        _ => None,
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     };
     let one_of = |node: Node, names: &[&str]| name(node).is_some_and(|text| names.contains(&text));
     match shape {
@@ -601,7 +641,28 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
                     let number = NonZeroU64::new(number.unwrap_or(u64::MAX));
                     number.filter(|_| !negative).map(Argument::Number)
                 }
-                _ => None,
+                Expression::Name(_)
+                | Expression::Literal { .. }
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::Marked { .. }
+                | Expression::Operand { .. }
+                | Expression::TupleType { .. }
+                | Expression::Tuple { .. }
+                | Expression::List { .. }
+                | Expression::Array { .. }
+                | Expression::Block { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::FunctionType { .. }
+                | Expression::Lambda { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => None,
             },
             _ => None,
         },

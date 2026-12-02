@@ -88,7 +88,7 @@ pub fn form(operator: Operator) -> &'static str {
         Operator::Less | Operator::Greater => "the comparison `<`",
         Operator::LessEqual | Operator::GreaterEqual => "the comparison `<=`",
         Operator::EqualEqual => "the comparison `==`",
-        _ => "the comparison `!=`",
+        Operator::NotEqual => "the comparison `!=`",
     }
 }
 

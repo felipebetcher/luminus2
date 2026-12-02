@@ -217,7 +217,11 @@ impl Index {
                 Some(open) => Undo::Ended(open),
                 None => return,
             },
-            _ => return,
+            LoggedEvent::Front { .. }
+            | LoggedEvent::FrontEnd
+            | LoggedEvent::Projected { .. }
+            | LoggedEvent::Opened
+            | LoggedEvent::Other => return,
         };
         self.undo.push((at, undo));
     }
@@ -321,7 +325,14 @@ impl Index {
                     LoggedEvent::Projected { field } => read.push(field),
                     // A record a pattern opens is not used: its names are.
                     LoggedEvent::Opened => continue 'uses,
-                    _ => break,
+                    LoggedEvent::Use { .. }
+                    | LoggedEvent::Bound { .. }
+                    | LoggedEvent::Branches
+                    | LoggedEvent::Branch
+                    | LoggedEvent::BranchesEnd
+                    | LoggedEvent::Front { .. }
+                    | LoggedEvent::FrontEnd
+                    | LoggedEvent::Other => break,
                 }
                 at = before;
             }

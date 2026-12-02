@@ -57,12 +57,20 @@ impl CheckerState<'_> {
             StatementForm::Definition { name, value, .. } => {
                 let value = match marking(statement, value) {
                     Marking::Kind(_, operand) => operand,
-                    _ => value,
+                    Marking::Plain
+                    | Marking::Sort(..)
+                    | Marking::Type(..)
+                    | Marking::Constant(_)
+                    | Marking::Holding { .. } => value,
                 };
                 (name, Some(value))
             }
             StatementForm::External { name, .. } => (name, None),
-            _ => return None,
+            StatementForm::Declaration { .. }
+            | StatementForm::Binding { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => return None,
         };
         self.is_main_of_build(statement.text(name))
             .then_some(MainOfBuild { name, value })

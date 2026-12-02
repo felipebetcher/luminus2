@@ -281,12 +281,37 @@ fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Name, Vec<Name>)> {
             for postfix in postfixes {
                 match statement.postfix(postfix) {
                     Postfix::Field(step) => steps.push(step),
-                    _ => return None,
+                    Postfix::Call(_)
+                    | Postfix::Dereference
+                    | Postfix::Pointer
+                    | Postfix::Break
+                    | Postfix::Index(_)
+                    | Postfix::Constructor
+                    | Postfix::Error => return None,
                 }
             }
             Some((name, steps))
         }
-        _ => None,
+        Expression::Literal { .. }
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::FunctionType { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
     }
 }
 
@@ -308,7 +333,9 @@ pub fn path<'s>(
             Some(stands @ Stands::Module(_)) => Some(stands),
             _ => return Ok(None),
         },
-        _ => return Ok(None),
+        Resolved::Local(_) | Resolved::Own(_) | Resolved::Stands(_) | Resolved::Outside => {
+            return Ok(None);
+        }
     };
     match start {
         Some(stands) if fields.is_empty() => Ok(Some((stands, 0))),
@@ -336,7 +363,7 @@ pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&
         let stands = match resolve(run, written, false) {
             Resolved::Stands(stands) => Some(stands),
             Resolved::Outside => bare(&mut check.state, written),
-            _ => None,
+            Resolved::Local(_) | Resolved::Own(_) | Resolved::Root => None,
         };
         return Ok(stands.filter(|stands| of_another(&check.state, stands)));
     }
