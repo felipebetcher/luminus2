@@ -266,7 +266,7 @@ pub(crate) fn by_binders(
             waits @ Conversion::Blocked(_) => answer = check.and(answer, waits),
         }
         let variable = check.bind(&mut declared)?;
-        luminus_checker_asking::unify::give_fitted(check, &mut expected, variable)?;
+        luminus_checker_asking::unify::give_fitted(check, &mut expected, variable.into())?;
     }
     let (one, other) = (check.result(&expected)?, check.result(&declared)?);
     let next = luminus_checker_asking::unify::converted_at_last(check, one, other)?;

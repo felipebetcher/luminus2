@@ -119,7 +119,7 @@ pub trait Closing: crate::waiting::sealed::Sealed + Sized {
 
     /// A binder bound, for what the rule records of it beyond the
     /// telescope.
-    fn bound<'s>(&self, check: &mut Typing<'s>, local: Value);
+    fn bound<'s>(&self, check: &mut Typing<'s>, local: Local);
 }
 
 /// The binders of a function type: what the function type states.
@@ -161,7 +161,7 @@ pub struct Binders<E> {
     /// opened for it.
     written: Vec<(Option<Variable>, Binder)>,
     /// The binder bound since the step the driver was given before.
-    bound: Option<(usize, Value)>,
+    bound: Option<(usize, Local)>,
     of: E,
 }
 
@@ -249,7 +249,7 @@ impl<E: Closing> AskingBinder<E> {
     /// The binder bound since the step before, with its number: in scope
     /// for this one.
     #[must_use]
-    pub fn bound(&self) -> Option<(usize, Value)> {
+    pub fn bound(&self) -> Option<(usize, Local)> {
         self.binders.bound
     }
 }
@@ -383,8 +383,7 @@ impl<'s, E: Closing> AskingDefault<E> {
             .state_mut()
             .values()
             .give_in_frame(binders.frame, position as u32, local);
-        if let Some(local) = local.as_it_stands().local()
-            && !part.constant
+        if !part.constant
             && !check.chosen_at_compile_time(type_)?
             && matches!(
                 check.held(mark, type_, Held::Linear),
@@ -433,7 +432,7 @@ impl Closing for OfFunctionType {
         Ok(InAttempt::made(check, AskingResult { binders }))
     }
 
-    fn bound<'s>(&self, check: &mut Typing<'s>, local: Value) {
+    fn bound<'s>(&self, check: &mut Typing<'s>, local: Local) {
         if self.of_signature {
             check.parameter_of_caller(local);
         }
@@ -463,7 +462,7 @@ impl Closing for OfTupleType {
         )
     }
 
-    fn bound<'s>(&self, _: &mut Typing<'s>, _: Value) {}
+    fn bound<'s>(&self, _: &mut Typing<'s>, _: Local) {}
 }
 
 impl AskingResult {
@@ -475,7 +474,7 @@ impl AskingResult {
 
     /// The last binder bound, with its number: in scope for the result.
     #[must_use]
-    pub fn bound(&self) -> Option<(usize, Value)> {
+    pub fn bound(&self) -> Option<(usize, Local)> {
         self.binders.bound
     }
 }
@@ -680,7 +679,7 @@ pub struct Function {
 }
 
 /// A binder of a function entered: its number, its variable and its mark.
-pub type Entered = (usize, Value, Option<Class>);
+pub type Entered = (usize, Local, Option<Class>);
 
 /// A binder of a function as its type has it, and the variable for it.
 #[derive(Clone, Copy)]
@@ -688,7 +687,7 @@ struct OfType {
     mark: Option<Class>,
     constant: bool,
     asked: Value,
-    local: Value,
+    local: Local,
 }
 
 /// What the rule of a function answers to a step.
@@ -835,17 +834,14 @@ impl<'s> Function {
             || self.kind == Kinded::Is(Kind::Checked)
             || (self.kind != Kinded::Is(Kind::Erased) && check.chosen_at_compile_time(asked)?);
         if constant {
-            check.bound_constant(local);
+            check.bound_constant(local.into());
         } else {
-            check.bound(local, mark, None, 0);
+            check.bound(local.into(), mark, None, 0);
         }
         if self.of_caller.is_some() {
             check.parameter_of_caller(local);
         }
-        if let (true, Some(local)) = (
-            self.called.contains(&(position as u32)),
-            local.as_it_stands().local(),
-        ) {
+        if self.called.contains(&(position as u32)) {
             check.call_through(local);
         }
         self.entered.push((position, local, mark));

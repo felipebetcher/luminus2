@@ -23,6 +23,7 @@ use crate::value::Closure;
 use crate::value::Environment;
 use crate::value::Frame;
 use crate::value::Global;
+use crate::value::Local;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Binder;
@@ -342,7 +343,12 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub(crate) fn give(&mut self, telescope: &mut Telescope, value: Value) -> Result<(), Wrong> {
+    pub(crate) fn give(
+        &mut self,
+        telescope: &mut Telescope,
+        value: impl Into<Value>,
+    ) -> Result<(), Wrong> {
+        let value = value.into();
         if telescope.given == telescope.count {
             return Err(Wrong::ArgumentCount);
         }
@@ -358,7 +364,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value, Wrong> {
+    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Local, Wrong> {
         let type_ = self.parameter(telescope)?;
         let local = self.state_mut().values().local(type_);
         self.give(telescope, local)?;

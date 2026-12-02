@@ -155,7 +155,7 @@ pub trait ConvertingForRules<'s> {
     ) -> Result<Option<Mention>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).rule_lemma(rule)
     }
-    fn frame_of(&mut self, values: &[Value]) -> Environment {
+    fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment {
         ConvertingForRules::converting_for_rules_mut(self).frame_of(values)
     }
 
@@ -237,7 +237,7 @@ pub trait ConvertingForRules<'s> {
     fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).applied_to(function, values)
     }
-    fn opened_function(&mut self, value: Value) -> Result<Option<(Vec<Value>, Value)>, Wrong> {
+    fn opened_function(&mut self, value: Value) -> Result<Option<(Vec<Local>, Value)>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).opened_function(value)
     }
 
@@ -524,7 +524,7 @@ pub trait ConvertingForRules<'s> {
     fn given(&self, telescope: &Telescope) -> Arguments {
         ConvertingForRules::converting_for_rules(self).given(telescope)
     }
-    fn give(&mut self, telescope: &mut Telescope, value: Value) -> Result<(), Wrong> {
+    fn give(&mut self, telescope: &mut Telescope, value: impl Into<Value>) -> Result<(), Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).give(telescope, value)
     }
 

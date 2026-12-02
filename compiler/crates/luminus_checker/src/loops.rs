@@ -1563,9 +1563,7 @@ fn signature<'s>(
                 check.state.enter_marked(Some(written[at]), local, mark);
             }
             Place::Opened => {
-                if let Some(local) = local.local() {
-                    opened.set(Some(local));
-                }
+                opened.set(Some(local));
                 check
                     .state
                     .enter_marked(None, local, Some(luminus_rules::terms::Class::Ghost));
@@ -1715,9 +1713,7 @@ fn entry_invariants<'s>(
         Ok((shape, whole))
     })?;
     let (shape, whole) = ended;
-    let Some(whole) = whole.local() else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+
     let opened = crate::statements::opened_statement(check, whole, &vec![None; count])?;
     Ok(Some(Entry {
         shape,

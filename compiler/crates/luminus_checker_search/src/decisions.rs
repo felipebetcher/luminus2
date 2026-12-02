@@ -55,7 +55,7 @@ pub(crate) fn field_member<'s>(
         &mut |check, function| {
             let mut telescope = check.telescope(function)?;
             while telescope.given() < telescope.count() {
-                arguments.push(check.bind(&mut telescope)?);
+                arguments.push(Value::from(check.bind(&mut telescope)?));
             }
             Ok::<_, luminus_checker_state::checker::Stop>(Some(check.result(&telescope)?))
         },

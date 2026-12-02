@@ -368,7 +368,7 @@ fn pieces_type(
         |check, _, variable| {
             // Each piece is in scope for the shell, which names it.
             check.state.enter_marked(None, variable, None);
-            bound.borrow_mut().push(variable);
+            bound.borrow_mut().push(Value::from(variable));
         },
     )
 }
@@ -926,7 +926,7 @@ pub fn cell_type(
             // Each binder is in scope for the types of those after it.
             let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
             check.state.enter_marked(None, variable, mark);
-            bound.borrow_mut().push(variable);
+            bound.borrow_mut().push(Value::from(variable));
         },
     );
     Ok(check.value(&typed?)?)

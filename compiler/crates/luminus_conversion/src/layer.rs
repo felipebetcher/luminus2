@@ -16,7 +16,7 @@ use luminus_work::for_rules::WorkForRules;
 use crate::class::Answered;
 use crate::convert::{Comparing, Comparisons};
 use crate::memos::{ConversionMemos, ConversionMemosMark};
-use crate::value::{RegionMark, Value};
+use crate::value::{Local, RegionMark, Value};
 use crate::walk::Walking;
 use luminus_work::layer::{Layer, Work, WorkMark};
 use luminus_work::run::Wrong;
@@ -266,7 +266,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
         while telescope.given() < telescope.count() {
             let type_ = self.converting().parameter(telescope)?;
             let value = match at(self, telescope, type_)? {
-                Gives::Variable => self.converting().state_mut().values().local(type_),
+                Gives::Variable => self.converting().state_mut().values().local(type_).into(),
                 Gives::Value(value) => value,
                 Gives::Stops(answer) => return Ok(Some(answer)),
             };
@@ -285,12 +285,12 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     fn open_binders(
         &mut self,
         telescope: &mut crate::telescope::Telescope,
-    ) -> Result<Vec<(Value, Value)>, Wrong> {
+    ) -> Result<Vec<(Value, Local)>, Wrong> {
         let mut opened = Vec::new();
         self.over_binders(telescope, |check, _, type_| {
             let variable = check.converting().state_mut().values().local(type_);
             opened.push((type_, variable));
-            Ok::<_, Wrong>(Gives::<()>::Value(variable))
+            Ok::<_, Wrong>(Gives::<()>::Value(variable.into()))
         })?;
         Ok(opened)
     }

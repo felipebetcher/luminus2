@@ -3063,24 +3063,12 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
-        "luminus_typing/src/binders.rs method entered_with",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
-        "luminus_typing/src/binders.rs method finished",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
         "luminus_typing/src/call.rs method builds_a_value",
         "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
     ),
     (
         "luminus_typing/src/call.rs method ends",
         "the callee as written, a join point by the local it is, which an unknown is not: a call of a join point is written with the label itself",
-    ),
-    (
-        "luminus_typing/src/call.rs method given_last",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
     ),
     (
         "luminus_typing/src/call.rs method held_in_hand",
@@ -3099,16 +3087,8 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
     ),
     (
-        "luminus_typing/src/divided.rs method family",
-        "the binders of a family, the variables its opening made",
-    ),
-    (
         "luminus_typing/src/entries.rs method scope_local",
         "a variable in scope, the local its binder made",
-    ),
-    (
-        "luminus_typing/src/forms.rs method bind_local",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
     ),
     (
         "luminus_typing/src/forms.rs method has_type_or_waits",
@@ -3123,10 +3103,6 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a declared type is closed before it is mentioned, so no unknown stands at its head",
     ),
     (
-        "luminus_typing/src/forms.rs method name_value",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
         "luminus_typing/src/forms.rs method named_in",
         "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
     ),
@@ -3135,24 +3111,8 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a field the constructor declares a function type, whose call never stands where code has to end; the reading cannot wait, and drops its errors whole (a finding of the pilot)",
     ),
     (
-        "luminus_typing/src/holds.rs method local_holds",
-        "what a binding holds is kept on the local it made",
-    ),
-    (
-        "luminus_typing/src/join.rs method answer",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
-        "luminus_typing/src/join.rs method bound",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
         "luminus_typing/src/known.rs method instruction",
         "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
-    ),
-    (
-        "luminus_typing/src/matching.rs method constant_motive_written",
-        "the scrutinee named for the write-back of the type expected: one that is no local now is written as it stands",
     ),
     (
         "luminus_typing/src/matching.rs method excluded_indices",
@@ -3163,40 +3123,12 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a former's declared type is closed before it is mentioned",
     ),
     (
-        "luminus_typing/src/matching.rs method next",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
-        "luminus_typing/src/matching.rs method open_branch",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
-        "luminus_typing/src/proposition.rs method fixed_by",
-        "a field, a variable the opening of the constructor's type made",
-    ),
-    (
-        "luminus_typing/src/quote.rs method bind_local",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
-    ),
-    (
-        "luminus_typing/src/quote.rs method binders_after",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
-    ),
-    (
-        "luminus_typing/src/quote.rs method hypotheses",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
-    ),
-    (
-        "luminus_typing/src/quote.rs method named",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
-    ),
-    (
         "luminus_typing/src/quote.rs method of_neutral",
         "a value written back as a term as it stands, an unknown as the unknown it is",
     ),
     (
-        "luminus_typing/src/quote.rs method variable",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
+        "luminus_typing/src/shape.rs method after",
+        "the hypotheses of a branch read back from the frame the machine gave them, each the variable it made there (`State::hypotheses`)",
     ),
     (
         "luminus_typing/src/shape.rs method application",
@@ -3241,14 +3173,6 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
     (
         "luminus_typing/src/termination.rs method jumps_to",
         "the callee as written, a join point by the label it is",
-    ),
-    (
-        "luminus_typing/src/termination.rs method label_entered",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
-    ),
-    (
-        "luminus_typing/src/termination.rs method parameter_of_caller",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
     ),
     (
         "luminus_typing/src/termination.rs method waited_of",

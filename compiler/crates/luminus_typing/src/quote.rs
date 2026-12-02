@@ -758,9 +758,7 @@ impl Quote {
             let local = check.bind(&mut telescope)?;
             let builder = Self::builder(check);
             let variable = builder.bind();
-            if let Some(local) = local.as_it_stands().local() {
-                self.bound.push((local, variable.level()));
-            }
+            self.bound.push((local, variable.level()));
             let name = shape.name.map(|name| builder.name(&name));
             binders.push((
                 variable,
@@ -905,10 +903,8 @@ impl Quote {
         let local = check.new_variable(Value::sort(None));
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = local.as_it_stands().local() {
-            self.bound.push((local, variable.level()));
-        }
-        (local, variable)
+        self.bound.push((local, variable.level()));
+        (local.into(), variable)
     }
 
     /// The hypotheses of a branch, bound in the builder after its
@@ -916,14 +912,11 @@ impl Quote {
     fn hypotheses<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        hypotheses: &[Value],
+        hypotheses: &[Local],
         names: &mut Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
     ) -> Result<Vec<Term>, Escape> {
         let mut types = Vec::with_capacity(hypotheses.len());
-        for hypothesis in hypotheses {
-            let Some(local) = hypothesis.as_it_stands().local() else {
-                return Err(Wrong::malformed().into());
-            };
+        for &local in hypotheses {
             let type_ = check.local_type(local);
             types.push(self.value(check, type_)?);
             let builder = Self::builder(check);
@@ -1135,9 +1128,9 @@ impl Quote {
     fn join<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        (name, type_, value, binding): (Option<&str>, Value, Value, Value),
+        (name, type_, value, binding): (Option<&str>, Value, Value, Local),
         ends: JoinShape,
-        parameters: &[(Option<String>, Value)],
+        parameters: &[(Option<String>, Local)],
     ) -> Result<(Bound, luminus_terms::Variable), Escape> {
         let type_ = self.value(check, type_)?;
         let name = self.named(check, name, binding);
@@ -1167,13 +1160,11 @@ impl Quote {
         &mut self,
         check: &mut Typing<'_>,
         name: Option<&str>,
-        binding: Value,
+        binding: Local,
     ) -> (luminus_terms::Variable, Option<luminus_terms::Name>) {
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = binding.as_it_stands().local() {
-            self.bound.push((local, variable.level()));
-        }
+        self.bound.push((binding, variable.level()));
         (variable, name.map(|name| builder.name(name)))
     }
 
@@ -1972,7 +1963,7 @@ impl Quote {
         let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
-        let replaced = check.reader_replacing(reader, index, local)?;
+        let replaced = check.reader_replacing(reader, index, local.into())?;
         let arms = check.arms_at(&replaced)?;
         let binder = Binder {
             type_,
@@ -1984,7 +1975,7 @@ impl Quote {
         // The type: the motive at the variable.
         let bound = self.bound.len();
         let variable = self.bind_local(check, local);
-        let (motive, _) = check.case_branch(&arms, arms.motive(), &[local])?;
+        let (motive, _) = check.case_branch(&arms, arms.motive(), &[local.into()])?;
         let kind = match check.read_body(motive)? {
             BodyShape::Value(motive) => Self::kind_giving(check, motive)?,
             BodyShape::Sequence(_) => Kind::Runs,
@@ -2030,12 +2021,10 @@ impl Quote {
     }
 
     /// Binds a variable of the builder that stands for a local.
-    fn bind_local<'s>(&mut self, check: &mut Typing<'s>, local: Value) -> luminus_terms::Variable {
+    fn bind_local<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> luminus_terms::Variable {
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = local.as_it_stands().local() {
-            self.bound.push((local, variable.level()));
-        }
+        self.bound.push((local, variable.level()));
         variable
     }
 }

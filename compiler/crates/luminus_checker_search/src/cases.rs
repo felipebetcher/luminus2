@@ -674,13 +674,7 @@ pub fn case_bound(
     check: &mut Searching<'_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<CaseBound>> {
-    let mut fields = Vec::with_capacity(probe.fields.len());
-    for field in &probe.fields {
-        let Some(local) = field.local() else {
-            return Ok(None);
-        };
-        fields.push(local);
-    }
+    let fields = probe.fields.clone();
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {
         let Some(equal) = luminus_checker_asking::library::role_value(check, Role::Equal)? else {

@@ -663,6 +663,14 @@ impl LocalsMade {
     }
 }
 
+/// A variable is a value: what a maker of one gives is its `Local`, and
+/// the value is the local itself.
+impl From<Local> for Value {
+    fn from(local: Local) -> Self {
+        Self::Local(local)
+    }
+}
+
 impl Local {
     /// Whether the local was made at or after a mark.
     #[inline]
@@ -2251,7 +2259,7 @@ impl Values<'_> {
 
     /// A new variable of a type.
     #[inline]
-    pub fn local(&mut self, type_: Value) -> Value {
+    pub fn local(&mut self, type_: Value) -> Local {
         self.0.local(type_)
     }
 
@@ -2269,15 +2277,15 @@ impl Values<'_> {
     ///
     /// Past the end of the run, as an index past the end of a slice.
     #[inline]
-    pub fn give(&mut self, run: Arguments, position: u32, value: Value) {
-        self.0.give(run, position, value);
+    pub fn give(&mut self, run: Arguments, position: u32, value: impl Into<Value>) {
+        self.0.give(run, position, value.into());
     }
 
     /// Gives the value at a position of a frame (`frame`): the binder
     /// opened there.
     #[inline]
-    pub fn give_in_frame(&mut self, frame: Frame, position: u32, value: Value) {
-        self.0.give_in_frame(frame, position, value);
+    pub fn give_in_frame(&mut self, frame: Frame, position: u32, value: impl Into<Value>) {
+        self.0.give_in_frame(frame, position, value.into());
     }
 
     /// A tuple over a run of values.
@@ -2331,7 +2339,7 @@ impl Values<'_> {
 
     /// An address or a token of the checker's memory, of a type.
     #[inline]
-    pub fn allocated(&mut self, type_: Value) -> Value {
+    pub fn allocated(&mut self, type_: Value) -> Local {
         self.0.allocated(type_)
     }
 
@@ -2390,7 +2398,7 @@ impl Values<'_> {
 
     /// A new binding: a local of a type that has a value.
     #[inline]
-    pub fn binding(&mut self, type_: Value, value: Value) -> Value {
+    pub fn binding(&mut self, type_: Value, value: Value) -> Local {
         self.0.binding(type_, value)
     }
 
@@ -3474,34 +3482,34 @@ impl Region {
 
     /// A new variable of a type.
     #[inline]
-    pub(crate) fn local(&mut self, type_: Value) -> Value {
+    pub(crate) fn local(&mut self, type_: Value) -> Local {
         self.new_local(type_, None)
     }
 
-    fn new_local(&mut self, type_: Value, value: Option<Value>) -> Value {
-        Value::Local(Local(self.locals.push(LocalNode {
+    fn new_local(&mut self, type_: Value, value: Option<Value>) -> Local {
+        Local(self.locals.push(LocalNode {
             type_,
             value,
             origin: Origin::Made,
             refined: false,
             level: None,
-        })))
+        }))
     }
 
     /// An address or a token of the checker's memory, of a type.
-    pub(crate) fn allocated(&mut self, type_: Value) -> Value {
-        Value::Local(Local(self.locals.push(LocalNode {
+    pub(crate) fn allocated(&mut self, type_: Value) -> Local {
+        Local(self.locals.push(LocalNode {
             type_,
             value: None,
             origin: Origin::Allocated,
             refined: false,
             level: None,
-        })))
+        }))
     }
 
     /// A new binding: a local of a type that has a value.
     #[inline]
-    pub(crate) fn binding(&mut self, type_: Value, value: Value) -> Value {
+    pub(crate) fn binding(&mut self, type_: Value, value: Value) -> Local {
         self.new_local(type_, Some(value))
     }
 

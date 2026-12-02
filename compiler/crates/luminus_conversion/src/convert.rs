@@ -228,7 +228,7 @@ use luminus_work::run::{Refusal, Wrong};
 use crate::layer::Aside;
 use crate::value::{
     Addressed, Arguments, Blocking, Closure, Elimination, Environment, Global, Head, ListItems,
-    LiteralNode, Neutral, Value,
+    LiteralNode, Local, Neutral, Value,
 };
 use luminus_work::layer::Nesting;
 
@@ -2672,7 +2672,7 @@ impl<'s> Converting<'s> {
         let scrutinee = self.state_mut().values().local(type_);
         let mut arms = vec![(
             Compared::Branches([one_arms.motive, other_arms.motive], true),
-            scrutinee,
+            scrutinee.into(),
         )];
         for &(number, _) in &one_arms.named {
             let Some(&constructor) = number.item(&constructors) else {
@@ -2683,7 +2683,7 @@ impl<'s> Converting<'s> {
             arms.push((compared, built.value));
         }
         if let (Some(one), Some(other)) = (one_arms.default, other_arms.default) {
-            arms.push((Compared::Branches([one, other], false), scrutinee));
+            arms.push((Compared::Branches([one, other], false), scrutinee.into()));
         }
         let rest = ArmsRest {
             left,
@@ -4201,7 +4201,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn opened_function(
         &mut self,
         value: Value,
-    ) -> Result<Option<(Vec<Value>, Value)>, Wrong> {
+    ) -> Result<Option<(Vec<Local>, Value)>, Wrong> {
         let Value::Function(closure) = self.weak_head(value)? else {
             return Ok(None);
         };

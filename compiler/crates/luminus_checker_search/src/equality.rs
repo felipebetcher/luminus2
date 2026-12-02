@@ -2026,7 +2026,7 @@ fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value;
         return Ok(None);
     };
     for (position, field) in fields.iter().enumerate() {
-        if check.argument_at(arguments, (parameters + position) as u32)? != *field {
+        if check.argument_at(arguments, (parameters + position) as u32)? != Value::from(*field) {
             return Ok(None);
         }
     }
@@ -2740,10 +2740,7 @@ fn tuple_head(
     if let Some(mut telescope) = fields.telescope {
         for _ in 0..count {
             types.push(check.parameter(&telescope)?);
-            match check.bind(&mut telescope)?.local() {
-                Some(local) => locals.push(local),
-                None => return Ok(None),
-            }
+            locals.push(check.bind(&mut telescope)?);
         }
     }
     let mut positions = Vec::with_capacity(count);
@@ -2856,9 +2853,7 @@ fn field_head(
             reads_value = check.names_any_through(binder_type, &locals, &[])?;
             break;
         }
-        if let Some(local) = check.bind(&mut telescope)?.local() {
-            locals.push(local);
-        }
+        locals.push(check.bind(&mut telescope)?);
     }
     let position = if reads_value {
         Position::Fixed
@@ -3023,10 +3018,7 @@ fn read_head<'s>(
         let mut telescope = check.telescope(type_)?;
         for _ in 0..telescope.count() {
             types.push(check.parameter(&telescope)?);
-            match check.bind(&mut telescope)?.local() {
-                Some(local) => locals.push(local),
-                None => return Ok(None),
-            }
+            locals.push(check.bind(&mut telescope)?);
         }
         result = check.result(&telescope)?;
     }
@@ -4083,10 +4075,7 @@ fn refutation_at(
             let asked = (weak, value, number, environment);
             let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
                 let mut found = None;
-                for &field in &probe.fields {
-                    let Some(local) = field.local() else {
-                        continue;
-                    };
+                for &local in &probe.fields {
                     let field_type = check.local_type(local);
                     if never(check, field_type)? {
                         found = Some((local, field_type));

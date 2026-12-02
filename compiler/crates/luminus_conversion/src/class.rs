@@ -805,9 +805,7 @@ impl<'s> Converting<'s> {
                 || !matches!(self.one_value(type_), Ok(None))
                 || !matches!(self.found_in_scope(type_), Ok(false))
                 || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
-            let Some(local) = variable.local() else {
-                continue;
-            };
+            let local = variable;
             if answered {
                 continue;
             }

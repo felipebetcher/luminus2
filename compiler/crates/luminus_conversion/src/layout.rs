@@ -74,7 +74,7 @@ use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag}
 use crate::numbers::Numeric;
 use crate::reading::{Relation, StandsFor};
 use crate::telescope::Telescope;
-use crate::value::{Arguments, Elimination, Global, Rigid, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Global, Local, Rigid, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -1284,12 +1284,14 @@ impl<'s> Converting<'s> {
     fn narrowed(
         &mut self,
         fact: Value,
-        variables: &[Value],
+        variables: &[Local],
         values: &mut [Option<Values>],
     ) -> Result<bool, Wrong> {
         let field_of = |check: &mut Self, side: Value| -> Result<_, Wrong> {
             let side = check.evaluating(|machine, work| machine.force(work, side))?;
-            Ok(variables.iter().position(|&variable| variable == side))
+            Ok(variables
+                .iter()
+                .position(|&variable| Value::from(variable) == side))
         };
         if let Some(relation) = self.relation(fact)? {
             let sides = [
@@ -1324,7 +1326,7 @@ impl<'s> Converting<'s> {
             let mut found = None;
             if let StandsFor::Natural(atom) = stands {
                 for (field, &variable) in variables.iter().enumerate() {
-                    if values[field].is_some() && self.reads_number_of(*atom, variable)? {
+                    if values[field].is_some() && self.reads_number_of(*atom, variable.into())? {
                         found = Some(field);
                         break;
                     }

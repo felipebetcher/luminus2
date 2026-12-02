@@ -520,12 +520,9 @@ pub(crate) fn addressed<'s>(
     check: &mut Walking<'s>,
     item: Node,
     name: Name,
-    binding: Value,
+    local: luminus_rules::Local,
 ) -> Stopping<()> {
-    crate::writes::hiding(check, check.state.statement().text(name), binding);
-    let Some(local) = binding.local() else {
-        return Ok(());
-    };
+    crate::writes::hiding(check, check.state.statement().text(name), local.into());
     if !crate::places::has_cell(check, name, local)? {
         return Ok(());
     }
@@ -783,7 +780,7 @@ pub(crate) fn bind_unnamed(
     check: &mut Walking<'_>,
     value: Node,
     type_: Option<Value>,
-) -> Stopping<Value> {
+) -> Stopping<luminus_rules::Local> {
     let begun = check.statement_depth();
     statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
@@ -797,7 +794,7 @@ pub(crate) fn bind_written(
     name: Name,
     (type_, constant): (Value, bool),
     value: Node,
-) -> Stopping<Value> {
+) -> Stopping<luminus_rules::Local> {
     bind(
         check,
         Some(name),
@@ -816,7 +813,7 @@ pub(crate) fn bind<'s>(
     name: Option<Name>,
     declared: Option<Declared>,
     value: Node,
-) -> Stopping<(u32, Value)> {
+) -> Stopping<(u32, luminus_rules::Local)> {
     bind_with(check, name, declared, value, None)
 }
 
@@ -836,7 +833,7 @@ pub(crate) fn bind_walked_value<'s>(
     check: &mut Walking<'s>,
     node: Node,
     walk: Walk<'_, 's>,
-) -> Stopping<Value> {
+) -> Stopping<luminus_rules::Local> {
     bind_with(check, None, None, node, Some(walk)).map(|(_, binding)| binding)
 }
 
@@ -886,9 +883,7 @@ pub(crate) fn opened_statement<'s>(
         let mut locals = Vec::with_capacity(count);
         for (binding, name) in bindings.into_iter().zip(names) {
             writing.entered(check, *name, binding);
-            if let Some(local) = binding.local() {
-                locals.push(local);
-            }
+            locals.push(binding);
         }
         opened?;
         Ok(locals)
@@ -911,7 +906,7 @@ pub(crate) fn bind_with<'s>(
     declared: Option<Declared>,
     value: Node,
     walk: Option<Walk<'_, 's>>,
-) -> Stopping<(u32, Value)> {
+) -> Stopping<(u32, luminus_rules::Local)> {
     let (mark, constant, declared) = match declared {
         Some(Declared::Written(declared_type)) => {
             let (mark, constant, type_node) = marked_type(check, declared_type);
@@ -973,6 +968,6 @@ pub(crate) fn bind_with<'s>(
             Ok((writing.entered(check, written, binding), binding))
         })
     })?;
-    luminus_checker_tokens::in_front::decided_late(check, binding)?;
+    luminus_checker_tokens::in_front::decided_late(check, binding.into())?;
     Ok((level, binding))
 }

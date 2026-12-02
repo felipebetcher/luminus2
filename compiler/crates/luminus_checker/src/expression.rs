@@ -2036,7 +2036,7 @@ fn met_in_one_binder(
         }
         let variable = check.bind(&mut telescope)?;
         if left_out.get(position) == Some(&true) {
-            binders.push((position, variable, Vec::new()));
+            binders.push((position, Value::from(variable), Vec::new()));
         }
     }
     for (binder, _, entries) in binders {
@@ -2460,7 +2460,7 @@ fn refined_path<'s>(
         else {
             return Ok(None);
         };
-        let Some(field) = bindings.get(index).copied().and_then(Value::local) else {
+        let Some(field) = bindings.get(index).copied() else {
             return Ok(None);
         };
         at = field;

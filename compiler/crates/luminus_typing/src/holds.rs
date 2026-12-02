@@ -62,7 +62,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::typed::Typed;
-use crate::value::{Global, Value};
+use crate::value::{Global, Local, Value};
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
@@ -871,8 +871,8 @@ impl<'s> Typing<'s> {
     }
 
     /// Gives a binding what its value held.
-    pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
-        if let (Some(local), Some(holding)) = (local.as_it_stands().local(), holding) {
+    pub(crate) fn local_holds(&mut self, local: Local, holding: Option<Box<Holding>>) {
+        if let Some(holding) = holding {
             self.typing_memos.hold(local, *holding);
         }
     }

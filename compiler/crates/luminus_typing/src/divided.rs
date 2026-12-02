@@ -120,9 +120,6 @@ impl Typing<'_> {
         }
         let mut sought = Vec::with_capacity(N);
         for local in locals {
-            let Some(local) = local.as_it_stands().local() else {
-                return Err(Wrong::Cut.into());
-            };
             sought.push(local);
         }
         let mut places = [None; N];

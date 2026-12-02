@@ -37,7 +37,8 @@ impl<'s> Counting<'s> {
             }
             let before = self.state().region().refined();
             let scrutinee = self.state_mut().values().local(type_);
-            let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
+            let fits =
+                self.fit::<Refusal>(former, constructor, type_, scrutinee.into(), environment);
             self.refine_to(before);
             fitting += u32::from(fits?.is_some());
         }

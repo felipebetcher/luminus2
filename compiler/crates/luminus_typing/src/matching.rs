@@ -111,7 +111,7 @@ use crate::forms::StatementAt;
 use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::typed::{Expected, Typed};
-use crate::value::{Arguments, Environment, Frame, Mention, Refinement, RigidNode, Value};
+use crate::value::{Arguments, Environment, Frame, Local, Mention, Refinement, RigidNode, Value};
 use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Next;
@@ -138,12 +138,12 @@ pub struct Offer<'a> {
     pub inside: Environment,
     /// The fields the branch binds, each a variable, or what the
     /// unification defined it as.
-    pub fields: &'a [Value],
+    pub fields: &'a [Local],
     /// The hypotheses the branch binds after its fields, each a
     /// variable whose type is an `Equal`: one for each equation the
     /// unification left, or, for a constructor that does not fit, for
     /// each equation it began with.
-    pub hypotheses: &'a [Value],
+    pub hypotheses: &'a [Local],
     /// The type the branch has.
     pub expected: Expected,
     /// Whether the constructor does not fit, so that the branch is no
@@ -266,7 +266,7 @@ enum Entry {
 pub struct AskingMotive {
     split: Box<Split<()>>,
     inside: Environment,
-    variable: Value,
+    variable: Local,
     motive_variable: Option<Variable>,
 }
 
@@ -277,7 +277,7 @@ pub struct AskingMotive {
 pub struct AskingStated {
     split: Box<Split<Stating>>,
     inside: Environment,
-    variable: Value,
+    variable: Local,
     motive_variable: Option<Variable>,
 }
 
@@ -304,7 +304,7 @@ pub struct StatedWaits {
 struct StatedMotive {
     motive: Motive,
     written: Option<Branch>,
-    variable: Value,
+    variable: Local,
 }
 
 /// The branches of a `match`, or the other branches of a statement that
@@ -348,8 +348,8 @@ pub struct Split<K> {
 struct Entering {
     arm: Arm,
     before: Option<Refinement>,
-    fields: Vec<Value>,
-    hypotheses: Vec<Value>,
+    fields: Vec<Local>,
+    hypotheses: Vec<Local>,
     inside: Environment,
     at: Value,
     dead: bool,
@@ -496,7 +496,7 @@ pub enum MatchEnds {
 /// the branch at it.
 pub struct Respecting {
     split: Box<Split<OfMatch>>,
-    names: [Value; 3],
+    names: [Local; 3],
     inside: Environment,
     parameters: Vec<Value>,
     class: Mention,
@@ -547,7 +547,7 @@ pub enum RestStep {
     /// The names bound, each field and then each hypothesis; the
     /// statement is written, and what was learned holds to the end of
     /// the sequence (`Check::take_ends`).
-    Bound(Vec<Value>),
+    Bound(Vec<Local>),
 }
 
 /// The rule asks a hypothesis of the constructor a statement takes.
@@ -567,7 +567,7 @@ struct BindingRest {
     follows: Option<Value>,
     before: Option<Refinement>,
     fields: usize,
-    bound: Vec<Value>,
+    bound: Vec<Local>,
     equations: Vec<Equation>,
     names: Vec<Option<Name>>,
 }
@@ -578,8 +578,8 @@ impl<'s> Typing<'s> {
     fn open_branch<E: From<Refusal>>(
         &mut self,
         node: Fresh,
-        fields: &[Value],
-        hypotheses: &[Value],
+        fields: &[Local],
+        hypotheses: &[Local],
     ) -> Result<Option<Opened>, E> {
         if Typing::<'s>::existing(node).is_some() {
             return Ok(None);
@@ -588,25 +588,18 @@ impl<'s> Typing<'s> {
         // The names a hypothesis type mentions are written as the binders
         // opened here: whoever runs the rules has none of them in scope yet.
         let mut naming = Vec::with_capacity(fields.len() + hypotheses.len());
-        for field in fields {
-            opened.variables.extend(self.bind_local(node, Some(*field)));
-            if let Some(local) = field.as_it_stands().local() {
-                naming.push((
-                    local,
-                    self.work().depth().innermost().expect("a binder is open"),
-                ));
-            }
+        for &local in fields {
+            opened.variables.extend(self.bind_local(node, Some(local)));
+            naming.push((
+                local,
+                self.work().depth().innermost().expect("a binder is open"),
+            ));
         }
-        for hypothesis in hypotheses {
-            let Some(local) = hypothesis.as_it_stands().local() else {
-                return Err(refusal(Wrong::malformed()));
-            };
+        for &local in hypotheses {
             let type_ = self.state().region()[local].type_();
             let written = self.write_back(type_, Value::sort(None), &naming);
             opened.hypotheses.push(written.map_err(E::from)?);
-            opened
-                .variables
-                .extend(self.bind_local(node, Some(*hypothesis)));
+            opened.variables.extend(self.bind_local(node, Some(local)));
             naming.push((
                 local,
                 self.work().depth().innermost().expect("a binder is open"),
@@ -713,7 +706,7 @@ impl<'s> Typing<'s> {
         let mut fields = Vec::with_capacity(constructed.fields.len());
         self.branch_fields_begin(constructed.fields.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-            self.bound_out_of(*variable, *mark, (taken, field as u32), scrutinee);
+            self.bound_out_of((*variable).into(), *mark, (taken, field as u32), scrutinee);
             fields.push(*variable);
         }
         let entering = Entering {
@@ -765,7 +758,7 @@ impl<'s> Typing<'s> {
             answer = self.and(answer, next);
             let variable = self.bind(&mut telescope)?;
             self.give(fields, variable)?;
-            variables.push(variable);
+            variables.push(Value::from(variable));
         }
         let equation = self.parameter(&telescope)?;
         let Some(equality) = self.equality(equation)? else {
@@ -793,7 +786,7 @@ impl<'s> Typing<'s> {
                     answer = self.and(answer, next);
                     let variable = self.bind(&mut tuple)?;
                     self.give(&mut family, variable)?;
-                    bound.push(variable);
+                    bound.push(Value::from(variable));
                 }
                 let stated = self.parameter(&tuple)?;
                 let own = self.excluded_family(exclusion, &bound)?;
@@ -1457,22 +1450,19 @@ impl<'s> Typing<'s> {
     fn constant_motive_written(
         &mut self,
         expected: Expected,
-        variable: Value,
+        variable: Local,
     ) -> Result<Term, Refusal> {
-        let naming: Vec<_> = match variable.as_it_stands().local() {
-            Some(local) => self.state().region()[local]
-                .level()
-                .map(|level| (local, level))
-                .into_iter()
-                .collect(),
-            None => Vec::new(),
-        };
+        let naming: Vec<_> = self.state().region()[variable]
+            .level()
+            .map(|level| (variable, level))
+            .into_iter()
+            .collect();
         self.write_back(expected.type_(), Value::sort(None), &naming)
     }
 
-    fn hypothesis_bound(&mut self, stated: Value) -> Value {
+    fn hypothesis_bound(&mut self, stated: Value) -> Local {
         let variable = self.state_mut().values().local(stated);
-        self.bound(variable, Some(Class::Ghost), None, 0);
+        self.bound(variable.into(), Some(Class::Ghost), None, 0);
         variable
     }
 }
@@ -1533,7 +1523,7 @@ impl<'s> InAttempt<AskingMotive> {
             held_before: 0,
         };
         // What may be read out of a proof, and of a class of a quotient.
-        let at_variable = kind.branch_type(check, split.environment, variable)?;
+        let at_variable = kind.branch_type(check, split.environment, variable.into())?;
         let owes = check.match_reads(split.former, split.scrutinee_type, at_variable)?;
         check.branches_begin();
         // What the branches hold that may not end is the value's.
@@ -1633,7 +1623,9 @@ impl<'s> Split<Stating> {
     fn stated_holds(self, check: &mut Typing<'s>, motive: StatedMotive) -> Rule<SplitStep<OfTake>> {
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
-        let at_variable = motive.motive.at(check, self.environment, motive.variable)?;
+        let at_variable = motive
+            .motive
+            .at(check, self.environment, motive.variable.into())?;
         if check.match_reads(self.former, self.scrutinee_type, at_variable)? {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         }
@@ -1666,7 +1658,7 @@ impl crate::waiting::sealed::Sealed for StatedWaits {}
 /// that holds it (`Typing::split_of`).
 struct UnderMotive {
     inside: Environment,
-    variable: Value,
+    variable: Local,
 }
 
 impl<K> Split<K> {
@@ -2175,7 +2167,7 @@ impl<'s> Respecting {
             check.state_mut().values().local(of),
             check.state_mut().values().local(of),
         );
-        let pair = check.values(&[one, other]);
+        let pair = check.values(&[one.into(), other.into()]);
         let related = check.evaluating(|machine, work| machine.applied(work, related, pair))?;
         let proof = check.state_mut().values().local(related);
         let names = [one, other, proof];
@@ -2189,7 +2181,7 @@ impl<'s> Respecting {
         let inside = Environment::of(split.environment, frame, 3);
         check.enter_type();
         for name in names {
-            check.bound(name, Some(Class::Ghost), None, 0);
+            check.bound(name.into(), Some(Class::Ghost), None, 0);
         }
         let respecting = Self {
             split,
@@ -2207,7 +2199,7 @@ impl<'s> Respecting {
     /// asked otherwise; once both are known, the proof is asked.
     fn next_side(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
         while self.sides.len() < 2 {
-            let value = self.names[self.sides.len()];
+            let value = Value::from(self.names[self.sides.len()]);
             let mut arguments = self.parameters.clone();
             arguments.push(value);
             let arguments = check.values(&arguments);
@@ -2286,7 +2278,7 @@ impl AskingRespects {
 
     /// The two values and the proof that they are related.
     #[must_use]
-    pub fn names(&self) -> [Value; 3] {
+    pub fn names(&self) -> [Local; 3] {
         self.respecting.names
     }
 
@@ -2412,7 +2404,7 @@ impl<'s> InAttempt<Rest> {
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
             check.give_value(sequence.names_mut(), *variable)?;
             check.bound_out_of(
-                *variable,
+                (*variable).into(),
                 *mark,
                 (split.taken, field as u32),
                 split.scrutinee,
@@ -2472,9 +2464,7 @@ impl<'s> BindingRest {
                 // A hypothesis's type stands under the names before it.
                 let type_ = match position >= fields {
                     true => {
-                        let Some(local) = variable.as_it_stands().local() else {
-                            return Err(Wrong::malformed().into());
-                        };
+                        let local = *variable;
                         let type_ = check.state().region()[local].type_();
                         Some(check.write_back(type_, Value::sort(None), &naming)?)
                     }
@@ -2485,9 +2475,9 @@ impl<'s> BindingRest {
                     Some(type_) => hypotheses.push((name, type_)),
                     None => named.push(name),
                 }
-                if let Some(local) = variable.as_it_stands().local() {
+                {
                     naming.push((
-                        local,
+                        *variable,
                         check.work().depth().innermost().expect("a binder is open"),
                     ));
                 }

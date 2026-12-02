@@ -388,7 +388,7 @@ impl<'s> Typing<'s> {
                     self.give(&mut telescope, given)?;
                     given
                 }
-                (None, None) => self.bind(&mut telescope)?,
+                (None, None) => self.bind(&mut telescope)?.into(),
             };
             binders.push(FrameBinder { type_, mark, local });
         }
@@ -520,7 +520,7 @@ impl<'s> Typing<'s> {
                 self.give(telescope, projected)?;
                 Ok(projected)
             }
-            None => self.bind(telescope),
+            None => Ok(self.bind(telescope)?.into()),
         }
     }
 
@@ -1284,7 +1284,7 @@ impl<'s> Typing<'s> {
             // A token is named at the type of its piece, which a cut below
             // the whole scales.
             if let Piece::Token { single: false, .. } = piece {
-                named.push((binder, local));
+                named.push((binder, local.into()));
             }
         }
         let shell = self.parameter(&telescope)?;

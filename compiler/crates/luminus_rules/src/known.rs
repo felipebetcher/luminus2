@@ -180,7 +180,7 @@ impl<'s> Check<'s> {
         }
         let at_former = match part {
             Some((at, _)) => match self.fractional_family(type_)? {
-                Some(family) => self.applied_to(family, &[given[at as usize]])?,
+                Some(family) => self.applied_to(family, &[given[at as usize].into()])?,
                 None => return Ok(false),
             },
             None => {
@@ -214,8 +214,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in given.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), Some(bound)) = (self.weak_head(argument)?.local(), parameter.local())
-            else {
+            let (Some(given), bound) = (self.weak_head(argument)?.local(), parameter) else {
                 return Ok(false);
             };
             if given != bound {
@@ -348,8 +347,8 @@ impl<'s> Check<'s> {
         if telescope.count() < 3 {
             return Ok(false);
         }
-        let of = self.bind(&mut telescope)?;
-        let system = self.bind(&mut telescope)?;
+        let of = Value::from(self.bind(&mut telescope)?);
+        let system = Value::from(self.bind(&mut telescope)?);
         let number = self.parameter(&telescope)?;
         let Some((types, _, result)) = self.opened_binders(number, 1)? else {
             return Ok(false);
@@ -405,8 +404,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in parameters.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), Some(bound)) = (self.weak_head(argument)?.local(), parameter.local())
-            else {
+            let (Some(given), bound) = (self.weak_head(argument)?.local(), parameter) else {
                 return Ok(false);
             };
             if given != bound {
@@ -822,7 +820,7 @@ impl<'s> Check<'s> {
             let arguments = check.state_mut().run_of(values);
             check.evaluating(|machine, work| machine.applied(work, function, arguments))
         };
-        let [a, b, c, d] = [(); 4].map(|()| self.state_mut().values().local(type_));
+        let [a, b, c, d] = [(); 4].map(|()| Value::from(self.state_mut().values().local(type_)));
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
         // Each equation is a pair of values that must convert.
         let mut equations = Vec::new();
@@ -1265,7 +1263,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let (element, item) = (own[0], own[2]);
-        let count = self.state_mut().values().local(types[1]);
+        let count = Value::from(self.state_mut().values().local(types[1]));
         let function = self.state_mut().defined(global)?;
         let at = |check: &mut Self, values: &[Value]| {
             let arguments = check.state_mut().run_of(values);
@@ -1890,7 +1888,7 @@ impl<'s> Check<'s> {
         let (mut types, mut variables) = (Vec::new(), Vec::new());
         for _ in 0..count {
             types.push(self.parameter(&telescope)?);
-            variables.push(self.bind(&mut telescope)?);
+            variables.push(Value::from(self.bind(&mut telescope)?));
         }
         let result = self.result(&telescope)?;
         Ok(Some((types, variables, result)))

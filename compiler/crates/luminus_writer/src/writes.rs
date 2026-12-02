@@ -18,7 +18,7 @@ use luminus_work::for_rules::WorkForRules;
 use luminus_terms::{Bound, Inferable, Read as _, Term, Unknown};
 
 use crate::layer::Writing;
-use crate::value::{Environment, Value};
+use crate::value::{Environment, Local, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_typing::entries::ReadAs;
 use luminus_typing::entries::Showing;
@@ -590,9 +590,8 @@ impl<'s> Writing<'s> {
         let node = luminus_work::builder::Fresh::read(term.term(), environment);
         let mut sequence = self.sequence(node, None, 1);
         let binding = self.bind_in_front(&mut sequence, (part, began), None, false)?;
-        let (Some(local), Some((_, result))) =
-            (binding.local(), self.work().form(term.term()).sequence())
-        else {
+        let local = binding;
+        let Some((_, result)) = self.work().form(term.term()).sequence() else {
             return Err(Wrong::malformed().into());
         };
         let inside = self.opened(&mut sequence)?.inside();
@@ -632,7 +631,7 @@ impl<'s> Writing<'s> {
         (mut part, began): (Typed, luminus_count::log::Began),
         name: Option<&str>,
         constant: bool,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<Local, Refusal> {
         self.began_taken(&began)?;
         let mark = began.raised();
         let verdict = self.verdict_since(mark);
@@ -701,7 +700,7 @@ impl<'s> Writing<'s> {
         part: &Typed,
         began: luminus_count::log::Began,
         name: Option<&str>,
-    ) -> Result<(Value, Reserved), Refusal> {
+    ) -> Result<(Local, Reserved), Refusal> {
         self.began_taken(&began)?;
         self.alive(part.attempt())?;
         let type_ = part.type_();
@@ -710,10 +709,8 @@ impl<'s> Writing<'s> {
         let sequence = self.opened(sequence)?;
         let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
-        self.bound_to(binding, None, began.entry());
-        let Some(local) = binding.local() else {
-            return Err(Wrong::malformed().into());
-        };
+        self.bound_to(binding.into(), None, began.entry());
+        let local = binding;
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;
         let value = self.statement_part(at, 0, part)?;

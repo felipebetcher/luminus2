@@ -590,12 +590,12 @@ impl<'s> Converting<'s> {
 
     /// The environment of a closed term under these values, the first
     /// outermost.
-    pub(crate) fn frame_of(&mut self, values: &[Value]) -> Environment {
+    pub(crate) fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment {
         let given = self.state_mut().values().reserve(values.len());
-        for (position, value) in values.iter().enumerate() {
+        for (position, &value) in values.iter().enumerate() {
             self.state_mut()
                 .values()
-                .give(given, position as u32, *value);
+                .give(given, position as u32, value);
         }
         let frame = self
             .state_mut()

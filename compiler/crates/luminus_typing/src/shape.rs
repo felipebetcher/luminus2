@@ -47,7 +47,7 @@ pub struct Mentioned<'s> {
 }
 
 /// The body of a branch, and the variables of its hypotheses.
-pub type BranchBody = (Body, Vec<Value>);
+pub type BranchBody = (Body, Vec<Local>);
 
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
@@ -570,12 +570,12 @@ pub enum StatementShape {
         constant: bool,
         type_: Value,
         value: Value,
-        binding: Value,
+        binding: Local,
     },
     Open {
         value: Value,
         names: Vec<Option<String>>,
-        bindings: Vec<Value>,
+        bindings: Vec<Local>,
     },
     /// A `match` that takes apart a value which waits: its motive and
     /// its arms are read through `Check::case_branch`.
@@ -604,8 +604,8 @@ pub enum StatementShape {
         type_: Value,
         value: Value,
         ends: JoinShape,
-        binding: Value,
-        parameters: Vec<(Option<String>, Value)>,
+        binding: Local,
+        parameters: Vec<(Option<String>, Local)>,
     },
     /// A statement that opens a tuple written out, or takes apart a
     /// value written with its constructor: each name is that field
@@ -622,7 +622,7 @@ pub enum StatementShape {
 pub struct RestShape {
     pub constructor: ConstructorNumber,
     pub names: Vec<Option<String>>,
-    pub bindings: Vec<Value>,
+    pub bindings: Vec<Local>,
     /// How many of the last names are hypotheses.
     pub hypotheses: usize,
 }
@@ -1472,16 +1472,19 @@ impl<'s> Typing<'s> {
         environment: Environment,
         fields: usize,
         hypotheses: usize,
-    ) -> Result<Vec<Value>, Wrong> {
+    ) -> Result<Vec<Local>, Wrong> {
         if hypotheses == 0 {
             return Ok(Vec::new());
         }
         let frame = environment.frame().ok_or(Wrong::malformed())?;
+        // Each is the variable the machine made for its hypothesis
+        // (`State::hypotheses`), read back from the frame it gave it.
         (fields..fields + hypotheses)
             .map(|at| {
                 self.state()
                     .region()
                     .frame_value(frame, at as u32)
+                    .and_then(|value| value.as_it_stands().local())
                     .ok_or(Wrong::malformed())
             })
             .collect()
@@ -1926,7 +1929,7 @@ impl<'s> Typing<'s> {
         instance: Instance,
         types: &[luminus_terms::Term],
         sequence: &mut crate::forms::Names,
-    ) -> Result<Vec<Value>, Wrong> {
+    ) -> Result<Vec<Local>, Wrong> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {
             let inside = sequence.inside();
@@ -1975,7 +1978,7 @@ impl<'s> Typing<'s> {
 
 impl<'s> Typing<'s> {
     /// A new variable of a type.
-    pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
+    pub(crate) fn new_variable(&mut self, type_: Value) -> Local {
         self.state_mut().values().local(type_)
     }
 

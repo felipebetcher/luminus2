@@ -777,7 +777,7 @@ fn unify(
 struct Opened {
     instance: Instance,
     environment: Environment,
-    variables: Vec<Value>,
+    variables: Vec<Local>,
 }
 
 /// What a left side comes to with its calls opened by their definitions.
@@ -877,9 +877,7 @@ impl<'s> Writing<'s> {
         opened: &Opened,
     ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
-            let Some(local) = opened.variables[condition as usize].local() else {
-                return Err(Wrong::malformed().into());
-            };
+            let local = opened.variables[condition as usize];
             let type_ = self.state().region()[local].type_();
             // The condition of an equation is a proposition; that of a
             // rule of a goal is a goal too, erased: a proposition or of
@@ -977,7 +975,7 @@ impl<'s> Writing<'s> {
                     && let Some(parameter) = opened
                         .variables
                         .iter()
-                        .position(|variable| *variable == Value::Local(local))
+                        .position(|&variable| variable == local)
                     && !split[parameter]
                 {
                     *splits = Some(local);
@@ -1066,9 +1064,7 @@ impl<'s> Writing<'s> {
         let before = self.state().region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
-                let Some(local) = sides[*side].variables[*parameter as usize].local() else {
-                    return Err(Wrong::malformed().into());
-                };
+                let local = sides[*side].variables[*parameter as usize];
                 let (mut changed, mut splits) = (false, None);
                 let (value, _) = self.pattern_at(
                     rules[at.0],
@@ -1136,7 +1132,7 @@ impl<'s> Writing<'s> {
         let parameter = opened
             .variables
             .iter()
-            .position(|variable| *variable == Value::Local(local))
+            .position(|&variable| variable == local)
             .ok_or(Wrong::malformed())?;
         let type_ = self.state().region()[local].type_();
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {

@@ -101,7 +101,7 @@ use crate::matching::{
 use crate::parts::{PartStep, Parts};
 use crate::termination::{AwaitedBody, AwaitedSignature};
 use crate::typed::{Expected, Typed};
-use crate::value::{Environment, Frame, Value};
+use crate::value::{Environment, Frame, Local, Value};
 use crate::waiting::Compared;
 use crate::waiting::Fitted;
 use crate::waiting::GoesOn;
@@ -584,7 +584,7 @@ impl InAttempt<Valued> {
         check: &mut Typing<'s>,
         sequence: &mut InAttempt<Sequence>,
         name: Option<Name>,
-    ) -> Rule<Value> {
+    ) -> Rule<Local> {
         let Valued { binding, mut value } = self.taken(check)?;
         let sequence = sequence.open(check)?;
         let type_ = binding
@@ -1293,7 +1293,7 @@ impl<'s> Typing<'s> {
         sequence: &mut Names,
         type_: Value,
         value: Value,
-    ) -> Result<Value, Wrong> {
+    ) -> Result<Local, Wrong> {
         let binding = self.state_mut().values().binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
@@ -1319,7 +1319,11 @@ impl<'s> Typing<'s> {
         }
     }
 
-    pub(crate) fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
+    pub(crate) fn give_value(
+        &mut self,
+        sequence: &mut Names,
+        value: impl Into<Value>,
+    ) -> Result<(), Wrong> {
         if sequence.given == sequence.slots {
             return Err(Wrong::malformed());
         }
@@ -1503,10 +1507,10 @@ impl<'s> Typing<'s> {
     pub(crate) fn bind_local(
         &mut self,
         node: Fresh,
-        local: Option<Value>,
+        local: Option<Local>,
     ) -> Option<luminus_terms::Variable> {
         let variable = self.work_mut().bind(node)?;
-        if let Some(local) = local.and_then(|local| local.as_it_stands().local()) {
+        if let Some(local) = local {
             let level = variable.level();
             self.state_mut().values().set_level(local, level);
         }
@@ -1523,7 +1527,7 @@ impl<'s> Typing<'s> {
         value: Value,
         verdict: Verdict,
         members: &[luminus_work::entries::Leaned],
-    ) -> Result<Value, Wrong> {
+    ) -> Result<Local, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
                 let variable = self.state_mut().values().local(type_);
@@ -1532,13 +1536,13 @@ impl<'s> Typing<'s> {
             }
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
-        if let (Verdict::Undecided, Some(local)) = (verdict, name.as_it_stands().local()) {
-            self.typing_memos.lean(local, members);
+        if verdict == Verdict::Undecided {
+            self.typing_memos.lean(name, members);
         }
         if constant {
-            self.bound_constant(name);
+            self.bound_constant(name.into());
         } else {
-            self.bound_to(name, mark, entry);
+            self.bound_to(name.into(), mark, entry);
         }
         Ok(name)
     }
@@ -1566,7 +1570,7 @@ impl<'s> Typing<'s> {
         value: Typed<luminus_terms::Inferable>,
         subject: &Subject,
         names: &[Option<Name>],
-    ) -> Rule<Vec<Value>> {
+    ) -> Rule<Vec<Local>> {
         let sequence = sequence.open(self)?;
         let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
@@ -1659,8 +1663,8 @@ impl<'s> Typing<'s> {
             named.push(self.named_in(sequence, name));
             match variable {
                 // A name opened out of a variable is a piece of it.
-                Some(_) => self.bound_out_of(binding, mark, (taken, field as u32), whole),
-                None => self.bound(binding, mark, taken, field as u32),
+                Some(_) => self.bound_out_of(binding.into(), mark, (taken, field as u32), whole),
+                None => self.bound(binding.into(), mark, taken, field as u32),
             }
         }
         if let Some(value) = written {

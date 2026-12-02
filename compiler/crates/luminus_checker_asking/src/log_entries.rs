@@ -80,7 +80,7 @@ use luminus_diagnostics::Value as Named;
 use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
-use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
+use luminus_rules::{BinderPart, DefaultPart, Local, Step, Typed, Value};
 
 use crate::layer::Asking;
 use crate::shapes::Stands;
@@ -147,10 +147,10 @@ pub fn monoid_type(
 fn given(
     check: &mut Asking<'_>,
     telescope: &mut luminus_rules::Telescope,
-    bound: &[Value],
+    bound: &[Local],
 ) -> Stopping<()> {
     for &local in &bound[telescope.given() as usize..] {
-        crate::unify::give_fitted(check, telescope, local)?;
+        crate::unify::give_fitted(check, telescope, local.into())?;
     }
     Ok(())
 }

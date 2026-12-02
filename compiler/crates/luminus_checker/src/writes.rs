@@ -796,7 +796,7 @@ pub(crate) fn opened<'s>(
     };
     let value = value?;
     stand_at(check, at_node(node));
-    let Some(value) = value.and_then(Value::local) else {
+    let Some(value) = value else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.variable(Fresh::NEW, value)?)
@@ -979,9 +979,7 @@ pub(crate) fn write<'s>(
     let written = crate::statements::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
-    if let Some(written) = written.local() {
-        check.state.stands_for(written, origin);
-    }
+    check.state.stands_for(written, origin);
     Ok(())
 }
 

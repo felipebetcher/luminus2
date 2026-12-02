@@ -95,7 +95,7 @@ type EachPart<'e, 's> = dyn FnMut(&mut Converting<'s>, Part) -> Rule<bool> + 'e;
 
 /// A variable the walk made, and the one made before at its field that it
 /// stands for.
-type Renamed = (Local, Value);
+type Renamed = (Local, Local);
 
 /// A type at its weak head, as a walk of its parts reads it.
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +140,7 @@ pub struct Part {
     pub polarity: Polarity,
     pub mark: Option<Class>,
     pub of_a_sort: bool,
-    pub variable: Option<Value>,
+    pub variable: Option<Local>,
     pub place: Option<FieldPlace>,
 }
 
@@ -189,10 +189,10 @@ pub struct Walking {
     /// The fields the walks in work bound, and the pieces a branch bound
     /// of one: the values whoever builds the type read chooses
     /// (`each_field`).
-    pub chosen: Vec<Value>,
+    pub chosen: Vec<Local>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
-    pub made: Vec<(Value, Option<FieldPlace>)>,
+    pub made: Vec<(Local, Option<FieldPlace>)>,
     /// The outermost of them an answer leaned on since it was last
     /// raised: an answer found while leaning on one further out is not
     /// kept.
@@ -594,7 +594,7 @@ impl<'s> Converting<'s> {
             if self.state().region()[local].value().is_some() {
                 continue;
             }
-            if self.walking.chosen.contains(&Value::Local(local)) {
+            if self.walking.chosen.contains(&local) {
                 chosen = true;
             } else {
                 other = true;
@@ -842,11 +842,11 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), former.mention());
         let case = self.state().case_arms(self.work(), closure, cursor)?;
-        let mut arms: Vec<(Picked, Vec<Value>)> = Vec::new();
+        let mut arms: Vec<(Picked, Vec<Local>)> = Vec::new();
         for (number, _) in case.named {
             let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, closure.environment())?;
-            let bound: Vec<Value> = constructed
+            let bound: Vec<Local> = constructed
                 .fields
                 .into_iter()
                 .map(|field| field.0)
@@ -1047,8 +1047,8 @@ impl<'s> Converting<'s> {
         // the one made before at the same field.
         let mut renamed: Vec<Renamed> = Vec::new();
         for at in opened..self.walking.made.len() {
-            let (variable, place) = self.walking.made[at];
-            let (Some(local), Some(place)) = (variable.local(), place) else {
+            let (local, place) = self.walking.made[at];
+            let Some(place) = place else {
                 continue;
             };
             let mut named = false;
@@ -1078,9 +1078,6 @@ impl<'s> Converting<'s> {
         // One to one: what is met now names none of the variables the
         // renaming gives.
         for &(_, earlier) in &renamed {
-            let Some(earlier) = earlier.local() else {
-                return Ok(false);
-            };
             for &argument in &arguments {
                 if self.names_local(argument, earlier)? {
                     return Ok(false);
@@ -1089,14 +1086,11 @@ impl<'s> Converting<'s> {
         }
         let outer = self.state().region().refined();
         for &(local, earlier) in &renamed {
-            self.refine_local(local, earlier);
+            self.refine_local(local, earlier.into());
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
                 let type_ = self.state().region()[local].type_();
-                let Some(earlier) = earlier.local() else {
-                    return Ok(false);
-                };
                 let earlier_type = self.state().region()[earlier].type_();
                 if !self.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);

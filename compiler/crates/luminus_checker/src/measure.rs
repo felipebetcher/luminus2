@@ -261,7 +261,7 @@ pub(crate) fn fueled_type<'s>(
             let _ = luminus_checker_asking::unify::give_fitted(
                 check,
                 &mut telescope.borrow_mut(),
-                local,
+                local.into(),
             );
         },
         |check, _| {
@@ -637,17 +637,15 @@ pub(crate) fn turn_at_last_call(
 }
 
 /// The fuel binder of the function whose body is walked next.
-pub(crate) fn binder_entered(check: &mut Walking<'_>, local: Value) {
-    if let Some(local) = local.local() {
-        check.change_last_frame::<Fuel, ()>(|fuel| {
-            let current = fuel.current;
-            let before = fuel.members[current].binder.replace(local);
-            (
-                (),
-                Box::new(move |fuel| fuel.members[current].binder = before),
-            )
-        });
-    }
+pub(crate) fn binder_entered(check: &mut Walking<'_>, local: luminus_rules::Local) {
+    check.change_last_frame::<Fuel, ()>(|fuel| {
+        let current = fuel.current;
+        let before = fuel.members[current].binder.replace(local);
+        (
+            (),
+            Box::new(move |fuel| fuel.members[current].binder = before),
+        )
+    });
 }
 
 /// What a measure is searched for: a loop, or a function or a cycle of

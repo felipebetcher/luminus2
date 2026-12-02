@@ -798,10 +798,7 @@ impl<'s> Check<'s> {
         let (read, variables) = match former {
             Some(mention) => {
                 let (node, variables) = self.at_variables(mention)?;
-                (
-                    Read::Constructors(node),
-                    variables.into_iter().map(Some).collect(),
-                )
+                (Read::Constructors(node), variables)
             }
             None => match self.body_at_variables(callee)? {
                 Some((body, variables)) => (Read::Body(body), variables),
@@ -809,9 +806,7 @@ impl<'s> Check<'s> {
             },
         };
         let depth = reading.assumed.len();
-        // A binder that gives no variable is read as one that holds
-        // nothing being defined.
-        let assumed = variables.iter().map(Option::is_some).collect();
+        let assumed = vec![true; variables.len()];
         reading.assumed.push((key, assumed));
         let sought = reading.sought;
         let opened = std::mem::take(&mut reading.opened);
@@ -822,10 +817,7 @@ impl<'s> Check<'s> {
         let mut outcome = Ok(());
         'stable: loop {
             let mut changed = false;
-            for (position, variable) in variables.iter().enumerate() {
-                let Some(variable) = *variable else {
-                    continue;
-                };
+            for (position, &variable) in variables.iter().enumerate() {
                 if !reading.assumed[depth].1[position] {
                     continue;
                 }
@@ -869,7 +861,7 @@ impl<'s> Check<'s> {
     /// has no body or is no function. A join point is read in the scope
     /// it was made in: what its function reads of that scope is the value
     /// it was made with.
-    fn body_at_variables(&mut self, callee: Itself) -> Rule<Option<(Value, Vec<Option<Local>>)>> {
+    fn body_at_variables(&mut self, callee: Itself) -> Rule<Option<(Value, Vec<Local>)>> {
         let function = match callee {
             Itself::Member(mention) => {
                 let Some((_, body)) = self
@@ -896,7 +888,7 @@ impl<'s> Check<'s> {
         let mut telescope = self.telescope_of(closure)?;
         let mut variables = Vec::with_capacity(telescope.count() as usize);
         while telescope.given() < telescope.count() {
-            variables.push(self.bind(&mut telescope)?.local());
+            variables.push(self.bind(&mut telescope)?);
         }
         Ok(Some((self.result(&telescope)?, variables)))
     }

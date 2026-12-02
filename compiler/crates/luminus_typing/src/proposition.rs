@@ -31,7 +31,7 @@ use luminus_terms::{Declaration, Member, Read, Target};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
-use crate::value::{Arguments, Global, RigidNode, Value};
+use crate::value::{Arguments, Global, Local, RigidNode, Value};
 use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
@@ -50,7 +50,7 @@ pub enum Owed {
 }
 
 /// A binder as a variable, with its type.
-type Bound = (Value, Value);
+type Bound = (Local, Value);
 
 impl<'s> Typing<'s> {
     /// Checks that each field of each constructor of a `proposition
@@ -150,13 +150,10 @@ impl<'s> Typing<'s> {
     /// under constructors only: the index says what the field is.
     fn fixed_by(
         &mut self,
-        field: Value,
+        field: Local,
         result: Arguments,
         parameters: u32,
     ) -> Result<bool, Wrong> {
-        let Some(field) = field.as_it_stands().local() else {
-            return Ok(false);
-        };
         for position in parameters..result.count() {
             let Some(index) = self.state().region().argument(result, position) else {
                 continue;

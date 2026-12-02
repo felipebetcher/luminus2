@@ -404,7 +404,7 @@ impl<'s> InAttempt<Asking> {
             return Err(Wrong::malformed().into());
         }
         let expected = parameter.expected.type_();
-        let value = check.new_variable(expected);
+        let value = Value::from(check.new_variable(expected));
         check.argument_ends(raised)?;
         call.given_to(check, parameter.position, parameter.mark, expected, value)?;
         if let Some(Builds::Constructor { .. }) = call.builds {
@@ -1361,9 +1361,7 @@ impl<'s> Typing<'s> {
             }
             last.push(token);
             types.push(type_);
-            let Some(local) = self.bind(&mut walk)?.as_it_stands().local() else {
-                return Err(Wrong::malformed());
-            };
+            let local = self.bind(&mut walk)?;
             locals.push(local);
         }
         let given = GivenLast {

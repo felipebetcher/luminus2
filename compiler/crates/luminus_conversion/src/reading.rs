@@ -2483,7 +2483,8 @@ impl<'s> Converting<'s> {
                     (_, true) => (integer, IntegerForm::Negative.number(), true),
                 };
                 let arguments = if field {
-                    let variable = self.state_mut().values().local(Value::Rigid(natural));
+                    let variable =
+                        Value::from(self.state_mut().values().local(Value::Rigid(natural)));
                     self.state_mut().run_of(&[variable])
                 } else {
                     self.state_mut().run_of(&[])
@@ -2578,7 +2579,7 @@ impl<'s> Converting<'s> {
             if !self.converts_as_it_stands(binder, of_type)? {
                 return Ok(false);
             }
-            let value = self.bind(&mut telescope)?;
+            let value = Value::from(self.bind(&mut telescope)?);
             let Ok(polynomial) = self.read_number(&mut reader, value, Sort::Natural)? else {
                 return Ok(false);
             };
@@ -2591,7 +2592,7 @@ impl<'s> Converting<'s> {
         values.extend(
             self.open_binders(&mut telescope)?
                 .into_iter()
-                .map(|(_, variable)| variable),
+                .map(|(_, variable)| Value::from(variable)),
         );
         let result = self.result(&telescope)?;
         if !self.converts_as_it_stands(result, of_type)? {
@@ -2660,7 +2661,7 @@ impl<'s> Converting<'s> {
         let (mut types, mut values) = (Vec::new(), Vec::new());
         for (type_, variable) in self.open_binders(&mut telescope)? {
             types.push(type_);
-            values.push(variable);
+            values.push(Value::from(variable));
         }
         let result = self.result(&telescope)?;
         let mut reader = Reader::new(Some(global));
@@ -2822,7 +2823,7 @@ impl<'s> Converting<'s> {
             if !self.converts_as_it_stands(binder, of_type)? {
                 return Ok(None);
             }
-            let value = self.bind(&mut telescope)?;
+            let value = Value::from(self.bind(&mut telescope)?);
             let top_value = self.member_called(top, &[value])?;
             let bottom_value = self.member_called(bottom, &[value])?;
             let (Ok(top_read), Ok(bottom_read)) = (
@@ -2840,7 +2841,7 @@ impl<'s> Converting<'s> {
         given.extend(
             self.open_binders(&mut telescope)?
                 .into_iter()
-                .map(|(_, variable)| variable),
+                .map(|(_, variable)| Value::from(variable)),
         );
         let call = self.member_called(global, &given)?;
         // The body at the variables, one step opened.
@@ -3038,7 +3039,7 @@ impl<'s> Converting<'s> {
                 fields.extend(
                     self.open_binders(&mut telescope)?
                         .into_iter()
-                        .map(|(_, variable)| variable),
+                        .map(|(_, variable)| Value::from(variable)),
                 );
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
@@ -3190,7 +3191,7 @@ impl<'s> Converting<'s> {
             if let Some(mut telescope) = telescope {
                 for (type_, variable) in self.open_binders(&mut telescope)? {
                     types.push(type_);
-                    fields.push(variable);
+                    fields.push(Value::from(variable));
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));

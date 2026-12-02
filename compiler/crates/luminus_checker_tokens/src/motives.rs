@@ -175,9 +175,9 @@ pub(crate) fn excluded(
                     // A field given its value is read by the rule again,
                     // which refuses or waits where it does not fit.
                     #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                    let _ = luminus_checker_asking::unify::give_fitted(check, fields, local);
+                    let _ = luminus_checker_asking::unify::give_fitted(check, fields, local.into());
                 }
-                bound.push(local);
+                bound.push(Value::from(local));
             }
             check.state.enter(None, local);
         },
@@ -229,8 +229,8 @@ pub(crate) fn indexed_sides(
                 // Read by the rule again, which refuses or waits where it
                 // does not fit.
                 #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
-                let _ = luminus_checker_asking::unify::give_fitted(check, family, local);
-                bound.push(local);
+                let _ = luminus_checker_asking::unify::give_fitted(check, family, local.into());
+                bound.push(Value::from(local));
             }
             check.state.enter(None, local);
         },

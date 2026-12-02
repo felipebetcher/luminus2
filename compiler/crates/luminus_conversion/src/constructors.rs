@@ -14,6 +14,7 @@ use crate::unify::Fit;
 use crate::value::Arguments;
 use crate::value::Environment;
 use crate::value::Global;
+use crate::value::Local;
 use crate::value::Mention;
 use crate::value::Refinement;
 use crate::value::RigidNode;
@@ -63,8 +64,13 @@ impl<'s> Converting<'s> {
             }
             let before = self.state().region().refined();
             let scrutinee = self.state_mut().values().local(type_);
-            let fits =
-                self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
+            let fits = self.fit::<Refusal>(
+                former,
+                constructor,
+                type_,
+                scrutinee.into(),
+                Environment::EMPTY,
+            );
             self.refine_to(before);
             if fits?.is_some() {
                 if alone.is_some() {
@@ -326,7 +332,7 @@ impl<'s> Converting<'s> {
                 let mark = self.next_binder(telescope)?.mark;
                 let variable = self.bind(telescope)?;
                 bound.push((variable, mark));
-                variable
+                variable.into()
             };
             self.state_mut().values().give(given, position, value);
         }
@@ -373,7 +379,7 @@ pub struct Constructed {
     /// The fields inside the environment given.
     pub inside: Environment,
     /// The variables, each with the mark of its field.
-    pub fields: Vec<(Value, Option<Class>)>,
+    pub fields: Vec<(Local, Option<Class>)>,
 }
 
 /// A constructor that fits the type of a scrutinee.

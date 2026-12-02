@@ -257,9 +257,6 @@ fn made_by<'s>(
         }
         Made::Statement => {
             let whole = crate::statements::bind_walked_value(check, node, walk)?;
-            let Some(whole) = whole.local() else {
-                return Err(luminus_rules::Wrong::malformed().into());
-            };
             crate::statements::opened_statement(check, whole, &[name, None, None])?
         }
     };
@@ -500,9 +497,6 @@ pub(crate) fn written_statement<'s>(
     mut walk: impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
 ) -> Stopping<()> {
     let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
-    let Some(whole) = whole.local() else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
     crate::statements::opened_statement(check, whole, &[None])?;
     Ok(())
 }

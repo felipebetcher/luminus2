@@ -485,7 +485,7 @@ impl Rows {
         value: Typed<Inferable>,
         subject: &Subject,
         names: &[Option<Name>],
-    ) -> Stopping<Vec<(u32, Value)>> {
+    ) -> Stopping<Vec<(u32, luminus_rules::Local)>> {
         let mut written = Vec::with_capacity(names.len());
         for name in names {
             written.push(writing.written(check, *name)?);
@@ -892,16 +892,13 @@ impl Rows {
             },
         );
         for ((level, binding), sign) in bindings.into_iter().zip(&signs) {
-            let type_ = match binding.local() {
-                Some(local) => check.local_type(local),
-                None => return Err(Wrong::malformed().into()),
-            };
+            let type_ = check.local_type(binding);
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
             self.places.push(Place {
                 at: Stands::Level(level),
                 type_,
-                value: binding,
+                value: binding.into(),
             });
         }
         Ok(split)
@@ -924,14 +921,11 @@ impl Rows {
         stand_at(check, at_node(self.blamed(place, pattern)));
         let bindings = Self::opened(check, writing, typed, &subject, &vec![None; count])?;
         for (level, binding) in bindings {
-            let type_ = match binding.local() {
-                Some(local) => check.local_type(local),
-                None => return Err(Wrong::malformed().into()),
-            };
+            let type_ = check.local_type(binding);
             self.places.push(Place {
                 at: Stands::Level(level),
                 type_,
-                value: binding,
+                value: binding.into(),
             });
         }
         let inner = first + count - 1;
@@ -961,7 +955,7 @@ impl Rows {
         rows: &[Row],
         place: usize,
         number: ConstructorNumber,
-        fields: &[Value],
+        fields: &[luminus_rules::Local],
     ) -> Stopping<(Vec<Row>, Vec<Option<luminus_rules::terms::Name>>)> {
         let type_ = self.places[place].type_;
         let signs = match check.fields_at(type_, number)? {
@@ -1004,14 +998,11 @@ impl Rows {
             let written = name.map(|name| statement.text(name));
             bound.push(written.map(|written| writer.name(written)));
             run.enter(written, *field);
-            let type_ = match field.local() {
-                Some(local) => check.local_type(local),
-                None => return Err(Wrong::malformed().into()),
-            };
+            let type_ = check.local_type(*field);
             self.places.push(Place {
                 at: Stands::Level(level),
                 type_,
-                value: *field,
+                value: (*field).into(),
             });
         }
         Ok((split, bound))
@@ -1999,15 +1990,12 @@ impl Rows {
                             let counted = self
                                 .split(check, &held, place, &signs, places, |_, _| Ok(true))
                                 .and_then(|split| {
-                                    for field in &probe.fields {
-                                        let Some(local) = field.local() else {
-                                            return Err(Wrong::malformed().into());
-                                        };
+                                    for &local in &probe.fields {
                                         let type_ = check.local_type(local);
                                         self.places.push(Place {
                                             at: Stands::Level(u32::MAX),
                                             type_,
-                                            value: *field,
+                                            value: local.into(),
                                         });
                                     }
                                     check.nested(|check| self.reach(check, split, reached))
@@ -2340,16 +2328,13 @@ impl Rows {
         );
         for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs) {
             let level = writing.entered(check, written, binding);
-            let type_ = match binding.local() {
-                Some(local) => check.local_type(local),
-                None => return Err(Wrong::malformed().into()),
-            };
+            let type_ = check.local_type(binding);
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
             self.places.push(Place {
                 at: Stands::Level(level),
                 type_,
-                value: binding,
+                value: binding.into(),
             });
         }
         for hypothesis in hypotheses {
@@ -2431,7 +2416,7 @@ fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 fn respected(
     check: &mut Walking<'_>,
     node: Node,
-    names: [Value; 3],
+    names: [luminus_rules::Local; 3],
     equation: &Equation,
 ) -> Stopping<Typed> {
     let goal = equal_of(check, node, equation)?;
@@ -2459,15 +2444,12 @@ fn respected(
         }
         let mut fits = true;
         for name in names {
-            let Some(given) = name.local() else {
-                return Err(Wrong::malformed().into());
-            };
-            let (asked, has) = (check.parameter(&telescope)?, check.local_type(given));
+            let (asked, has) = (check.parameter(&telescope)?, check.local_type(name));
             if !check.converts_where_it_stands(asked, has)? {
                 fits = false;
                 break;
             }
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, name)?;
+            luminus_checker_asking::unify::give_fitted(check, &mut telescope, name.into())?;
         }
         if !fits {
             continue;
@@ -2482,9 +2464,7 @@ fn respected(
                 &subject,
                 3,
                 |check, parameter| {
-                    let Some(name) = names[parameter.position].local() else {
-                        return Err(Stop::from(Wrong::malformed()));
-                    };
+                    let name = names[parameter.position];
                     Ok(check.variable(Fresh::NEW, name)?)
                 },
             );

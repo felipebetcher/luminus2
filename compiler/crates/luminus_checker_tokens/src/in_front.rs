@@ -255,14 +255,7 @@ pub(crate) fn opened_names(
     if let Some(at) = at {
         stand_at(check, at);
     }
-    let mut locals = Vec::with_capacity(bindings.len());
-    for binding in bindings {
-        let Some(local) = binding.local() else {
-            return Err(luminus_rules::Wrong::malformed().into());
-        };
-        locals.push(local);
-    }
-    Ok(Some(locals))
+    Ok(Some(bindings))
 }
 
 /// Opens, in front of the statement in work, a local of a record or a
@@ -278,7 +271,7 @@ pub fn opened_local(
     check: &mut Tokens<'_>,
     local: luminus_rules::Local,
     count: usize,
-) -> Stopping<Option<Vec<Value>>> {
+) -> Stopping<Option<Vec<luminus_rules::Local>>> {
     if check.position_here().in_type() && !erased_statement_here(check) {
         return Ok(None);
     }
@@ -438,14 +431,12 @@ fn bind_as<'s>(
     })?;
     // Entered once, under the name it has from here on.
     check.state.enter(name, binding);
-    let Some(local) = binding.local() else {
-        return Err(Stop::from(luminus_rules::Wrong::malformed()));
-    };
+    let local = binding;
     // A message names a part bound with no name as it is written.
     if name.is_none() {
         check.state.write_as(local, text);
     }
-    decided_late(check, binding)?;
+    decided_late(check, binding.into())?;
     Ok(local)
 }
 
@@ -495,9 +486,7 @@ pub(crate) fn reserved_local(
     let (binding, reserved) = made?;
     check.reservations_open.insert(reserved.unknown(), serial);
     check.state.enter(None, binding);
-    let Some(local) = binding.local() else {
-        return Err(Stop::from(luminus_rules::Wrong::malformed()));
-    };
+    let local = binding;
     if let Some(node) = node {
         stand_at(check, at_node(node));
     }
@@ -724,7 +713,7 @@ impl<'s> Writing<'s> {
         type_: Value,
         mark: Option<Class>,
         written: Option<&'s str>,
-    ) -> Stopping<Value> {
+    ) -> Stopping<luminus_rules::Local> {
         self.reserve(check.tokens(), 1);
         let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
         // A type that still waits is the value's own, which a name of it
@@ -772,7 +761,7 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Tokens<'s>,
         written: Option<&'s str>,
-        binding: Value,
+        binding: impl Into<Value>,
     ) -> u32 {
         let run = &mut check.state;
         let level = run.scope().len() as u32;
@@ -786,7 +775,7 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Tokens<'s>,
         written: Option<&'s str>,
-        binding: Value,
+        binding: impl Into<Value>,
         origin: luminus_rules::Local,
     ) {
         check

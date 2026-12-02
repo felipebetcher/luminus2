@@ -448,9 +448,9 @@ fn left_out(
                 let _ = luminus_checker_asking::unify::give_fitted(
                     check,
                     &mut walk.telescope,
-                    variable,
+                    variable.into(),
                 );
-                walk.values.push(variable);
+                walk.values.push(variable.into());
                 check.state.enter_marked(None, variable, Some(Class::Ghost));
             }
         },

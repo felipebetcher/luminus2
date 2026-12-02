@@ -761,10 +761,7 @@ fn named_value(
             crate::statements::block_value(check, node, None, Some(asked))
         }),
     })?;
-    match named.local() {
-        Some(local) => Ok(crate::paths::Given::Named(local)),
-        None => Err(luminus_rules::Wrong::malformed().into()),
-    }
+    Ok(crate::paths::Given::Named(named))
 }
 
 /// What the first end that falls through leaves fixes what crosses:

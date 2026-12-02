@@ -28,6 +28,7 @@ use crate::termination::CycleMention;
 use crate::typed::Typed;
 use crate::value::Closure;
 use crate::value::Environment;
+use crate::value::Local;
 use crate::value::Refinement;
 use crate::value::Value;
 use crate::waiting::Compared;
@@ -176,7 +177,7 @@ pub trait TypingForRules<'s> {
     fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
         TypingForRules::typing_for_rules_mut(self).mention_type(target, site)
     }
-    fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
+    fn give_value(&mut self, sequence: &mut Names, value: impl Into<Value>) -> Result<(), Wrong> {
         TypingForRules::typing_for_rules_mut(self).give_value(sequence, value)
     }
     fn statement_part(
@@ -213,7 +214,7 @@ pub trait TypingForRules<'s> {
         value: Value,
         verdict: Verdict,
         members: &[luminus_work::entries::Leaned],
-    ) -> Result<Value, Wrong> {
+    ) -> Result<Local, Wrong> {
         TypingForRules::typing_for_rules_mut(self).name_value(
             sequence,
             (mark, constant, entry),
@@ -255,7 +256,7 @@ pub trait TypingForRules<'s> {
     fn stated_holds(&mut self, member: Member, logged: &[(Member, Holds)]) -> Result<(), Wrong> {
         TypingForRules::typing_for_rules_mut(self).stated_holds(member, logged)
     }
-    fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
+    fn local_holds(&mut self, local: Local, holding: Option<Box<Holding>>) {
         TypingForRules::typing_for_rules_mut(self).local_holds(local, holding)
     }
 
@@ -337,7 +338,7 @@ pub trait TypingForRules<'s> {
     ) -> Result<BranchBody, Wrong> {
         TypingForRules::typing_for_rules_mut(self).branch_body(closure, arm, values)
     }
-    fn new_variable(&mut self, type_: Value) -> Value {
+    fn new_variable(&mut self, type_: Value) -> Local {
         TypingForRules::typing_for_rules_mut(self).new_variable(type_)
     }
 

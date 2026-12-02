@@ -371,9 +371,7 @@ impl<'s> Check<'s> {
                     self.bind(&mut declared)?;
                     match held {
                         Held::Ghost | Held::Tracked => {
-                            if let Some(local) = local.local()
-                                && matches!(was, Held::Linear | Held::Free)
-                            {
+                            if matches!(was, Held::Linear | Held::Free) {
                                 erased.push(local);
                             }
                         }

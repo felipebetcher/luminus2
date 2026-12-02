@@ -9,7 +9,7 @@
 
 use crate::brackets::Driver;
 use crate::layer::Typing;
-use crate::value::{Environment, Refinement, Value};
+use crate::value::{Environment, Local, Refinement, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::unify::Equation;
 use luminus_count::for_rules::CountingForRules;
@@ -25,7 +25,7 @@ use luminus_work::run::{Refusal, Wrong};
 /// where the branch is checked (`matching.rs`, `bound_equations`).
 #[must_use]
 pub struct Probe {
-    pub fields: Vec<Value>,
+    pub fields: Vec<Local>,
     pub hypotheses: Vec<Equation>,
     before: Option<Refinement>,
 }
@@ -227,7 +227,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let variable = self.new_variable(of);
-        match self.probe(of, variable, number, environment) {
+        match self.probe(of, variable.into(), number, environment) {
             Ok(Some(probe)) => {
                 let bound = probe.hypotheses.len();
                 self.unprobe(probe);

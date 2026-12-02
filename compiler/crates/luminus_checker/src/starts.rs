@@ -95,10 +95,7 @@ pub(crate) fn started(
                 // into scope with no name, and the mend takes it for that
                 // field where it is in scope, checked against the fields as
                 // they are then, a token as the piece of its field too.
-                let Some(local) = crate::statements::bind_unnamed(check, value, None)?.local()
-                else {
-                    return Err(luminus_rules::Wrong::malformed().into());
-                };
+                let local = crate::statements::bind_unnamed(check, value, None)?;
                 given_in_scope.push((number, local));
             }
         }

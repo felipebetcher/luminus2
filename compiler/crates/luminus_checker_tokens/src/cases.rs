@@ -615,7 +615,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                 };
                 let names = vec![None; offer.fields.len()];
                 let expected = offer.expected;
-                let bound: Vec<Value> = offer
+                let bound: Vec<luminus_rules::Local> = offer
                     .fields
                     .iter()
                     .chain(offer.hypotheses)

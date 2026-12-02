@@ -1213,7 +1213,7 @@ impl<'s> State<'s> {
             let inside = Environment::of(outside, frame, at);
             let type_ = self.argument(work, instance, type_, inside)?;
             let variable = self.region.local(type_);
-            self.region.give_in_frame(frame, at, variable);
+            self.region.give_in_frame(frame, at, variable.into());
         }
         Ok(())
     }

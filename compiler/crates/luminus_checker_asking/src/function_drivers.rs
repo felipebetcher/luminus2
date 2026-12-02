@@ -13,7 +13,7 @@ use luminus_reduced::{BinderForm, Node};
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
-    Expected, Fresh, FunctionStep, Typed, Value,
+    Expected, Fresh, FunctionStep, Local, Typed, Value,
 };
 
 /// The binders of a signature: each `_` in the place of an argument in
@@ -103,7 +103,7 @@ pub fn function_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     (builds, signature): (Option<usize>, Option<AwaitedSignature>),
     mut binder: impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
     mut default: impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,
-    mut bound: impl FnMut(&mut L, usize, Value),
+    mut bound: impl FnMut(&mut L, usize, Local),
     result: impl FnOnce(&mut L, Environment) -> Stopping<Typed>,
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
     let depth = check.asking().state.scope().len();
@@ -130,7 +130,7 @@ pub fn tuple_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     count: usize,
     mut binder: impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
     mut default: impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,
-    mut bound: impl FnMut(&mut L, usize, Value),
+    mut bound: impl FnMut(&mut L, usize, Local),
 ) -> Stopping<Typed> {
     let depth = check.asking().state.scope().len();
     let typed = check
@@ -149,7 +149,7 @@ pub(crate) fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>
     mut step: BindersStep<E>,
     binder: &mut impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
     default: &mut impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,
-    bound: &mut impl FnMut(&mut L, usize, Value),
+    bound: &mut impl FnMut(&mut L, usize, Local),
 ) -> Stopping<E::Closed> {
     loop {
         step = match step {
@@ -178,7 +178,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
     check: &mut L,
     mut step: FunctionStep,
     mut name: impl FnMut(&mut L, usize) -> Option<luminus_rules::terms::Name>,
-    mut entered: impl FnMut(&mut L, usize, Value, Option<luminus_rules::terms::Class>),
+    mut entered: impl FnMut(&mut L, usize, Local, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut L, Environment, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let mut body = Some(body);
@@ -217,7 +217,7 @@ pub fn function_driven<'s, L: crate::layer::ReachesAsking<'s>>(
     stated: Option<Kind>,
     count: usize,
     name: impl FnMut(&mut L, usize) -> Option<luminus_rules::terms::Name>,
-    entered: impl FnMut(&mut L, usize, Value, Option<luminus_rules::terms::Class>),
+    entered: impl FnMut(&mut L, usize, Local, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut L, Environment, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let depth = check.asking().state.scope().len();

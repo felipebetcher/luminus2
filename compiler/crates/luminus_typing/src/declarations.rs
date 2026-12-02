@@ -551,7 +551,7 @@ impl<'s> Typing<'s> {
                     self.fits_alone(expected, found)?;
                     let variable = self.bind(&mut own)?;
                     self.give(of_former, variable)?;
-                    parameters.push(variable);
+                    parameters.push(Value::from(variable));
                 }
                 self.open_binders(&mut own)?;
                 self.result(&own)?

@@ -170,10 +170,7 @@ impl<'s> Writing<'s> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
-        match self.new_variable(type_).local() {
-            Some(local) => local,
-            None => unreachable!("a new variable is a local"),
-        }
+        self.new_variable(type_)
     }
 
     /// Whether the scrutinee of a `match` occurs in a type, as the motive
@@ -806,7 +803,7 @@ impl<'s> Writing<'s> {
             let level = variable.level();
             naming.push((*local, level));
             for probe in probes {
-                if let Some(again) = probe.fields.get(position).and_then(|field| field.local()) {
+                if let Some(again) = probe.fields.get(position).copied() {
                     naming.push((again, level));
                 }
             }

@@ -12,7 +12,7 @@ use luminus_diagnostics::{Code, Message};
 
 use luminus_reduced::{BinderForm, Node};
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
-use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed, Value};
+use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
 
 use crate::constructors::marked_type;
 use crate::expression::{check_against, not_built, written_type};
@@ -221,7 +221,12 @@ impl<'a> SourceBinders<'a> {
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
-    pub(crate) fn bound(&self, check: &mut Walking<'_>, position: usize, local: Value) {
+    pub(crate) fn bound(
+        &self,
+        check: &mut Walking<'_>,
+        position: usize,
+        local: luminus_rules::Local,
+    ) {
         self.bound_for(check, position, local, None);
     }
 
@@ -233,7 +238,7 @@ impl<'a> SourceBinders<'a> {
         &self,
         check: &mut Walking<'_>,
         position: usize,
-        local: Value,
+        local: luminus_rules::Local,
         origin: Option<luminus_rules::Local>,
     ) {
         let written = self.written_name(check, position);
@@ -244,7 +249,7 @@ impl<'a> SourceBinders<'a> {
             check.closed_at(index as usize, level);
         }
         let run = &mut check.below.state;
-        if let (Item::Hole(hole), Some(local)) = (self.binders[position], local.local()) {
+        if let Item::Hole(hole) = self.binders[position] {
             check
                 .statement_walk
                 .signature_holes

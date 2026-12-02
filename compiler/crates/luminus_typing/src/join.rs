@@ -227,10 +227,8 @@ impl InAttempt<DeclaringJoin> {
         check.room_in(&mut sequence.names, 1);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value, None, entry);
-        let Some(local) = name_value.as_it_stands().local() else {
-            return Err(Wrong::malformed().into());
-        };
+        check.bound_to(name_value.into(), None, entry);
+        let local = name_value;
         check
             .state_mut()
             .values()
@@ -509,10 +507,8 @@ impl InAttempt<LabelTyped> {
         check.room_in(&mut sequence.names, 1 + parameters as usize);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
-        check.bound_to(name_value, None, entry);
-        let Some(local) = name_value.as_it_stands().local() else {
-            return Err(Wrong::malformed().into());
-        };
+        check.bound_to(name_value.into(), None, entry);
+        let local = name_value;
         check
             .state_mut()
             .values()
@@ -611,7 +607,7 @@ impl InAttempt<LabelEntry> {
         check: &mut Typing<'s>,
         sequence: &mut InAttempt<Sequence>,
         names: &[Option<Name>],
-    ) -> Result<Vec<Value>, Refusal> {
+    ) -> Result<Vec<Local>, Refusal> {
         let LabelEntry { binding, entry } = self.taken(check)?;
         let sequence = sequence.open(check)?;
         if names.len() != binding.parameters as usize {
@@ -646,7 +642,7 @@ impl InAttempt<LabelEntry> {
             bound.push(parameter);
             check.give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
-            check.bound(parameter, mark, None, 0);
+            check.bound(parameter.into(), mark, None, 0);
             check.parameter_of_caller(parameter);
             parameters.push(check.named_in(sequence, name));
         }

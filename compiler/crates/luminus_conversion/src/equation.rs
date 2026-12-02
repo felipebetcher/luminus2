@@ -534,7 +534,7 @@ impl<'s> Converting<'s> {
                 return Ok(None);
             }
         };
-        let variable = self.bind(&mut telescope)?;
+        let variable = Value::from(self.bind(&mut telescope)?);
         let equation = self.parameter(&telescope)?;
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -581,7 +581,7 @@ impl<'s> Converting<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, word)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state_mut().values().local(proof_type);
+        let proof = Value::from(self.state_mut().values().local(proof_type));
         let fields = self.state_mut().run_of(&[word, proof]);
         Ok(Some(self.state_mut().values().tuple(fields)))
     }
@@ -627,7 +627,7 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(fields.count() as usize);
         while fields.given() + 1 < fields.count() {
             let type_ = self.parameter(&fields)?;
-            let token = self.state_mut().values().allocated(type_);
+            let token = Value::from(self.state_mut().values().allocated(type_));
             self.give(&mut fields, token)?;
             values.push(token);
         }
@@ -650,14 +650,14 @@ impl<'s> Converting<'s> {
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
                     let type_ = self.parameter(&parts)?;
-                    let part = self.state_mut().values().allocated(type_);
+                    let part = Value::from(self.state_mut().values().allocated(type_));
                     self.give(&mut parts, part)?;
                     inside.push(part);
                 }
                 let inside = self.state_mut().run_of(&inside);
                 self.state_mut().values().tuple(inside)
             }
-            None => self.state_mut().values().allocated(held),
+            None => self.state_mut().values().allocated(held).into(),
         };
         let arguments = self.state_mut().run_of(&[held, inside]);
         let some = self.evaluating(|machine, work| {
@@ -694,10 +694,8 @@ impl<'s> Converting<'s> {
         if telescope.count() < 2 {
             return Ok(None);
         }
-        let variable = self.bind(&mut telescope)?;
-        let Some(named) = variable.local() else {
-            return Ok(None);
-        };
+        let named = self.bind(&mut telescope)?;
+        let variable = Value::from(named);
         let mut between = Vec::new();
         let value = loop {
             if telescope.given() >= telescope.count() {
@@ -729,7 +727,7 @@ impl<'s> Converting<'s> {
         }
         while at_value.given() < at_value.count() {
             let type_ = self.parameter(&at_value)?;
-            let field = self.state_mut().values().local(type_);
+            let field = Value::from(self.state_mut().values().local(type_));
             self.give(&mut at_value, field)?;
             fields.push(field);
         }
@@ -817,7 +815,7 @@ impl<'s> Converting<'s> {
         float_type: Value,
     ) -> Result<Option<Value>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
-        let variable = self.bind(&mut telescope)?;
+        let variable = Value::from(self.bind(&mut telescope)?);
         let equation = self.parameter(&telescope)?;
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -850,7 +848,7 @@ impl<'s> Converting<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, literal)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state_mut().values().local(proof_type);
+        let proof = Value::from(self.state_mut().values().local(proof_type));
         let fields = self.state_mut().run_of(&[literal, proof]);
         Ok(Some(self.state_mut().values().tuple(fields)))
     }
@@ -891,7 +889,7 @@ impl<'s> Converting<'s> {
                     if !self.proved_closed(field)? {
                         continue;
                     }
-                    self.state_mut().values().local(field)
+                    self.state_mut().values().local(field).into()
                 }
             };
             let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);

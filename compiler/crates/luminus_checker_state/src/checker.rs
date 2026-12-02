@@ -969,7 +969,7 @@ impl<'s> CheckerState<'s> {
     }
 
     /// Brings a binder into scope, the innermost. O(1).
-    pub fn enter(&mut self, name: Option<&'s str>, local: Value) {
+    pub fn enter(&mut self, name: Option<&'s str>, local: impl Into<Value>) {
         self.enter_marked(name, local, None);
     }
 
@@ -983,8 +983,13 @@ impl<'s> CheckerState<'s> {
     /// `bind`). The rows of an or-pattern enter one local on paths that
     /// leave the scope between them, so no token used up by entering
     /// can stand for this.
-    pub fn enter_marked(&mut self, name: Option<&'s str>, local: Value, mark: Option<Class>) {
-        self.enter_for(name, local, mark, None);
+    pub fn enter_marked(
+        &mut self,
+        name: Option<&'s str>,
+        local: impl Into<Value>,
+        mark: Option<Class>,
+    ) {
+        self.enter_for(name, local.into(), mark, None);
     }
 
     /// Brings into scope a binder that stands for `origin`, a local
@@ -993,11 +998,11 @@ impl<'s> CheckerState<'s> {
     pub fn enter_standing_for(
         &mut self,
         name: Option<&'s str>,
-        local: Value,
+        local: impl Into<Value>,
         mark: Option<Class>,
         origin: Local,
     ) {
-        self.enter_for(name, local, mark, Some(origin));
+        self.enter_for(name, local.into(), mark, Some(origin));
     }
 
     fn enter_for(

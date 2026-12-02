@@ -469,8 +469,5 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     let named = crate::ends::ended(check, |check| {
         crate::statements::bind_unnamed(check, value, type_)
     })?;
-    match named.local() {
-        Some(local) => Ok(Given::Named(local)),
-        None => Err(luminus_rules::Wrong::malformed().into()),
-    }
+    Ok(Given::Named(named))
 }

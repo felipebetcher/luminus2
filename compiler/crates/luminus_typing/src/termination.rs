@@ -701,10 +701,8 @@ impl<'s> Typing<'s> {
     }
 
     /// A binder of the function that is the body in work.
-    pub(crate) fn parameter_of_caller(&mut self, local: Value) {
-        if let (Some(caller), Some(local)) =
-            (self.recursion.callers.last(), local.as_it_stands().local())
-        {
+    pub(crate) fn parameter_of_caller(&mut self, local: Local) {
+        if let Some(caller) = self.recursion.callers.last() {
             self.recursion.parameters[caller.parameters].push(local);
         }
     }
@@ -866,18 +864,16 @@ impl<'s> Typing<'s> {
     /// The entry of the label walked last ends: each of its parameters,
     /// in order, stands for what the calls of the entry gave it. A label
     /// is called nowhere else, so that is every value it takes.
-    pub(crate) fn label_entered(&mut self, parameters: &[Value]) {
+    pub(crate) fn label_entered(&mut self, parameters: &[Local]) {
         let Some(LabelEntry { calls, .. }) = self.recursion.labels.pop() else {
             return;
         };
-        for (position, parameter) in parameters.iter().enumerate() {
-            if let Some(local) = parameter.as_it_stands().local() {
-                let given = calls
-                    .iter()
-                    .filter_map(|arguments| arguments.get(position).copied())
-                    .collect();
-                self.recursion.stands_for.push((local, given));
-            }
+        for (position, &local) in parameters.iter().enumerate() {
+            let given = calls
+                .iter()
+                .filter_map(|arguments| arguments.get(position).copied())
+                .collect();
+            self.recursion.stands_for.push((local, given));
         }
     }
 

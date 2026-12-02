@@ -417,10 +417,8 @@ impl<'s> Converting<'s> {
             let (Bound::Number(value) | Bound::Part(value)) = bound else {
                 continue;
             };
-            for &(inside, _) in &inside {
-                if let Some(local) = inside.local()
-                    && self.names_local(*value, local)?
-                {
+            for &(local, _) in &inside {
+                if self.names_local(*value, local)? {
                     return Ok(None);
                 }
             }
@@ -542,11 +540,8 @@ impl<'s> Converting<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state_mut().values().local(type_);
-            let Some(local) = variable.local() else {
-                return Err(Wrong::malformed().into());
-            };
-            self.give(&mut telescope, variable)?;
+            let local = self.state_mut().values().local(type_);
+            self.give(&mut telescope, local)?;
             binders.push(local);
         }
         let result = self.result(&telescope)?;

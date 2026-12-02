@@ -58,7 +58,7 @@ pub(crate) fn label_ended(
     binding: luminus_rules::InAttempt<luminus_rules::LabelBinding>,
     entry: Typed,
     names: &[Option<&str>],
-) -> Stopping<Vec<Value>> {
+) -> Stopping<Vec<luminus_rules::Local>> {
     let entry = binding.entry(check, entry)?;
     let entry = luminus_checker_asking::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
@@ -243,10 +243,7 @@ pub(crate) fn label<'s>(
     };
     let bound = bound?;
     stand_at(check, at_node(node));
-    let Some(value) = bound
-        .get(written.len())
-        .and_then(|(_, value)| value.local())
-    else {
+    let Some(value) = bound.get(written.len()).map(|&(_, value)| value) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.variable(Fresh::NEW, value)?;

@@ -640,9 +640,7 @@ impl<'s> Converting<'s> {
             Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for _ in 0..parameters {
-                    if let Some(local) = self.bind(&mut telescope)?.local() {
-                        variables.push(local);
-                    }
+                    variables.push(self.bind(&mut telescope)?);
                 }
                 Some(self.given(&telescope)).filter(|given| given.count() > 0)
             }
