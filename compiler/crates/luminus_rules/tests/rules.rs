@@ -701,7 +701,7 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
     let inside = check.written_typed(natural).unwrap();
     check.rollback(given_up);
     let member = check.reserve_member();
-    assert_eq!(check.declare(member, &inside), Err(Wrong::Misplaced));
+    assert_eq!(check.declare(member, &inside), Err(Wrong::Misplaced.into()));
     let kept = check.checkpoint();
     let outside = check.written_typed(natural).unwrap();
     check.commit(kept);

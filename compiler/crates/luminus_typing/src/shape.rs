@@ -1681,11 +1681,9 @@ impl<'s> Typing<'s> {
                 // type gives them.
                 let mut parameters = Vec::new();
                 if let Some(names) = names {
-                    let mut telescope = self.telescope(type_).map_err(|refusal| match refusal {
-                        luminus_work::run::Refusal::Wrong(wrong)
-                        | luminus_work::run::Refusal::Differs(wrong, _) => wrong,
-                        luminus_work::run::Refusal::Stuck(_) => Wrong::malformed(),
-                    })?;
+                    let mut telescope = self
+                        .telescope(type_)
+                        .map_err(luminus_work::run::Refusal::where_nothing_waits)?;
                     for name in names {
                         let parameter = self.parameter(&telescope)?;
                         let variable = self.state_mut().values().local(parameter);

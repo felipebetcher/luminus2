@@ -257,10 +257,7 @@ impl<'s> Typing<'s> {
         former: Option<luminus_terms::Member>,
         refusal: &Refusal,
     ) {
-        let wrong = match refusal {
-            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => *wrong,
-            Refusal::Stuck(_) => Wrong::malformed(),
-        };
+        let wrong = refusal.where_nothing_waits();
         self.declaration_refused = self.declaration_refused.or(Some((former, wrong)));
     }
 

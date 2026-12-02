@@ -66,7 +66,7 @@ use luminus_count::replay::compiled::Copy;
 use luminus_structures::Map;
 use luminus_work::run::CopyStopped;
 use luminus_work::run::Spot;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_work::run::{Refusal, Rule, Wrong};
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]
@@ -239,7 +239,8 @@ impl<'s> Check<'s> {
     ) -> Result<Copied, Wrong> {
         let layout = match layout {
             Some(layout) => self
-                .weak_head(layout)?
+                .settled_head(layout)
+                .map_err(Refusal::where_nothing_waits)?
                 .member_applied(self.state().region())
                 .map(|rigid| RigidNode::new(rigid.mention(), None)),
             None => None,
@@ -664,11 +665,13 @@ impl<'s> Check<'s> {
             })?);
         }
         let named = self.definition_named(head)?;
-        let weak = self.weak_head(head)?;
+        // As it stands: an unknown at the head is read by its type
+        // below, as every head that is no function.
+        let weak = self.weak_head(head)?.as_it_stands();
         let mention = named.or(weak
             .application(self.state().region())
             .map(|node| node.mention()));
-        let telescope = match self.weak_head(head)? {
+        let telescope = match weak.value() {
             Value::Function(closure) => Some(self.telescope_of(closure)?),
             other @ (Value::Sort(..)
             | Value::FunctionType(_)
@@ -766,7 +769,7 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut given = self.telescope_of(closure)?;
@@ -816,7 +819,7 @@ impl<'s> Check<'s> {
         branch: luminus_terms::Branch,
         scrutinee_type: Option<Value>,
         constructor: Option<luminus_terms::ConstructorNumber>,
-    ) -> Result<Environment, Wrong> {
+    ) -> Rule<Environment> {
         let form = self.state().branch_form(self.work(), instance, branch);
         let names = form.names.len();
         let fields = names - form.hypotheses.len();
@@ -825,7 +828,9 @@ impl<'s> Check<'s> {
         }
         let mut types = Vec::with_capacity(names);
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
-            && let Some(former) = self.weak_head(type_)?.member_applied(self.state().region())
+            && let Some(former) = self
+                .settled_head(type_)?
+                .member_applied(self.state().region())
         {
             let mentions = self
                 .state()
@@ -1005,7 +1010,7 @@ impl<'s> Check<'s> {
         parts.push(here(scrutinee));
         let taken =
             self.evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, inside))?;
-        let taken = self.weak_head(taken)?;
+        let taken = self.settled_head(taken)?;
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
             && erased.contains(&local)
@@ -1013,6 +1018,7 @@ impl<'s> Check<'s> {
         {
             return Ok(CaseWalked::Ends(Some(CopyFails::Erases)));
         }
+        let taken = taken.value();
         let constructor = into.map(|(_, _, (constructor, ..))| constructor);
         match self.evaluating(|machine, work| machine.taken(work, taken))? {
             Some((number, arguments)) if Some(number) == constructor => {

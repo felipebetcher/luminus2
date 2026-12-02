@@ -328,6 +328,16 @@ impl Refusal {
         }
     }
 
+    /// The refusal of a rule asked of values that hold no unknown not
+    /// solved, as a `Wrong`: a wait there is malformed.
+    #[must_use]
+    pub fn where_nothing_waits(self) -> Wrong {
+        match self {
+            Self::Wrong(wrong) | Self::Differs(wrong, _) => wrong,
+            Self::Stuck(_) => Wrong::malformed(),
+        }
+    }
+
     /// Whether it is a mismatch, with its two types or none.
     pub fn is_mismatch(&self) -> bool {
         matches!(

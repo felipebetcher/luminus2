@@ -245,7 +245,7 @@ impl<'s> Check<'s> {
                 None => declared,
             };
             let Some(result) = self
-                .weak_head(result)?
+                .settled_head(result)?
                 .member_applied(self.state().region())
             else {
                 return Err(Wrong::ConstructorResult.into());
@@ -308,7 +308,8 @@ impl<'s> Check<'s> {
         self.state_mut().step()?;
         let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
         self.nested(|check| {
-            if let Some(node) = type_.application(check.state().region()) {
+            // As written: an unknown is read below, where it waits.
+            if let Some(node) = type_.as_it_stands().application(check.state().region()) {
                 return check.strictly_applied(reading, type_, node);
             }
             match type_ {
@@ -691,7 +692,9 @@ impl<'s> Check<'s> {
         };
         let node = self.state().region()[closure];
         let former = match self.matched_type(scrutinee)? {
-            Some(type_) => self.weak_head(type_)?.member_applied(self.state().region()),
+            Some(type_) => self
+                .settled_head(type_)?
+                .member_applied(self.state().region()),
             None => None,
         };
         let motive = self.evaluating(|machine, work| {
@@ -882,7 +885,7 @@ impl<'s> Check<'s> {
                 }
             }
         };
-        let Value::Function(closure) = self.weak_head(function)? else {
+        let Some(closure) = self.settled_head(function)?.function() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

@@ -1201,7 +1201,6 @@ pub(crate) fn lifted_member<'s>(
         Ok((signature, type_, function)) => {
             let defined = writer
                 .declare(member, &signature)
-                .map_err(luminus_rules::Refusal::from)
                 .and_then(|()| writer.body_at_declared(member, function));
             let defined = match defined {
                 Ok(defined) => defined,

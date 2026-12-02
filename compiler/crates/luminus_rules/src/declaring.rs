@@ -83,7 +83,7 @@ impl<'s> crate::check::Check<'s> {
     ///
     /// `Malformed` where the member is declared already, or the part is
     /// no type.
-    pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+    pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Refusal> {
         self.is_type_of_member(member, type_)?;
         self.write_declared(member, type_);
         Ok(())
@@ -204,7 +204,7 @@ impl<'s> crate::check::Check<'s> {
         &mut self,
         type_: crate::value::Value,
     ) -> luminus_work::run::Rule<bool> {
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let telescope = self.telescope(type_)?;
@@ -216,18 +216,18 @@ impl<'s> crate::check::Check<'s> {
 
     /// Whether a part can be the type of a member declared now: the
     /// member has no declaration, and the part is of a sort. O(1).
-    fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+    fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Refusal> {
         if self.work().declaration(member).is_some() {
-            return Err(Wrong::malformed());
+            return Err(Wrong::malformed().into());
         }
-        self.alive(type_.attempt())?;
+        self.alive(type_.attempt()).map_err(Refusal::from)?;
         // A type made under a refinement is a type there alone.
         if !self.in_force(type_.refined()) {
-            return Err(Wrong::Misplaced);
+            return Err(Wrong::Misplaced.into());
         }
-        match self.weak_head(type_.type_())?.sort_parts() {
+        match self.settled_head(type_.type_())?.sort_parts() {
             Some(_) => Ok(()),
-            None => Err(Wrong::malformed()),
+            None => Err(Wrong::malformed().into()),
         }
     }
 

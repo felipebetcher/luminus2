@@ -42,7 +42,7 @@ use crate::check::Check;
 use crate::value::{RigidNode, Value};
 use luminus_conversion::class::Answer;
 use luminus_conversion::layout::CType;
-use luminus_work::run::Wrong;
+use luminus_work::run::{Refusal, Wrong};
 
 /// The C type of a declared function that runs.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -140,9 +140,9 @@ impl<'s> Check<'s> {
         type_: Value,
         variadic: Option<u32>,
         given: Option<&[Option<Value>]>,
-    ) -> Result<Option<Crossing>, Wrong> {
+    ) -> Result<Option<Crossing>, Refusal> {
         let Some(layout) = self
-            .weak_head(layout)?
+            .settled_head(layout)?
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -152,7 +152,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         words.crossing = true;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

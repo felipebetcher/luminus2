@@ -3075,6 +3075,14 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_rules/src/copies.rs method copy_call",
+        "the head of a call a copy walks, as it stands: an unknown there is read by its type (`type_of_waiting`), as every head that is no function",
+    ),
+    (
+        "luminus_rules/src/positive.rs method strictly",
+        "positivity reads a type as written: an unknown is an arm of the `match` beneath the question, which waits on it",
+    ),
+    (
         "luminus_writer/src/applied.rs method tuple_fitted",
         "a type not known yet is checked as the rules check it (`written_fitted`), which waits on it",
     ),
@@ -3309,7 +3317,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count|luminus_writer",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

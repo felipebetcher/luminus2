@@ -42,6 +42,7 @@ pub(crate) type StatedReads = luminus_structures::Map<
 >;
 use crate::value::{Arguments, Global, RigidNode, Value};
 use luminus_conversion::layer::Aside;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -55,26 +56,21 @@ impl<'s> Check<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn is_the_unit(&mut self, type_: Value) -> Result<bool, Refusal> {
-        match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
+        match self.settled_head(type_)?.head() {
+            SettledHead::Rigid(rigid) => {
                 let node = self.state().region()[rigid];
                 Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
-            other @ (Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => match self.state().flexible(other) {
-                Some(unknown) => Err(Refusal::Stuck(unknown)),
-                None => Ok(false),
-            },
+            SettledHead::Sort(..)
+            | SettledHead::Constructed(_)
+            | SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => Ok(false),
         }
     }
 
@@ -101,7 +97,7 @@ impl<'s> Check<'s> {
     /// O(the binders).
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.weak_head(declared)?.function_type() {
+        let arity = match self.settled_head(declared)?.function_type() {
             Some(_) => self.telescope(declared)?.count(),
             None => 0,
         };
@@ -127,7 +123,7 @@ impl<'s> Check<'s> {
         // A judgment defined as a function type, as `Plain`, is the
         // result, and none of its binders is the instance's.
         if self.judgment_goal(type_)?.is_none()
-            && let Some(_) = self.weak_head(type_)?.function_type()
+            && let Some(_) = self.settled_head(type_)?.function_type()
         {
             let mut telescope = self.telescope(type_)?;
             // The former's binders, given the instance's: each binder of
@@ -194,7 +190,7 @@ impl<'s> Check<'s> {
             }
         };
         let Some(node) = self
-            .weak_head(at_former)?
+            .settled_head(at_former)?
             .member_applied(self.state().region())
         else {
             return Ok(false);
@@ -214,7 +210,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in given.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), bound) = (self.weak_head(argument)?.local(), parameter) else {
+            let (Some(given), bound) = (self.settled_head(argument)?.local(), parameter) else {
                 return Ok(false);
             };
             if given != bound {
@@ -226,8 +222,11 @@ impl<'s> Check<'s> {
 
     /// The family of a type `Fractional(family)`, where its head is stated
     /// `Known::Fractional`. O(1) past its weak head.
-    fn fractional_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+    fn fractional_family(&mut self, type_: Value) -> Rule<Option<Value>> {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if self.known_name(node.global()) != Some(Known::Fractional) {
@@ -256,7 +255,7 @@ impl<'s> Check<'s> {
         };
         Ok(self.known_head(binders[0])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -274,7 +273,7 @@ impl<'s> Check<'s> {
         let Some((binders, _, result)) = self.opened_binders(types[0], 3)? else {
             return Ok(false);
         };
-        Ok(self.weak_head(binders[0])?.sort_parts().is_some()
+        Ok(self.settled_head(binders[0])?.sort_parts().is_some()
             && matches!(
                 self.known_head(binders[1])?,
                 Some(Known::Former {
@@ -284,7 +283,7 @@ impl<'s> Check<'s> {
             )
             && self.known_head(binders[2])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -319,12 +318,12 @@ impl<'s> Check<'s> {
             self.known_applied(binders[2])?,
             Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.weak_head(binders[0])?.sort_parts().is_some()
+        Ok(self.settled_head(binders[0])?.sort_parts().is_some()
             && at
             && content
             && self.known_head(binders[3])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -340,7 +339,7 @@ impl<'s> Check<'s> {
         let [constructor] = self.constructor_types(global)?[..] else {
             return Ok(false);
         };
-        if self.weak_head(constructor)?.function_type().is_none() {
+        if self.settled_head(constructor)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(constructor)?;
@@ -363,13 +362,13 @@ impl<'s> Check<'s> {
     /// as they stand. O(the binders).
     fn is_view_instance(&mut self, global: Global, view: Global, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.weak_head(declared)?.function_type() {
+        let arity = match self.settled_head(declared)?.function_type() {
             Some(_) => self.telescope(declared)?.count(),
             None => 0,
         };
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut parameters = Vec::with_capacity(arity as usize);
-        if self.weak_head(type_)?.function_type().is_some() {
+        if self.settled_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             if telescope.count() != arity {
                 return Ok(false);
@@ -384,7 +383,10 @@ impl<'s> Check<'s> {
         if parameters.len() != arity as usize {
             return Ok(false);
         }
-        let Some(trait_) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(trait_) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         let given = trait_.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -392,7 +394,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let of = self.argument_at(given, 0)?;
-        let Some(node) = self.weak_head(of)?.member_applied(self.state().region()) else {
+        let Some(node) = self.settled_head(of)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
         if !self.state().same_global(node.global(), former) {
@@ -404,7 +406,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in parameters.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Some(given), bound) = (self.weak_head(argument)?.local(), parameter) else {
+            let (Some(given), bound) = (self.settled_head(argument)?.local(), parameter) else {
                 return Ok(false);
             };
             if given != bound {
@@ -652,7 +654,7 @@ impl<'s> Check<'s> {
         let computed = match luminus_values::numbers::computed_operands(operation) {
             Some((first, operands)) => {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-                let binders = match self.weak_head(type_)?.function_type() {
+                let binders = match self.settled_head(type_)?.function_type() {
                     Some(_) => self.telescope(type_)?.count(),
                     None => 0,
                 };
@@ -1012,7 +1014,7 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a type is a member alone.
-    fn is_bare(&mut self, type_: Value, global: Global) -> Result<bool, Wrong> {
+    fn is_bare(&mut self, type_: Value, global: Global) -> Rule<bool> {
         self.is_at(type_, global, &[])
     }
 
@@ -1022,7 +1024,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.weak_head(type_)?.sort_parts().is_none() {
+        if self.settled_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let types = self.constructor_types(global)?;
@@ -1049,7 +1051,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        Ok(self.weak_head(type_)?.sort_parts().is_some())
+        Ok(self.settled_head(type_)?.sort_parts().is_some())
     }
 
     /// `of` a `type` of no binder, with `top` of it to its numbers, the
@@ -1064,7 +1066,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.weak_head(type_)?.sort_parts().is_none() {
+        if self.settled_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let number = |check: &mut Self, type_: Value, signed: bool| {
@@ -1098,7 +1100,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if self.weak_head(type_)?.sort_parts().is_none() {
+        if self.settled_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let constructors = self.constructor_types(global)?;
@@ -1126,8 +1128,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(self.weak_head(types[0])?.sort_parts().is_some()
-            && self.weak_head(result)?.sort_parts().is_some())
+        if !(self.settled_head(types[0])?.sort_parts().is_some()
+            && self.settled_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -1167,8 +1169,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(self.weak_head(types[0])?.sort_parts().is_some()
-            && self.weak_head(result)?.sort_parts().is_some())
+        if !(self.settled_head(types[0])?.sort_parts().is_some()
+            && self.settled_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -1211,7 +1213,7 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if !(self.weak_head(types[0])?.sort_parts().is_some()
+        if !(self.settled_head(types[0])?.sort_parts().is_some()
             && self.known_head(types[1])? == Some(Known::Natural))
         {
             return Ok(false);
@@ -1257,13 +1259,13 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if self.weak_head(types[0])?.sort_parts().is_none()
+        if self.settled_head(types[0])?.sort_parts().is_none()
             || self.known_head(types[1])? != Some(Known::Natural)
             || !self.same(types[2], own[0])?
         {
             return Ok(false);
         }
-        let (natural, list) = (self.weak_head(types[1])?, self.weak_head(result)?);
+        let (natural, list) = (self.settled_head(types[1])?, self.settled_head(result)?);
         let region = self.state().region();
         let (Some(natural), Some(list)) =
             (natural.member_applied(region), list.member_applied(region))
@@ -1322,10 +1324,10 @@ impl<'s> Check<'s> {
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.weak_head(types[0])?.sort_parts().is_some()
+        Ok(self.settled_head(types[0])?.sort_parts().is_some()
             && pointer
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -1350,7 +1352,7 @@ impl<'s> Check<'s> {
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(self.weak_head(types[0])?.sort_parts().is_some()
+        Ok(self.settled_head(types[0])?.sort_parts().is_some()
             && self.same(types[1], own[0])?
             && pointer)
     }
@@ -1371,7 +1373,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let owed = match self
-            .weak_head(types[1])?
+            .settled_head(types[1])?
             .member_applied(self.state().region())
         {
             Some(node) => self.state().same_global(node.global(), list),
@@ -1379,7 +1381,7 @@ impl<'s> Check<'s> {
         };
         Ok(owed
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -1441,7 +1443,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let count = self.telescope(type_)?.count();
@@ -1452,13 +1454,13 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.weak_head(result)?.sort_parts(),
+            self.settled_head(result)?.sort_parts(),
             Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
         }
         let Some(rigid) = self
-            .weak_head(types[1])?
+            .settled_head(types[1])?
             .member_applied(self.state().region())
         else {
             return Ok(false);
@@ -1518,7 +1520,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.weak_head(result)?.sort_parts(),
+            self.settled_head(result)?.sort_parts(),
             Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
@@ -1562,10 +1564,10 @@ impl<'s> Check<'s> {
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         Ok(pointer
-            && self.weak_head(types[0])?.sort_parts().is_some()
+            && self.settled_head(types[0])?.sort_parts().is_some()
             && self.known_head(types[2])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(Class::Tracked), _))
             ))
     }
@@ -1583,7 +1585,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1641,7 +1643,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1678,7 +1680,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1706,7 +1708,10 @@ impl<'s> Check<'s> {
     /// Whether a type is the former `former` applied, at its weak head.
     fn is_applied(&mut self, type_: Value, former: Global) -> Rule<bool> {
         Ok(
-            match self.weak_head(type_)?.member_applied(self.state().region()) {
+            match self
+                .settled_head(type_)?
+                .member_applied(self.state().region())
+            {
                 Some(node) => self.state().same_global(node.global(), former),
                 None => false,
             },
@@ -1729,7 +1734,7 @@ impl<'s> Check<'s> {
         };
         Ok(self.is_bare(types[0], sign)?
             && self.is_bare(types[1], width)?
-            && self.weak_head(result)?.sort_parts().is_some())
+            && self.settled_head(result)?.sort_parts().is_some())
     }
 
     /// `Effects(done)`: a member, a `type` or one declared, whose type is a
@@ -1740,7 +1745,7 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.weak_head(result)?.sort_parts().is_none() {
+        if self.settled_head(result)?.sort_parts().is_none() {
             return Ok(false);
         }
         let Some((Known::List, item)) = self.known_applied(types[0])? else {
@@ -1773,16 +1778,16 @@ impl<'s> Check<'s> {
         Ok(Some((type_, parameters)))
     }
 
-    fn is_proposition_sort(&mut self, type_: Value) -> Result<bool, Wrong> {
+    fn is_proposition_sort(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.weak_head(type_)?.sort_parts(),
+            self.settled_head(type_)?.sort_parts(),
             Some((Some(Class::Proposition), _))
         ))
     }
 
-    fn is_bare_sort(&mut self, type_: Value) -> Result<bool, Wrong> {
+    fn is_bare_sort(&mut self, type_: Value) -> Rule<bool> {
         Ok(matches!(
-            self.weak_head(type_)?.sort_parts(),
+            self.settled_head(type_)?.sort_parts(),
             Some((None, _))
         ))
     }
@@ -1806,7 +1811,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         Ok(self
-            .weak_head(constructor)?
+            .settled_head(constructor)?
             .member_applied(self.state().region())
             .is_some())
     }
@@ -1839,7 +1844,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let function = self.evaluate(body, crate::value::Environment::EMPTY)?;
-        if !matches!(function, Value::Function(_)) {
+        if self.settled_head(function)?.function().is_none() {
             return Ok(false);
         }
         let given = self.state_mut().values().reserve(variables.len());
@@ -1849,7 +1854,7 @@ impl<'s> Check<'s> {
                 .give(given, position as u32, *variable);
         }
         let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
-        Ok(self.is_at(at, equal, &variables)?)
+        self.is_at(at, equal, &variables)
     }
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
@@ -1865,13 +1870,13 @@ impl<'s> Check<'s> {
         let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.weak_head(binders[0])?.sort_parts().is_none()
-            || self.weak_head(result)?.sort_parts().is_none()
+        if self.settled_head(binders[0])?.sort_parts().is_none()
+            || self.settled_head(result)?.sort_parts().is_none()
         {
             return Ok(false);
         }
         let function = self.evaluate(body, crate::value::Environment::EMPTY)?;
-        if !matches!(function, Value::Function(_)) {
+        if self.settled_head(function)?.function().is_none() {
             return Ok(false);
         }
         let given = self.state_mut().values().reserve(1);
@@ -1892,7 +1897,7 @@ impl<'s> Check<'s> {
         type_: Value,
         count: u32,
     ) -> Rule<Option<(Vec<Value>, Vec<Value>, Value)>> {
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(type_)?;
@@ -1913,8 +1918,11 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a type is `former` at exactly these arguments.
-    fn is_at(&mut self, type_: Value, former: Global, arguments: &[Value]) -> Result<bool, Wrong> {
-        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+    fn is_at(&mut self, type_: Value, former: Global, arguments: &[Value]) -> Rule<bool> {
+        let Some(rigid) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -1954,7 +1962,7 @@ impl<'s> Check<'s> {
         let Some((_, own, result)) = self.opened_binders(constructor, 2)? else {
             return Ok(false);
         };
-        Ok(self.is_at(result, global, &[own[0], own[1], own[1]])?)
+        self.is_at(result, global, &[own[0], own[1], own[1]])
     }
 
     /// Whether a type is `function (a: T, b: T) -> proposition Type`.
@@ -2064,7 +2072,7 @@ impl<'s> Check<'s> {
         };
         if !(self.is_bare_sort(types[0])?
             && self.is_relation(types[1], variables[0])?
-            && self.weak_head(result)?.sort_parts().is_some())
+            && self.settled_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -2107,7 +2115,7 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
             return Ok(false);
         };
-        if self.weak_head(types[0])?.sort_parts().is_none() {
+        if self.settled_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
         if memory == Some(Memory::Pointer) {
@@ -2131,7 +2139,7 @@ impl<'s> Check<'s> {
             && family
             && self.known_head(types[3])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?.sort_parts(),
+                self.settled_head(result)?.sort_parts(),
                 Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
@@ -2149,7 +2157,7 @@ impl<'s> Check<'s> {
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut binders = Vec::new();
-        if self.weak_head(type_)?.function_type().is_some() {
+        if self.settled_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             binders.extend(
                 self.open_binders(&mut telescope)?
@@ -2158,7 +2166,7 @@ impl<'s> Check<'s> {
             );
             type_ = self.result(&telescope)?;
         }
-        if self.weak_head(type_)?.sort_parts().is_none() {
+        if self.settled_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         match table {
@@ -2182,12 +2190,14 @@ impl<'s> Check<'s> {
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        if self.weak_head(types[0])?.sort_parts().is_none() || !self.same(types[1], variables[0])? {
+        if self.settled_head(types[0])?.sort_parts().is_none()
+            || !self.same(types[1], variables[0])?
+        {
             return Ok(false);
         }
         Ok(
             match self
-                .weak_head(result)?
+                .settled_head(result)?
                 .member_applied(self.state().region())
             {
                 Some(node) => {
@@ -2213,12 +2223,12 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.weak_head(types[0])?.sort_parts().is_none() {
+        if self.settled_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
         Ok(
             match self
-                .weak_head(result)?
+                .settled_head(result)?
                 .member_applied(self.state().region())
             {
                 Some(node) => {
@@ -2250,8 +2260,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        Ok(self.weak_head(types[0])?.sort_parts().is_some()
-            && self.weak_head(result)?.sort_parts().is_some())
+        Ok(self.settled_head(types[0])?.sort_parts().is_some()
+            && self.settled_head(result)?.sort_parts().is_some())
     }
 
     /// Whether the binders of a declared former are those its row of the
@@ -2263,14 +2273,14 @@ impl<'s> Check<'s> {
         Ok(match (table, binders) {
             (Table::Byte, []) => true,
             (Table::Address | Table::Unaligned, [of]) => {
-                self.weak_head(*of)?.sort_parts().is_some()
+                self.settled_head(*of)?.sort_parts().is_some()
             }
             (Table::Array, [of, count]) => {
-                self.weak_head(*of)?.sort_parts().is_some()
+                self.settled_head(*of)?.sort_parts().is_some()
                     && self.known_head(*count)? == Some(Known::Natural)
             }
             (Table::Float, [precision]) => match self
-                .weak_head(*precision)?
+                .settled_head(*precision)?
                 .member_applied(self.state().region())
             {
                 Some(rigid) => {
@@ -2321,7 +2331,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
@@ -2352,13 +2362,13 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
         self.open_binders(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let Some(closure) = self.weak_head(result)?.tuple_type() else {
+        let Some(closure) = self.settled_head(result)?.tuple_type() else {
             return Ok(false);
         };
         let fields = self.telescope_of(closure)?;
@@ -2401,10 +2411,8 @@ impl<'s> Check<'s> {
         let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        Ok(
-            self.weak_head(types[0])?.sort_parts().is_some()
-                && self.same(types[1], variables[0])?,
-        )
+        Ok(self.settled_head(types[0])?.sort_parts().is_some()
+            && self.same(types[1], variables[0])?)
     }
 
     /// A word of `rep`: a definition of the binders its kind is given,
@@ -2445,11 +2453,11 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if self.weak_head(types[0])?.sort_parts().is_none() {
+        if self.settled_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
         let Some(layout) = self
-            .weak_head(result)?
+            .settled_head(result)?
             .member_applied(self.state().region())
         else {
             return Ok(false);
@@ -2498,7 +2506,10 @@ impl<'s> Check<'s> {
     /// a number by a flag of two constructors of no field, a byte, an
     /// address and code.
     fn is_scalar_kind(&mut self, type_: Value) -> Rule<bool> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         if node.arguments().is_some() {
@@ -2520,7 +2531,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         match self
-            .weak_head(fields[0])?
+            .settled_head(fields[0])?
             .member_applied(self.state().region())
         {
             Some(flag) => {
@@ -2586,7 +2597,7 @@ impl<'s> Check<'s> {
         if !matches!(self.known_head(types[1])?, Some(Known::FixedInteger { .. })) {
             return Ok(false);
         }
-        let Some(closure) = self.weak_head(result)?.tuple_type() else {
+        let Some(closure) = self.settled_head(result)?.tuple_type() else {
             return Ok(false);
         };
         let telescope = self.telescope_of(closure)?;
@@ -2632,7 +2643,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.settled_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -2669,7 +2680,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
@@ -2704,7 +2715,7 @@ impl<'s> Check<'s> {
         };
         let pointer = |check: &mut Self, type_| -> Rule<bool> {
             let Some(node) = check
-                .weak_head(type_)?
+                .settled_head(type_)?
                 .member_applied(check.state().region())
             else {
                 return Ok(false);
@@ -2751,7 +2762,7 @@ impl<'s> Check<'s> {
             (result, types[1])
         };
         let Some(node) = self
-            .weak_head(aligned_one)?
+            .settled_head(aligned_one)?
             .member_applied(self.state().region())
         else {
             return Ok(false);
@@ -2779,12 +2790,12 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if self.weak_head(type_)?.function_type().is_some() {
+        if self.settled_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             self.open_binders(&mut telescope)?;
             type_ = self.result(&telescope)?;
         }
-        let Some(closure) = self.weak_head(type_)?.tuple_type() else {
+        let Some(closure) = self.settled_head(type_)?.tuple_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -2795,7 +2806,10 @@ impl<'s> Check<'s> {
             self.bind(&mut telescope)?;
         }
         let made = self.parameter(&telescope)?;
-        let Some(rigid) = self.weak_head(made)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(made)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         let former = rigid.global();

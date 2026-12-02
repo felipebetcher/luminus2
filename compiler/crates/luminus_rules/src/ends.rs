@@ -246,10 +246,7 @@ impl BlockEnd {
     #[must_use]
     pub fn refused(&self) -> Option<Refused> {
         let refused = |member, reason| Some(Refused { member, reason });
-        let wrong = |refusal: &Refusal| match refusal {
-            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => *wrong,
-            Refusal::Stuck(_) => Wrong::malformed(),
-        };
+        let wrong = |refusal: &Refusal| refusal.where_nothing_waits();
         match &self.owed {
             Err(wrong) => return refused(None, *wrong),
             Ok(faults) => {
@@ -714,10 +711,7 @@ impl<'s> Check<'s> {
     /// What the block of a shape owes of its former, asked once it has
     /// its last constructor.
     fn shape_judged(&mut self, former: Member) -> Result<(), Wrong> {
-        let wrong = |refusal: Refusal| match refusal {
-            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
-            Refusal::Stuck(_) => Wrong::malformed(),
-        };
+        let wrong = Refusal::where_nothing_waits;
         self.stated_class_fits(former)
             .and_then(|()| self.proposition_holds(former))
             .map_err(wrong)?;
@@ -790,10 +784,7 @@ impl<'s> Check<'s> {
                 .evaluate(type_, Environment::EMPTY)
                 .map_err(Refusal::from)
                 .and_then(|type_| self.acts_by_type(type_))
-                .map_err(|refusal| match refusal {
-                    Refusal::Wrong(reason) | Refusal::Differs(reason, _) => reason,
-                    Refusal::Stuck(_) => Wrong::malformed(),
-                })
+                .map_err(Refusal::where_nothing_waits)
                 .map_err(refused(member))?;
             if by_type {
                 reasons.push(Reason::Own);
