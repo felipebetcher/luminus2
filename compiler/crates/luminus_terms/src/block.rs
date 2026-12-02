@@ -1059,7 +1059,8 @@ impl Freezer<'_> {
     /// solution, raised by them, then by what raises the mention.
     fn solution(&self, piece: Piece, node: Node) -> Result<Piece, FreezeError> {
         let unknown = Unknown(node.payload);
-        let solution = self.solutions[unknown.index()].ok_or(FreezeError::Unsolved(unknown))?;
+        let solution =
+            crate::builder::solution_of(self.solutions, unknown).map_err(FreezeError::Unsolved)?;
         let under = node.field() - self.from.unknowns[unknown.index()];
         let shift = self.shifts.borrow_mut().after(under, piece.shift);
         Ok(self.plain(solution.0, shift))
@@ -1117,14 +1118,8 @@ impl Freezer<'_> {
                 }
                 Tag::Function if solved => {
                     let count = crate::store::head_count(words[0]);
-                    let kind = match crate::store::head_kind(words[0]) {
-                        WAITS => {
-                            let unknown = Unknown(words[2 + 3 * count as usize]);
-                            let found = self.kinds.get(unknown.index()).copied().flatten();
-                            found.ok_or(FreezeError::Unsolved(unknown))?
-                        }
-                        packed => crate::store::unpack_kind(packed),
-                    };
+                    let kind = crate::builder::kind_of_head(self.kinds, words)
+                        .map_err(FreezeError::Unsolved)?;
                     if kind != Kind::Erased || count == 0 || count > extra[1] {
                         return Ok(None);
                     }
@@ -1424,9 +1419,8 @@ impl Freezer<'_> {
                 (height, range) = (self.height(inside), self.range(inside, count));
                 // A kind that waited is stated as it was found.
                 let head = if crate::store::head_kind(extra[0]) == WAITS {
-                    let unknown = Unknown(extra[2 + 3 * count as usize]);
-                    let found = self.kinds.get(unknown.index()).copied().flatten();
-                    let kind = found.ok_or(FreezeError::Unsolved(unknown))?;
+                    let kind = crate::builder::kind_of_head(self.kinds, extra)
+                        .map_err(FreezeError::Unsolved)?;
                     crate::store::head_word(count, pack_kind(kind))
                 } else {
                     extra[0]

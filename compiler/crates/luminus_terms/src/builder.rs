@@ -960,8 +960,12 @@ impl<'s> TermBuilder<'s> {
 
     /// Whether a term reaches an unknown with no solution, or the kind of
     /// a function type not found, through the solutions of the unknowns
-    /// it reaches: what `freeze` refuses (`FreezeError::Unsolved`). O(the
-    /// nodes it reaches), each read once.
+    /// it reaches: what `freeze` refuses (`FreezeError::Unsolved`), asked
+    /// of each node by the two readings the freeze asks (`solution_of`,
+    /// `kind_of_head`). The walk is not the freeze's, which copies each
+    /// node into tables the size of the builder, but the children of each
+    /// node as the store holds them (`share::children`). O(the nodes it
+    /// reaches), each read once.
     #[must_use]
     pub fn reaches_unsolved(&self, term: Term) -> bool {
         let mut seen = luminus_structures::Set::default();
@@ -973,15 +977,12 @@ impl<'s> TermBuilder<'s> {
             let node = self.store.nodes[id];
             let extra = self.store.words(node);
             match node.tag() {
-                Tag::Unknown => match self.solutions[node.payload as usize] {
-                    Some(solution) => stack.push(solution.0),
-                    None => return true,
+                Tag::Unknown => match solution_of(&self.solutions, Unknown(node.payload)) {
+                    Ok(solution) => stack.push(solution.0),
+                    Err(_) => return true,
                 },
-                Tag::FunctionType | Tag::Function | Tag::TupleType
-                    if crate::store::head_kind(extra[0]) == WAITS =>
-                {
-                    let count = crate::store::head_count(extra[0]) as usize;
-                    if self.kind_found(Unknown(extra[2 + 3 * count])).is_none() {
+                Tag::FunctionType | Tag::Function | Tag::TupleType => {
+                    if kind_of_head(&self.kinds, extra).is_err() {
                         return true;
                     }
                 }
@@ -989,9 +990,6 @@ impl<'s> TermBuilder<'s> {
                 | Tag::Mention
                 | Tag::Sort
                 | Tag::Application
-                | Tag::FunctionType
-                | Tag::Function
-                | Tag::TupleType
                 | Tag::Branch
                 | Tag::Sequence
                 | Tag::Tuple
@@ -1671,5 +1669,34 @@ impl Read for TermBuilder<'_> {
 
     fn defined(&self, _site: Site) -> Option<&[crate::levels::Atom]> {
         None
+    }
+}
+
+/// What an unknown stands for in a term: its solution, or the unknown
+/// where it has none, which `freeze` refuses (`FreezeError::Unsolved`).
+/// The one reading of an unknown that the freeze and `reaches_unsolved`
+/// share. O(1).
+pub(crate) fn solution_of(solutions: &[Option<Term>], unknown: Unknown) -> Result<Term, Unknown> {
+    solutions
+        .get(unknown.index())
+        .copied()
+        .flatten()
+        .ok_or(unknown)
+}
+
+/// The kind the head of a function type, a function or a tuple type
+/// states, given the words of its node: its own, or the kind found for
+/// the unknown it waits on; that unknown where none is found, which
+/// `freeze` refuses (`FreezeError::Unsolved`). The one reading of a
+/// kind that waits that the freeze and `reaches_unsolved` share. O(1).
+pub(crate) fn kind_of_head(kinds: &[Option<Kind>], words: &[u32]) -> Result<Kind, Unknown> {
+    let head = words[0];
+    match crate::store::head_kind(head) {
+        WAITS => {
+            let count = crate::store::head_count(head) as usize;
+            let unknown = Unknown(words[2 + 3 * count]);
+            kinds.get(unknown.index()).copied().flatten().ok_or(unknown)
+        }
+        packed => Ok(crate::store::unpack_kind(packed)),
     }
 }
