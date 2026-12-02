@@ -1484,22 +1484,18 @@ impl Quote {
         // (`settled_number`); a call still stuck is written as the call.
         if let Some((closure, cursor)) = shape.elimination.and_then(EliminationShape::case) {
             let now = check.weak_head(Value::Neutral(neutral))?;
-            let same_case = |check: &mut Typing<'s>, now: Value| {
-                let Some(now) = now.as_it_stands().neutral() else {
-                    return false;
-                };
-                let Some((again, at)) = check
-                    .neutral(now)
-                    .elimination
-                    .and_then(EliminationShape::case)
-                else {
-                    return false;
-                };
+            let again = check
+                .shape(now)?
+                .0
+                .neutral()
+                .and_then(|now| check.neutral(now).elimination)
+                .and_then(EliminationShape::case);
+            let same_case = again.is_some_and(|(again, at)| {
                 let region = check.state().region();
                 let (was, is) = (region[closure], region[again]);
                 (was.term(), was.environment(), cursor) == (is.term(), is.environment(), at)
-            };
-            if !same_case(check, now) {
+            });
+            if !same_case {
                 return self.value(check, now);
             }
         }

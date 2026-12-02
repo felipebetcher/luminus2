@@ -148,7 +148,9 @@
 //! a telescope again, each type asked again. Space: the parts and the
 //! values given, one slot for each binder.
 
+use crate::value::AsItStands;
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Binder, Class, Declaration, Inferable, Kind, Known, Term};
 use luminus_work::for_rules::WorkForRules;
@@ -276,10 +278,20 @@ enum Ends {
     Call {
         function: Typed<Inferable>,
         holding: Option<Box<Holding>>,
-        callee: Option<Function>,
+        callee: Option<Box<Function>>,
     },
     /// A tuple at the type expected.
     Tuple { expected: Value },
+}
+
+/// What is called, read before its arguments: the binders of its type,
+/// the mention of a member of an open cycle it is, what it builds a value
+/// with where it does, and the callee as written.
+struct Called {
+    telescope: Telescope,
+    in_cycle: Option<usize>,
+    builds: Option<Builds>,
+    callee: AsItStands,
 }
 
 /// What the rule of a call of what is no constructor and no former keeps
@@ -827,6 +839,10 @@ impl<'s> Function {
             runs_action,
             ..
         } = self;
+        // The callee as written, read as it stands, as where the call
+        // begins (`Typing::callee`): an instance the table gives for an
+        // unknown there is chosen where the statement ends, after the call.
+        let callee = check.force(function)?.as_it_stands();
         // What a binder the type calls through is given ends: the type
         // runs it (`language/theory.md`, rule 6 of Rules).
         for position in &self.called_through {
@@ -834,8 +850,7 @@ impl<'s> Function {
                 check.given_called_through(part)?;
             }
         }
-        let instruction = check.instruction(function, telescope)?;
-        let callee = check.evaluating(|machine, work| machine.force(work, function))?;
+        let instruction = check.instruction(callee, telescope)?;
         let runs = kind == Kind::Runs && !check.jumps_to(callee);
         check.called(
             place,
@@ -845,7 +860,7 @@ impl<'s> Function {
             (runs_action, runs),
             instruction,
         );
-        check.held_in_hand(function, telescope)?;
+        check.held_in_hand(callee, telescope)?;
         if self.looks {
             let given = check.given(telescope);
             let arguments: Vec<Value> = (0..given.count())
@@ -903,10 +918,9 @@ impl<'s> Function {
             };
             check.called_in_cycle(mention, arguments, instances)?;
         }
-        let callee = check.evaluating(|machine, work| machine.force(work, function))?;
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
-        if let Some(local) = callee.as_it_stands().local()
+        if let Some(local) = callee.local()
             && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
         {
             check.join_point_called(local);
@@ -1047,7 +1061,12 @@ impl<'s> Typing<'s> {
         let holding = self.take_passing(&function)?;
         let function_type = function.type_();
         let called = self.value(&function)?;
-        let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
+        let Called {
+            telescope,
+            in_cycle,
+            builds,
+            callee,
+        } = self.callee(called, function_type, subject, count)?;
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
         let call = match builds {
@@ -1071,8 +1090,13 @@ impl<'s> Typing<'s> {
                 // A tracked call where nothing runs is a look, or no term:
                 // which, its arguments say (`Function::ends`).
                 let looks = kind == Kind::Tracked && self.position_here().erased();
-                let (verdict, runs_action) =
-                    self.callee_verdict(called, function_type, kind, looks, &mut members)?;
+                let (verdict, runs_action) = self.callee_verdict(
+                    (called, callee),
+                    function_type,
+                    kind,
+                    looks,
+                    &mut members,
+                )?;
                 // A key is called through as a binder its type calls
                 // through is: each copy is given a known function
                 // (`language/values.md`, Keys).
@@ -1085,7 +1109,7 @@ impl<'s> Typing<'s> {
                 };
                 // `end_cell` takes the mark of its cell at its binder of
                 // a `Frame`.
-                let frame_binder = self.mark_binder(called, &telescope)?;
+                let frame_binder = self.mark_binder(callee, &telescope)?;
                 let to = if kind == Kind::Tracked {
                     Given::tracked_binder()
                 } else {
@@ -1106,7 +1130,7 @@ impl<'s> Typing<'s> {
                 let ends = Ends::Call {
                     function,
                     holding,
-                    callee: Some(callee),
+                    callee: Some(Box::new(callee)),
                 };
                 Call::new(node, ends, telescope, (erased, None), to, frame_binder)
             }
@@ -1125,22 +1149,20 @@ impl<'s> Typing<'s> {
     /// on.
     pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
         let asked = self.asked_at(expected)?;
-        let telescope = match self.settled_head(asked)?.value() {
-            Value::TupleType(closure) => self.telescope_of(closure)?,
+        let telescope = match self.settled_head(asked)?.head() {
+            SettledHead::TupleType(closure) => self.telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
-            other @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => match self.equality(other)? {
-                Some(_) => match self.record(other)? {
+            other @ (SettledHead::Sort(..)
+            | SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_)) => match self.equality(other.into())? {
+                Some(_) => match self.record(other.into())? {
                     Some(Record {
                         telescope: Some(telescope),
                         ..
@@ -1170,8 +1192,14 @@ impl<'s> Typing<'s> {
         function_type: Value,
         subject: &Subject,
         count: usize,
-    ) -> Rule<(Telescope, Option<usize>, Option<Builds>)> {
-        let in_cycle = self.callee_in_cycle(function)?;
+    ) -> Rule<Called> {
+        // Where the call begins its callee is read as it stands: an unknown
+        // there is a function the table of instances or a stage gives once
+        // the arguments are typed, which the call cannot wait for before
+        // them. It is read as no constructor, no member of a cycle and no
+        // `end_cell`, and its verdict reads it so.
+        let callee = self.force(function)?.as_it_stands();
+        let in_cycle = self.callee_in_cycle(callee)?;
         let telescope = self.telescope(function_type)?;
         self.names_its_value(subject)?;
         self.take_subject(
@@ -1183,7 +1211,12 @@ impl<'s> Typing<'s> {
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::ArgumentCount.into());
         }
-        Ok((telescope, in_cycle, self.builds_a_value(function)?))
+        Ok(Called {
+            builds: self.builds_a_value(callee)?,
+            telescope,
+            in_cycle,
+            callee,
+        })
     }
 
     /// The argument of each instance binder of a function type, by its
@@ -1222,12 +1255,8 @@ impl<'s> Typing<'s> {
     /// Whether what is applied is a constructor or a former: its
     /// application is no call.
     /// What a callee builds a value with, where it does.
-    fn builds_a_value(&mut self, function: Value) -> Result<Option<Builds>, Wrong> {
-        let Some(rigid) = self
-            .evaluating(|machine, work| machine.force(work, function))?
-            .as_it_stands()
-            .member_applied(self.state().region())
-        else {
+    fn builds_a_value(&mut self, callee: AsItStands) -> Result<Option<Builds>, Wrong> {
+        let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };
         let global = rigid.global();
@@ -1248,12 +1277,8 @@ impl<'s> Typing<'s> {
     /// whose value is not one the program has in hand
     /// (`Check::in_hand_value`): only of such a value does it hold.
     /// O(the nodes of the value).
-    fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
-        let Some(rigid) = self
-            .evaluating(|machine, work| machine.force(work, function))?
-            .as_it_stands()
-            .member_applied(self.state().region())
-        else {
+    fn held_in_hand(&mut self, callee: AsItStands, telescope: &Telescope) -> Result<(), Wrong> {
+        let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(());
         };
         let global = rigid.global();
@@ -1285,14 +1310,10 @@ impl<'s> Typing<'s> {
     /// arguments to the frame of its telescope.
     fn mark_binder(
         &mut self,
-        function: Value,
+        callee: AsItStands,
         telescope: &Telescope,
     ) -> Result<Option<usize>, Wrong> {
-        let Some(rigid) = self
-            .evaluating(|machine, work| machine.force(work, function))?
-            .as_it_stands()
-            .member_applied(self.state().region())
-        else {
+        let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };
         let global = rigid.global();

@@ -75,6 +75,7 @@
 //! of a binder.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::{CountingForRules, SubjectForRules};
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
@@ -1032,20 +1033,18 @@ impl<'s> Typing<'s> {
     ///
     /// `NotAType`, and the unknown the type waits on.
     pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
-        match self.settled_head(type_)?.value() {
-            Value::Sort(_, level) => Ok(level),
-            Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Err(Wrong::NotAType.into()),
+        match self.settled_head(type_)?.head() {
+            SettledHead::Sort(_, level) => Ok(level),
+            SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
         }
     }
 
@@ -1147,18 +1146,14 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub(crate) fn mention_type(
-        &mut self,
-        target: Target,
-        site: Option<Site>,
-    ) -> Result<Value, Wrong> {
+    pub(crate) fn mention_type(&mut self, target: Target, site: Option<Site>) -> Rule<Value> {
         let root = self.state().root();
         let mention =
             self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         if !self.position_here().erased()
-            && let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type()
+            && let Some(closure) = self.settled_head(type_)?.function_type()
         {
             let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
@@ -1166,7 +1161,7 @@ impl<'s> Typing<'s> {
             match self.kind_read(node) {
                 Ok(Kind::Erased) => self.erased_mention(),
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
             }
         }
         // A declared value whose name holds it erased is mentioned where
@@ -1190,7 +1185,7 @@ impl<'s> Typing<'s> {
         }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
         }
         self.mention_in_cycle(global);
         Ok(type_)
@@ -1609,25 +1604,23 @@ impl<'s> Typing<'s> {
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
         // (`language/syntax.md`, Refinement).
-        let variable = match self.evaluating(|machine, work| machine.force(work, whole))? {
-            Value::Local(local)
+        let variable = match self.settled_forced(whole)?.head() {
+            SettledHead::Local(local)
                 if self.state().region()[local].value().is_none() && record.telescope.is_some() =>
             {
                 Some(local)
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            SettledHead::Sort(..)
+            | SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => None,
         };
         let mut bindings = Vec::with_capacity(count);
         let mut named = Vec::with_capacity(count);

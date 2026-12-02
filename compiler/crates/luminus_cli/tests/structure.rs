@@ -3063,28 +3063,16 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
-        "luminus_typing/src/call.rs method builds_a_value",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+        "luminus_typing/src/call.rs method callee",
+        "the callee as written where a call begins, which each reader of it takes as it stands by its type: an unknown there is a function the table of instances or a stage gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
     ),
     (
         "luminus_typing/src/call.rs method ends",
-        "the callee as written, a join point by the local it is, which an unknown is not: a call of a join point is written with the label itself",
-    ),
-    (
-        "luminus_typing/src/call.rs method held_in_hand",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
-    ),
-    (
-        "luminus_typing/src/call.rs method mark_binder",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
-    ),
-    (
-        "luminus_typing/src/cells.rs method is_part_product",
-        "a call of the definition of a product as written, its definition not opened, which `Settled` does not offer: an unknown is no such call (a finding of the pilot: it should wait)",
+        "the callee as written where a call ends, as where it begins: an instance the table gives for an unknown there is chosen where the statement ends, after the call (a finding: the driver would have to ask it again)",
     ),
     (
         "luminus_typing/src/cells.rs method mentioned_before",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+        "a binder of a frame holds the variable the frame made for it, or a value its caller gave or a field of the value it is read at, which names a field before it only where it is a variable",
     ),
     (
         "luminus_typing/src/entries.rs method scope_local",
@@ -3099,92 +3087,24 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a variable in scope, the local its binder made",
     ),
     (
-        "luminus_typing/src/forms.rs method mention_type",
-        "a declared type is closed before it is mentioned, so no unknown stands at its head",
-    ),
-    (
         "luminus_typing/src/forms.rs method named_in",
-        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+        "the value at the level of a name of the sequence, which its statement gave: the local whose level the writer sets where it is one",
     ),
     (
         "luminus_typing/src/holds.rs method fields_never_called",
         "a field the constructor declares a function type, whose call never stands where code has to end; the reading cannot wait, and drops its errors whole (a finding of the pilot)",
     ),
     (
-        "luminus_typing/src/known.rs method instruction",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
-    ),
-    (
-        "luminus_typing/src/matching.rs method excluded_indices",
-        "the result of a former's declared type, which is closed before it is mentioned, is the former applied",
-    ),
-    (
-        "luminus_typing/src/matching.rs method exclusion_indices",
-        "a former's declared type is closed before it is mentioned",
-    ),
-    (
-        "luminus_typing/src/quote.rs method of_neutral",
-        "a value written back as a term as it stands, an unknown as the unknown it is",
-    ),
-    (
-        "luminus_typing/src/shape.rs method after",
-        "the hypotheses of a branch read back from the frame the machine gave them, each the variable it made there (`State::hypotheses`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method application",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method case_statement",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method constructor_written",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method member_alone",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method shape",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method variable_replaced",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/shape.rs method with_arguments",
-        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
-    ),
-    (
-        "luminus_typing/src/termination.rs method callee_in_cycle",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
-    ),
-    (
         "luminus_typing/src/termination.rs method handed",
         "read where the open entries of the statement are filled (`take_mentions`), so no unknown is left to wait on",
     ),
     (
-        "luminus_typing/src/termination.rs method join_called",
-        "the callee as written, a join point by the label it is",
-    ),
-    (
-        "luminus_typing/src/termination.rs method jumps_to",
-        "the callee as written, a join point by the label it is",
-    ),
-    (
         "luminus_typing/src/termination.rs method waited_of",
-        "`known_applied` found the member at the head, and a member's declared type is closed",
+        "the declared type of the member `known_member` found, read where the open entries of the statement are filled (`take_mentions`) and the reading cannot wait: a member that plays a role is declared before it is mentioned",
     ),
     (
         "luminus_typing/src/typed.rs method as_type",
         "a function type, a tuple type or a row is a type by its form; any other value, an unknown among them, is read by the rule of a type, which waits on it",
-    ),
-    (
-        "luminus_typing/src/verdict.rs method callee_verdict",
-        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
     ),
     (
         "luminus_typing/src/writes.rs method type_of_value",
@@ -3192,9 +3112,24 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The modules whose work is a value as it stands, any function of which
+/// reads one so, each with why.
+const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[(
+    "luminus_typing/src/shape.rs",
+    "the shape of a value as it stands, one level deep: the reading whoever writes a value back reads it through (`quote.rs`), which writes an unknown as itself",
+)];
+
 #[test]
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(".as_it_stands()", "luminus_typing", AS_IT_STANDS);
+    let unlisted: Vec<String> = unlisted
+        .into_iter()
+        .filter(|place| {
+            !AS_IT_STANDS_MODULES
+                .iter()
+                .any(|(module, _)| place.starts_with(&format!("{module} ")))
+        })
+        .collect();
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a value read as it stands where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"

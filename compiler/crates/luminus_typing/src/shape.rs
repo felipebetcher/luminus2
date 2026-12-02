@@ -1019,7 +1019,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn declared_type_of(&mut self, target: Target) -> Result<Value, Wrong> {
+    pub fn declared_type_of(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
         if self.keeps_facts() {
             let site = self.member_site(target)?;
             self.enter_erased();

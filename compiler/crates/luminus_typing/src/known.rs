@@ -63,14 +63,10 @@ impl<'s> Typing<'s> {
     /// given (`Known::Instruction`). O(1).
     pub(crate) fn instruction(
         &mut self,
-        function: Value,
+        callee: crate::value::AsItStands,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Option<Instructed>, Wrong> {
-        let Some(rigid) = self
-            .evaluating(|machine, work| machine.force(work, function))?
-            .as_it_stands()
-            .member_applied(self.state().region())
-        else {
+        let Some(rigid) = callee.member_applied(self.state().region()) else {
             return Ok(None);
         };
         let global = rigid.global();

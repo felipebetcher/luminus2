@@ -372,6 +372,19 @@ impl<'s> Converting<'s> {
     /// The known name at the weak head of a value, with its arguments;
     /// none for a value that is no known name applied.
     pub fn known_applied(&mut self, value: Value) -> Result<Option<KnownApplied>, Wrong> {
+        Ok(self
+            .known_member(value)?
+            .map(|(known, _, arguments)| (known, arguments)))
+    }
+
+    /// The known name at the weak head of a value, with the member it is
+    /// and its arguments; none for a value that is no known name applied.
+    /// A reader that reads the member too reads it here, and opens the
+    /// value once.
+    pub fn known_member(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(Known, Global, Vec<Value>)>, Wrong> {
         let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
@@ -388,7 +401,7 @@ impl<'s> Converting<'s> {
                     .ok_or(Wrong::malformed())?,
             );
         }
-        Ok(Some((known, arguments)))
+        Ok(Some((known, rigid.global(), arguments)))
     }
 
     /// The known former a value is a constructor of, with the number of

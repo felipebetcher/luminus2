@@ -46,6 +46,7 @@
 //! list or an array, in a loop.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{
@@ -1104,7 +1105,7 @@ impl<'s> Typing<'s> {
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
     fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
-        let Some(neutral) = self.force(value)?.as_it_stands().neutral() else {
+        let Some(neutral) = self.settled_forced(value)?.neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
@@ -2208,21 +2209,20 @@ impl<'s> Typing<'s> {
     /// waits on.
     pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
         let type_ = self.asked_at(expected)?;
-        let head = self.settled_head(type_)?.value();
-        let rigid = match head {
-            Value::Rigid(rigid) => self.state().region()[rigid],
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::ListUnexpected.into()),
+        let settled = self.settled_head(type_)?;
+        let head = settled.value();
+        let rigid = match settled.head() {
+            SettledHead::Rigid(rigid) => self.state().region()[rigid],
+            SettledHead::Sort(..)
+            | SettledHead::Constructed(_)
+            | SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => return Err(Wrong::ListUnexpected.into()),
         };
         let (Some(Known::List), Some(parameters)) =
             (self.known_name(rigid.global()), rigid.arguments())

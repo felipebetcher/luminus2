@@ -174,7 +174,7 @@ pub trait TypingForRules<'s> {
     fn is_sort(&mut self, type_: Value) -> Rule<Found> {
         TypingForRules::typing_for_rules_mut(self).is_sort(type_)
     }
-    fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
+    fn mention_type(&mut self, target: Target, site: Option<Site>) -> Rule<Value> {
         TypingForRules::typing_for_rules_mut(self).mention_type(target, site)
     }
     fn give_value(&mut self, sequence: &mut Names, value: impl Into<Value>) -> Result<(), Wrong> {

@@ -240,9 +240,11 @@ why nothing can.
   known name is read by identity, a test that is right to say "no" of a
   name added; how a rule asks for one is one table (`Known::asked_by`),
   and its renaming names every field (`Known::renamed`). A question of
-  the head of a type asked of `Settled`, which only `settled_head` makes
+  the head of a type asked of `Settled`, which only `settled_head` and
+  `settled_forced` make, with what was opened in its type
   (`luminus_conversion`, `weak_head.rs`), has a third answer, not known
-  yet, which `?` passes up; a reader of a value as it stands
+  yet, which `?` passes up, and a `match` on its head (`SettledHead`) has
+  no arm for an unknown; a reader of a value as it stands
   (`Value::as_it_stands`, and in the crates not moved yet the old views
   of `Value`, deprecated) reads an unknown at the head as "no". `if let`,
   `let ... else` and `matches!`, which the lints do not

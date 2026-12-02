@@ -22,7 +22,7 @@ use crate::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
 use luminus_conversion::class::{Answer, Held};
 use luminus_conversion::layer::Aside;
-use luminus_conversion::weak_head::Settled;
+use luminus_conversion::weak_head::{Settled, SettledHead};
 use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
 use luminus_work::run::{Refusal, Rule, Wrong};
@@ -460,8 +460,8 @@ impl<'s> Typing<'s> {
     /// which the first `parameters` are its parameters.
     fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
-        let result = match self.settled_head(type_)?.value() {
-            Value::FunctionType(_) => {
+        let result = match self.settled_head(type_)?.head() {
+            SettledHead::FunctionType(_) => {
                 let mut telescope = self.telescope(type_)?;
                 if telescope.count() < parameters {
                     return Err(Wrong::FormerType.into());
@@ -469,39 +469,35 @@ impl<'s> Typing<'s> {
                 self.open_binders(&mut telescope)?;
                 self.result(&telescope)?
             }
-            other if parameters == 0 => other,
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::FormerType.into()),
+            other if parameters == 0 => Value::from(other),
+            SettledHead::Sort(..)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => return Err(Wrong::FormerType.into()),
         };
-        match self.settled_head(result)?.value() {
-            Value::Sort(_, level) => {
+        match self.settled_head(result)?.head() {
+            SettledHead::Sort(_, level) => {
                 if let Some(level) = self.one_level(level) {
                     self.sort_definable(level);
                 }
                 Ok(())
             }
-            Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Err(Wrong::FormerType.into()),
+            SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => Err(Wrong::FormerType.into()),
         }
     }
 
@@ -533,8 +529,8 @@ impl<'s> Typing<'s> {
             None => None,
         };
         let mut takes = 0;
-        let result = match self.settled_head(type_)?.value() {
-            Value::FunctionType(_) => {
+        let result = match self.settled_head(type_)?.head() {
+            SettledHead::FunctionType(_) => {
                 let mut own = self.telescope(type_)?;
                 takes = own.count();
                 if own.count() < stated {
@@ -556,19 +552,17 @@ impl<'s> Typing<'s> {
                 self.open_binders(&mut own)?;
                 self.result(&own)?
             }
-            other if stated == 0 => other,
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::malformed().into()),
+            other if stated == 0 => Value::from(other),
+            SettledHead::Sort(..)
+            | SettledHead::Function(_)
+            | SettledHead::Rigid(_)
+            | SettledHead::Constructed(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => return Err(Wrong::malformed().into()),
         };
         let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
         if !self.is_former_at(result, former, &parameters, binders)? {

@@ -101,6 +101,7 @@
 //! for a branch. Space: the fields of each branch.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
@@ -887,10 +888,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the former is no function type.
-    pub fn exclusion_indices(
-        &mut self,
-        exclusion: &Exclusion,
-    ) -> Result<Option<IndexedExclusion>, Wrong> {
+    pub fn exclusion_indices(&mut self, exclusion: &Exclusion) -> Rule<Option<IndexedExclusion>> {
         let [parameters, indices] = self.exclusion_arguments(exclusion)?;
         if indices.is_empty() {
             return Ok(None);
@@ -898,8 +896,8 @@ impl<'s> Typing<'s> {
         let former = exclusion.former;
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
-            return Err(Wrong::malformed());
+        let Some(closure) = self.settled_head(declared)?.function_type() else {
+            return Err(Wrong::malformed().into());
         };
         let mut telescope = self.telescope_of(closure)?;
         for parameter in parameters {
@@ -937,7 +935,7 @@ impl<'s> Typing<'s> {
         &mut self,
         exclusion: &Exclusion,
         fields: &[Value],
-    ) -> Result<Vec<Value>, Wrong> {
+    ) -> Rule<Vec<Value>> {
         let parameters = self
             .state()
             .parameters(self.work(), exclusion.former.global())?;
@@ -953,11 +951,10 @@ impl<'s> Typing<'s> {
             None => declared,
         };
         let Some(rigid) = self
-            .weak_head(result)?
-            .as_it_stands()
+            .settled_head(result)?
             .member_applied(self.state().region())
         else {
-            return Err(Wrong::malformed());
+            return Err(Wrong::malformed().into());
         };
         let given = rigid.arguments().unwrap_or(Arguments::NONE);
         (parameters..given.count())
@@ -965,7 +962,7 @@ impl<'s> Typing<'s> {
                 self.state()
                     .region()
                     .argument(given, position)
-                    .ok_or(Wrong::malformed())
+                    .ok_or(Wrong::malformed().into())
             })
             .collect()
     }
@@ -1020,20 +1017,18 @@ impl<'s> Typing<'s> {
         &mut self,
         type_: Value,
     ) -> Result<(RigidNode, Vec<Mention>), E> {
-        let former = match self.settled_head(type_).map_err(E::from)?.value() {
-            Value::Rigid(rigid) => self.state().region()[rigid],
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Refusal::from(Wrong::NotAnInductive).into()),
+        let former = match self.settled_head(type_).map_err(E::from)?.head() {
+            SettledHead::Rigid(rigid) => self.state().region()[rigid],
+            SettledHead::Sort(..)
+            | SettledHead::Constructed(_)
+            | SettledHead::FunctionType(_)
+            | SettledHead::Function(_)
+            | SettledHead::TupleType(_)
+            | SettledHead::Tuple(_)
+            | SettledHead::Local(_)
+            | SettledHead::Neutral(_)
+            | SettledHead::Over(_)
+            | SettledHead::Literal(_) => return Err(Refusal::from(Wrong::NotAnInductive).into()),
         };
         let Some((_, parameters, _)) = self
             .state()

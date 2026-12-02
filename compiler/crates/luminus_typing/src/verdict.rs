@@ -8,6 +8,7 @@
 //! logged) for what a body ran. Space: none beyond the log.
 
 use crate::layer::Typing;
+use crate::value::AsItStands;
 use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Value;
@@ -72,7 +73,7 @@ impl<'s> Typing<'s> {
     /// members it leans on are added to `members`.
     pub(crate) fn callee_verdict(
         &mut self,
-        function: Value,
+        (function, callee): (Value, AsItStands),
         function_type: Value,
         kind: Kind,
         looks: bool,
@@ -100,8 +101,7 @@ impl<'s> Typing<'s> {
             return Ok((Verdict::NoTerm, true));
         }
         let verdict = self.known(function, members)?;
-        let callee = self.evaluating(|machine, work| machine.force(work, function))?;
-        let named = match callee.as_it_stands().neutral() {
+        let named = match callee.neutral() {
             Some(neutral) => {
                 let node = self.state().region()[neutral];
                 node.head().definition().is_some() && node.elimination().is_none()

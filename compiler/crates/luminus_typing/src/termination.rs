@@ -85,6 +85,7 @@
 //! Space: one entry for each mention logged and one word for each
 //! argument of a call, until the member is checked.
 
+use crate::value::AsItStands;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Giving, Measure, Member, Read};
@@ -778,15 +779,11 @@ impl<'s> Typing<'s> {
 
     /// The mention the function of a call is, where it was logged: the
     /// function is the definition alone, mentioned last.
-    pub(crate) fn callee_in_cycle(&mut self, function: Value) -> Result<Option<usize>, Wrong> {
+    pub(crate) fn callee_in_cycle(&mut self, callee: AsItStands) -> Result<Option<usize>, Wrong> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
-        let Some(neutral) = self
-            .evaluating(|machine, work| machine.force(work, function))?
-            .as_it_stands()
-            .neutral()
-        else {
+        let Some(neutral) = callee.neutral() else {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
@@ -844,8 +841,8 @@ impl<'s> Typing<'s> {
     /// Whether a callee is a label whose entry is walked: a call of it is
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
-    pub(crate) fn jumps_to(&self, function: Value) -> bool {
-        matches!(function.as_it_stands().local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
+    pub(crate) fn jumps_to(&self, callee: AsItStands) -> bool {
+        matches!(callee.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
@@ -882,10 +879,10 @@ impl<'s> Typing<'s> {
     /// parameters.
     pub(crate) fn join_called(
         &mut self,
-        function: Value,
+        callee: AsItStands,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
-        let Some(local) = function.as_it_stands().local() else {
+        let Some(local) = callee.local() else {
             return Ok(());
         };
         if let Some(at) = self
@@ -1099,18 +1096,11 @@ impl<'s> Typing<'s> {
     /// waits on a set it named at its entry; `Other` for any other value.
     /// O(the binders of `waited` and the walk of the signals).
     fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
-        let Some((luminus_terms::Known::Waited { .. }, arguments)) = self.known_applied(value)?
+        let Some((luminus_terms::Known::Waited { .. }, global, arguments)) =
+            self.known_member(value)?
         else {
             return Ok(Passed::Other);
         };
-        let Some(rigid) = self
-            .weak_head(value)?
-            .as_it_stands()
-            .member_applied(self.state().region())
-        else {
-            return Ok(Passed::Other);
-        };
-        let global = rigid.global();
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(Passed::Other);
