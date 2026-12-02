@@ -308,6 +308,17 @@ pub(crate) enum Callee {
     /// a field a later field's type reads, left to its default, which
     /// the end of the statement gives, or a function an operation owes
     /// at a type the table of instances fills there.
+    ///
+    /// It is some function value of its type, as a binder
+    /// `F: function (X: Type) -> Type` applied as `F(u8)` is, and the
+    /// rule is right for it whatever is put for it later, a former
+    /// among them. So each reader answers of it what it answers of a
+    /// local of a function type. Two things a solution may be that a
+    /// local cannot are handled apart: a member of the cycle of calls in
+    /// work, whose mention the solution's writing logs (`solve_to`), so
+    /// `callee_in_cycle` finds no call here; and `held`, which
+    /// `held_in_hand` keeps and asks once the statement's entries are
+    /// filled (`take_mentions`).
     ErasedUnknown,
 }
 
@@ -1288,15 +1299,10 @@ impl<'s> Typing<'s> {
         Ok(instances.into())
     }
 
-    /// Whether what is applied is a constructor or a former: its
-    /// application is no call.
-    /// What a callee builds a value with, where it does. An erased callee
-    /// not known yet is read as a call: what tells an application of a
-    /// former from a call of an erased function is only what each
-    /// argument holds that may not end, which an argument of a type of
-    /// values that runs holds, and an erased callee is given none of its
-    /// own (`Callee::ErasedUnknown`; a constructor is no function value,
-    /// so it fills no such callee).
+    /// What a callee builds a value with: a constructor or a former,
+    /// whose application is no call. An erased callee not known yet
+    /// builds none, as a local of a function type builds none, whatever
+    /// is put for either later (`Callee::ErasedUnknown`).
     fn builds_a_value(&mut self, callee: Callee) -> Result<Option<Builds>, Wrong> {
         let callee = match callee {
             Callee::Known(callee) => callee,
