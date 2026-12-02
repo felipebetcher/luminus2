@@ -9,6 +9,10 @@
 //! `Converting`), and knows nothing of the count, of typing or of a
 //! statement.
 
+// The questions of the head of a value asked as it stands, until this
+// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+#![allow(deprecated)]
+
 pub mod addresses;
 pub mod arithmetic;
 pub mod atom_keys;

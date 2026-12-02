@@ -94,7 +94,7 @@ impl Typing<'_> {
     /// Where a type is one of the three of `main`, the first thread its
     /// `Mask` binder names, where it has one.
     pub(crate) fn main_entered(&mut self, type_: Value) -> Rule<Option<Option<Global>>> {
-        if self.weak_head(type_)?.function_type().is_none() {
+        if self.settled_head(type_)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(type_)?;
@@ -208,7 +208,10 @@ impl Typing<'_> {
                 let Some((_, starts)) = self.cell_of_static_memory(*at)? else {
                     return Ok(None);
                 };
-                let Some(cell) = self.weak_head(*at)?.member_applied(self.state().region()) else {
+                let Some(cell) = self
+                    .settled_head(*at)?
+                    .member_applied(self.state().region())
+                else {
                     return Ok(None);
                 };
                 let cell = cell.global();
@@ -263,7 +266,10 @@ impl Typing<'_> {
     /// type the `Device` holds is the rule of the `Device`'s own binders,
     /// which typed it.
     fn declared_address(&mut self, value: Value) -> Rule<Option<Global>> {
-        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(value)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if rigid.arguments().is_some_and(|given| given.count() > 0) {
@@ -293,7 +299,10 @@ impl Typing<'_> {
 
     /// Whether a value is the mention of a member with no argument.
     fn is_mention_of(&mut self, value: Value, global: Global) -> Rule<bool> {
-        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(value)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         Ok(self.state().same_global(rigid.global(), global)
@@ -357,7 +366,10 @@ impl Typing<'_> {
     /// The known name of the head of a value, its member and its
     /// arguments.
     fn known_with_global(&mut self, value: Value) -> Rule<Option<(Known, Global, Vec<Value>)>> {
-        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(value)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let global = rigid.global();
@@ -369,7 +381,7 @@ impl Typing<'_> {
     /// Whether a type is `(effects: Effects(_))`: a tuple whose last field
     /// is `Effects` at a list, each field before it a `List(Event)`.
     fn effects_back(&mut self, type_: Value) -> Rule<bool> {
-        if self.weak_head(type_)?.tuple_type().is_none() {
+        if self.settled_head(type_)?.tuple_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.open(type_)?;

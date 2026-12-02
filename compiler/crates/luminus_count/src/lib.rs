@@ -8,6 +8,10 @@
 //! `Counting`), and knows nothing of typing, of a `Typed` or of a
 //! statement.
 
+// The questions of the head of a value asked as it stands, until this
+// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+#![allow(deprecated)]
+
 pub mod action;
 pub mod constant;
 pub mod entries;

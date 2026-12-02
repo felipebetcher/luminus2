@@ -16,6 +16,7 @@ use crate::typed::{Expected, Typed};
 use crate::value::{Arguments, Value};
 use luminus_conversion::numbers::Numeric;
 use luminus_work::builder::Fresh;
+use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -27,7 +28,14 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn numeric_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        // The unknown at the head is the one it waits on: this question
+        // names the wait, which is its answer.
+        let settled = match self.settled_head(type_) {
+            Ok(settled) => settled,
+            Err(Refusal::Stuck(unknown)) => return Ok(Some(unknown)),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+        };
+        let Some(node) = settled.member_applied(self.state().region()) else {
             return Ok(None);
         };
         if !matches!(

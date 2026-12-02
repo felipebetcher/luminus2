@@ -906,7 +906,7 @@ impl<'s> Function {
         let callee = check.evaluating(|machine, work| machine.force(work, function))?;
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
-        if let Some(local) = callee.local()
+        if let Some(local) = callee.as_it_stands().local()
             && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
         {
             check.join_point_called(local);
@@ -1125,7 +1125,7 @@ impl<'s> Typing<'s> {
     /// on.
     pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
         let asked = self.asked_at(expected)?;
-        let telescope = match self.weak_head(asked)? {
+        let telescope = match self.settled_head(asked)?.value() {
             Value::TupleType(closure) => self.telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
             other @ (Value::Sort(..)
@@ -1145,9 +1145,9 @@ impl<'s> Typing<'s> {
                         telescope: Some(telescope),
                         ..
                     }) => telescope,
-                    _ => return Err(self.refuse(other, Wrong::TupleUnexpected)),
+                    _ => return Err(Wrong::TupleUnexpected.into()),
                 },
-                None => return Err(self.refuse(other, Wrong::TupleUnexpected)),
+                None => return Err(Wrong::TupleUnexpected.into()),
             },
         };
         if (telescope.count() - telescope.given()) as usize != count {
@@ -1225,6 +1225,7 @@ impl<'s> Typing<'s> {
     fn builds_a_value(&mut self, function: Value) -> Result<Option<Builds>, Wrong> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -1250,6 +1251,7 @@ impl<'s> Typing<'s> {
     fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(());
@@ -1288,6 +1290,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<usize>, Wrong> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);
@@ -1358,7 +1361,7 @@ impl<'s> Typing<'s> {
             }
             last.push(token);
             types.push(type_);
-            let Some(local) = self.bind(&mut walk)?.local() else {
+            let Some(local) = self.bind(&mut walk)?.as_it_stands().local() else {
                 return Err(Wrong::malformed());
             };
             locals.push(local);

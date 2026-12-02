@@ -34,7 +34,6 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::arithmetic::Certificate;
-use luminus_work::for_rules::WorkForRules;
 
 use crate::asked::Asked;
 use crate::layer::Typing;
@@ -120,16 +119,13 @@ impl<'s> Typing<'s> {
 
     /// The binders of a closed goal opened, each a new variable: the types
     /// of those past the first `locals`, the hypotheses, and the result.
-    fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Wrong> {
-        let Some(closure) = self
-            .evaluating(|machine, work| machine.force(work, goal))?
-            .function_type()
-        else {
-            return Err(Wrong::malformed());
+    fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Refusal> {
+        let Some(closure) = self.settled_head(goal)?.function_type() else {
+            return Err(Wrong::malformed().into());
         };
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() < locals {
-            return Err(Wrong::malformed());
+            return Err(Wrong::malformed().into());
         }
         let mut types = Vec::with_capacity((telescope.count() - locals) as usize);
         for place in 0..telescope.count() {

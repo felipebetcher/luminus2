@@ -22,9 +22,10 @@ use crate::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
 use luminus_conversion::class::{Answer, Held};
 use luminus_conversion::layer::Aside;
+use luminus_conversion::weak_head::Settled;
 use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_work::run::{Refusal, Rule, Wrong};
 
 impl<'s> Typing<'s> {
     /// The rule of a type a declaration writes: it stands where nothing
@@ -80,11 +81,11 @@ impl<'s> Typing<'s> {
         if let Some(mark) = mark {
             self.oblige(luminus_count::log::Obligation::Fits { mark, type_ })?;
         }
-        let mut result = self.weak_head(type_)?;
+        let mut result = self.settled_head(type_)?;
         let mut kind = None;
         let mut binders = Vec::new();
         if result.function_type().is_some() {
-            let mut telescope = self.telescope(result)?;
+            let mut telescope = self.telescope(result.value())?;
             kind = Some(self.telescope_kind(&telescope)?);
             let names = self
                 .signature(&telescope)?
@@ -97,7 +98,7 @@ impl<'s> Typing<'s> {
             for name in names {
                 let binder = self.next_binder(&telescope)?;
                 let parameter = self.parameter(&telescope)?;
-                let sort = self.weak_head(parameter)?.sort_parts().is_some();
+                let sort = self.settled_head(parameter)?.sort_parts().is_some();
                 binders.push((name, sort));
                 if runs && !binder.constant {
                     self.oblige(Obligation::NoOpened {
@@ -114,7 +115,7 @@ impl<'s> Typing<'s> {
                     type_: under,
                 })?;
             }
-            result = self.weak_head(under)?;
+            result = self.settled_head(under)?;
         }
         if let Some((class, _)) = result.sort_parts() {
             return match class {
@@ -161,11 +162,11 @@ impl<'s> Typing<'s> {
     ///
     /// What reading the type refuses.
     pub fn former_binders(&mut self, type_: Value) -> Result<Vec<(Option<String>, bool)>, Refusal> {
-        let result = self.weak_head(type_)?;
+        let result = self.settled_head(type_)?;
         if result.function_type().is_none() {
             return Ok(Vec::new());
         }
-        let mut telescope = self.telescope(result)?;
+        let mut telescope = self.telescope(result.value())?;
         let names: Vec<Option<String>> = self
             .signature(&telescope)?
             .into_iter()
@@ -174,12 +175,12 @@ impl<'s> Typing<'s> {
         let mut binders = Vec::new();
         for name in names {
             let parameter = self.parameter(&telescope)?;
-            let sort = self.weak_head(parameter)?.sort_parts().is_some();
+            let sort = self.settled_head(parameter)?.sort_parts().is_some();
             binders.push((name, sort));
             self.bind(&mut telescope)?;
         }
         let under = self.result(&telescope)?;
-        Ok(match self.weak_head(under)?.sort_parts() {
+        Ok(match self.settled_head(under)?.sort_parts() {
             Some(_) => binders,
             None => Vec::new(),
         })
@@ -220,15 +221,15 @@ impl<'s> Typing<'s> {
     fn under_binders(
         &mut self,
         type_: Value,
-    ) -> Result<(Value, Option<luminus_conversion::telescope::Telescope>), Refusal> {
-        let result = self.weak_head(type_)?;
+    ) -> Result<(Settled, Option<luminus_conversion::telescope::Telescope>), Refusal> {
+        let result = self.settled_head(type_)?;
         if result.function_type().is_none() {
             return Ok((result, None));
         }
-        let mut binders = self.telescope(result)?;
+        let mut binders = self.telescope(result.value())?;
         self.open_binders(&mut binders)?;
         let under = self.result(&binders)?;
-        Ok((self.weak_head(under)?, Some(binders)))
+        Ok((self.settled_head(under)?, Some(binders)))
     }
 
     /// The class the sort a declared type ends in writes, under its
@@ -324,7 +325,7 @@ impl<'s> Typing<'s> {
     ///
     /// What the classes of the binders refuse.
     pub fn acts_by_type(&mut self, type_: Value) -> Result<bool, Refusal> {
-        match self.weak_head(type_)?.function_type() {
+        match self.settled_head(type_)?.function_type() {
             Some(_) => self.takes_or_gives_used_once(type_),
             None => Ok(false),
         }
@@ -459,7 +460,7 @@ impl<'s> Typing<'s> {
     /// which the first `parameters` are its parameters.
     fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
-        let result = match self.weak_head(type_)? {
+        let result = match self.settled_head(type_)?.value() {
             Value::FunctionType(_) => {
                 let mut telescope = self.telescope(type_)?;
                 if telescope.count() < parameters {
@@ -482,14 +483,14 @@ impl<'s> Typing<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return Err(Wrong::FormerType.into()),
         };
-        match self.weak_head(result)? {
+        match self.settled_head(result)?.value() {
             Value::Sort(_, level) => {
                 if let Some(level) = self.one_level(level) {
                     self.sort_definable(level);
                 }
                 Ok(())
             }
-            other @ (Value::FunctionType(_)
+            Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
             | Value::Constructed(_)
@@ -500,7 +501,7 @@ impl<'s> Typing<'s> {
             | Value::Neutral(_)
             | Value::Suspended(_)
             | Value::Over(_)
-            | Value::Literal(_)) => Err(self.refuse(other, Wrong::FormerType)),
+            | Value::Literal(_) => Err(Wrong::FormerType.into()),
         }
     }
 
@@ -527,12 +528,12 @@ impl<'s> Typing<'s> {
         let former_type = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
-        let mut of_former = match self.weak_head(former_type)?.function_type() {
+        let mut of_former = match self.settled_head(former_type)?.function_type() {
             Some(_) => Some(self.telescope(former_type)?),
             None => None,
         };
         let mut takes = 0;
-        let result = match self.weak_head(type_)? {
+        let result = match self.settled_head(type_)?.value() {
             Value::FunctionType(_) => {
                 let mut own = self.telescope(type_)?;
                 takes = own.count();
@@ -590,7 +591,7 @@ impl<'s> Typing<'s> {
             }
             None => former_type,
         };
-        let Some((_, sort)) = self.sort_at_head(sort)? else {
+        let Some((_, sort)) = self.settled_head(sort)?.sort_parts() else {
             return Err(Wrong::FormerType.into());
         };
         let fields = levels.get(parameters.len()..).unwrap_or(&[]);
@@ -605,8 +606,11 @@ impl<'s> Typing<'s> {
         former: Global,
         parameters: &[Value],
         binders: u32,
-    ) -> Result<bool, Wrong> {
-        let Some(rigid) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+    ) -> Rule<bool> {
+        let Some(rigid) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);

@@ -1005,9 +1005,10 @@ impl<'s> Typing<'s> {
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
         );
-        let (Some((_, found_level)), Some((sort, expected_level))) =
-            (sorts.0.sort_parts(), sorts.1.sort_parts())
-        else {
+        let (Some((_, found_level)), Some((sort, expected_level))) = (
+            sorts.0.as_it_stands().sort_parts(),
+            sorts.1.as_it_stands().sort_parts(),
+        ) else {
             return Ok(self.fit_or_waits(found, expected)?);
         };
         if !self
@@ -1031,9 +1032,9 @@ impl<'s> Typing<'s> {
     ///
     /// `NotAType`, and the unknown the type waits on.
     pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
-        match self.weak_head(type_)? {
+        match self.settled_head(type_)?.value() {
             Value::Sort(_, level) => Ok(level),
-            other @ (Value::FunctionType(_)
+            Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
             | Value::Constructed(_)
@@ -1044,7 +1045,7 @@ impl<'s> Typing<'s> {
             | Value::Neutral(_)
             | Value::Suspended(_)
             | Value::Over(_)
-            | Value::Literal(_)) => Err(self.refuse(other, Wrong::NotAType)),
+            | Value::Literal(_) => Err(Wrong::NotAType.into()),
         }
     }
 
@@ -1133,7 +1134,7 @@ impl<'s> Typing<'s> {
         // taken (`holds.rs`).
         let root = self.state().root();
         let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
-        let function = self.weak_head(type_)?.function_type().is_some();
+        let function = self.settled_head(type_)?.function_type().is_some();
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
             builder.mention(target, site).term()
@@ -1157,7 +1158,7 @@ impl<'s> Typing<'s> {
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         if !self.position_here().erased()
-            && let Some(closure) = self.weak_head(type_)?.function_type()
+            && let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type()
         {
             let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
@@ -1489,7 +1490,7 @@ impl<'s> Typing<'s> {
         let level = self.work().depth().next_binder();
         let named = self.state().region().at_level(sequence.inside(), level);
         let variable = self.work_mut().bind_new();
-        if let Some(local) = named.and_then(Value::local) {
+        if let Some(local) = named.and_then(|named| named.as_it_stands().local()) {
             self.state_mut().values().set_level(local, variable.level());
         }
         sequence.written.bound += 1;
@@ -1505,7 +1506,7 @@ impl<'s> Typing<'s> {
         local: Option<Value>,
     ) -> Option<luminus_terms::Variable> {
         let variable = self.work_mut().bind(node)?;
-        if let Some(local) = local.and_then(Value::local) {
+        if let Some(local) = local.and_then(|local| local.as_it_stands().local()) {
             let level = variable.level();
             self.state_mut().values().set_level(local, level);
         }
@@ -1531,7 +1532,7 @@ impl<'s> Typing<'s> {
             }
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
-        if let (Verdict::Undecided, Some(local)) = (verdict, name.local()) {
+        if let (Verdict::Undecided, Some(local)) = (verdict, name.as_it_stands().local()) {
             self.typing_memos.lean(local, members);
         }
         if constant {
@@ -2348,7 +2349,12 @@ impl<'s> Typing<'s> {
         index: luminus_terms::Index,
         environment: Environment,
     ) -> Rule<Typed> {
-        match self.state().lookup(environment, index)?.local() {
+        match self
+            .state()
+            .lookup(environment, index)?
+            .as_it_stands()
+            .local()
+        {
             Some(local) => self.variable(Self::read_node(term, environment), local),
             None => Err(Wrong::malformed().into()),
         }

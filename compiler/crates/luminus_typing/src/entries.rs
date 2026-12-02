@@ -278,7 +278,11 @@ impl<'s> Typing<'s> {
     /// value there is one. O(the frames walked).
     pub fn scope_local(&self, unknown: Unknown, level: BinderLevel) -> Option<crate::value::Local> {
         let environment = self.entry_environment(unknown)?;
-        self.state().region().at_level(environment, level)?.local()
+        self.state()
+            .region()
+            .at_level(environment, level)?
+            .as_it_stands()
+            .local()
     }
 
     /// Whether the scope of an entry is the scope now, or one it goes

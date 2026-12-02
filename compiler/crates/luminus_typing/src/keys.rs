@@ -28,7 +28,7 @@ impl<'s> Typing<'s> {
         if let Some(unknown) = self.compared_unknown(type_)? {
             return Err(Refusal::Stuck(unknown));
         }
-        match self.weak_head(type_)?.function_type() {
+        match self.settled_head(type_)?.function_type() {
             Some(closure) => self.chooses_at_compile_time(closure),
             None => Ok(false),
         }

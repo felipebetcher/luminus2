@@ -101,7 +101,7 @@ impl<'s> Typing<'s> {
         }
         let verdict = self.known(function, members)?;
         let callee = self.evaluating(|machine, work| machine.force(work, function))?;
-        let named = match callee.neutral() {
+        let named = match callee.as_it_stands().neutral() {
             Some(neutral) => {
                 let node = self.state().region()[neutral];
                 node.head().definition().is_some() && node.elimination().is_none()

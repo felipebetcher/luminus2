@@ -171,13 +171,13 @@ impl<'s> Typing<'s> {
         if let Some(type_) = self.type_of_waiting(forced)? {
             return Ok(Some(type_));
         }
-        if let Some(node) = forced.application(self.state().region()) {
+        if let Some(node) = forced.as_it_stands().application(self.state().region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
             return Ok(match node.arguments() {
                 None => Some(declared),
                 Some(given) => {
-                    let Some(closure) = self.function_type_at_head(declared)? else {
+                    let Some(closure) = self.settled_head(declared)?.function_type() else {
                         return Err(Wrong::malformed().into());
                     };
                     let mut telescope = self.telescope_of(closure)?;
@@ -217,7 +217,7 @@ impl<'s> Typing<'s> {
                 let Some(type_) = self.entries().type_of(unknown) else {
                     return Ok(None);
                 };
-                let Some(closure) = self.weak_head(type_)?.function_type() else {
+                let Some(closure) = self.settled_head(type_)?.function_type() else {
                     return Ok(None);
                 };
                 let mut telescope = self.telescope_of(closure)?;

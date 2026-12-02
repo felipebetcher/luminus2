@@ -63,6 +63,8 @@
 //!   `DROPPED_ERRORS` who may drop the error of a result in the checker
 //!   whole, each with why. A reader added that names, keeps, forces or
 //!   drops a wait fails here in the commit that writes it.
+//!   `AS_IT_STANDS` lists who reads the head of a value as it stands,
+//!   where a rule asks it of `Settled`, which passes the wait up.
 //! - The checker reads the reduced form of the source and never the
 //!   syntax tree (`READ_THE_REDUCED_FORM`), and where a part was written,
 //!   its origin, is read by what reports: `luminus_checker_report`, and
@@ -2591,6 +2593,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a type expected not known yet expects no number: the form's own type fits it, and fixes it (`checked`)",
             ),
             (
+                "luminus_checker/src/expression.rs free check_inferred",
+                "a type expected not known yet is no some-type: the form's own type fits it, and fixes it (`checked`)",
+            ),
+            (
                 "luminus_checker/src/expected_types.rs free compared",
                 "a text of a role's expected type that does not check is not read (`Fit::TextUnread`), and one that waits waits",
             ),
@@ -3043,6 +3049,231 @@ fn a_wait_is_named_where_it_is_listed() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a wait named or a boundary made where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
+}
+
+/// Who reads a value as it stands where a question of its head is asked
+/// (`luminus_values`, `AsItStands`). A rule that reads the head of a type
+/// asks it of `Settled` (`luminus_conversion`, `weak_head.rs`), which only
+/// the opening that passes the wait up makes, so a "no" there is a "no"
+/// under every solution. Reading the value as it stands says "no" of an
+/// unknown not solved yet: each reader that does is listed with why the
+/// value as it is now is the answer. The crates of the rules not moved to
+/// `Settled` yet still ask the old questions of `Value`, which say so
+/// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
+const AS_IT_STANDS: &[(&str, &str)] = &[
+    (
+        "luminus_typing/src/binders.rs method entered_with",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/binders.rs method finished",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/call.rs method builds_a_value",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/call.rs method ends",
+        "the callee as written, a join point by the local it is, which an unknown is not: a call of a join point is written with the label itself",
+    ),
+    (
+        "luminus_typing/src/call.rs method given_last",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/call.rs method held_in_hand",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/call.rs method mark_binder",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/cells.rs method is_part_product",
+        "a call of the definition of a product as written, its definition not opened, which `Settled` does not offer: an unknown is no such call (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/cells.rs method mentioned_before",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/divided.rs method family",
+        "the binders of a family, the variables its opening made",
+    ),
+    (
+        "luminus_typing/src/entries.rs method scope_local",
+        "a variable in scope, the local its binder made",
+    ),
+    (
+        "luminus_typing/src/forms.rs method bind_local",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/forms.rs method has_type_or_waits",
+        "a sort found at a sort expected is read by its levels; any other pair, an unknown among them, goes to the comparison, which waits on it (`fit_or_waits`)",
+    ),
+    (
+        "luminus_typing/src/forms.rs method infer_variable",
+        "a variable in scope, the local its binder made",
+    ),
+    (
+        "luminus_typing/src/forms.rs method mention_type",
+        "a declared type is closed before it is mentioned, so no unknown stands at its head",
+    ),
+    (
+        "luminus_typing/src/forms.rs method name_value",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/forms.rs method named_in",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/holds.rs method fields_never_called",
+        "a field the constructor declares a function type, whose call never stands where code has to end; the reading cannot wait, and drops its errors whole (a finding of the pilot)",
+    ),
+    (
+        "luminus_typing/src/holds.rs method local_holds",
+        "what a binding holds is kept on the local it made",
+    ),
+    (
+        "luminus_typing/src/join.rs method answer",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/join.rs method bound",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/known.rs method instruction",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/matching.rs method constant_motive_written",
+        "the scrutinee named for the write-back of the type expected: one that is no local now is written as it stands",
+    ),
+    (
+        "luminus_typing/src/matching.rs method excluded_indices",
+        "the result of a former's declared type, which is closed before it is mentioned, is the former applied",
+    ),
+    (
+        "luminus_typing/src/matching.rs method exclusion_indices",
+        "a former's declared type is closed before it is mentioned",
+    ),
+    (
+        "luminus_typing/src/matching.rs method next",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/matching.rs method open_branch",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/proposition.rs method fixed_by",
+        "a field, a variable the opening of the constructor's type made",
+    ),
+    (
+        "luminus_typing/src/quote.rs method bind_local",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/quote.rs method binders_after",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/quote.rs method hypotheses",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/quote.rs method named",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/quote.rs method of_neutral",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/quote.rs method variable",
+        "a value written back as a term as it stands, an unknown as the unknown it is",
+    ),
+    (
+        "luminus_typing/src/shape.rs method application",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method case_statement",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method constructor_written",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method member_alone",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method shape",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method variable_replaced",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/shape.rs method with_arguments",
+        "the shape of a value as it stands, one level deep, which writes an unknown as itself (`shape.rs`)",
+    ),
+    (
+        "luminus_typing/src/termination.rs method callee_in_cycle",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/termination.rs method handed",
+        "read where the open entries of the statement are filled (`take_mentions`), so no unknown is left to wait on",
+    ),
+    (
+        "luminus_typing/src/termination.rs method join_called",
+        "the callee as written, a join point by the label it is",
+    ),
+    (
+        "luminus_typing/src/termination.rs method jumps_to",
+        "the callee as written, a join point by the label it is",
+    ),
+    (
+        "luminus_typing/src/termination.rs method label_entered",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/termination.rs method parameter_of_caller",
+        "a variable this rule made, or the opening it called, read back as the local it is: no unknown stands there",
+    ),
+    (
+        "luminus_typing/src/termination.rs method waited_of",
+        "`known_applied` found the member at the head, and a member's declared type is closed",
+    ),
+    (
+        "luminus_typing/src/typed.rs method as_type",
+        "a function type, a tuple type or a row is a type by its form; any other value, an unknown among them, is read by the rule of a type, which waits on it",
+    ),
+    (
+        "luminus_typing/src/verdict.rs method callee_verdict",
+        "the callee as written, its definition not opened, which `Settled` does not offer: an unknown there is read as no such callee (a finding of the pilot: it should wait)",
+    ),
+    (
+        "luminus_typing/src/writes.rs method type_of_value",
+        "a value read by its form once a value that waits was read above (`type_of_waiting`)",
+    ),
+];
+
+#[test]
+fn a_value_is_read_as_it_stands_where_it_is_listed() {
+    let (unlisted, gone) = decided(".as_it_stands()", "luminus_typing", AS_IT_STANDS);
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "a value read as it stands where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
     );
 }
 
@@ -5312,32 +5543,32 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
 /// driver of a finished term reads a form by a pattern that names every
 /// part (`the_driver_names_every_part_of_a_form`). The
 /// question of a type whose head may be an unknown has three answers
-/// (`luminus_conversion`, `weak_head.rs`); the view of a value as it
-/// stands has two.
+/// (`luminus_conversion`, `weak_head.rs`, `Settled`); the view of a value
+/// as it stands has two (`AsItStands`).
 const QUESTIONS: &[(&str, &str, &[&str])] = &[
     (
         "Value::Local(",
-        "Value::local",
+        "Settled::local, or AsItStands::local",
         &["luminus_values/src/value.rs"],
     ),
     (
         "Value::Neutral(",
-        "Value::neutral",
+        "Settled::neutral, or AsItStands::neutral",
         &["luminus_values/src/value.rs"],
     ),
     (
         "Value::Sort(",
-        "Value::sort_parts, or Converting::sort_at_head",
+        "Settled::sort_parts, or AsItStands::sort_parts",
         &["luminus_values/src/value.rs"],
     ),
     (
         "Value::FunctionType(",
-        "Value::function_type, or Converting::function_type_at_head",
+        "Settled::function_type, or AsItStands::function_type",
         &["luminus_values/src/value.rs"],
     ),
     (
         "Value::TupleType(",
-        "Value::tuple_type, or Converting::tuple_type_at_head",
+        "Settled::tuple_type, or AsItStands::tuple_type",
         &["luminus_values/src/value.rs"],
     ),
     (

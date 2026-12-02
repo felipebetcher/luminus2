@@ -273,7 +273,7 @@ impl<'s> State<'s> {
     fn shape_of(&self, shapes: &mut Shapes, value: Value) -> Result<Shape, Wrong> {
         let of = |shapes: &Shapes, part: Value| shapes.of[&part];
         let region = &self.region;
-        if let Some(node) = value.application(region) {
+        if let Some(node) = value.as_it_stands().application(region) {
             let arguments = match node.arguments {
                 Some(arguments) => Some(
                     self.run(arguments)?

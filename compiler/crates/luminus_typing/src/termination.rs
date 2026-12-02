@@ -702,7 +702,9 @@ impl<'s> Typing<'s> {
 
     /// A binder of the function that is the body in work.
     pub(crate) fn parameter_of_caller(&mut self, local: Value) {
-        if let (Some(caller), Some(local)) = (self.recursion.callers.last(), local.local()) {
+        if let (Some(caller), Some(local)) =
+            (self.recursion.callers.last(), local.as_it_stands().local())
+        {
             self.recursion.parameters[caller.parameters].push(local);
         }
     }
@@ -784,6 +786,7 @@ impl<'s> Typing<'s> {
         };
         let Some(neutral) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .neutral()
         else {
             return Ok(None);
@@ -844,7 +847,7 @@ impl<'s> Typing<'s> {
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
     pub(crate) fn jumps_to(&self, function: Value) -> bool {
-        matches!(function.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
+        matches!(function.as_it_stands().local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
@@ -868,7 +871,7 @@ impl<'s> Typing<'s> {
             return;
         };
         for (position, parameter) in parameters.iter().enumerate() {
-            if let Some(local) = (*parameter).local() {
+            if let Some(local) = parameter.as_it_stands().local() {
                 let given = calls
                     .iter()
                     .filter_map(|arguments| arguments.get(position).copied())
@@ -886,7 +889,7 @@ impl<'s> Typing<'s> {
         function: Value,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
-        let Some(local) = function.local() else {
+        let Some(local) = function.as_it_stands().local() else {
             return Ok(());
         };
         if let Some(at) = self
@@ -1104,12 +1107,16 @@ impl<'s> Typing<'s> {
         else {
             return Ok(Passed::Other);
         };
-        let Some(rigid) = self.weak_head(value)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .weak_head(value)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(Passed::Other);
         };
         let global = rigid.global();
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Some(closure) = self.weak_head(type_)?.function_type() else {
+        let Some(closure) = self.weak_head(type_)?.as_it_stands().function_type() else {
             return Ok(Passed::Other);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1351,7 +1358,7 @@ impl<'s> Typing<'s> {
                 continue;
             }
             let mut itself = self.evaluating(|machine, work| machine.force(work, value))?;
-            while let Some(local) = itself.local()
+            while let Some(local) = itself.as_it_stands().local()
                 && let Some(bound) = self.state_mut().opened_local(local)
             {
                 itself = self.evaluating(|machine, work| machine.force(work, bound))?;
@@ -1366,7 +1373,7 @@ impl<'s> Typing<'s> {
                 handed.push(Handed {
                     from: from as u32,
                     to,
-                    grows: !matches!(itself.local(), Some(named) if named == local),
+                    grows: !matches!(itself.as_it_stands().local(), Some(named) if named == local),
                 });
             }
         }

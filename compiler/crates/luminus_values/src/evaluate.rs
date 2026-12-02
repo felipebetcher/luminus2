@@ -1988,7 +1988,7 @@ impl<'s> State<'s> {
     /// The list of a list of cells seen as an array, alone, with nothing
     /// that eliminates it; none for any other value.
     pub fn sized_cells(&self, value: Value) -> Option<Value> {
-        let neutral = value.neutral()?;
+        let neutral = value.as_it_stands().neutral()?;
         let node = self.region.neutrals[neutral.0];
         let (Some(cast), None, None) = (node.head.cast(), node.of, node.elimination) else {
             return None;
@@ -2820,7 +2820,7 @@ impl<'s> State<'s> {
             return Err(Wrong::malformed());
         };
         let mut count = self.argument(work, instance, count, environment)?;
-        while let Some(local) = count.local()
+        while let Some(local) = count.as_it_stands().local()
             && let Some(value) = self.opened_local(local)
         {
             count = value;
@@ -2924,7 +2924,7 @@ impl<'s> State<'s> {
             let shared = self.takes(Shortcut::Mentions);
             if shared
                 && let Some(value) = self.region.mentions.get(key)
-                && value.application(&self.region).is_some()
+                && value.as_it_stands().application(&self.region).is_some()
             {
                 return Ok(value);
             }
@@ -2939,7 +2939,7 @@ impl<'s> State<'s> {
         let shared = self.takes(Shortcut::Mentions);
         if shared
             && let Some(value) = self.region.mentions.get(key)
-            && value.neutral().is_some()
+            && value.as_it_stands().neutral().is_some()
         {
             return Ok(value);
         }
@@ -3318,7 +3318,7 @@ impl<'s> State<'s> {
         value: Value,
     ) -> Result<Option<crate::value::ConstructedNode>, Wrong> {
         let formed = self.constructor_form(work, value)?;
-        Ok(formed.constructor_applied(&self.region))
+        Ok(formed.as_it_stands().constructor_applied(&self.region))
     }
 
     /// The value with what is suspended computed and a solved unknown at
@@ -3407,7 +3407,7 @@ impl<'s> State<'s> {
         let step = self.machine(work, None, Control::Unfold(neutral));
         self.region.give_weak_head(neutral, weak);
         let step = step?;
-        if let Some(next) = step.neutral()
+        if let Some(next) = step.as_it_stands().neutral()
             && next != neutral
             && self.region.neutrals[next.0].unfolded.is_none()
         {

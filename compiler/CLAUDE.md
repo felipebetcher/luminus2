@@ -225,7 +225,9 @@ why nothing can.
   it found, and a reader that asks a declaration whether a member is a
   constructor where the value's shape says it. Each other question
   asked of a value is
-  written once beside `Value` in the same way: the local it is, the
+  written once beside `Value` in the same way (`AsItStands`; a rule
+  asks it of `Settled`, and each reader of a value as it stands is a
+  line of `AS_IT_STANDS`): the local it is, the
   neutral, the parts of a sort, the binders of a function type, the
   fields of a tuple type, and how it stands (`Value::blocking`, an enum
   of its groups, which a reader matches naming each); and so is each
@@ -238,11 +240,11 @@ why nothing can.
   known name is read by identity, a test that is right to say "no" of a
   name added; how a rule asks for one is one table (`Known::asked_by`),
   and its renaming names every field (`Known::renamed`). A question of
-  the head of a type asked by `settled_head` and its views
-  (`luminus_conversion`, `weak_head.rs`) has a third answer, not known
-  yet, which `?` passes up; a reader of `weak_head` that then reads a
-  view of the value as it stands (`Value::function_type`, `tuple_type`,
-  `sort_parts`) reads an unknown at the head as "no". `if let`,
+  the head of a type asked of `Settled`, which only `settled_head` makes
+  (`luminus_conversion`, `weak_head.rs`), has a third answer, not known
+  yet, which `?` passes up; a reader of a value as it stands
+  (`Value::as_it_stands`, and in the crates not moved yet the old views
+  of `Value`, deprecated) reads an unknown at the head as "no". `if let`,
   `let ... else` and `matches!`, which the lints do not
   read, fail the structure test on those variants outside the module of
   their enum (`QUESTIONS`); the driver of a finished term keeps the

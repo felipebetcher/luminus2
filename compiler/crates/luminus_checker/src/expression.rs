@@ -956,9 +956,12 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     // is packed, and where a number is, a word is read: the part then
     // stands in the rule that takes it, so it is walked apart.
     let wanted = expected.type_();
-    let read = match luminus_checker_tokens::pieces::fields(check, wanted)? {
-        Some(_) => true,
-        None => number_expected(check, wanted)?,
+    // A type expected not known yet is no some-type: the form's own type
+    // fits it, and fixes it (`checked`).
+    let read = match luminus_checker_tokens::pieces::fields(check, wanted) {
+        Ok(Some(_)) => true,
+        Ok(None) | Err(Stop::Waits(_)) => number_expected(check, wanted)?,
+        Err(stop) => return Err(stop),
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;

@@ -133,7 +133,7 @@ impl<'s> Typing<'s> {
             None => of,
         };
         if let Some(count) = self.some_type(of)?
-            && let Some(closure) = self.weak_head(of)?.tuple_type()
+            && let Some(closure) = self.settled_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -157,7 +157,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn some_type(&mut self, of: Value) -> Rule<Option<u32>> {
-        let Some(closure) = self.weak_head(of)?.tuple_type() else {
+        let Some(closure) = self.settled_head(of)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -324,7 +324,7 @@ impl<'s> Typing<'s> {
         let mut record_type = of;
         let mut record_value = value;
         if let Some(count) = self.some_type(of)?
-            && let Some(closure) = self.weak_head(of)?.tuple_type()
+            && let Some(closure) = self.settled_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -404,15 +404,15 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// At the bound of the check.
-    pub fn unaligned_of(&mut self, of: Value) -> Result<Option<Value>, Wrong> {
+    /// At the bound of the check, and the wait where its head is not known yet.
+    pub fn unaligned_of(&mut self, of: Value) -> Rule<Option<Value>> {
         Ok(self.packed(of)?.map(|(_, inner)| inner))
     }
 
     /// The former `Unaligned` and the type of a cell type that is
     /// `Unaligned(R)`, a packed cell; none for any other type.
-    fn packed(&mut self, of: Value) -> Result<Option<Packed>, Wrong> {
-        let Some(node) = self.weak_head(of)?.member_applied(self.state().region()) else {
+    fn packed(&mut self, of: Value) -> Rule<Option<Packed>> {
+        let Some(node) = self.settled_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
         let Some(Known::Former {
@@ -447,9 +447,9 @@ impl<'s> Typing<'s> {
         packs: bool,
         type_: Value,
         item: Value,
-    ) -> Result<Option<Value>, Wrong> {
+    ) -> Rule<Option<Value>> {
         match self.packed(of)? {
-            Some((former, _)) => self.packing(former, packs, type_, item),
+            Some((former, _)) => Ok(self.packing(former, packs, type_, item)?),
             None => Ok(None),
         }
     }
@@ -535,7 +535,7 @@ impl<'s> Typing<'s> {
         for at in 0..=position {
             let mut named = Vec::new();
             for before in 0..at {
-                let Some(local) = frame.binders[before].local.local() else {
+                let Some(local) = frame.binders[before].local.as_it_stands().local() else {
                     return Err(Wrong::malformed());
                 };
                 if self.names_local(frame.binders[at].type_, local)? {
@@ -586,7 +586,7 @@ impl<'s> Typing<'s> {
         if mentioned.is_empty() {
             return self.fits_alone(binder.type_, cell);
         }
-        let Some(closure) = self.tuple_type_at_head(cell)? else {
+        let Some(closure) = self.settled_head(cell)?.tuple_type() else {
             return Err(Wrong::CellType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -868,7 +868,10 @@ impl<'s> Typing<'s> {
     ///
     /// The bound of the check, and the unknown the comparison waits on.
     pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
-        let Some(rigid) = self.weak_head(token)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(token)?
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         let Some(arguments) = rigid.arguments() else {
@@ -1028,7 +1031,7 @@ impl<'s> Typing<'s> {
                 scaled: Some(position),
                 ..
             } => {
-                let (type_, stated) = (self.weak_head(type_)?, self.weak_head(stated)?);
+                let (type_, stated) = (self.settled_head(type_)?, self.settled_head(stated)?);
                 let region = self.state().region();
                 let (Some(own), Some(given)) =
                     (type_.member_applied(region), stated.member_applied(region))
@@ -1077,7 +1080,10 @@ impl<'s> Typing<'s> {
     /// comes out of a cut below the whole (`language/memory.md`, The cut).
     /// O(the binders of the former) past the lookup of its instance.
     pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         let declared =
@@ -1098,7 +1104,7 @@ impl<'s> Typing<'s> {
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
     fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
-        let Some(neutral) = self.force(value)?.neutral() else {
+        let Some(neutral) = self.force(value)?.as_it_stands().neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
@@ -1217,7 +1223,7 @@ impl<'s> Typing<'s> {
     fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
         let whole = self.divided_whole(divided, token)?;
         let fields = self.divided_fields(whole[0])?;
-        let Some(closure) = self.tuple_type_at_head(stated)? else {
+        let Some(closure) = self.settled_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1239,7 +1245,7 @@ impl<'s> Typing<'s> {
     /// instance, or of the family of the instance of `Shelled` it is cut
     /// through (`divided.rs`).
     fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
-        let Some(closure) = self.tuple_type_at_head(stated)? else {
+        let Some(closure) = self.settled_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
         // A cut whose shell keeps a constructor is the start of it: of the
@@ -2202,13 +2208,10 @@ impl<'s> Typing<'s> {
     /// waits on.
     pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
         let type_ = self.asked_at(expected)?;
-        let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state().flexible(head) {
-            return Err(Refusal::Stuck(unknown));
-        }
+        let head = self.settled_head(type_)?.value();
         let rigid = match head {
             Value::Rigid(rigid) => self.state().region()[rigid],
-            other @ (Value::Sort(..)
+            Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -2219,12 +2222,12 @@ impl<'s> Typing<'s> {
             | Value::Neutral(_)
             | Value::Suspended(_)
             | Value::Over(_)
-            | Value::Literal(_)) => return Err(self.refuse(other, Wrong::ListUnexpected)),
+            | Value::Literal(_) => return Err(Wrong::ListUnexpected.into()),
         };
         let (Some(Known::List), Some(parameters)) =
             (self.known_name(rigid.global()), rigid.arguments())
         else {
-            return Err(self.refuse(head, Wrong::ListUnexpected));
+            return Err(Wrong::ListUnexpected.into());
         };
         let prepend = self
             .state()
@@ -2325,10 +2328,7 @@ impl<'s> Typing<'s> {
         count: Option<usize>,
     ) -> Rule<(Value, Value)> {
         let type_ = self.asked_at(expected)?;
-        let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state().flexible(head) {
-            return Err(Refusal::Stuck(unknown));
-        }
+        let head = self.settled_head(type_)?.value();
         let Some((
             Known::Former {
                 table: Some(luminus_terms::Table::Array),
@@ -2337,7 +2337,7 @@ impl<'s> Typing<'s> {
             arguments,
         )) = self.known_applied(head)?
         else {
-            return Err(self.refuse(head, Wrong::ListUnexpected));
+            return Err(Wrong::ListUnexpected.into());
         };
         let [held, length] = arguments[..] else {
             return Err(Wrong::malformed().into());
@@ -2687,7 +2687,7 @@ impl Parts for Sized {
                 };
                 let known = check.value(&part)?;
                 let Some(rigid) = check
-                    .weak_head(known)?
+                    .settled_head(known)?
                     .member_applied(check.state().region())
                 else {
                     return Err(Wrong::KnownShape.into());

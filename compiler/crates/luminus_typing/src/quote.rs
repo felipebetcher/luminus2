@@ -758,7 +758,7 @@ impl Quote {
             let local = check.bind(&mut telescope)?;
             let builder = Self::builder(check);
             let variable = builder.bind();
-            if let Some(local) = local.local() {
+            if let Some(local) = local.as_it_stands().local() {
                 self.bound.push((local, variable.level()));
             }
             let name = shape.name.map(|name| builder.name(&name));
@@ -905,7 +905,7 @@ impl Quote {
         let local = check.new_variable(Value::sort(None));
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = local.local() {
+        if let Some(local) = local.as_it_stands().local() {
             self.bound.push((local, variable.level()));
         }
         (local, variable)
@@ -921,7 +921,7 @@ impl Quote {
     ) -> Result<Vec<Term>, Escape> {
         let mut types = Vec::with_capacity(hypotheses.len());
         for hypothesis in hypotheses {
-            let Some(local) = (*hypothesis).local() else {
+            let Some(local) = hypothesis.as_it_stands().local() else {
                 return Err(Wrong::malformed().into());
             };
             let type_ = check.local_type(local);
@@ -1171,7 +1171,7 @@ impl Quote {
     ) -> (luminus_terms::Variable, Option<luminus_terms::Name>) {
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = binding.local() {
+        if let Some(local) = binding.as_it_stands().local() {
             self.bound.push((local, variable.level()));
         }
         (variable, name.map(|name| builder.name(name)))
@@ -1494,7 +1494,7 @@ impl Quote {
         if let Some((closure, cursor)) = shape.elimination.and_then(EliminationShape::case) {
             let now = check.weak_head(Value::Neutral(neutral))?;
             let same_case = |check: &mut Typing<'s>, now: Value| {
-                let Some(now) = now.neutral() else {
+                let Some(now) = now.as_it_stands().neutral() else {
                     return false;
                 };
                 let Some((again, at)) = check
@@ -2033,7 +2033,7 @@ impl Quote {
     fn bind_local<'s>(&mut self, check: &mut Typing<'s>, local: Value) -> luminus_terms::Variable {
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Some(local) = local.local() {
+        if let Some(local) = local.as_it_stands().local() {
             self.bound.push((local, variable.level()));
         }
         variable

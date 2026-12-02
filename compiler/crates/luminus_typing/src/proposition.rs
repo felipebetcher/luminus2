@@ -73,12 +73,12 @@ impl<'s> Typing<'s> {
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let mut sort = self.weak_head(declared)?;
+        let mut sort = self.settled_head(declared)?;
         if sort.function_type().is_some() {
             let mut telescope = self.telescope(declared)?;
             self.open_binders(&mut telescope)?;
             let result = self.result(&telescope)?;
-            sort = self.weak_head(result)?;
+            sort = self.settled_head(result)?;
         }
         if !matches!(
             sort.sort_parts(),
@@ -106,7 +106,7 @@ impl<'s> Typing<'s> {
         itself: Option<Global>,
     ) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        if self.weak_head(declared)?.function_type().is_none() {
+        if self.settled_head(declared)?.function_type().is_none() {
             return Ok(true);
         }
         let mut telescope = self.telescope(declared)?;
@@ -118,7 +118,7 @@ impl<'s> Typing<'s> {
         );
         let result = self.result(&telescope)?;
         let indices = match self
-            .weak_head(result)?
+            .settled_head(result)?
             .member_applied(self.state().region())
         {
             Some(rigid) => rigid.arguments().unwrap_or(Arguments::NONE),
@@ -154,7 +154,7 @@ impl<'s> Typing<'s> {
         result: Arguments,
         parameters: u32,
     ) -> Result<bool, Wrong> {
-        let Some(field) = field.local() else {
+        let Some(field) = field.as_it_stands().local() else {
             return Ok(false);
         };
         for position in parameters..result.count() {

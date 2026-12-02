@@ -1,5 +1,9 @@
 //! The rules through its public interface: the rules run by someone who
 //! has unknowns.
+
+// The questions of the head of a value asked as it stands, until this
+// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+#![allow(deprecated)]
 use luminus_levels::LeastRanks;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,

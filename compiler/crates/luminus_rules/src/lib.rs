@@ -1,5 +1,9 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
+// The questions of the head of a value asked as it stands, until this
+// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
+#![allow(deprecated)]
+
 mod admitted;
 mod check;
 mod copies;

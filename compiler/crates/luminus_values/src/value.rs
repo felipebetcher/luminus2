@@ -203,47 +203,148 @@ impl Value {
         }
     }
 
+    /// The value read as it stands, its head not opened: the one door to
+    /// the questions of its head (`AsItStands`) for a reader that means
+    /// the value as it is now, a printer, a quote, the machine, or a
+    /// heuristic of a search. A rule that reads the head of a type asks
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`), whose head is no
+    /// unknown. O(1).
+    #[must_use]
+    pub fn as_it_stands(self) -> AsItStands {
+        AsItStands(self)
+    }
+
+    /// `AsItStands::type_by_its_form`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn type_by_its_form(self) -> bool {
+        self.as_it_stands().type_by_its_form()
+    }
+
+    /// `AsItStands::local`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        self.as_it_stands().local()
+    }
+
+    /// `AsItStands::neutral`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn neutral(self) -> Option<Neutral> {
+        self.as_it_stands().neutral()
+    }
+
+    /// `AsItStands::sort_parts`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
+        self.as_it_stands().sort_parts()
+    }
+
+    /// `AsItStands::function_type`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn function_type(self) -> Option<Closure> {
+        self.as_it_stands().function_type()
+    }
+
+    /// `AsItStands::tuple_type`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn tuple_type(self) -> Option<Closure> {
+        self.as_it_stands().tuple_type()
+    }
+
+    /// `AsItStands::member_applied`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
+        self.as_it_stands().member_applied(region)
+    }
+
+    /// `AsItStands::constructor_applied`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
+        self.as_it_stands().constructor_applied(region)
+    }
+
+    /// `AsItStands::application`, kept for the crates not yet moved to
+    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
+    /// `as_it_stands`.
+    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
+    #[must_use]
+    pub fn application(self, region: &Region) -> Option<RigidNode> {
+        self.as_it_stands().application(region)
+    }
+}
+
+/// A value read as it stands: the questions of its head, each one
+/// `match` that names every variant, which answer "no" for an unknown and
+/// for a neutral stuck on one as for any other value that is not what
+/// they ask. Its one maker is `Value::as_it_stands`, a name longer than
+/// the path of a rule (`Settled`), and every reader of it outside this
+/// crate is listed with its reason (`luminus_cli/tests/structure.rs`,
+/// `AS_IT_STANDS`).
+#[derive(Clone, Copy, Debug)]
+pub struct AsItStands(Value);
+
+impl AsItStands {
     /// Whether the value is a type by its form: a function type, a tuple
     /// type or a row type, which is a type whatever it reads, with no
     /// sort to ask of it. O(1).
     #[must_use]
     pub fn type_by_its_form(self) -> bool {
-        match self {
-            Self::FunctionType(_) | Self::TupleType(_) | Self::Over(_) => true,
-            Self::Sort(..)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Literal(_) => false,
+        match self.0 {
+            Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => true,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_) => false,
         }
     }
 
     /// The local a value is: a variable, or a name bound to a value.
-    /// None for any other value. A view of the value as it stands, which
-    /// an unknown is not: a reader asks it of a value it made a local, or
-    /// of a name in scope, where a value that is no local now is the
-    /// answer. O(1).
+    /// None for any other value, an unknown among them. O(1).
     #[must_use]
     pub fn local(self) -> Option<Local> {
-        match self {
-            Self::Local(local) => Some(local),
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Local(local) => Some(local),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
@@ -252,90 +353,82 @@ impl Value {
     /// view of the value as it stands. O(1).
     #[must_use]
     pub fn neutral(self) -> Option<Neutral> {
-        match self {
-            Self::Neutral(neutral) => Some(neutral),
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Neutral(neutral) => Some(neutral),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
     /// The parts of a sort, its class and its level, where the value is
-    /// one. None for any other value. A view of the value as it stands: a
-    /// reader of a type whose head may be an unknown asks
-    /// `Converting::sort_at_head`, whose third answer is the wait. O(1).
+    /// one. None for any other value. O(1).
     #[must_use]
     pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
-        match self {
-            Self::Sort(class, level) => Some((class, level)),
-            Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Sort(class, level) => Some((class, level)),
+            Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
     /// The binders and the result of a function type, where the value is
-    /// one: a row type over binders (`Over`) is not. A view of the value
-    /// as it stands: a reader of a type whose head may be an unknown asks
-    /// `Converting::function_type_at_head`, whose third answer is the
-    /// wait. O(1).
+    /// one: a row type over binders (`Over`) is not. O(1).
     #[must_use]
     pub fn function_type(self) -> Option<Closure> {
-        match self {
-            Self::FunctionType(closure) => Some(closure),
-            Self::Sort(..)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::FunctionType(closure) => Some(closure),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
-    /// The fields of a tuple type, where the value is one. A view of the
-    /// value as it stands: a reader of a type whose head may be an unknown
-    /// asks `Converting::tuple_type_at_head`, whose third answer is the
-    /// wait. O(1).
+    /// The fields of a tuple type, where the value is one. O(1).
     #[must_use]
     pub fn tuple_type(self) -> Option<Closure> {
-        match self {
-            Self::TupleType(closure) => Some(closure),
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::TupleType(closure) => Some(closure),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
@@ -348,20 +441,20 @@ impl Value {
     /// `taken`. O(1).
     #[must_use]
     pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
-        match self {
-            Self::Rigid(rigid) => Some(region.rigids[rigid.0]),
-            Self::Constructed(_)
-            | Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Value::Constructed(_)
+            | Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
@@ -371,20 +464,20 @@ impl Value {
     /// of no constructor. O(1).
     #[must_use]
     pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
-        match self {
-            Self::Constructed(constructed) => Some(region.constructeds[constructed.0]),
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Constructed(constructed) => Some(region.constructeds[constructed.0]),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
@@ -395,20 +488,20 @@ impl Value {
     /// walks its parts; a reader of one kind asks its own question. O(1).
     #[must_use]
     pub fn application(self, region: &Region) -> Option<RigidNode> {
-        match self {
-            Self::Rigid(rigid) => Some(region.rigids[rigid.0]),
-            Self::Constructed(constructed) => Some(region.constructeds[constructed.0].as_member()),
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Local(_)
-            | Self::Unknown(_)
-            | Self::Neutral(_)
-            | Self::Suspended(_)
-            | Self::Over(_)
-            | Self::Literal(_) => None,
+        match self.0 {
+            Value::Rigid(rigid) => Some(region.rigids[rigid.0]),
+            Value::Constructed(constructed) => Some(region.constructeds[constructed.0].as_member()),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 }

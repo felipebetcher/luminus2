@@ -10,13 +10,17 @@ use luminus_count::log::Instructed;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
+use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
-    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+    pub(crate) fn divisible_family(&mut self, type_: Value) -> Rule<Option<Value>> {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if self.known_name(node.global()) != Some(Known::Divisible) {
@@ -34,9 +38,12 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// The bound of the check.
-    pub fn shelled_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+    /// The bound of the check, and the wait where its head is not known yet.
+    pub fn shelled_family(&mut self, type_: Value) -> Rule<Option<Value>> {
+        let Some(node) = self
+            .settled_head(type_)?
+            .member_applied(self.state().region())
+        else {
             return Ok(None);
         };
         if self.known_name(node.global()) != Some(Known::Shelled) {
@@ -61,6 +68,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<Instructed>, Wrong> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
+            .as_it_stands()
             .member_applied(self.state().region())
         else {
             return Ok(None);

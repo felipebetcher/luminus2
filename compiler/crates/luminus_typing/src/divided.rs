@@ -106,7 +106,10 @@ impl Typing<'_> {
         let Some((locals, body)) = self.opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
-        let Some(node) = self.weak_head(body)?.member_applied(self.state().region()) else {
+        let Some(node) = self
+            .settled_head(body)?
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::Cut.into());
         };
         let Some(arguments) = node.arguments() else {
@@ -117,7 +120,7 @@ impl Typing<'_> {
         }
         let mut sought = Vec::with_capacity(N);
         for local in locals {
-            let Some(local) = local.local() else {
+            let Some(local) = local.as_it_stands().local() else {
                 return Err(Wrong::Cut.into());
             };
             sought.push(local);
@@ -129,8 +132,7 @@ impl Typing<'_> {
                 .region()
                 .argument(arguments, place)
                 .ok_or(Wrong::malformed())?;
-            let argument = self.evaluating(|machine, work| machine.force(work, argument))?;
-            let Some(local) = argument.local() else {
+            let Some(local) = self.settled_head(argument)?.local() else {
                 continue;
             };
             for (at, &binder) in sought.iter().enumerate() {
@@ -171,7 +173,10 @@ impl Typing<'_> {
         family: Family<N>,
         token: Value,
     ) -> Rule<[Value; N]> {
-        let Some(rigid) = self.weak_head(token)?.member_applied(self.state().region()) else {
+        let Some(rigid) = self
+            .settled_head(token)?
+            .member_applied(self.state().region())
+        else {
             return Err(Wrong::Cut.into());
         };
         let Some(arguments) = rigid.arguments() else {

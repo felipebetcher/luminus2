@@ -686,7 +686,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn member_alone(&mut self, value: Value) -> Result<Option<Mentioned<'s>>, Wrong> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        if let Some(node) = value.application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.state().region()) {
             return Ok(node
                 .arguments()
                 .is_none()
@@ -726,11 +726,14 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn shape(&mut self, value: Value) -> Result<Shaped<'s>, Wrong> {
         let value = self.force(value)?;
-        if let Some(node) = value.constructor_applied(self.state().region()) {
+        if let Some(node) = value
+            .as_it_stands()
+            .constructor_applied(self.state().region())
+        {
             let shape = Shape::Constructed(self.mentioned(node.mention()), node);
             return Ok((shape, value));
         }
-        if let Some(node) = value.member_applied(self.state().region()) {
+        if let Some(node) = value.as_it_stands().member_applied(self.state().region()) {
             let shape = Shape::Rigid(self.mentioned(node.mention()), node.arguments());
             return Ok((shape, value));
         }
@@ -787,7 +790,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn constructor_written(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut weak = self.weak_head(value)?;
-        while let Some(neutral) = weak.neutral()
+        while let Some(neutral) = weak.as_it_stands().neutral()
             && let Some(step) = self.held_step(neutral, true)?
         {
             weak = self.weak_head(step)?;
@@ -920,7 +923,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Option<Value>, Wrong> {
         // A member applied of every kind is called again.
         let forced = self.force(value)?;
-        let Some(node) = forced.application(self.state().region()) else {
+        let Some(node) = forced.as_it_stands().application(self.state().region()) else {
             return Ok(None);
         };
         match node.arguments() {
@@ -1045,9 +1048,11 @@ impl<'s> Typing<'s> {
         let mut telescope = self.telescope_anew(telescope)?;
         for position in telescope.given() as usize..telescope.count() as usize {
             let type_ = self.parameter(&telescope)?;
-            let weak = self.weak_head(type_)?;
-            if let Some(unknown) = self.state().flexible(weak) {
-                return Ok(Some((position, unknown)));
+            // The unknown the binder's type waits on is the answer.
+            match self.settled_head(type_) {
+                Ok(_) => {}
+                Err(Refusal::Stuck(unknown)) => return Ok(Some((position, unknown))),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
             let variable = self.new_variable(type_);
             self.give(&mut telescope, variable)?;
@@ -1125,7 +1130,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
         let forced = self.force(value)?;
-        let (function, arguments) = match forced.application(self.state().region()) {
+        let (function, arguments) = match forced.as_it_stands().application(self.state().region()) {
             Some(node) => {
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
@@ -1411,7 +1416,7 @@ impl<'s> Typing<'s> {
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.weak_head(value)?;
-        if head.local().is_some()
+        if head.as_it_stands().local().is_some()
             || self
                 .evaluating(|machine, work| machine.taken(work, head))?
                 .is_some()
@@ -1862,7 +1867,11 @@ impl<'s> Typing<'s> {
         // The fields of the constructor at the type of the
         // value, where that type is found.
         let mut telescope = match self.matched_type(value)? {
-            Some(type_) => match self.weak_head(type_)?.member_applied(self.state().region()) {
+            Some(type_) => match self
+                .weak_head(type_)?
+                .as_it_stands()
+                .member_applied(self.state().region())
+            {
                 Some(former) => {
                     match self.state().constructor_mention(
                         self.work(),

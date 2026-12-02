@@ -704,7 +704,8 @@ impl<'s> Typing<'s> {
                 continue;
             };
             if matches!(
-                self.weak_head(field_type).map(Value::function_type),
+                self.weak_head(field_type)
+                    .map(|field_type| field_type.as_it_stands().function_type()),
                 Ok(Some(_))
             ) && self.takes_or_gives_used_once(field_type).unwrap_or(false)
             {
@@ -871,7 +872,7 @@ impl<'s> Typing<'s> {
 
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
-        if let (Some(local), Some(holding)) = (local.local(), holding) {
+        if let (Some(local), Some(holding)) = (local.as_it_stands().local(), holding) {
             self.typing_memos.hold(local, *holding);
         }
     }

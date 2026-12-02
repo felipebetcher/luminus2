@@ -347,7 +347,7 @@ impl<'s> Check<'s> {
         // The declared type, given what the body's binders are given: its
         // result at the copy.
         let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
-        let Some(stated) = self.function_type_at_head(stated)? else {
+        let Some(stated) = self.settled_head(stated)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
         let mut signature = self.telescope_of(stated)?;

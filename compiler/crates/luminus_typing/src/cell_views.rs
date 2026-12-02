@@ -82,7 +82,7 @@ impl<'s> Typing<'s> {
     /// `View` where `some` is no tuple type or the binder left out is
     /// not erased.
     pub fn view_binder(&mut self, some: Value, values: &[Value]) -> Rule<Value> {
-        let Some(closure) = self.tuple_type_at_head(some)? else {
+        let Some(closure) = self.settled_head(some)?.tuple_type() else {
             return Err(Wrong::View.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -109,7 +109,7 @@ impl<'s> Typing<'s> {
         let Some(count) = self.some_type(some)? else {
             return Ok(None);
         };
-        let Some(closure) = self.weak_head(some)?.tuple_type() else {
+        let Some(closure) = self.settled_head(some)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

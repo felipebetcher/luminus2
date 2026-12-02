@@ -38,6 +38,7 @@ fn sort_class<'s>(
     state
         .force(work, value)
         .unwrap()
+        .as_it_stands()
         .sort_parts()
         .map(|(class, _)| class)
 }
@@ -226,7 +227,10 @@ fn a_constructor_at_its_parameters_and_fields_is_constructed() {
     let value = state
         .member_at(&builder, RigidNode::new(full, Some(arguments)))
         .unwrap();
-    let node = value.constructor_applied(state.region()).unwrap();
+    let node = value
+        .as_it_stands()
+        .constructor_applied(state.region())
+        .unwrap();
     assert_eq!(node.parameters().count(), 1);
     assert_eq!(node.fields().count(), 1);
 }
@@ -275,7 +279,10 @@ fn a_constructor_of_no_binder_is_constructed_alone() {
     let value = state
         .member_at(&builder, RigidNode::new(only, None))
         .unwrap();
-    let node = value.constructor_applied(state.region()).unwrap();
+    let node = value
+        .as_it_stands()
+        .constructor_applied(state.region())
+        .unwrap();
     assert_eq!(node.arguments().count(), 0);
     let arguments = run(&mut state, &mut builder, 1);
     assert!(matches!(
@@ -330,7 +337,12 @@ fn a_constructor_by_its_number_is_refused_at_another_count() {
     let value = state
         .constructed(&builder, unit, ConstructorNumber::ONLY, Arguments::NONE)
         .unwrap();
-    assert!(value.constructor_applied(state.region()).is_some());
+    assert!(
+        value
+            .as_it_stands()
+            .constructor_applied(state.region())
+            .is_some()
+    );
     let arguments = run(&mut state, &mut builder, 1);
     assert!(matches!(
         state.constructed(&builder, unit, ConstructorNumber::ONLY, arguments),

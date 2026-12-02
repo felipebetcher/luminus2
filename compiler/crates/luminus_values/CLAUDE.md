@@ -112,7 +112,9 @@ one another.
   (`Value::application`). A reader of a constructor reads its number,
   its parameters and its fields off the node, and asks no declaration.
 - Every other question asked of a value is a method beside `Value` too,
-  a view of the value as it stands, one `match` that names every
+  a view of the value as it stands (`AsItStands`, which
+  `Value::as_it_stands` gives; a rule asks them of `Settled`,
+  `luminus_conversion`, `weak_head.rs`), one `match` that names every
   variant: the local it is (`local`), its neutral (`neutral`), the parts
   of a sort (`sort_parts`), the binders of a function type
   (`function_type`), the fields of a tuple type (`tuple_type`). How a
