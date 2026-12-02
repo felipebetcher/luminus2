@@ -26,9 +26,17 @@
 //! its nodes taken from a stack of their own, so a value nested deep
 //! nests nothing here.
 //!
+//! A table keyed by values lasts while they do. A table held across the
+//! steps of a check comes back to a mark where the region does
+//! (`Shapes::mark`, `truncate`): a rollback takes back the values made
+//! since, and their handles are given again. No collection moves a value
+//! such a table holds, since whoever holds one reads values outside the
+//! runs of the machine, and a run moves only what it made.
+//!
 //! Time: O(the nodes of the value not shaped before in the table), each
-//! O(its arguments, or what its term reads) and one lookup. Space: one
-//! entry for each value shaped and each shape.
+//! O(its arguments, or what its term reads) and one lookup; coming back
+//! to a mark, O(what was numbered since). Space: one entry for each value
+//! shaped and each shape.
 
 use luminus_structures::Map;
 
@@ -49,6 +57,14 @@ pub struct Shapes {
     /// Whether the table is of atoms: two mentions of one member under
     /// two readings are one shape, and a case is read by its term.
     of_atoms: bool,
+}
+
+/// Where a table stood, to come back to (`Shapes::truncate`).
+#[must_use]
+pub struct ShapesMark {
+    numbers: usize,
+    of: usize,
+    cases: usize,
 }
 
 /// The block of a term, the term and the cursor of a case in it.
@@ -101,6 +117,25 @@ impl Shapes {
             of_atoms: true,
             ..Self::default()
         }
+    }
+
+    /// Where the table stands. O(1).
+    pub fn mark(&self) -> ShapesMark {
+        ShapesMark {
+            numbers: self.numbers.len(),
+            of: self.of.len(),
+            cases: self.cases.len(),
+        }
+    }
+
+    /// Comes back to a mark: what was numbered and shaped since goes. A
+    /// value shaped since names a shape numbered before or since, never
+    /// one the other way, so what stays names only what stays. O(what
+    /// was numbered and shaped since).
+    pub fn truncate(&mut self, mark: ShapesMark) {
+        self.numbers.truncate(mark.numbers);
+        self.of.truncate(mark.of);
+        self.cases.truncate(mark.cases);
     }
 
     fn number(&mut self, shape: Shape) -> u32 {
@@ -205,7 +240,9 @@ impl<'s> State<'s> {
                     Some(Elimination::Case(closure, cursor)) if shapes.of_atoms => {
                         if let Some(read) = self.case_reads(work, closure, cursor)? {
                             parts.extend(read.1.iter().map(|&(read, _)| read));
-                            shapes.cases.insert(value, read);
+                            // A value pushed twice is read once, so the table
+                            // only grows, as `truncate` asks.
+                            shapes.cases.entry(value).or_insert(read);
                         }
                     }
                     _ => {}

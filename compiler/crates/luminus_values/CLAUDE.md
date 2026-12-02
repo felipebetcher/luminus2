@@ -249,7 +249,8 @@ one another.
   (`luminus_names`, `role_table.rs`).
 - `shape.rs` is the shape of a value as it stands, each node numbered
   once in a table, so that two values of one shape are found as one;
-  the reading of numbers finds a value and an atom by it.
+  the reading of numbers finds a value and an atom by it. A table held
+  across the steps of a check comes back to a mark with the region.
 - `enumerations.rs` is the types of the library whose constructors a
   rule reads or builds by their place, each an enum of one table that
   numbers and names them, which every rule reads through: a
