@@ -22,6 +22,8 @@
 //! alone.
 
 use luminus_reduced::{Expression, Statement, StatementForm};
+use luminus_rules::enumerations;
+use luminus_rules::{LayoutNode, ScalarKind, Value};
 use luminus_structures::Map;
 
 macro_rules! roles {
@@ -42,8 +44,18 @@ macro_rules! roles {
             },
         })
     };
+    (@constructors) => {
+        None
+    };
+    (@constructors one) => {
+        Some(ConstructorsRead::One)
+    };
+    (@constructors $names:expr) => {
+        Some(ConstructorsRead::Named($names))
+    };
     ($($variant:ident = $name:literal
-        $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?,)*) => {
+        $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?
+        $(constructors($($constructors:tt)*))?,)*) => {
         /// A role the compiler reads.
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
         pub enum Role {
@@ -118,6 +130,15 @@ macro_rules! roles {
                     $(Self::$variant => roles!(@expected $($type_ $({ $($number : $constructor),* })?)?),)*
                 }
             }
+
+            /// How the rules read the constructors of the type that plays
+            /// the role, where they read them by their place.
+            #[must_use]
+            pub fn constructors_read(self) -> Option<ConstructorsRead> {
+                match self {
+                    $(Self::$variant => roles!(@constructors $($($constructors)*)?),)*
+                }
+            }
         }
     };
 }
@@ -143,10 +164,10 @@ roles! {
     Nodes = "nodes",
     Computes = "Computes",
     Gives = "Gives",
-    Natural = "Natural",
-    Integer = "Integer",
-    Bool = "Bool",
-    List = "List",
+    Natural = "Natural" constructors(enumerations::NaturalForm::NAMES),
+    Integer = "Integer" constructors(enumerations::IntegerForm::NAMES),
+    Bool = "Bool" constructors(enumerations::Bool::NAMES),
+    List = "List" constructors(enumerations::ListForm::NAMES),
     StaticCell = "static",
     Obligations = "Obligations",
     // What the body of `main` is entered under and may leave at its exits
@@ -154,16 +175,17 @@ roles! {
     // `.Top`, what it owes, and the `Device` of each declared address.
     ThreadId = "ThreadId": "ghost Type",
     FirstThread = "first": "ThreadId",
-    Bound = "Bound": "ghost Type",
+    Bound = "Bound": "ghost Type" constructors(enumerations::BoundForm::NAMES),
     // Who opens an invariant, which the count reads by the place of its
     // constructors (`luminus_values`, `enumerations.rs`), and the token of
     // one open, of that kind.
-    InvariantKind = "Kind": "ghost Type" { 1: "function (thread: ThreadId) -> Kind", 2: "function (cells: List(Pointer(FixedInteger(.Unsigned, .Bits64)))) -> Kind" },
+    InvariantKind = "Kind": "ghost Type" { 1: "function (thread: ThreadId) -> Kind", 2: "function (cells: List(Pointer(FixedInteger(.Unsigned, .Bits64)))) -> Kind" }
+        constructors(enumerations::InvariantKind::NAMES),
     Mask = "Mask",
     Signal = "Signal": "ghost Type",
     Device = "Device",
-    Sign = "Sign",
-    Width = "Width",
+    Sign = "Sign" constructors(enumerations::Sign::NAMES),
+    Width = "Width" constructors(enumerations::Width::NAMES),
     FixedInteger = "FixedInteger",
     Part = "Part",
     Rational = "Rational",
@@ -193,13 +215,15 @@ roles! {
     Thread = "Thread",
     Array = "Array",
     Shell = "Shell",
-    NamedPiece = "Piece": "ghost Type" { 0: "function (T: tracked Type = _, token: ghost T) -> Piece" },
-    Option = "Option": "ghost function (T: Type) -> Type" { 0: "function (T: Type) -> Option(T)" },
+    NamedPiece = "Piece": "ghost Type" { 0: "function (T: tracked Type = _, token: ghost T) -> Piece" }
+        constructors(one),
+    Option = "Option": "ghost function (T: Type) -> Type" { 0: "function (T: Type) -> Option(T)" }
+        constructors(enumerations::OptionForm::NAMES),
     // What `main` is (`language/library.md`, `main`).
     Effects = "Effects": "function (done: List(Event)) -> tracked Type",
     Event = "Event": "ghost Type",
     Exited = "Exited": "tracked Type",
-    Result = "Result": "ghost function (T: Type, E: Type) -> Type",
+    Result = "Result": "ghost function (T: Type, E: Type) -> Type" constructors(enumerations::ResultSide::NAMES),
     Access = "Access",
     // The traits of the moves of a token (`language/tokens.md`, The
     // moves), whose instances the search writes its moves through.
@@ -250,10 +274,11 @@ roles! {
     Pack = "pack",
     Unpack = "unpack",
     Float = "Float": "function (precision: Precision) -> free Type",
-    Precision = "Precision",
+    Precision = "Precision" constructors(enumerations::Precision::NAMES),
     LayoutOf = "layout": "function (T: Type) -> Layout",
-    Layout = "Layout": "ghost Type" { 0: "function (kind: Scalar, size: Natural, align: Natural) -> Layout" },
-    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" },
+    Layout = "Layout": "ghost Type" { 0: "function (kind: Scalar, size: Natural, align: Natural) -> Layout" }
+        constructors(LayoutNode::<Value>::NAMES),
+    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" } constructors(ScalarKind::<Value>::NAMES),
     // A read and a write of a cell (`language/memory.md`).
     Allocate = "allocate",
     Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))",
@@ -284,9 +309,9 @@ roles! {
     Congruence = "congruence": "function (A: Type = _, B: Type = _, f: ghost function (x: A) -> B, a: A = _, b: A = _, equal: a == b) -> f(a) == f(b)",
     // What the checker writes for a form of the language.
     Not = "Not": "function (P: Type) -> proposition Type",
-    Decision = "Decision": "ghost function (P: ghost Type) -> free Type",
+    Decision = "Decision": "ghost function (P: ghost Type) -> free Type" constructors(enumerations::DecisionForm::NAMES),
     // What a cell holds, and its full form (`language/memory.md`).
-    Content = "Content",
+    Content = "Content" constructors(enumerations::ContentForm::NAMES),
     ArrayLength = "array_length",
     // The cell of a local with an address (`language/memory.md`).
     Frame = "Frame",
@@ -423,7 +448,8 @@ roles! {
     AddressRep = "address_rep",
     // What the hole of `Valid` reads and writes (`luminus_checker_search`, `valid.rs`).
     Valid = "Valid": "ghost function (T: Type, bytes: List(Content(Byte))) -> ghost Type",
-    Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type",
+    Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type"
+        constructors(enumerations::KeptForm::NAMES),
     ToBytes = "to_bytes": "function (T: Type = _, item: T) -> List(Content(Byte))",
     CellsAsArray = "cells_as_array": "ghost function (T: linear Type = _, n: Natural = _, cells: List(Content(T)), long: length(cells) == n) -> Array(T, n)",
     Bounded = "Bounded": "function (T: Type = _, value: T) -> ghost Type",
@@ -585,6 +611,19 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
 pub struct Expected {
     pub type_: &'static str,
     pub constructors: &'static [(luminus_rules::terms::ConstructorNumber, &'static str)],
+}
+
+/// How the rules read the constructors of the type that plays a role,
+/// where no shape tells two of them apart (`luminus_rules`,
+/// `enumerations.rs`, `layout_node.rs`), so a library that reorders,
+/// renames or adds one is refused at its attribute and no answer follows
+/// its order (`luminus_checker_state`, `roles.rs`, `names_fit`).
+#[derive(Clone, Copy, Debug)]
+pub enum ConstructorsRead {
+    /// By their place: the names of the one table of them, in its order.
+    Named(&'static [&'static str]),
+    /// As the one constructor of a type of one (`ConstructorNumber::ONLY`).
+    One,
 }
 
 impl Role {

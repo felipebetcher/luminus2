@@ -26,8 +26,9 @@
 //! - No answer follows the order in which the library lists the
 //!   constructors of a type the rules read by their place
 //!   (`luminus_rules`, `enumerations.rs`): each table of them is checked
-//!   at the role of its type (`luminus_checker_state`, `roles.rs`,
-//!   `constructor_names`). A table added that no role checks fails here.
+//!   at the role of its type, in its row of the role table
+//!   (`luminus_names`, `role_table.rs`). A table added that no role
+//!   checks fails here.
 //! - No constructor is named by a bare number: its number is a type a
 //!   literal cannot match, read and made only where `RAW_CONSTRUCTOR_NUMBERS`
 //!   lists, and a list of the constructors of a type is not indexed by a
@@ -2867,8 +2868,8 @@ fn each_table_read_by_place_is_checked_at_a_role() {
         }
     }
     assert!(tables.len() >= 8, "the tables are found: {tables:?}");
-    let roles = read("luminus_checker_state/src/roles.rs");
-    let checked = body_of(&roles, "fn constructor_names(").expect("the roles name the tables");
+    let roles = strip(&read("luminus_names/src/role_table.rs"));
+    let checked = body_of(&roles, "\nroles! ").expect("the role table names the tables");
     let unchecked: Vec<_> = tables
         .iter()
         .filter(|name| {

@@ -232,6 +232,6 @@ one another.
   constructor's number is a `ConstructorNumber` (`luminus_terms`), which
   no literal matches and which the table alone makes from a number. The
   role of each type checks the library lists those names in that order
-  (`luminus_checker_state`, `roles.rs`, `constructor_names`), and the
+  (`luminus_names`, `role_table.rs`, the row of the role), and the
   structure test that each table is checked there and that no other
   place reads or makes a number (`RAW_CONSTRUCTOR_NUMBERS`).

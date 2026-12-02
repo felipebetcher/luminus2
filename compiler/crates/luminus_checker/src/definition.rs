@@ -2977,9 +2977,7 @@ fn state_role(
     // beside its variant (`luminus_checker_state`, `roles.rs`). A rule may read less
     // than a call is written by: an instruction is read by its kind alone.
     debug_assert!(
-        known.is_some()
-            || name.expected().is_some()
-            || luminus_checker_state::roles::reads_constructors(name),
+        known.is_some() || name.expected().is_some() || name.constructors_read().is_some(),
         "the role `{}` has neither a rule that reads it, an expected type nor constructors read by place",
         name.name()
     );
