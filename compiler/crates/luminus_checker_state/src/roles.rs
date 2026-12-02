@@ -41,7 +41,8 @@ use luminus_reduced::{Declaring, Node, ReducedFile, Statement};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, Typed, Value};
 
-use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping, node as at_node};
+use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping};
+use luminus_names::names::Place;
 use luminus_names::role_table::{ConstructorsRead, Role};
 use luminus_structures::Map;
 
@@ -125,7 +126,7 @@ pub fn names_fit(
     check: &mut Checker<'_>,
     role: Role,
     member: Member,
-    attribute: Node,
+    attribute: Place,
 ) -> Stopping<()> {
     let names = match role.constructors_read() {
         None => return Ok(()),
@@ -141,7 +142,7 @@ pub fn names_fit(
             return Err(check.state.error_found_by(
                 Code::AttributeDoesNotFit,
                 "library.md#roles",
-                at_node(attribute),
+                attribute,
                 Message::new("the role `{role}` reads the one constructor of its type: it has one")
                     .with("role", Named::Text(role.name().to_owned())),
             ));
@@ -166,7 +167,7 @@ pub fn names_fit(
     Err(check.state.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
-        at_node(attribute),
+        attribute,
         Message::new(
             "the role `{role}` reads its constructors by their place: they are `{names}`, in this order",
         )
@@ -177,11 +178,11 @@ pub fn names_fit(
 
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
 /// which the run does not play where it is declared.
-pub fn not_played(check: &mut Checker<'_>, role: Role, missing: Role, attribute: Node) -> Stop {
+pub fn not_played(check: &mut Checker<'_>, role: Role, missing: Role, attribute: Place) -> Stop {
     check.state.error_found_by(
         Code::UnknownName,
         "library.md#roles",
-        at_node(attribute),
+        attribute,
         Message::new(
             "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
         )
@@ -191,11 +192,11 @@ pub fn not_played(check: &mut Checker<'_>, role: Role, missing: Role, attribute:
 }
 
 /// LUS1015: the declaration is not of the type its role is read at.
-pub fn differs(check: &mut Checker<'_>, role: Role, attribute: Node, expected: &str) -> Stop {
+pub fn differs(check: &mut Checker<'_>, role: Role, attribute: Place, expected: &str) -> Stop {
     check.state.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
-        at_node(attribute),
+        attribute,
         Message::new("the role `{role}` is read at `{expected}`, and this declaration is not")
             .with("role", Named::Text(role.name().to_owned()))
             .with("expected", Named::Text(expected.to_owned())),

@@ -6,9 +6,10 @@
 //! Time: the walk of the text and one conversion for each part.
 
 use crate::layer::Walking;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::terms::{Member, Read, Term};
@@ -39,13 +40,44 @@ pub(crate) fn fits_expected(
     check: &mut Walking<'_>,
     role: Role,
     member: Member,
-    attribute: Node,
+    attribute: Place,
 ) -> Stopping<()> {
     names_fit(check, role, member, attribute)?;
+    type_fits(check, role, member, attribute)?;
+    constructors_fit(check, role, member, attribute)
+}
+
+/// What a role reads of the type of the declaration that plays it, which
+/// a forward declaration has: its type against the role's expected type.
+pub(crate) fn type_fits(
+    check: &mut Walking<'_>,
+    role: Role,
+    member: Member,
+    attribute: Place,
+) -> Stopping<()> {
     let Some(expected) = role.expected() else {
         return Ok(());
     };
-    let mut parts = vec![(None, expected.type_, member)];
+    part_checked(
+        check,
+        (role, member, attribute),
+        None,
+        (expected.type_, member),
+    )
+}
+
+/// What a role reads of the constructors of the `type` that plays it,
+/// which only its definition gives: their names in their order, and the
+/// type of each the role's expected type lists.
+pub(crate) fn constructors_fit(
+    check: &mut Walking<'_>,
+    role: Role,
+    member: Member,
+    attribute: Place,
+) -> Stopping<()> {
+    let Some(expected) = role.expected() else {
+        return Ok(());
+    };
     for &(number, text) in expected.constructors {
         let constructor = check
             .state
@@ -55,16 +87,29 @@ pub(crate) fn fits_expected(
         let Some(constructor) = constructor else {
             return Err(differs(check, role, attribute, text));
         };
-        parts.push((Some(number), text, constructor));
+        part_checked(
+            check,
+            (role, member, attribute),
+            Some(number),
+            (text, constructor),
+        )?;
     }
-    for (part, written, of) in parts {
-        let (fits, missing) = part_fits(check, (role, member, attribute), part, of)?;
-        if let Some(missing) = missing {
-            return Err(not_played(check, role, missing, attribute));
-        }
-        if !fits {
-            return Err(differs(check, role, attribute, written));
-        }
+    Ok(())
+}
+
+/// One part of the expected type of a role against the member `of`.
+fn part_checked(
+    check: &mut Walking<'_>,
+    (role, member, attribute): (Role, Member, Place),
+    part: Option<luminus_rules::terms::ConstructorNumber>,
+    (written, of): (&str, Member),
+) -> Stopping<()> {
+    let (fits, missing) = part_fits(check, (role, member, attribute), part, of)?;
+    if let Some(missing) = missing {
+        return Err(not_played(check, role, missing, attribute));
+    }
+    if !fits {
+        return Err(differs(check, role, attribute, written));
     }
     Ok(())
 }
@@ -73,7 +118,7 @@ pub(crate) fn fits_expected(
 /// of a role, and a role the text reads that the run does not play.
 pub(crate) fn part_fits(
     check: &mut Walking<'_>,
-    (role, member, attribute): (Role, Member, Node),
+    (role, member, attribute): (Role, Member, Place),
     part: Option<luminus_rules::terms::ConstructorNumber>,
     of: Member,
 ) -> Stopping<(bool, Option<Role>)> {
@@ -125,7 +170,7 @@ pub(crate) fn part_fits(
         let text = role.expected().map_or("", |expected| expected.type_);
         return Err(check.state.error(
             Code::CompilerFault,
-            at_node(attribute),
+            attribute,
             Message::new("the expected type of the role `{role}` is not checked: `{text}`")
                 .with("role", Named::Text(role.name().to_owned()))
                 .with("text", Named::Text(text.to_owned())),

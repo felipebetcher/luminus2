@@ -13,13 +13,18 @@ public Same = proposition type (T: Type = _, left: T, right: T) {
     public Itself: Self(left, left),
 };
 
+// A role before a forward declaration is the definition's: what it reads
+// of the constructors and of the body is read where the definition gives
+// them (syntax.md, Attributes).
 #[role(Natural)]
-public Count = type {
+public Count: Type;
+Count = type {
     public Zero,
     public Successor(predecessor: Self),
 };
 
 #[role(natural_sum)]
+count_sum: function (a: Count, b: Count) -> Count;
 count_sum = function (a: Count, b: Count) -> Count {
     match a {
         .Zero { b }

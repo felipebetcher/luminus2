@@ -279,9 +279,20 @@ pub struct Ahead {
     only_when_closed: bool,
     /// The width `tag(W)` fixes.
     pub tag: Option<TagWidth>,
+    /// The role `role(name)` says the definition plays, and where the
+    /// attribute stands: the shape its body or its constructors give is
+    /// read where the definition gives them (`luminus_checker`,
+    /// `definition.rs`, `RoleOwed`).
+    pub role: Option<(Role, luminus_names::names::Place)>,
 }
 
 impl Ahead {
+    /// The same, with the role the declaration says the definition plays.
+    #[must_use]
+    pub fn with_role(self, role: Option<(Role, luminus_names::names::Place)>) -> Self {
+        Self { role, ..self }
+    }
+
     fn has(self, row: usize) -> bool {
         self.written & (1 << row) != 0
     }

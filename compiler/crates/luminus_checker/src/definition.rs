@@ -157,8 +157,8 @@ pub(crate) fn statement_ends(
     luminus_checker_state::termination::bodies_written(check, &written, mentions);
     // A definition the rules know is checked by its body, which
     // unfolds once its cycle is closed.
-    for (role, member) in check.logs.known_owed.take() {
-        if let Err(stop) = state_role(check, Some(role), Some(member)) {
+    for (owed, member) in check.logs.known_owed.take() {
+        if let Err(stop) = role_owed(check, owed, member) {
             luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
         }
     }
@@ -787,9 +787,17 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     }
                 }
             };
-            if let (Some(member), Some(role)) = (member, role) {
-                check.logs.known_owed.push((role, member));
+            // What the role reads of the type is read where the declaration
+            // ends; what it reads of the body or the constructors, where
+            // the definition gives them.
+            if let (Some(member), Some((role, node))) = (member, role) {
+                check
+                    .logs
+                    .known_owed
+                    .push((RoleOwed::Declared(role, node), member));
             }
+            let ahead =
+                ahead.with_role(role.map(|(role, node)| (role, check.state.place(at_node(node)))));
             // An attribute that failed is said, and the declaration
             // stands with its type, which its definition is checked
             // against: the two are two places.
@@ -993,6 +1001,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         failed_named(check, exports, written, member);
                         return Err(stop);
                     }
+                    defined_ahead(check, before, member);
                     return Ok(());
                 }
                 // A `type` declared ahead is the member its declaration
@@ -1031,6 +1040,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     failed_named(check, exports, written, member);
                     return untyped(check, written, Err(stop));
                 }
+                defined_ahead(check, before, member);
                 return untyped(check, written, outcome);
             }
             let written = new_name(check, name)?;
@@ -1086,8 +1096,12 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 .and_then(|declared| {
                     luminus_checker_state::attributes::placed(check, &attributes, &declared)
                 });
-            if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
-                check.logs.known_owed.push((role, member));
+            if let (Ok(()), Some(member), Some((role, node))) = (&outcome, member, attributes.role)
+            {
+                check
+                    .logs
+                    .known_owed
+                    .push((RoleOwed::Whole(role, node), member));
             }
             let outcome = match (outcome, member) {
                 (Err(stop), Some(failed)) => {
@@ -1369,23 +1383,68 @@ fn trait_known(
     }
 }
 
-/// States what the rules know of a member that plays a role
-/// (`#[role(name)]`, `language/library.md`, Roles), where its role is one
-/// a rule reads (`luminus_rules`, `known.rs`), and checks
-/// the shape: a shape the rule does not read is LUS1015 at the attribute,
-/// and a role it names beside itself that the run does not have is
-/// LUS1004 there. A role with an expected type is checked against it as
-/// well (`expected_types.rs`, `fits_expected`).
-fn state_role(
+/// What a statement owes of a role where it ends (`role_owed`): a
+/// declaration plays it from its statement on, and what the role reads
+/// of a body or of constructors is read where they are given
+/// (`language/syntax.md`, Attributes; `language/library.md`, Roles).
+#[derive(Clone, Copy)]
+pub(crate) enum RoleOwed {
+    /// A definition that plays it: all of it, at the attribute.
+    Whole(Role, Node),
+    /// A forward declaration that plays it: what it reads of the type,
+    /// at the attribute; the rest is owed where its definition ends.
+    Declared(Role, Node),
+    /// The definition of a forward declaration that plays it: what it
+    /// reads of the body and of the constructors, said at the attribute
+    /// of the declaration.
+    Defined(Role, Place),
+}
+
+/// The definition of a forward declaration whose attribute names a role
+/// owes, where its statement ends, what the role reads of its body and
+/// of its constructors.
+fn defined_ahead(
     check: &mut Walking<'_>,
-    role: Option<(Role, Node)>,
-    member: Option<Member>,
-) -> Stopping<()> {
-    let (Some((name, node)), Some(member)) = (role, member) else {
-        return Ok(());
-    };
-    // What the rules know the member as, with each role it names beside
-    // it where the run has it.
+    ahead: luminus_checker_state::attributes::Ahead,
+    member: Member,
+) {
+    if let Some((role, at)) = ahead.role {
+        check
+            .logs
+            .known_owed
+            .push((RoleOwed::Defined(role, at), member));
+    }
+}
+
+/// What a statement owes of a role, where it ends.
+fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member) -> Stopping<()> {
+    match owed {
+        RoleOwed::Whole(role, node) => state_role(check, Some((role, node)), Some(member)),
+        RoleOwed::Declared(role, node) => {
+            let at = check.state.place(at_node(node));
+            known_of(check, role, at)?;
+            crate::expected_types::type_fits(check, role, member, at)?;
+            check.state.role_declared(role, member);
+            Ok(())
+        }
+        RoleOwed::Defined(role, at) => {
+            let known = known_of(check, role, at)?;
+            role_known(check, role, member, known, at)?;
+            if let Err(stop) = luminus_checker_state::roles::names_fit(check, role, member, at)
+                .and_then(|()| crate::expected_types::constructors_fit(check, role, member, at))
+            {
+                check.rules.state_known(member, None).refused_as_none()?;
+                return Err(stop);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// What the rules know a member that plays a role as, with each role it
+/// names beside it where the run has it; LUS1004 at the attribute for
+/// one the run does not play.
+fn known_of(check: &mut Walking<'_>, name: Role, at: Place) -> Stopping<Option<Known>> {
     let mut missing = None;
     let known = name.known(|name| {
         let (run, writer) = check.below.state_and_rules();
@@ -1398,12 +1457,22 @@ fn state_role(
     });
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(
-            check, name, missing, node,
+            check, name, missing, at,
         ));
     }
-    // A role is checked by each reader its row gives it (`roles!`): the
-    // rule that reads it, the type the checker writes it at and the names
-    // of its constructors.
+    Ok(known)
+}
+
+/// The member stated as the name the rules know it by, which their rule
+/// checks by its shape (`roles!`): LUS1015 at the attribute where it
+/// has not that shape.
+fn role_known(
+    check: &mut Walking<'_>,
+    name: Role,
+    member: Member,
+    known: Option<Known>,
+    at: Place,
+) -> Stopping<()> {
     if known.is_some()
         && check
             .rules
@@ -1414,12 +1483,29 @@ fn state_role(
         return Err(check.state.error_found_by(
             Code::AttributeDoesNotFit,
             "library.md#roles",
-            at_node(node),
+            at,
             Message::new("this declaration does not have the shape the role `{role}` is read by")
                 .with("role", Named::Text(name.name().to_owned())),
         ));
     }
-    if let Err(stop) = crate::expected_types::fits_expected(check, name, member, node) {
+    Ok(())
+}
+
+/// A declaration that plays a role, checked whole where it stands: the
+/// shape the rules know it by, then its type and its constructors
+/// against the role's expected type; it plays the role where both fit.
+fn state_role(
+    check: &mut Walking<'_>,
+    role: Option<(Role, Node)>,
+    member: Option<Member>,
+) -> Stopping<()> {
+    let (Some((name, node)), Some(member)) = (role, member) else {
+        return Ok(());
+    };
+    let at = check.state.place(at_node(node));
+    let known = known_of(check, name, at)?;
+    role_known(check, name, member, known, at)?;
+    if let Err(stop) = crate::expected_types::fits_expected(check, name, member, at) {
         // A member stated no known name stands as any other.
         check.rules.state_known(member, None).refused_as_none()?;
         return Err(stop);

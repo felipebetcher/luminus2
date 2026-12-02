@@ -56,7 +56,13 @@ definition plays it.
 - The checker checks the shape of a role where it is declared, against the
   type the checker reads it at. A wrong shape is LUS1015 at the attribute,
   and so is a name that is no role. That type names other roles, and one of
-  them that no declaration plays before it is LUS1004 there.
+  them that no declaration plays before it is LUS1004 there. Before a
+  forward declaration the attribute is the definition's
+  ([Definitions](syntax.md#definitions), Attributes): the declaration plays
+  the role from its statement on, and its type is checked there; what the
+  role reads of the constructors of a `type` and of the body of a
+  definition is checked where the definition gives them, and a wrong shape
+  is said at the same attribute.
 - A type whose constructors the checker reads by their place lists them by
   the names and in the order the role reads: `Sign` (`Unsigned`,
   `Signed`), `Width` (`Bits8` to `Bits64`), `Precision` (`Single`,

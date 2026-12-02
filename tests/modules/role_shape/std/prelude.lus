@@ -55,11 +55,20 @@ public Natural = type {
 };
 
 // Its first constructor holds a value: the compiler writes `.None` first.
+// Declared ahead, its constructors are read where its definition gives
+// them, and refused at the attribute.
 #[role(Option)] //~ ERROR LUS1015
-public Option = type (T: Type) {
+public Option: function (T: Type) -> Type;
+Option = type (T: Type) {
     public Some(value: T),
     public None,
 };
+
+// Declared ahead, its body is read where its definition gives it: it is
+// no sum, and is refused at the attribute.
+#[role(natural_sum)] //~ ERROR LUS1015
+public total: function (a: Natural, b: Natural) -> Natural;
+total = function (a: Natural, b: Natural) -> Natural { a };
 
 #[role(Addition)]
 public Addition = type (T: Type) {
