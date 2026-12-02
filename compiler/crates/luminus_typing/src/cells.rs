@@ -1188,13 +1188,15 @@ impl<'s> Typing<'s> {
     /// single (`cut_pieces`). It takes the access and gives new values.
     /// Its first step asks the type stated (`Cut`). O(the fields).
     ///
-    /// `through` an instance of `Divisible`, the cut is of a token of its
-    /// family, into the token at each field in the program at its part,
-    /// and no shell (`divided.rs`); through one of `Shelled`, it is the
-    /// cut of an access with the family of the instance in the place of
-    /// `Access`, its pieces and its shell of that family. It asks the
-    /// instance after the type, where nothing is counted, then the token.
-    pub fn cut(&mut self, node: Fresh, through: bool) -> PartStep<Cut> {
+    /// The rule of a cut through an instance (`Through`) is the cut of
+    /// a token of its family: through an instance of `Divisible`, into
+    /// the token at each field in the program at its part, and no shell
+    /// (`divided.rs`); through one of `Shelled`, the cut of an access
+    /// with the family of the instance in the place of `Access`, its
+    /// pieces and its shell of that family. It asks the instance after
+    /// the type, where nothing is counted, then the token. The two are one
+    /// text (`Way`), whose parts differ by type.
+    pub fn cut<W: Way>(&mut self, node: Fresh) -> PartStep<Cut<W>> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count_place();
         self.enter_type();
@@ -1203,7 +1205,7 @@ impl<'s> Typing<'s> {
             Box::new(Cut::Pieces {
                 node,
                 place,
-                through,
+                way: std::marker::PhantomData,
             }),
             PartAt::Any,
         )
@@ -1356,11 +1358,13 @@ impl<'s> Typing<'s> {
     /// `count` pieces and gives a new value. Its first step asks the type
     /// stated (`Mend`). O(the fields).
     ///
-    /// `through` an instance of `Divisible`, the mend is of the token of
-    /// its family at the record, from the token at each field in the
-    /// program at its part: it asks the instance after the type, where
-    /// nothing is counted, in the place of the shell (`divided.rs`).
-    pub fn mend(&mut self, node: Fresh, count: usize, through: bool) -> PartStep<Mend> {
+    /// The rule of a mend through an instance of `Divisible` (`Through`)
+    /// is the mend of the token of its family at the record, from the
+    /// token at each field in the program at its part: it asks the
+    /// instance after the type, where nothing is counted, in the place of
+    /// the shell (`divided.rs`). The two are one text (`Way`), whose parts
+    /// differ by type.
+    pub fn mend<W: Way>(&mut self, node: Fresh, count: usize) -> PartStep<Mend<W>> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count_place();
         self.enter_type();
@@ -1370,7 +1374,7 @@ impl<'s> Typing<'s> {
                 node,
                 place,
                 count,
-                through,
+                way: std::marker::PhantomData,
             }),
             PartAt::Any,
         )
@@ -1521,38 +1525,344 @@ impl<'s> Typing<'s> {
     }
 }
 
-/// Which part the rule of a cut asks.
+/// Which part the rule of a cut alone asks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CutPart {
     /// The type of the pieces it states, where nothing is counted.
     Pieces,
-    /// The instance of `Divisible` it cuts through, where nothing is
-    /// counted.
-    Instance,
-    /// The access, or the token cut through an instance, held as an
-    /// argument of a tracked function.
+    /// The access, held as an argument of a tracked function.
     Access,
 }
 
-/// The rule of a cut in work.
-pub enum Cut {
+/// Which part the rule of a cut through an instance asks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CutThroughPart {
+    /// The type of the pieces it states, where nothing is counted.
+    Pieces,
+    /// The instance of `Divisible` or `Shelled` it cuts through, where
+    /// nothing is counted.
+    Instance,
+    /// The token cut, held as an argument of a tracked function.
+    Access,
+}
+
+/// Which part the rule of a mend alone asks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MendPart {
+    /// The type of the access it states, where nothing is counted.
+    Type,
+    /// The shell, a token held as an argument of a tracked function.
+    Shell,
+    /// The piece of this position, a token held so.
+    Piece(usize),
+}
+
+/// Which part the rule of a mend through an instance asks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MendThroughPart {
+    /// The type of the token it states, where nothing is counted.
+    Type,
+    /// The instance of `Divisible` it mends through, in the place of the
+    /// shell, where nothing is counted.
+    Instance,
+    /// The piece of this position, a token held so.
+    Piece(usize),
+}
+
+/// How a cut or a mend goes: alone, or through an instance in the place
+/// of what it takes alone. The rule of each is one text over the way,
+/// and the way says by type which parts it asks, so a driver is asked for
+/// no part the term it walks lacks: a cut alone has no step that asks an
+/// instance (`Asking` is no value).
+pub trait Way: crate::waiting::sealed::Sealed + std::marker::Sized {
+    type CutPart: Copy;
+    type MendPart: Copy;
+    /// What a cut that asks its instance holds: none alone.
+    type Asking;
+    /// What a cut holds of its instance once taken: nothing alone.
+    type Instance;
+
+    fn cut_pieces() -> Self::CutPart;
+    fn cut_instance(asking: &Self::Asking) -> Self::CutPart;
+    fn cut_access() -> Self::CutPart;
+    fn mend_type() -> Self::MendPart;
+    /// The shell, or the instance in its place.
+    fn mend_shell() -> Self::MendPart;
+    fn mend_piece(position: usize) -> Self::MendPart;
+
+    /// The step after the pieces of a cut: the access alone, the
+    /// instance through one.
+    fn pieces_taken(
+        check: &mut Typing<'_>,
+        at: (Fresh, Spot),
+        pieces: Typed,
+        stated: Value,
+    ) -> Rule<PartStep<Cut<Self>>>;
+
+    /// The step after the instance of a cut, which only a cut through one
+    /// asks.
+    fn instance_taken(
+        check: &mut Typing<'_>,
+        asking: Self::Asking,
+        cut: (Fresh, Spot, Typed, Value),
+        part: Typed,
+    ) -> Rule<PartStep<Cut<Self>>>;
+
+    /// What a cut reads of its access: that the pieces stated are those
+    /// it gives.
+    fn access_stands(
+        check: &mut Typing<'_>,
+        stated: Value,
+        access: &Typed,
+        instance: &Self::Instance,
+    ) -> Rule<()>;
+
+    /// The primitive a cut writes of its access.
+    fn cut_written(
+        check: &mut Typing<'_>,
+        instance: Self::Instance,
+        access: luminus_terms::Inferable,
+    ) -> Rule<WrittenPrimitive<'static>>;
+
+    /// What a mend does once the type of its access is taken: it asks the
+    /// shell, a token, or the instance, where nothing is counted.
+    fn type_taken(check: &mut Typing<'_>, access: Value) -> Rule<()>;
+
+    /// What a mend reads off its shell, or its instance, against the
+    /// token it states.
+    fn mend_reads(
+        check: &mut Typing<'_>,
+        access: Value,
+        shell: &Typed,
+        count: usize,
+    ) -> Rule<Mending>;
+}
+
+/// A cut or a mend alone.
+pub enum Alone {}
+
+/// A cut or a mend through an instance.
+pub enum Through {}
+
+impl crate::waiting::sealed::Sealed for Alone {}
+
+impl crate::waiting::sealed::Sealed for Through {}
+
+impl Way for Alone {
+    type CutPart = CutPart;
+    type MendPart = MendPart;
+    type Asking = std::convert::Infallible;
+    type Instance = ();
+
+    fn cut_pieces() -> CutPart {
+        CutPart::Pieces
+    }
+
+    fn cut_instance(asking: &std::convert::Infallible) -> CutPart {
+        match *asking {}
+    }
+
+    fn cut_access() -> CutPart {
+        CutPart::Access
+    }
+
+    fn mend_type() -> MendPart {
+        MendPart::Type
+    }
+
+    fn mend_shell() -> MendPart {
+        MendPart::Shell
+    }
+
+    fn mend_piece(position: usize) -> MendPart {
+        MendPart::Piece(position)
+    }
+
+    fn pieces_taken(
+        check: &mut Typing<'_>,
+        (node, place): (Fresh, Spot),
+        pieces: Typed,
+        stated: Value,
+    ) -> Rule<PartStep<Cut<Self>>> {
+        // The access is given as to a binder of its type, a token.
+        check.token_begins(stated)?;
+        let next = Cut::Access {
+            node,
+            place,
+            pieces,
+            stated,
+            instance: (),
+        };
+        Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
+    }
+
+    fn instance_taken(
+        _check: &mut Typing<'_>,
+        asking: std::convert::Infallible,
+        _: (Fresh, Spot, Typed, Value),
+        _part: Typed,
+    ) -> Rule<PartStep<Cut<Self>>> {
+        match asking {}
+    }
+
+    fn access_stands(check: &mut Typing<'_>, stated: Value, access: &Typed, (): &()) -> Rule<()> {
+        check.cut_stands(stated, access.type_(), None)
+    }
+
+    fn cut_written(
+        _check: &mut Typing<'_>,
+        (): (),
+        access: luminus_terms::Inferable,
+    ) -> Rule<WrittenPrimitive<'static>> {
+        Ok(WrittenPrimitive::Cut { access })
+    }
+
+    fn type_taken(check: &mut Typing<'_>, access: Value) -> Rule<()> {
+        check.token_begins(access)
+    }
+
+    fn mend_reads(
+        check: &mut Typing<'_>,
+        access: Value,
+        shell: &Typed,
+        count: usize,
+    ) -> Rule<Mending> {
+        check.mend_stands(access, shell.type_(), count)
+    }
+}
+
+impl Way for Through {
+    type CutPart = CutThroughPart;
+    type MendPart = MendThroughPart;
+    type Asking = ();
+    type Instance = (Typed, CutThrough);
+
+    fn cut_pieces() -> CutThroughPart {
+        CutThroughPart::Pieces
+    }
+
+    fn cut_instance((): &()) -> CutThroughPart {
+        CutThroughPart::Instance
+    }
+
+    fn cut_access() -> CutThroughPart {
+        CutThroughPart::Access
+    }
+
+    fn mend_type() -> MendThroughPart {
+        MendThroughPart::Type
+    }
+
+    fn mend_shell() -> MendThroughPart {
+        MendThroughPart::Instance
+    }
+
+    fn mend_piece(position: usize) -> MendThroughPart {
+        MendThroughPart::Piece(position)
+    }
+
+    fn pieces_taken(
+        check: &mut Typing<'_>,
+        (node, place): (Fresh, Spot),
+        pieces: Typed,
+        stated: Value,
+    ) -> Rule<PartStep<Cut<Self>>> {
+        check.enter_type();
+        let next = Cut::Instance {
+            node,
+            place,
+            pieces,
+            stated,
+            asking: (),
+        };
+        Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
+    }
+
+    fn instance_taken(
+        check: &mut Typing<'_>,
+        (): (),
+        (node, place, pieces, stated): (Fresh, Spot, Typed, Value),
+        part: Typed,
+    ) -> Rule<PartStep<Cut<Self>>> {
+        check.take(&part)?;
+        check.leave();
+        let through = match check.shelled(part.type_())? {
+            Some(shelled) => CutThrough::Shelled(shelled),
+            None => CutThrough::Divided(check.divided(part.type_())?),
+        };
+        check.token_begins(stated)?;
+        let next = Cut::Access {
+            node,
+            place,
+            pieces,
+            stated,
+            instance: (part, through),
+        };
+        Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
+    }
+
+    fn access_stands(
+        check: &mut Typing<'_>,
+        stated: Value,
+        access: &Typed,
+        (_, through): &(Typed, CutThrough),
+    ) -> Rule<()> {
+        match through {
+            CutThrough::Divided(divided) => {
+                check.cut_through_stands(stated, access.type_(), *divided)
+            }
+            CutThrough::Shelled(shelled) => {
+                check.cut_stands(stated, access.type_(), Some(*shelled))
+            }
+        }
+    }
+
+    fn cut_written(
+        check: &mut Typing<'_>,
+        (instance, _): (Typed, CutThrough),
+        access: luminus_terms::Inferable,
+    ) -> Rule<WrittenPrimitive<'static>> {
+        Ok(WrittenPrimitive::CutThrough {
+            instance: check.here_inferred(&instance)?,
+            token: access,
+        })
+    }
+
+    fn type_taken(check: &mut Typing<'_>, _access: Value) -> Rule<()> {
+        check.enter_type();
+        Ok(())
+    }
+
+    fn mend_reads(
+        check: &mut Typing<'_>,
+        access: Value,
+        instance: &Typed,
+        count: usize,
+    ) -> Rule<Mending> {
+        check.mend_through_stands(access, instance.type_(), count)
+    }
+}
+
+/// The rule of a cut in work, alone or through an instance (`Way`).
+pub enum Cut<W: Way> {
     Pieces {
         node: Fresh,
         place: Spot,
-        through: bool,
+        way: std::marker::PhantomData<W>,
     },
     Instance {
         node: Fresh,
         place: Spot,
         pieces: Typed,
         stated: Value,
+        asking: W::Asking,
     },
     Access {
         node: Fresh,
         place: Spot,
         pieces: Typed,
         stated: Value,
-        instance: Option<(Typed, CutThrough)>,
+        instance: W::Instance,
     },
 }
 
@@ -1565,17 +1875,17 @@ pub enum CutThrough {
     Shelled(Shelled),
 }
 
-impl crate::waiting::sealed::Sealed for Cut {}
+impl<W: Way> crate::waiting::sealed::Sealed for Cut<W> {}
 
-impl Parts for Cut {
-    type Part = CutPart;
+impl<W: Way> Parts for Cut<W> {
+    type Part = W::CutPart;
     type Read = ();
 
-    fn asked(&self) -> CutPart {
+    fn asked(&self) -> W::CutPart {
         match self {
-            Self::Pieces { .. } => CutPart::Pieces,
-            Self::Instance { .. } => CutPart::Instance,
-            Self::Access { .. } => CutPart::Access,
+            Self::Pieces { .. } => W::cut_pieces(),
+            Self::Instance { asking, .. } => W::cut_instance(asking),
+            Self::Access { .. } => W::cut_access(),
         }
     }
 
@@ -1587,20 +1897,11 @@ impl Parts for Cut {
     /// `Mismatch` where the part is no access; `Cut` where the pieces
     /// stated are not those; and what `cut_pieces` refuses.
     fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<()> {
-        let Self::Access {
-            stated, instance, ..
-        } = self
-        else {
-            return Ok(());
-        };
-        match instance {
-            Some((_, CutThrough::Divided(divided))) => {
-                check.cut_through_stands(*stated, part.type_(), *divided)
-            }
-            Some((_, CutThrough::Shelled(shelled))) => {
-                check.cut_stands(*stated, part.type_(), Some(*shelled))
-            }
-            None => check.cut_stands(*stated, part.type_(), None),
+        match self {
+            Self::Access {
+                stated, instance, ..
+            } => W::access_stands(check, *stated, part, instance),
+            Self::Pieces { .. } | Self::Instance { .. } => Ok(()),
         }
     }
 
@@ -1614,58 +1915,20 @@ impl Parts for Cut {
         (): (),
     ) -> Rule<PartStep<Self>> {
         match *self {
-            Self::Pieces {
-                node,
-                place,
-                through,
-            } => {
+            Self::Pieces { node, place, .. } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let stated = check.value(&part)?;
-                if through {
-                    check.enter_type();
-                    let next = Self::Instance {
-                        node,
-                        place,
-                        pieces: part,
-                        stated,
-                    };
-                    return Ok(PartStep::asks(check, Box::new(next), PartAt::Any));
-                }
-                // The access is given as to a binder of its type, a token.
-                check.token_begins(stated)?;
-                let next = Self::Access {
-                    node,
-                    place,
-                    pieces: part,
-                    stated,
-                    instance: None,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
+                W::pieces_taken(check, (node, place), part, stated)
             }
             Self::Instance {
                 node,
                 place,
                 pieces,
                 stated,
-            } => {
-                check.take(&part)?;
-                check.leave();
-                let through = match check.shelled(part.type_())? {
-                    Some(shelled) => CutThrough::Shelled(shelled),
-                    None => CutThrough::Divided(check.divided(part.type_())?),
-                };
-                check.token_begins(stated)?;
-                let next = Self::Access {
-                    node,
-                    place,
-                    pieces,
-                    stated,
-                    instance: Some((part, through)),
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
-            }
+                asking,
+            } => W::instance_taken(check, asking, (node, place, pieces, stated), part),
             Self::Access {
                 node,
                 place,
@@ -1678,24 +1941,12 @@ impl Parts for Cut {
                 check.moved(place);
                 let access = check.here_inferred(&part)?;
                 let pieces = check.here(&pieces);
-                let instance = match instance {
-                    Some((instance, _)) => Some(check.here_inferred(&instance)?),
-                    None => None,
-                };
+                let primitive = W::cut_written(check, instance, access)?;
                 Ok(PartStep::Typed(check.typed(
                     node,
                     stated,
                     None,
-                    |builder| {
-                        let primitive = match instance {
-                            Some(instance) => WrittenPrimitive::CutThrough {
-                                instance,
-                                token: access,
-                            },
-                            None => WrittenPrimitive::Cut { access },
-                        };
-                        builder.primitive(pieces, primitive).term()
-                    },
+                    |builder| builder.primitive(pieces, primitive).term(),
                 )))
             }
         }
@@ -1712,13 +1963,13 @@ pub struct Mending {
     family: Option<Box<Shelled>>,
     derived: Vec<Piece>,
     known: Vec<(u32, Named)>,
-    through: Option<Box<Through>>,
+    through: Option<Box<DividedFields>>,
 }
 
 /// What a mend through an instance of `Divisible` reads off it: what the
 /// instance tells, and each field the mend takes the token at, with its
 /// cell type.
-type Through = (Divided, Vec<(FieldAt, FieldCell)>);
+type DividedFields = (Divided, Vec<(FieldAt, FieldCell)>);
 
 impl Mending {
     /// How many pieces the mend takes.
@@ -1730,35 +1981,22 @@ impl Mending {
     }
 }
 
-/// Which part the rule of a mend asks.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MendPart {
-    /// The type of the access it states, where nothing is counted.
-    Type,
-    /// The shell, a token held as an argument of a tracked function.
-    Shell,
-    /// The instance of `Divisible` it mends through, where nothing is
-    /// counted.
-    Instance,
-    /// The piece of this position, a token held so.
-    Piece(usize),
-}
-
-/// The rule of a mend in work.
-pub enum Mend {
+/// The rule of a mend in work, alone or through an instance (`Way`).
+pub enum Mend<W: Way> {
     Type {
         node: Fresh,
         place: Spot,
         count: usize,
-        through: bool,
+        way: std::marker::PhantomData<W>,
     },
+    /// It asks the shell, or the instance in its place.
     Shell {
         node: Fresh,
         place: Spot,
         count: usize,
         type_: Typed,
         access: Value,
-        through: bool,
+        way: std::marker::PhantomData<W>,
     },
     Pieces {
         node: Fresh,
@@ -1772,19 +2010,18 @@ pub enum Mend {
     },
 }
 
-impl crate::waiting::sealed::Sealed for Mend {}
+impl<W: Way> crate::waiting::sealed::Sealed for Mend<W> {}
 
-impl Parts for Mend {
-    type Part = MendPart;
+impl<W: Way> Parts for Mend<W> {
+    type Part = W::MendPart;
     /// What the shell tells of the mend, read where the shell is asked.
     type Read = Option<Mending>;
 
-    fn asked(&self) -> MendPart {
+    fn asked(&self) -> W::MendPart {
         match self {
-            Self::Type { .. } => MendPart::Type,
-            Self::Shell { through: false, .. } => MendPart::Shell,
-            Self::Shell { through: true, .. } => MendPart::Instance,
-            Self::Pieces { pieces, .. } => MendPart::Piece(pieces.len()),
+            Self::Type { .. } => W::mend_type(),
+            Self::Shell { .. } => W::mend_shell(),
+            Self::Pieces { pieces, .. } => W::mend_piece(pieces.len()),
         }
     }
 
@@ -1798,15 +2035,9 @@ impl Parts for Mend {
     fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<Option<Mending>> {
         match self {
             Self::Type { .. } => Ok(None),
-            Self::Shell {
-                count,
-                access,
-                through,
-                ..
-            } => Ok(Some(match through {
-                true => check.mend_through_stands(*access, part.type_(), *count)?,
-                false => check.mend_stands(*access, part.type_(), *count)?,
-            })),
+            Self::Shell { count, access, .. } => {
+                Ok(Some(W::mend_reads(check, *access, part, *count)?))
+            }
             Self::Pieces {
                 mending, pieces, ..
             } => {
@@ -1830,24 +2061,20 @@ impl Parts for Mend {
                 node,
                 place,
                 count,
-                through,
+                way,
             } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let access = check.value(&part)?;
-                if through {
-                    check.enter_type();
-                } else {
-                    check.token_begins(access)?;
-                }
+                W::type_taken(check, access)?;
                 let next = Self::Shell {
                     node,
                     place,
                     count,
                     type_: part,
                     access,
-                    through,
+                    way,
                 };
                 Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
@@ -1900,7 +2127,7 @@ impl Parts for Mend {
     }
 }
 
-impl<'s> Mend {
+impl<'s, W: Way> Mend<W> {
     /// Asks the next piece, or ends the mend once each is taken.
     fn next_piece(self, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
         let Self::Pieces {

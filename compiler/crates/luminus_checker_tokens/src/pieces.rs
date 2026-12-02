@@ -39,7 +39,7 @@
 use luminus_reduced::Node;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
-    BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
+    BinderPart, CutPart, CutThroughPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
 };
 
 use crate::errors::no_room;
@@ -479,16 +479,25 @@ fn cut_of<'s>(
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
-        let step = check.cut(Fresh::NEW, instance.is_some());
-        let cut =
-            luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                CutPart::Pieces => pieces_type(check, node, (access, family), &pieces, kept),
-                CutPart::Access => Ok(token.take().ok_or(Wrong::malformed())?),
-                CutPart::Instance => match instance {
-                    Some(instance) => instance(check),
-                    None => Err(Wrong::malformed().into()),
-                },
-            })?;
+        let cut = match &instance {
+            None => {
+                let step = check.cut::<luminus_rules::Alone>(Fresh::NEW);
+                luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
+                    CutPart::Pieces => pieces_type(check, node, (access, family), &pieces, kept),
+                    CutPart::Access => Ok(token.take().ok_or(Wrong::malformed())?),
+                })?
+            }
+            Some(instance) => {
+                let step = check.cut::<luminus_rules::Through>(Fresh::NEW);
+                luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
+                    CutThroughPart::Pieces => {
+                        pieces_type(check, node, (access, family), &pieces, kept)
+                    }
+                    CutThroughPart::Instance => instance(check),
+                    CutThroughPart::Access => Ok(token.take().ok_or(Wrong::malformed())?),
+                })?
+            }
+        };
         crate::in_front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
@@ -555,12 +564,13 @@ pub(crate) fn mend<'s, L: crate::layer::ReachesTokens<'s>>(
         |check, (shell, mut walked)| {
             let began = check.tokens().began();
             let mut shell = Some(shell);
-            let step = check.tokens().mend(Fresh::NEW, count, false);
+            let step = check
+                .tokens()
+                .mend::<luminus_rules::Alone>(Fresh::NEW, count);
             let mend = luminus_checker_asking::parts::driven(check, step, |check, part, _| {
                 let walked = match part {
                     MendPart::Type => return Ok(check.tokens().written_typed(access)?),
                     MendPart::Shell => shell.take(),
-                    MendPart::Instance => None,
                     MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
                 };
                 Ok(walked.ok_or(Wrong::malformed())?)

@@ -88,7 +88,7 @@ use crate::asked::Asked;
 use crate::binders::{BindersStep, Closing, FunctionStep};
 use crate::call::CallStep;
 use crate::cell_views::{ViewPart, ViewedPart};
-use crate::cells::{CutPart, MendPart, SizedPart};
+use crate::cells::{Alone, CutPart, CutThroughPart, MendPart, MendThroughPart, SizedPart, Through};
 use crate::equality::ApPart;
 use crate::equality::CastPart;
 use crate::evaluate::Arm;
@@ -2518,15 +2518,30 @@ impl<'s> Typing<'s> {
             | Form::List { .. }
             | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
-        let step = self.cut(Self::read_node(term, environment), instance.is_some());
-        self.parts_driven(step, |check, part, _| {
-            let term = match part {
-                CutPart::Pieces => pieces,
-                CutPart::Instance => instance.ok_or(Wrong::malformed())?.term(),
-                CutPart::Access => access.term(),
-            };
-            check.infer_written(term, environment)
-        })
+        let node = Self::read_node(term, environment);
+        match instance {
+            None => {
+                let step = self.cut::<Alone>(node);
+                self.parts_driven(step, |check, part, _| {
+                    let term = match part {
+                        CutPart::Pieces => pieces,
+                        CutPart::Access => access.term(),
+                    };
+                    check.infer_written(term, environment)
+                })
+            }
+            Some(instance) => {
+                let step = self.cut::<Through>(node);
+                self.parts_driven(step, |check, part, _| {
+                    let term = match part {
+                        CutThroughPart::Pieces => pieces,
+                        CutThroughPart::Instance => instance.term(),
+                        CutThroughPart::Access => access.term(),
+                    };
+                    check.infer_written(term, environment)
+                })
+            }
+        }
     }
 
     /// The type of a mend of a finished term.
@@ -2562,15 +2577,32 @@ impl<'s> Typing<'s> {
             | Form::Unknown { .. } => return Err(Wrong::malformed().into()),
         };
         let pieces: Vec<Term> = pieces.iter().map(Inferable::term).collect();
-        let step = self.mend(Self::read_node(term, environment), pieces.len(), through);
-        self.parts_driven(step, |check, part, _| {
-            let term = match part {
-                MendPart::Type => type_,
-                MendPart::Shell | MendPart::Instance => shell.term(),
-                MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::malformed())?,
-            };
-            check.infer_written(term, environment)
-        })
+        let node = Self::read_node(term, environment);
+        let piece = |position: usize| pieces.get(position).copied().ok_or(Wrong::malformed());
+        match through {
+            false => {
+                let step = self.mend::<Alone>(node, pieces.len());
+                self.parts_driven(step, |check, part, _| {
+                    let term = match part {
+                        MendPart::Type => type_,
+                        MendPart::Shell => shell.term(),
+                        MendPart::Piece(position) => piece(position)?,
+                    };
+                    check.infer_written(term, environment)
+                })
+            }
+            true => {
+                let step = self.mend::<Through>(node, pieces.len());
+                self.parts_driven(step, |check, part, _| {
+                    let term = match part {
+                        MendThroughPart::Type => type_,
+                        MendThroughPart::Instance => shell.term(),
+                        MendThroughPart::Piece(position) => piece(position)?,
+                    };
+                    check.infer_written(term, environment)
+                })
+            }
+        }
     }
 
     /// The type of a call of a finished term.

@@ -22,7 +22,7 @@
 
 use super::*;
 use crate::layer::Tokens;
-use luminus_rules::{CutPart, MendPart};
+use luminus_rules::{CutThroughPart, MendThroughPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
 /// in front of the statement in work: each field in the program with
@@ -52,12 +52,14 @@ pub(super) fn cut_through(
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
-        let step = check.cut(Fresh::NEW, true);
+        let step = check.cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                CutPart::Pieces => tuple_of(check, &types),
-                CutPart::Instance => instance_mentioned(check, &instance),
-                CutPart::Access => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
+                CutThroughPart::Pieces => tuple_of(check, &types),
+                CutThroughPart::Instance => instance_mentioned(check, &instance),
+                CutThroughPart::Access => {
+                    Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?)
+                }
             })?;
         crate::in_front::opened(check, node, began, cut, count)
     })?;
@@ -162,13 +164,12 @@ pub(super) fn mended_through(
     }
     let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
         let began = check.began();
-        let step = check.mend(Fresh::NEW, count, true);
+        let step = check.mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                MendPart::Type => Ok(check.written_typed(type_)?),
-                MendPart::Instance => instance_mentioned(check, &instance),
-                MendPart::Shell => Err(luminus_rules::Wrong::malformed().into()),
-                MendPart::Piece(position) => Ok(walked
+                MendThroughPart::Type => Ok(check.written_typed(type_)?),
+                MendThroughPart::Instance => instance_mentioned(check, &instance),
+                MendThroughPart::Piece(position) => Ok(walked
                     .get_mut(position)
                     .and_then(Option::take)
                     .ok_or(luminus_rules::Wrong::malformed())?),

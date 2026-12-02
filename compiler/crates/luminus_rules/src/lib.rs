@@ -86,7 +86,10 @@ pub use luminus_typing::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
 pub use luminus_typing::cell_views::{ViewPart, ViewedPart};
-pub use luminus_typing::cells::{CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
+pub use luminus_typing::cells::{
+    Alone, CutPart, CutThroughPart, FieldAt, FieldCell, MendPart, MendThroughPart, Piece,
+    SizedPart, Through,
+};
 pub use luminus_typing::decided::{Decided, Goal};
 pub use luminus_typing::declarations::{
     Declared, DeclaringType, Defined, DefiningBody, Formed, Forming,
