@@ -156,7 +156,7 @@ impl Integer {
                 right_negative,
                 natural::difference(&right, &left).unwrap_or_default(),
             ),
-            _ => Self::from_parts(
+            Ordering::Equal | Ordering::Greater => Self::from_parts(
                 left_negative,
                 natural::difference(&left, &right).unwrap_or_default(),
             ),

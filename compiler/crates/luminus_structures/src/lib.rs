@@ -1,5 +1,12 @@
 //! The structures every crate of the compiler uses.
 
+// A `match` over an enum names every variant, so a variant added does not
+// compile until each reader says what it gives for it.
+#![warn(
+    clippy::wildcard_enum_match_arm,
+    clippy::match_wildcard_for_single_variants
+)]
+
 mod graph;
 mod hash;
 mod id;
