@@ -847,7 +847,10 @@ impl<'s> Counting<'s> {
                             index,
                         )?;
                     }
-                    _ => {
+                    SubjectKind::Callee { .. }
+                    | SubjectKind::Project { .. }
+                    | SubjectKind::Taken { .. }
+                    | SubjectKind::Opened { .. } => {
                         let at = self.subject_at(&replay.paths, kind, index)?;
                         replay.paths.enter(at, index, false);
                     }

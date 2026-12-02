@@ -97,7 +97,17 @@ impl Counting<'_> {
                     Ok::<_, Refusal>(Gives::<()>::Variable)
                 })?;
             }
-            _ => {
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {
                 if self.counted_in_tracked(None, result)? {
                     given.push(result);
                 }
@@ -187,7 +197,16 @@ impl Counting<'_> {
                         _ => return Ok(None),
                     };
                 }
-                _ => return Ok(None),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(None),
             }
         };
         read.reverse();

@@ -128,7 +128,17 @@ impl<'s> Counting<'s> {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
                 let acts = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
-                    _ => false,
+                    Value::Sort(..)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => false,
                 };
                 self.count_memos.by_type.insert(key, acts);
                 Ok(Some(acts))
@@ -166,7 +176,9 @@ impl<'s> Counting<'s> {
                 Value::Literal(literal) => {
                     return match self.state().region()[literal] {
                         LiteralNode::List { items, .. } => self.all_known(items, members),
-                        _ => Ok(Verdict::Term),
+                        LiteralNode::Natural { .. }
+                        | LiteralNode::Offset { .. }
+                        | LiteralNode::Word { .. } => Ok(Verdict::Term),
                     };
                 }
                 Value::Local(local) => match self.state_mut().opened_local(local) {
@@ -306,7 +318,17 @@ impl<'s> Counting<'s> {
                     self.nested(|check| check.variable_known(outer))? == Verdict::Term
                 }
                 Value::Neutral(neutral) => self.field_held_ghost(neutral)?,
-                _ => false,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => false,
             };
         }
         Ok(if ghost {

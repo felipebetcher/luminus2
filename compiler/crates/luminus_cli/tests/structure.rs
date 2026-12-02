@@ -1163,6 +1163,10 @@ const DECIDERS: &[Decider] = &[
                 "the one answer",
             ),
             (
+                "luminus_count/src/logged.rs method logged",
+                "a match that names every origin, asking which a field was bound from",
+            ),
+            (
                 "luminus_count/src/log.rs method bound_constant",
                 "the maker: a binder the checker computes",
             ),

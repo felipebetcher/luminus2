@@ -183,7 +183,40 @@ impl<'s> Analysis<'s> for Compiled {
         let owed = std::mem::take(&mut self.beside);
         let type_ = match events[entered.event as usize] {
             Event::EnterConstant { type_, .. } => type_,
-            _ => return Err(Wrong::malformed().into()),
+            Event::Nothing
+            | Event::Holding
+            | Event::HoldsNothing
+            | Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterSubject { .. }
+            | Event::Leave
+            | Event::Bind { .. }
+            | Event::Use { .. }
+            | Event::Begins
+            | Event::MayNotEnd { .. }
+            | Event::Front { .. }
+            | Event::EndFront
+            | Event::ErasedMention { .. }
+            | Event::Copy { .. }
+            | Event::Call { .. }
+            | Event::Look { .. }
+            | Event::Reason(_)
+            | Event::Member(_)
+            | Event::EndMember
+            | Event::Leans { .. }
+            | Event::Function { .. }
+            | Event::EndFunction { .. }
+            | Event::Branches
+            | Event::Branch
+            | Event::Unreached
+            | Event::JoinEnds { .. }
+            | Event::JoinCalled { .. }
+            | Event::GivenBack { .. }
+            | Event::Refine { .. }
+            | Event::EndBranch { .. }
+            | Event::EndBranches
+            | Event::Oblige(..)
+            | Event::Part { .. } => return Err(Wrong::malformed().into()),
         };
         if check.holds_code(type_)? {
             for owed in owed {
@@ -259,7 +292,18 @@ impl<'s> Counting<'s> {
                 {
                     self.state().region()[rigid].mention()
                 }
-                _ => return Ok(None),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(None),
             },
         };
         let external = matches!(
@@ -311,7 +355,17 @@ impl<'s> Counting<'s> {
                         _ => None,
                     }
                 }
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             },
         )
     }
@@ -378,14 +432,26 @@ impl<'s> Counting<'s> {
                 match self.state().region()[at].head() {
                     Head::Local(local) => self.is_constant(local),
                     Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
-                    _ => false,
+                    Head::Unknown(_)
+                    | Head::Cast(_)
+                    | Head::Ap(_)
+                    | Head::Decided(_)
+                    | Head::Unopened(_)
+                    | Head::Join(..) => false,
                 }
             }
             // A former at arguments that are not known, as a fixed
             // integer of a sign that is a key, and a tuple type whose
             // fields are.
             Value::Rigid(_) | Value::TupleType(_) => self.names_a_constant(value)?,
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         })
     }
 

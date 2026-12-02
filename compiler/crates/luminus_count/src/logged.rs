@@ -95,7 +95,12 @@ impl<'s> Counting<'s> {
                         from: Value::Local(of),
                         ..
                     } => Some(of),
-                    _ => None,
+                    Origin::Made
+                    | Origin::Allocated
+                    | Origin::Bound(_)
+                    | Origin::Constant
+                    | Origin::Field { .. }
+                    | Origin::Join { .. } => None,
                 };
                 LoggedEvent::Bound { local, field, of }
             }
@@ -112,7 +117,34 @@ impl<'s> Counting<'s> {
                 kind: SubjectKind::Opened { .. },
                 ..
             } => LoggedEvent::Opened,
-            _ => LoggedEvent::Other,
+            Event::Nothing
+            | Event::Holding
+            | Event::HoldsNothing
+            | Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterSubject { .. }
+            | Event::Leave
+            | Event::Begins
+            | Event::MayNotEnd { .. }
+            | Event::ErasedMention { .. }
+            | Event::Copy { .. }
+            | Event::Call { .. }
+            | Event::Look { .. }
+            | Event::Reason(_)
+            | Event::Member(_)
+            | Event::EndMember
+            | Event::Leans { .. }
+            | Event::Function { .. }
+            | Event::EndFunction { .. }
+            | Event::Unreached
+            | Event::JoinEnds { .. }
+            | Event::JoinCalled { .. }
+            | Event::GivenBack { .. }
+            | Event::Refine { .. }
+            | Event::EndBranch { .. }
+            | Event::Oblige(..)
+            | Event::Part { .. } => LoggedEvent::Other,
         }
     }
 
