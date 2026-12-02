@@ -199,7 +199,15 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         }
     }
 
@@ -220,7 +228,16 @@ impl<'s> Converting<'s> {
         let mut neutral = match value {
             Value::Rigid(rigid) => return rigid_call(self, rigid, Vec::new()),
             Value::Neutral(neutral) => neutral,
-            _ => return None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return None,
         };
         let head = self.state().region()[neutral].head();
         let tree = match head {
@@ -229,7 +246,13 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 self.tree_of(global, conditional)?
             }
-            _ => return None,
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => return None,
         };
         let mut eliminations = Vec::new();
         loop {
@@ -318,7 +341,16 @@ impl<'s> Converting<'s> {
                     Written::Other
                 }
             }
-            _ => Written::Other,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Written::Other,
         }
     }
 
@@ -408,7 +440,7 @@ impl<'s> Converting<'s> {
                                 bound.truncate(kept);
                             }
                         }
-                        _ => {}
+                        Written::Applied(..) | Written::Other => {}
                     }
                 }
                 match self.symbol_of(at) {
@@ -673,7 +705,13 @@ impl<'s> Converting<'s> {
         let global = match self.state().region()[neutral].head() {
             Head::Definition(mention) => mention.global(),
             Head::Member(rigid) => self.state().region()[rigid].global(),
-            _ => return false,
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => return false,
         };
         self.has_rules(global).is_some()
     }
@@ -721,7 +759,17 @@ impl<'s> Converting<'s> {
                         })
                         || self.evaluating(|machine, work| machine.waits(work, neutral, true))
                 }
-                _ => false,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => false,
             };
             if !known && let Reading::Read(read) = self.rule_step(at)? {
                 return Ok(OnTheWay::Read(read));
@@ -729,7 +777,17 @@ impl<'s> Converting<'s> {
             first = false;
             asked = match at {
                 Value::Neutral(neutral) => Some(neutral),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             };
             if Some(at) == to {
                 return Ok(OnTheWay::Reached);
@@ -758,7 +816,7 @@ impl<'s> Converting<'s> {
                                     return Ok(OnTheWay::Read(read));
                                 }
                                 OnTheWay::Ended(Some(ended)) => asked = Some(ended),
-                                _ => asked = None,
+                                OnTheWay::Reached | OnTheWay::Ended(_) => asked = None,
                             }
                             Some(through)
                         }
@@ -773,7 +831,16 @@ impl<'s> Converting<'s> {
                 // A value a refinement gave is read as one: what is found
                 // through it rests on the refinements in force.
                 Value::Local(local) => self.state_mut().opened_local(local),
-                _ => None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => None,
             };
             match next {
                 Some(next) => at = next,
@@ -796,9 +863,18 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
             rigid @ Value::Rigid(_) => Ok(match self.rule_step(rigid)? {
                 Reading::Read(read) => Some(read),
-                _ => None,
+                Reading::None | Reading::Waits(_) => None,
             }),
-            _ => Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(None),
         }
     }
 
@@ -820,7 +896,7 @@ impl<'s> Converting<'s> {
         }
         match self.rule_step(value)? {
             Reading::Read(read) => Ok(Some(read)),
-            _ => Ok(None),
+            Reading::None | Reading::Waits(_) => Ok(None),
         }
     }
 }

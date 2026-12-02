@@ -396,9 +396,21 @@ impl<'s> Converting<'s> {
                                         negative,
                                         check.state().region().words(magnitude).to_vec(),
                                     )),
-                                    _ => None,
+                                    LiteralNode::Natural { .. }
+                                    | LiteralNode::Offset { .. }
+                                    | LiteralNode::List { .. } => None,
                                 },
-                                _ => None,
+                                Value::Sort(..)
+                                | Value::FunctionType(_)
+                                | Value::Function(_)
+                                | Value::Rigid(_)
+                                | Value::TupleType(_)
+                                | Value::Tuple(_)
+                                | Value::Local(_)
+                                | Value::Unknown(_)
+                                | Value::Neutral(_)
+                                | Value::Suspended(_)
+                                | Value::Over(_) => None,
                             })
                         };
                         match (word(self, equality.left)?, word(self, equality.right)?) {
@@ -424,7 +436,14 @@ impl<'s> Converting<'s> {
                     },
                 }
             }
-            _ => Ok(None),
+            Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(None),
         }
     }
 
@@ -1088,7 +1107,15 @@ impl<'s> Converting<'s> {
                     .map_or(0, |block| Arc::as_ptr(block) as usize);
                 Some(TypeHead::Former(block, global.member()))
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -1196,9 +1223,24 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral) => match self.state().region()[neutral].head() {
                 Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
-                _ => return Err(Wrong::malformed()),
+                Head::Local(_)
+                | Head::Unknown(_)
+                | Head::Cast(_)
+                | Head::Ap(_)
+                | Head::Decided(_)
+                | Head::Unopened(_)
+                | Head::Join(..) => return Err(Wrong::malformed()),
             },
-            _ => return Err(Wrong::malformed()),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::malformed()),
         };
         let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
@@ -1325,7 +1367,16 @@ impl<'s> Converting<'s> {
         Ok(match self.weak_head(type_)? {
             Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
             Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -1401,7 +1452,17 @@ impl<'s> Converting<'s> {
                     _ => Ok(false),
                 }
             }
-            _ => Ok(false),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(false),
         }
     }
 

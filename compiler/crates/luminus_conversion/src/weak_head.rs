@@ -55,7 +55,16 @@ impl<'s> Converting<'s> {
                     }
                     None => return Ok(value),
                 },
-                _ => return Ok(value),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(value),
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).

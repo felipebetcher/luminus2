@@ -60,7 +60,16 @@ impl<'s> Converting<'s> {
         match self.weak_head(type_)? {
             Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
             Value::Over(over) => Ok(self.over_telescope(over)?),
-            other => match self.row_of_type(other)? {
+            other @ (Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_)) => match self.row_of_type(other)? {
                 // A proof of an equality of two functions is called.
                 Some(crate::equality::Row::Pointwise(telescope)) => Ok(telescope),
                 Some(crate::equality::Row::Type(type_)) => {
@@ -83,7 +92,16 @@ impl<'s> Converting<'s> {
                 }));
             }
             Value::Rigid(rigid) => self.state().region()[rigid],
-            _ => return Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
         // Eta reads a value as its constructor at its fields: only where
         // values are one by their constructors. A class of a quotient is
@@ -162,7 +180,7 @@ impl<'s> Converting<'s> {
         if let Some(record) = self.record(type_)? {
             return Ok(match told {
                 Told::Constructor(number) if number != ConstructorNumber::ONLY => None,
-                _ => Some((record, ConstructorNumber::ONLY)),
+                Told::Value(_) | Told::Constructor(_) => Some((record, ConstructorNumber::ONLY)),
             });
         }
         let Value::Rigid(rigid) = self.weak_head(type_)? else {

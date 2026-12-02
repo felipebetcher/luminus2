@@ -749,7 +749,15 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         };
         if !waits || self.single(forced)? {
             return Ok(false);
@@ -1098,7 +1106,7 @@ impl<'s> Converting<'s> {
                     (turn.left, turn.right, turn.mode) = (left, right, mode);
                     turn.fit = fit && keeps;
                 }
-                step => return Ok(step),
+                step @ (Step::Answer(_) | Step::Ask { .. }) => return Ok(step),
             }
         }
     }
@@ -1210,11 +1218,13 @@ impl<'s> Converting<'s> {
                     rests.push(Rest::AtLast { opened: answer });
                     self.written_begins(rests, left, right, Mode::Lazy)
                 }
-                _ => Ok(Step::Answer(answer)),
+                Conversion::Equal | Conversion::Apart(_) | Conversion::Blocked(_) => {
+                    Ok(Step::Answer(answer))
+                }
             },
             Rest::AtLast { opened } => Ok(Step::Answer(match answer {
                 Conversion::Apart(_) => opened,
-                written => written,
+                written @ (Conversion::Equal | Conversion::Blocked(_)) => written,
             })),
             Rest::Spine(rest) => match rest.at {
                 SpineAt::Value => {
@@ -1648,7 +1658,17 @@ impl<'s> Converting<'s> {
     ) -> Answer<Option<Step<A>>> {
         let equality = |check: &Self, value| match value {
             Value::Rigid(rigid) => check.equality_of(check.state().region()[rigid]),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         let (one, other) = (equality(self, left), equality(self, right));
         if one.is_none() && other.is_none() {
@@ -2177,7 +2197,7 @@ impl<'s> Converting<'s> {
             Step::Answer(written @ Conversion::Apart(_)) => {
                 Ok(Step::Answer(self.unless_one_value(written, waiting)?))
             }
-            step => Ok(step),
+            step @ (Step::Answer(_) | Step::Pair { .. } | Step::Ask { .. }) => Ok(step),
         }
     }
 
@@ -2268,7 +2288,15 @@ impl<'s> Converting<'s> {
                 }
                 (fields, record.parameters)
             }
-            _ => return Ok(Step::Answer(self.different())),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::TupleType(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(Step::Answer(self.different())),
         };
         // Each field against that field of the value that waits; the last
         // pair is the next pair of the turn.
@@ -3000,7 +3028,17 @@ impl<'s> Converting<'s> {
     ) -> Answer<Option<Step<A>>> {
         let node = |check: &Self, value| match value {
             Value::Literal(literal) => Some(check.state().region()[literal]),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => None,
         };
         let pair = |left, right| Step::Pair {
             before: Conversion::Equal,
@@ -3401,7 +3439,15 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 return Ok(self.state().gives_proof(self.work(), global));
             }
-            _ => return Ok(false),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(false),
         };
         match head {
             Head::Local(local) => {
@@ -3438,7 +3484,14 @@ impl<'s> Converting<'s> {
         match shape {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Declared(..) => self.one_value_walk(type_),
-            _ => Ok(self.class_of(type_)?.proposition),
+            Shape::Sort
+            | Shape::Function(_)
+            | Shape::Row
+            | Shape::Tuple(_)
+            | Shape::Former(_)
+            | Shape::Ahead(_)
+            | Shape::Branches(_)
+            | Shape::Waiting => Ok(self.class_of(type_)?.proposition),
         }
     }
 
@@ -3500,7 +3553,16 @@ impl<'s> Converting<'s> {
         Ok(match type_ {
             Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
             Value::Over(over) => Some(self.over_telescope(over)?),
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -3755,7 +3817,18 @@ impl<'s> Converting<'s> {
             {
                 Ok(None)
             }
-            value => Ok(Some(Stepped::kept(spine, 0, value))),
+            value @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Ok(Some(Stepped::kept(spine, 0, value))),
         }
     }
 
@@ -3795,7 +3868,16 @@ impl<'s> Converting<'s> {
         match value {
             Value::Local(local) => Ok(self.state_mut().opened_local(local)),
             Value::Neutral(neutral) => self.opened_neutral(neutral),
-            _ => Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(None),
         }
     }
 
@@ -3803,7 +3885,16 @@ impl<'s> Converting<'s> {
         match value {
             Value::Local(local) => Some(Head::Local(local)),
             Value::Neutral(neutral) => Some(self.state().region()[neutral].head()),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 
@@ -3820,7 +3911,17 @@ impl<'s> Converting<'s> {
         let to = self.state().region()[cast].to();
         Ok(match self.weak_head(to)? {
             Value::FunctionType(closure) => Some(closure),
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -3851,7 +3952,17 @@ impl<'s> Converting<'s> {
                 node.of()
                     .is_some_and(|of| self.state().region()[of].of().is_some())
             }
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => false,
         };
         if !spine && mode != Mode::Opened {
             return self.opened_value(value);
@@ -4103,7 +4214,16 @@ impl<'s> Converting<'s> {
             {
                 return self.member_gives(rigid);
             }
-            _ => return Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
         // The eliminations from the neutral in to its head, or to one
         // whose type is kept. The type of each rests on what was read
@@ -4188,7 +4308,26 @@ impl<'s> Converting<'s> {
                                         | luminus_terms::Primitive::MendThrough { .. }
                                         | luminus_terms::Primitive::RepeatedArray { .. },
                                 } => type_,
-                                _ => return Err(Wrong::malformed()),
+                                luminus_terms::Form::Variable(_)
+                                | luminus_terms::Form::Mention(..)
+                                | luminus_terms::Form::Sort(..)
+                                | luminus_terms::Form::FunctionType { .. }
+                                | luminus_terms::Form::Function { .. }
+                                | luminus_terms::Form::Application { .. }
+                                | luminus_terms::Form::Sequence { .. }
+                                | luminus_terms::Form::TupleType { .. }
+                                | luminus_terms::Form::Tuple { .. }
+                                | luminus_terms::Form::Projection { .. }
+                                | luminus_terms::Form::Primitive { .. }
+                                | luminus_terms::Form::Cast { .. }
+                                | luminus_terms::Form::Decided { .. }
+                                | luminus_terms::Form::Ap { .. }
+                                | luminus_terms::Form::Number { .. }
+                                | luminus_terms::Form::Offset { .. }
+                                | luminus_terms::Form::List { .. }
+                                | luminus_terms::Form::Unknown { .. } => {
+                                    return Err(Wrong::malformed());
+                                }
                             };
                         let type_ = self.evaluating(|machine, work| {
                             machine.evaluate(work, node.instance(), stated, node.environment())
@@ -4271,7 +4410,7 @@ impl<'s> Converting<'s> {
     fn nothing_beside<A: Difference>(answer: Conversion<A>, shaped: bool) -> Conversion<A> {
         match answer {
             Conversion::Apart(apart) if !shaped => Conversion::Apart(apart.holding(None)),
-            answer => answer,
+            answer @ (Conversion::Equal | Conversion::Apart(_) | Conversion::Blocked(_)) => answer,
         }
     }
 

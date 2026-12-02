@@ -369,6 +369,10 @@ const DECIDERS: &[Decider] = &[
                 "the role read back from the bytes of a block",
             ),
             (
+                "luminus_conversion/src/addresses.rs method address_step",
+                "a match that names every role, asking which is a step of an address",
+            ),
+            (
                 "luminus_terms/src/form.rs method of",
                 "a match that names every role, asking which judgment one is",
             ),
@@ -699,6 +703,18 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_conversion/src/judgment.rs method former",
                 "the walk at a `type`, one value only where it is a record",
+            ),
+            (
+                "luminus_conversion/src/judgment.rs method part",
+                "a match that names every judgment: each walks the type of a part, but where the part is erased",
+            ),
+            (
+                "luminus_conversion/src/judgment.rs method constructors_read",
+                "a match that names every judgment: which read the constructors of a `type`",
+            ),
+            (
+                "luminus_conversion/src/known.rs method instance_premises",
+                "a match that names every judgment: which an instance states premises for",
             ),
         ],
     ),

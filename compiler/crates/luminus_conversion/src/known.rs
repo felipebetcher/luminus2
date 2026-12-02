@@ -47,7 +47,17 @@ impl<'s> Converting<'s> {
                 let node = self.state().region()[rigid];
                 self.known_name(node.global())
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -105,9 +115,24 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral) => match self.state().region()[neutral].head() {
                 Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
-                _ => return Err(Wrong::malformed().into()),
+                Head::Local(_)
+                | Head::Unknown(_)
+                | Head::Cast(_)
+                | Head::Ap(_)
+                | Head::Decided(_)
+                | Head::Unopened(_)
+                | Head::Join(..) => return Err(Wrong::malformed().into()),
             },
-            _ => return Err(Wrong::malformed().into()),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::malformed().into()),
         };
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -120,7 +145,13 @@ impl<'s> Converting<'s> {
                 self.part_binder(declared)?
                     .map(|(position, _)| position as usize)
             }
-            _ => None,
+            Judgment::Objective
+            | Judgment::Capturable
+            | Judgment::NoSize
+            | Judgment::Plain
+            | Judgment::NoMask
+            | Judgment::OneValue
+            | Judgment::Depth => None,
         };
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
@@ -207,11 +238,30 @@ impl<'s> Converting<'s> {
                     _ => return Err(Wrong::NoRule),
                 }
             }
-            _ => return Err(Wrong::NoRule),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::NoRule),
         };
         let names = match stating {
             Stating::Rule => Some(found),
-            _ => match self.known_name(found).and_then(Known::stating) {
+            Stating::Instance(_)
+            | Stating::View
+            | Stating::NaturalOf
+            | Stating::IntegerOf
+            | Stating::FromBits
+            | Stating::RepWord(_)
+            | Stating::Fraction
+            | Stating::Law(_)
+            | Stating::Packing { .. }
+            | Stating::Layout
+            | Stating::Replicate => match self.known_name(found).and_then(Known::stating) {
                 Some((stated, Some(target))) if stated == stating => {
                     Some(self.companion(found, target)?)
                 }

@@ -164,7 +164,17 @@ impl<'s> Converting<'s> {
                 LayoutNode::Record { fields, .. } => {
                     self.record_rep(rep, type_, Fields::Projected(value), fields, result)
                 }
-                _ => Ok(None),
+                LayoutNode::Scalar { .. }
+                | LayoutNode::Array { .. }
+                | LayoutNode::Unaligned { .. }
+                | LayoutNode::Field { .. }
+                | LayoutNode::Erased { .. }
+                | LayoutNode::End { .. }
+                | LayoutNode::Tagged { .. }
+                | LayoutNode::Untagged { .. }
+                | LayoutNode::Choice { .. }
+                | LayoutNode::Last { .. }
+                | LayoutNode::Niche { .. } => Ok(None),
             };
         };
         match node {
@@ -271,7 +281,11 @@ impl<'s> Converting<'s> {
                 let chosen = ConstructorNumber::each(count).map(|at| at == constructor);
                 self.choice_rep(rep, type_, fields, chosen, constructors, result)
             }
-            _ => Ok(None),
+            LayoutNode::Field { .. }
+            | LayoutNode::Erased { .. }
+            | LayoutNode::End { .. }
+            | LayoutNode::Choice { .. }
+            | LayoutNode::Last { .. } => Ok(None),
         }
     }
 

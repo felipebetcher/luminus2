@@ -214,7 +214,17 @@ impl<'s> Converting<'s> {
                 }
                 indexed.then(|| self.given(&telescope))
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         let Some(arguments) = indexed else {
             self.conversion_memos.tags.insert(key, true);
@@ -270,7 +280,17 @@ impl<'s> Converting<'s> {
                 Some(telescope)
             }
             _ if parameters == 0 => None,
-            _ => return Err(Wrong::FieldCount),
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::FieldCount),
         };
         Ok((telescope, declared))
     }

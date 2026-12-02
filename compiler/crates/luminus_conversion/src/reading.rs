@@ -1084,7 +1084,15 @@ impl<'s> Converting<'s> {
                     || self.integer_constructor(value).is_some()
             }
             Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
-            _ => false,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => false,
         }
     }
 
@@ -1116,7 +1124,17 @@ impl<'s> Converting<'s> {
                 },
                 None => None,
             },
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         })
     }
 
@@ -1211,7 +1229,7 @@ impl<'s> Converting<'s> {
                     operation,
                     self.evaluating(|machine, work| machine.call_system(work, &call))?,
                 )),
-                _ => None,
+                Computed::Operation(_) | Computed::NumberOf(_) => None,
             });
         }
         let node = self.state().region()[neutral];
@@ -1474,7 +1492,15 @@ impl<'s> Converting<'s> {
                     let negated = match said {
                         Said::Facts(forms) if forms.len() == 1 => reader.negated(&forms[0], false),
                         Said::Strict(forms) if forms.len() == 1 => reader.negated(&forms[0], true),
-                        _ => continue,
+                        Said::Facts(_)
+                        | Said::Strict(_)
+                        | Said::Difference(_)
+                        | Said::Guarded(_)
+                        | Said::Empty
+                        | Said::Holds
+                        | Said::All(_)
+                        | Said::Same(_)
+                        | Said::Nothing => continue,
                     };
                     reader.say(negated);
                     read = true;
@@ -1733,7 +1759,15 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::FunctionType(closure) => return self.guarded_fact(reader, closure).map(Some),
-            _ => {}
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {}
         }
         if matches!(value, Value::TupleType(_) | Value::Rigid(_))
             && let Some(record) = self.record(value)?
@@ -2147,7 +2181,7 @@ impl<'s> Converting<'s> {
                 Operation::Quotient | Operation::Inverse if reader.extent != Extent::Whole => false,
                 Operation::Quotient => fraction.top_positive || fraction.signed,
                 Operation::Inverse => fraction.top_positive,
-                _ => true,
+                Operation::Sum | Operation::Difference | Operation::SignedDifference { .. } | Operation::Negation | Operation::Product { .. } | Operation::Half | Operation::Remainder | Operation::FlooredQuotient | Operation::Modulo | Operation::Minimum | Operation::Maximum | Operation::PowerOfTwo { .. } | Operation::QuotientCount | Operation::RemainderCount | Operation::LessOrEqual { .. } | Operation::Less => true,
             }
         {
             if reader.extent != Extent::Whole
@@ -2202,7 +2236,17 @@ impl<'s> Converting<'s> {
                     &ratio(Rational::new(Integer::ONE, Integer::from(2))),
                 ),
                 // `arity` reads no other.
-                _ => return Ok(Err(Unread)),
+                Operation::SignedDifference { .. }
+                | Operation::Remainder
+                | Operation::FlooredQuotient
+                | Operation::Modulo
+                | Operation::Minimum
+                | Operation::Maximum
+                | Operation::PowerOfTwo { .. }
+                | Operation::QuotientCount
+                | Operation::RemainderCount
+                | Operation::LessOrEqual { .. }
+                | Operation::Less => return Ok(Err(Unread)),
             }));
         }
         // A value written with a constructor, of a closed ratio.
@@ -2470,7 +2514,23 @@ impl<'s> Converting<'s> {
                         _ => false,
                     }
                 }
-                _ => {
+                Operation::Sum
+                | Operation::Difference
+                | Operation::SignedDifference { .. }
+                | Operation::Negation
+                | Operation::Product { .. }
+                | Operation::Half
+                | Operation::Quotient
+                | Operation::Remainder
+                | Operation::FlooredQuotient
+                | Operation::Modulo
+                | Operation::Minimum
+                | Operation::Maximum
+                | Operation::Inverse
+                | Operation::PowerOfTwo { .. }
+                | Operation::QuotientCount
+                | Operation::RemainderCount
+                | Operation::Less => {
                     let rule = interpret(&mut reader, operation, system, read);
                     match self.read_number(&mut reader, call, result_sort(operation, system))? {
                         // A product is one unknown in either.
@@ -2609,7 +2669,14 @@ impl<'s> Converting<'s> {
             Ok::<_, Wrong>(match check.proposition(reader, value)? {
                 Ok(said) => match facts_of(said) {
                     Said::Facts(forms) => Some(forms),
-                    _ => None,
+                    Said::Strict(_)
+                    | Said::Difference(_)
+                    | Said::Guarded(_)
+                    | Said::Empty
+                    | Said::Holds
+                    | Said::All(_)
+                    | Said::Same(_)
+                    | Said::Nothing => None,
                 },
                 Err(Unread) => None,
             })
@@ -2806,7 +2873,23 @@ impl<'s> Converting<'s> {
             Operation::Difference if signed => return self.stated_difference(global, of),
             Operation::Inverse if signed => return self.stated_signed_inverse(global, of),
             Operation::Quotient if signed => return self.stated_signed_quotient(global, of),
-            _ => {}
+            Operation::Sum
+            | Operation::Difference
+            | Operation::SignedDifference { .. }
+            | Operation::Product { .. }
+            | Operation::Half
+            | Operation::Quotient
+            | Operation::Remainder
+            | Operation::FlooredQuotient
+            | Operation::Modulo
+            | Operation::Minimum
+            | Operation::Maximum
+            | Operation::Inverse
+            | Operation::PowerOfTwo { .. }
+            | Operation::QuotientCount
+            | Operation::RemainderCount
+            | Operation::LessOrEqual { .. }
+            | Operation::Less => {}
         }
         let Some(count) = arity(function, signed) else {
             return Ok(false);
@@ -2877,7 +2960,18 @@ impl<'s> Converting<'s> {
                 let (top_x, bottom_x) = &parts[0];
                 (bottom_x.clone(), top_x.clone())
             }
-            _ => return Ok(false),
+            Operation::SignedDifference { .. }
+            | Operation::Negation
+            | Operation::Remainder
+            | Operation::FlooredQuotient
+            | Operation::Modulo
+            | Operation::Minimum
+            | Operation::Maximum
+            | Operation::PowerOfTwo { .. }
+            | Operation::QuotientCount
+            | Operation::RemainderCount
+            | Operation::LessOrEqual { .. }
+            | Operation::Less => return Ok(false),
         };
         Ok(reader.form(made_top) == reader.form(expected_top)
             && reader.form(made_bottom) == reader.form(expected_bottom))
@@ -3633,7 +3727,7 @@ impl<'s> Converting<'s> {
                             return Ok(Ok(read));
                         }
                     }
-                    _ => {}
+                    Computed::Operation(_) | Computed::NumberOf(_) => {}
                 }
             }
             if let Value::Neutral(neutral) = value
@@ -3712,7 +3806,17 @@ impl<'s> Converting<'s> {
                 Some(next) => Some(next),
                 None => match value {
                     Value::Neutral(neutral) => self.compared_step(neutral)?,
-                    _ => None,
+                    Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::Rigid(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => None,
                 },
             };
             match next {
@@ -3855,7 +3959,17 @@ fn telescope_count<'s>(check: &mut Converting<'s>, global: Global) -> Result<usi
     let type_ = check.evaluating(|machine, work| machine.type_by_rule(work, global))?;
     Ok(match check.weak_head(type_)? {
         Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
-        _ => 0,
+        Value::Sort(..)
+        | Value::Function(_)
+        | Value::Rigid(_)
+        | Value::TupleType(_)
+        | Value::Tuple(_)
+        | Value::Local(_)
+        | Value::Unknown(_)
+        | Value::Neutral(_)
+        | Value::Suspended(_)
+        | Value::Over(_)
+        | Value::Literal(_) => 0,
     })
 }
 
@@ -3873,7 +3987,17 @@ fn arity(function: Operation, signed: bool) -> Option<usize> {
         | Operation::Product { .. }
         | Operation::Quotient
         | Operation::Difference => 2,
-        _ => return None,
+        Operation::SignedDifference { .. }
+        | Operation::Remainder
+        | Operation::FlooredQuotient
+        | Operation::Modulo
+        | Operation::Minimum
+        | Operation::Maximum
+        | Operation::PowerOfTwo { .. }
+        | Operation::QuotientCount
+        | Operation::RemainderCount
+        | Operation::LessOrEqual { .. }
+        | Operation::Less => return None,
     })
 }
 
@@ -3882,7 +4006,14 @@ fn arity(function: Operation, signed: bool) -> Option<usize> {
 fn crossed(said: Said) -> Said {
     match said {
         Said::Same(mut each) => each.pop().unwrap_or(Said::Nothing),
-        other => other,
+        other @ (Said::Facts(_)
+        | Said::Strict(_)
+        | Said::Difference(_)
+        | Said::Guarded(_)
+        | Said::Empty
+        | Said::Holds
+        | Said::All(_)
+        | Said::Nothing) => other,
     }
 }
 
@@ -3900,7 +4031,12 @@ fn facts_of(said: Said) -> Said {
             Said::Facts(forms) => facts.extend(forms),
             Said::Holds => {}
             Said::All(inner) => work.extend(inner.into_iter().rev()),
-            other => {
+            other @ (Said::Strict(_)
+            | Said::Difference(_)
+            | Said::Guarded(_)
+            | Said::Empty
+            | Said::Same(_)
+            | Said::Nothing) => {
                 work.push(other);
                 work.push(Said::Facts(facts));
                 work.reverse();
@@ -4028,7 +4164,19 @@ fn cases_tag(operation: Operation) -> u8 {
             Operation::FlooredQuotient => 2,
             Operation::Modulo => 3,
             Operation::Minimum => 4,
-            _ => 5,
+            Operation::Sum
+            | Operation::Difference
+            | Operation::SignedDifference { .. }
+            | Operation::Negation
+            | Operation::Product { .. }
+            | Operation::Half
+            | Operation::Maximum
+            | Operation::Inverse
+            | Operation::PowerOfTwo { .. }
+            | Operation::QuotientCount
+            | Operation::RemainderCount
+            | Operation::LessOrEqual { .. }
+            | Operation::Less => 5,
         }
 }
 
@@ -4050,7 +4198,11 @@ fn polynomial_of(reader: &Reader, form: &Form) -> Polynomial {
     for (unknown, coefficient) in &form.terms {
         let monomial = match &reader.reading.unknowns[*unknown as usize] {
             StandsFor::Product(factors) => factors.clone(),
-            _ => vec![*unknown],
+            StandsFor::Natural(_)
+            | StandsFor::Above(_)
+            | StandsFor::Below(_)
+            | StandsFor::Made
+            | StandsFor::Fraction(_) => vec![*unknown],
         };
         let mut term = Polynomial::default();
         term.insert(monomial, Rational::whole(Integer::ONE));
@@ -4311,7 +4463,18 @@ fn by_signs(reader: &mut Reader, function: Operation, x: Form, y: Form) -> Polyn
                         }
                     }
                 }
-                _ => Polynomial::default(),
+                Operation::Sum
+                | Operation::Difference
+                | Operation::SignedDifference { .. }
+                | Operation::Negation
+                | Operation::Product { .. }
+                | Operation::Half
+                | Operation::Inverse
+                | Operation::PowerOfTwo { .. }
+                | Operation::QuotientCount
+                | Operation::RemainderCount
+                | Operation::LessOrEqual { .. }
+                | Operation::Less => Polynomial::default(),
             };
             let guards: Vec<Form> = x_guard.iter().chain(y_guard).cloned().collect();
             cases.push((guards, read));

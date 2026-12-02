@@ -396,7 +396,11 @@ impl<'s> Converting<'s> {
                 Shape::Branches(neutral)
             }
             Value::Local(_) | Value::Neutral(_) => Shape::Waiting,
-            other => return Err(self.refuse(other, Wrong::NotAType)),
+            other @ (Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Literal(_)) => return Err(self.refuse(other, Wrong::NotAType)),
         };
         Ok((type_, shape))
     }
@@ -656,7 +660,14 @@ impl<'s> Converting<'s> {
         match shape {
             Shape::Former(node) => self.walk_former(property, node),
             Shape::Branches(neutral) => self.walk_branches(property, type_, neutral),
-            _ => self.walk_parts(property, shape),
+            Shape::Sort
+            | Shape::Function(_)
+            | Shape::Row
+            | Shape::Tuple(_)
+            | Shape::Declared(..)
+            | Shape::Ahead(_)
+            | Shape::Waiting
+            | Shape::Unknown(_) => self.walk_parts(property, shape),
         }
     }
 
@@ -788,7 +799,17 @@ impl<'s> Converting<'s> {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
                     Value::Rigid(former) => Some((scrutinee, self.state().region()[former])),
-                    _ => None,
+                    Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => None,
                 },
                 None => None,
             },
@@ -802,7 +823,18 @@ impl<'s> Converting<'s> {
         };
         let variable = match self.force(scrutinee)? {
             Value::Local(local) if self.local_value(local).is_none() => Some(local),
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         // A scrutinee made of a field the walk bound is a value whoever
         // builds the type chooses: the case is each arm, as the
@@ -1132,7 +1164,16 @@ impl<'s> Converting<'s> {
                             .map(|(type_, _)| type_),
                     );
                 }
-                _ => {}
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {}
             }
         }
         Ok(false)

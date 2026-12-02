@@ -417,7 +417,17 @@ impl<'s> Converting<'s> {
                 }
                 self.result(&binders)?
             }
-            _ => statement,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => statement,
         };
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -456,7 +466,16 @@ impl<'s> Converting<'s> {
                     _ => return Ok(false),
                 }
             }
-            _ => return Ok(false),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(false),
         };
         let called = self.state().region()[rigid].global();
         if !self.state().same_global(called, lane.global())
@@ -644,7 +663,17 @@ impl<'s> Converting<'s> {
                 let inside = self.state_mut().run_of(&inside);
                 self.state_mut().values().tuple(inside)
             }
-            _ => self.state_mut().values().allocated(held),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => self.state_mut().values().allocated(held),
         };
         let arguments = self.state_mut().run_of(&[held, inside]);
         let some = self.evaluating(|machine, work| {
@@ -912,7 +941,17 @@ impl<'s> Converting<'s> {
                         let node = check.state().region()[rigid];
                         check.known_name(node.global()) == Some(wanted)
                     }
-                    _ => false,
+                    Value::Sort(..)
+                    | Value::FunctionType(_)
+                    | Value::Function(_)
+                    | Value::TupleType(_)
+                    | Value::Tuple(_)
+                    | Value::Local(_)
+                    | Value::Unknown(_)
+                    | Value::Neutral(_)
+                    | Value::Suspended(_)
+                    | Value::Over(_)
+                    | Value::Literal(_) => false,
                 },
                 _ => false,
             })
@@ -952,14 +991,32 @@ impl<'s> Converting<'s> {
                             let node = self.state().region()[rigid];
                             self.known_name(node.global()) == Some(Known::Empty)
                         }
-                        _ => false,
+                        Value::Sort(..)
+                        | Value::FunctionType(_)
+                        | Value::Function(_)
+                        | Value::TupleType(_)
+                        | Value::Tuple(_)
+                        | Value::Local(_)
+                        | Value::Unknown(_)
+                        | Value::Neutral(_)
+                        | Value::Suspended(_)
+                        | Value::Over(_)
+                        | Value::Literal(_) => false,
                     };
                     if empty && self.refuted_closed(negated)? {
                         return Ok(true);
                     }
                 }
             }
-            _ => {}
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {}
         }
         let Some(reading) = self.read_hole(&[], proposition)? else {
             return Ok(false);
@@ -1020,7 +1077,15 @@ impl<'s> Converting<'s> {
                     }
                 }
             }
-            _ => {}
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => {}
         }
         let Some(reading) = self.read_hole(&[], proposition)? else {
             return Ok(false);

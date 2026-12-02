@@ -109,7 +109,16 @@ impl<'s> Converting<'s> {
                 let fields = parts(self, fields)?;
                 self.state_mut().values().tuple(fields)
             }
-            _ => value,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => value,
         })
     }
 
@@ -130,7 +139,16 @@ impl<'s> Converting<'s> {
                 let result = self.result(&telescope)?;
                 Ok(matches!(self.weak_head(result)?, Value::Sort(..)))
             }
-            _ => Ok(false),
+            Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(false),
         }
     }
 

@@ -260,7 +260,7 @@ impl<'s> Converting<'s> {
         let mut walk = Walk::new(&mut sought);
         Ok(match self.mentions(&mut walk, value, false)? {
             Mentions::Waits(unknown) => Some(unknown),
-            _ => None,
+            Mentions::No | Mentions::Somewhere | Mentions::UnderConstructors => None,
         })
     }
 
@@ -377,7 +377,7 @@ impl<'s> Converting<'s> {
                 for side in [left, right] {
                     mentions = mentions.and(match check.mentions(walk, side, false)? {
                         Mentions::UnderConstructors => Mentions::Somewhere,
-                        other => other,
+                        other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => other,
                     });
                 }
                 Ok(mentions)
@@ -427,7 +427,9 @@ impl<'s> Converting<'s> {
                         Head::Member(rigid) => {
                             match check.mentions(walk, Value::Rigid(rigid), false)? {
                                 Mentions::UnderConstructors => Mentions::Somewhere,
-                                other => other,
+                                other @ (Mentions::No
+                                | Mentions::Somewhere
+                                | Mentions::Waits(_)) => other,
                             }
                         }
                         Head::Join(closure, _)
@@ -496,7 +498,7 @@ impl<'s> Converting<'s> {
                 let mentions = self.mentions(walk, node.type_(), false)?;
                 Ok(match mentions {
                     Mentions::UnderConstructors => Mentions::Somewhere,
-                    other => other,
+                    other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => other,
                 })
             }
             None => Ok(Mentions::No),
@@ -544,7 +546,22 @@ impl<'s> Converting<'s> {
             let leaf = match self.state().form(self.work(), instance, term) {
                 Form::Variable(index) => Some(Ok(index)),
                 Form::Mention(target, _) => Some(Err(target)),
-                _ => None,
+                Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => None,
             };
             match leaf {
                 Some(Ok(index)) => {
@@ -554,7 +571,9 @@ impl<'s> Converting<'s> {
                     if let Ok(value) = self.state().lookup(environment, outside) {
                         mentions = mentions.and(match self.mentions(walk, value, false)? {
                             Mentions::UnderConstructors => Mentions::Somewhere,
-                            other => other,
+                            other @ (Mentions::No | Mentions::Somewhere | Mentions::Waits(_)) => {
+                                other
+                            }
                         });
                     }
                     continue;
@@ -574,11 +593,28 @@ impl<'s> Converting<'s> {
                     Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
-                _ => self
-                    .state()
-                    .parts(self.work(), instance, term, &mut |part, binders| {
-                        work.push((part, inside.under(binders)));
-                    }),
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. } => {
+                    self.state()
+                        .parts(self.work(), instance, term, &mut |part, binders| {
+                            work.push((part, inside.under(binders)));
+                        })
+                }
             }
         }
         Ok(mentions)
@@ -601,7 +637,17 @@ impl<'s> Converting<'s> {
                 }
                 Some(self.given(&telescope)).filter(|given| given.count() > 0)
             }
-            _ => None,
+            Value::Sort(..)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         };
         let node = RigidNode::new(former, arguments);
         Ok((node, variables))
