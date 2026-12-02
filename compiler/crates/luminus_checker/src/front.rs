@@ -51,7 +51,7 @@ use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Reservation;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
-use luminus_rules::{Began, Fresh, Typed, Value, Verdict};
+use luminus_rules::{Began, Fresh, Typed, Verdict};
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
@@ -300,7 +300,7 @@ pub(crate) fn settle(
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
     let held = check.settle_reserved(reservation.reserved, gave)?;
-    decided_late(check, Value::Local(local))?;
+    decided_late(check, local)?;
     check.reservation_closed(unknown);
     if !check.sequence_ended(reservation.serial) && verdict != Verdict::Term {
         check.held_late(reservation.serial, held);

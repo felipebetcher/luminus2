@@ -968,6 +968,6 @@ pub(crate) fn bind_with<'s>(
             Ok((writing.entered(check, written, binding), binding))
         })
     })?;
-    luminus_checker_tokens::in_front::decided_late(check, binding.into())?;
+    luminus_checker_tokens::in_front::decided_late(check, binding)?;
     Ok((level, binding))
 }

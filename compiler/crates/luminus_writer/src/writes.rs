@@ -815,10 +815,7 @@ impl<'s> Writing<'s> {
     /// # Errors
     ///
     /// What writing the value back refuses.
-    pub fn decide_late(&mut self, binding: Value) -> Result<Option<Late>, Refusal> {
-        let Some(local) = binding.local() else {
-            return Ok(None);
-        };
+    pub fn decide_late(&mut self, local: Local) -> Result<Option<Late>, Refusal> {
         let node = self.state().region()[local];
         let Some(value) = node.value() else {
             return Ok(None);

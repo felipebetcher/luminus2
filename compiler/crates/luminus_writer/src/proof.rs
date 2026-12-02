@@ -273,7 +273,8 @@ impl<'s> Writing<'s> {
     /// What reading the declared type refuses.
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
-        let mention = match value.application(self.state().region()) {
+        // The value of a proof found, as written.
+        let mention = match value.as_it_stands().application(self.state().region()) {
             Some(node) => node.mention(),
             None => match value {
                 Value::Neutral(neutral) => {

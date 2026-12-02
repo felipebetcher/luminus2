@@ -223,7 +223,7 @@ impl<'s> Writing<'s> {
         of: Value,
         number: ConstructorNumber,
     ) -> Result<Option<RecordFields>, Refusal> {
-        let Some(former) = self.weak_head(of)?.member_applied(self.state().region()) else {
+        let Some(former) = self.settled_head(of)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
         let Some(constructor) =
@@ -466,7 +466,8 @@ impl<'s> Writing<'s> {
         binder: Value,
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
-        let Some(closure) = self.weak_head(binder)?.tuple_type() else {
+        // A type not known yet is checked as the rules check it, below.
+        let Some(closure) = self.weak_head(binder)?.as_it_stands().tuple_type() else {
             // A type of one value whose head waits, as a `match` whose
             // every branch is a tuple type: the tuple is checked as the
             // rules check it.

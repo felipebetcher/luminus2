@@ -3075,6 +3075,14 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_writer/src/applied.rs method tuple_fitted",
+        "a type not known yet is checked as the rules check it (`written_fitted`), which waits on it",
+    ),
+    (
+        "luminus_writer/src/proof.rs method head_type",
+        "the value of a proof the search found, as written",
+    ),
+    (
         "luminus_count/src/action.rs method known",
         "the verdict of a value, an argument or a part, as it stands: an unknown there is read `NoTerm`, the verdict that claims the least; the callee of a call comes settled (`Callee`)",
     ),
@@ -3232,6 +3240,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
 /// reads one so, each with why.
 const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
     (
+        "luminus_writer/src/rule_stands.rs",
+        "whether a lemma states a rule, asked where its block is admitted, over types with no unknown left",
+    ),
+    (
         "luminus_typing/src/shape.rs",
         "the shape of a value as it stands, one level deep: the reading whoever writes a value back reads it through (`quote.rs`), which writes an unknown as itself",
     ),
@@ -3297,7 +3309,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

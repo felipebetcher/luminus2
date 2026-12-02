@@ -856,7 +856,7 @@ impl<'s> Writing<'s> {
     ) -> Asked<'s, Value> {
         let former =
             self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
-        let Some(former) = former.member_applied(self.state().region()) else {
+        let Some(former) = former.as_it_stands().member_applied(self.state().region()) else {
             return Err(Wrong::malformed().into());
         };
         let mention = former.mention();
@@ -957,7 +957,7 @@ impl<'s> Writing<'s> {
         }
         let inside = *changed;
         *changed |= before;
-        if let (Some(split), true, Some(neutral)) = (opening, call, value.neutral())
+        if let (Some(split), true, Some(neutral)) = (opening, call, value.as_it_stands().neutral())
             && splits.is_none()
             && let Some(unfolded) =
                 self.evaluating(|machine, work| machine.unfolded(work, neutral))?
@@ -968,7 +968,7 @@ impl<'s> Writing<'s> {
             // opened: a call that does not compute, which a rule may read,
             // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
-            if let Some(waiting) = weak.neutral() {
+            if let Some(waiting) = weak.as_it_stands().neutral() {
                 let node = self.state().region()[waiting];
                 if let Some(local) = node.head().local()
                     && !node.plain()
@@ -1135,7 +1135,11 @@ impl<'s> Writing<'s> {
             .position(|&variable| variable == local)
             .ok_or(Wrong::malformed())?;
         let type_ = self.state().region()[local].type_();
-        let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
+        let Some(former) = self
+            .weak_head(type_)?
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
             return Ok(false);
         };
         if !self

@@ -8,10 +8,6 @@
 //! the rules of `luminus_typing`, and knows nothing of the end of a
 //! statement or of a block.
 
-// The questions of the head of a value asked as it stands, until this
-// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
-#![allow(deprecated)]
-
 pub mod applied;
 pub mod for_rules;
 pub mod layer;

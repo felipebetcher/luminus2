@@ -436,14 +436,14 @@ fn bind_as<'s>(
     if name.is_none() {
         check.state.write_as(local, text);
     }
-    decided_late(check, binding.into())?;
+    decided_late(check, binding)?;
     Ok(local)
 }
 
 /// Sets aside the value of a binding whose call leans on members not
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
-pub fn decided_late(check: &mut Tokens<'_>, binding: Value) -> Stopping<()> {
+pub fn decided_late(check: &mut Tokens<'_>, binding: luminus_rules::Local) -> Stopping<()> {
     if let Some(late) = check.decide_late(binding)? {
         luminus_checker_state::checker::unknowns(check)
             .entry_mut(late.unknown())
