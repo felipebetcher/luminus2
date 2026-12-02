@@ -1384,15 +1384,9 @@ fn state_role(
             check, name, missing, node,
         ));
     }
-    // A role is checked by each reader it has: the rule
-    // that reads it, and the type the checker writes it at, written
-    // beside its variant (`luminus_checker_state`, `roles.rs`). A rule may read less
-    // than a call is written by: an instruction is read by its kind alone.
-    debug_assert!(
-        known.is_some() || name.expected().is_some() || name.constructors_read().is_some(),
-        "the role `{}` has neither a rule that reads it, an expected type nor constructors read by place",
-        name.name()
-    );
+    // A role is checked by each reader its row gives it (`roles!`): the
+    // rule that reads it, the type the checker writes it at and the names
+    // of its constructors.
     if known.is_some()
         && check
             .rules

@@ -33,7 +33,9 @@
 //!
 //! A row that leaves one out has none of it. A rule may read less than a
 //! call is written by, as an instruction is read by its kind alone, so a
-//! row may have both a known name and a type.
+//! row may have both a known name and a type. A row with neither a known
+//! name, a type nor constructors would be checked by nothing where its
+//! role is declared, and does not compile.
 //!
 //! The run's table (`Roles`, in `Program`) holds the module and the
 //! statement of the one declaration of each role, made from the syntax
@@ -96,6 +98,12 @@ macro_rules! roles {
     };
     (@operator $operator:literal) => {
         Some($operator)
+    };
+    (@written) => {
+        false
+    };
+    (@written $($any:tt)+) => {
+        true
     };
     ($($variant:ident = $name:literal
         $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?
@@ -169,6 +177,21 @@ macro_rules! roles {
                 }
             }
         }
+
+        // Every role is checked where it is declared by a reader it has:
+        // the rule that knows it, the type it is read at, or the names of
+        // its constructors.
+        const _: () = {
+            $(assert!(
+                roles!(@written $($($known)*)?)
+                    || roles!(@written $($type_)?)
+                    || roles!(@written $($($constructors)*)?),
+                concat!(
+                    "the role `", $name, "` has neither a rule that reads it, ",
+                    "an expected type nor constructors read by place"
+                ),
+            );)*
+        };
     };
 }
 
