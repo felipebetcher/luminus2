@@ -2030,12 +2030,11 @@ impl<'s> Typing<'s> {
     }
 
     /// The rule of an array where code runs (`language/memory.md`,
-    /// Arrays): its type is `Array(T, n)`, `n` the number of its items
-    /// or, where one item is `repeated`, any count, a key among them; the
-    /// type of its cells, `cells`, is the `List` of `Content(T)` the
-    /// array fits; each item is a `T`, held as a field of the array is,
-    /// and a repeated one at class `free`, since it is taken `n` times,
-    /// each a part asked in turn (`Items`). O(the items), in a loop.
+    /// Arrays), of `count` items: its type is `Array(T, n)`, `n` that
+    /// count; the type of its cells, `cells`, is the `List` of
+    /// `Content(T)` the array fits; each item is a `T`, held as a field of
+    /// the array is, each a part asked in turn (`Items`). O(the items),
+    /// in a loop.
     ///
     /// # Errors
     ///
@@ -2047,8 +2046,57 @@ impl<'s> Typing<'s> {
         expected: Expected,
         cells: Value,
         count: usize,
-        repeated: bool,
     ) -> Rule<PartStep<Items>> {
+        let (head, held) = self.array_head(expected, cells, Some(count))?;
+        let rule = Items {
+            node,
+            ends: ItemsEnd::Array { head, cells },
+            item: held,
+            mark: None,
+            count,
+            items: Vec::with_capacity(count),
+            raised: None,
+        };
+        Box::new(rule).next_item(self)
+    }
+
+    /// The rule of an array of one item repeated (`[e; n]`): its type is
+    /// `Array(T, n)` at any count, a key among them, and its cells as
+    /// those of an array of items; it asks the one item, a `T` at class
+    /// `free`, since it is taken `n` times (`RepeatedItem`). O(1).
+    ///
+    /// # Errors
+    ///
+    /// As `array`, but for the count.
+    pub fn repeated_array(
+        &mut self,
+        node: Fresh,
+        expected: Expected,
+        cells: Value,
+    ) -> Rule<PartStep<RepeatedItem>> {
+        let (head, held) = self.array_head(expected, cells, None)?;
+        self.enter_held(held, Some(Class::Free), Given::built())?;
+        self.given_starts(true);
+        let raised = self.raised();
+        let asked = self.expected(held);
+        let rule = RepeatedItem {
+            node,
+            head,
+            cells,
+            raised,
+        };
+        Ok(PartStep::asks(self, Box::new(rule), PartAt::Type(asked)))
+    }
+
+    /// What the rule of an array reads of the type asked: its weak head,
+    /// an `Array(T, n)` whose cells `cells` fits, and `T`; where a count is
+    /// given, `n` is that count.
+    fn array_head(
+        &mut self,
+        expected: Expected,
+        cells: Value,
+        count: Option<usize>,
+    ) -> Rule<(Value, Value)> {
         let type_ = self.asked_at(expected)?;
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state().flexible(head) {
@@ -2067,29 +2115,15 @@ impl<'s> Typing<'s> {
         let [held, length] = arguments[..] else {
             return Err(Wrong::malformed().into());
         };
-        if repeated && count != 1 {
-            return Err(Wrong::malformed().into());
-        }
         let closed = self.natural_form(length)?;
-        let stated_count = luminus_structures::natural::from_word(count as u64);
-        if !repeated && (closed.rest().is_some() || *closed.closed() != stated_count) {
-            return Err(Wrong::Mismatch.into());
+        if let Some(count) = count {
+            let stated_count = luminus_structures::natural::from_word(count as u64);
+            if closed.rest().is_some() || *closed.closed() != stated_count {
+                return Err(Wrong::Mismatch.into());
+            }
         }
         self.fits_alone(head, cells)?;
-        let rule = Items {
-            node,
-            ends: ItemsEnd::Array {
-                head,
-                cells,
-                repeated,
-            },
-            item: held,
-            mark: repeated.then_some(Class::Free),
-            count,
-            items: Vec::with_capacity(count),
-            raised: None,
-        };
-        Box::new(rule).next_item(self)
+        Ok((head, held))
     }
 
     /// The rule of a list of cells seen as an array (`language/memory.md`,
@@ -2109,13 +2143,140 @@ impl<'s> Typing<'s> {
 enum ItemsEnd {
     /// A list: its type, and its weak head.
     List { type_: Value, head: Value },
-    /// An array: its type at its weak head, the type of its cells, and
-    /// whether its one item is repeated.
-    Array {
-        head: Value,
-        cells: Value,
-        repeated: bool,
-    },
+    /// An array: its type at its weak head, and the type of its cells.
+    Array { head: Value, cells: Value },
+}
+
+/// The rule of an array of one item repeated in work
+/// (`Check::repeated_array`): it asks the item, and the array is written
+/// where the item is taken.
+pub struct RepeatedItem {
+    node: Fresh,
+    head: Value,
+    cells: Value,
+    /// Where the count stood before the item asked.
+    raised: luminus_count::log::Raised,
+}
+
+impl crate::waiting::sealed::Sealed for RepeatedItem {}
+
+impl Parts for RepeatedItem {
+    /// The position of the item, the one.
+    type Part = usize;
+    type Read = ();
+
+    fn asked(&self) -> usize {
+        0
+    }
+
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
+    /// # Errors
+    ///
+    /// `Misplaced`, what the class of the item refuses, `Mismatch` where
+    /// the type states no count, and where the type or the cells stated
+    /// are not those.
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Typing<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
+        let Self {
+            node,
+            head,
+            cells,
+            raised,
+        } = *self;
+        check.take(&part)?;
+        check.argument_ends(raised)?;
+        let sort = Value::sort(None);
+        let type_term = array_type_stated(check, node, head, sort)?;
+        // The item is taken as many times as the count of the type says,
+        // which evaluation reads off the term: a list where it is a closed
+        // number, and a value nothing opens otherwise.
+        if !matches!(check.work().form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
+        {
+            return Err(Wrong::Mismatch.into());
+        }
+        let cells_term = array_cells_stated(check, node, cells, sort)?;
+        let item = check.here(&part);
+        let primitive = WrittenPrimitive::RepeatedArray {
+            cells_type: cells_term,
+            item,
+        };
+        Ok(PartStep::Typed(check.typed(node, head, None, |builder| {
+            builder.primitive(type_term, primitive).term()
+        })))
+    }
+}
+
+/// The type an array is written at, the one a finished term states
+/// (`Check::stated`), at its weak head `head`.
+fn array_type_stated(check: &mut Typing<'_>, node: Fresh, head: Value, sort: Value) -> Rule<Term> {
+    check.stated(node, head, sort, |form| match form {
+        Form::Primitive {
+            type_,
+            primitive: Primitive::Array { .. } | Primitive::RepeatedArray { .. },
+        } => Some(type_),
+        Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::FunctionType { .. }
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::Match(..)
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => None,
+    })
+}
+
+/// The type of the cells an array is written with, the one a finished
+/// term states (`Check::stated`).
+fn array_cells_stated(
+    check: &mut Typing<'_>,
+    node: Fresh,
+    cells: Value,
+    sort: Value,
+) -> Rule<Term> {
+    check.stated(node, cells, sort, |form| match form {
+        Form::Primitive {
+            primitive:
+                Primitive::Array { cells_type, .. } | Primitive::RepeatedArray { cells_type, .. },
+            ..
+        } => Some(cells_type),
+        Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::FunctionType { .. }
+        | Form::Function { .. }
+        | Form::Application { .. }
+        | Form::Sequence { .. }
+        | Form::Match(..)
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Primitive { .. }
+        | Form::Cast { .. }
+        | Form::Decided { .. }
+        | Form::Ap { .. }
+        | Form::Number { .. }
+        | Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Unknown { .. } => None,
+    })
 }
 
 /// The rule of a list or of an array in work: it asks each item in
@@ -2190,83 +2351,13 @@ impl<'s> Items {
                     builder.list(stated, &items).term()
                 })
             }
-            ItemsEnd::Array {
-                head,
-                cells,
-                repeated,
-            } => {
-                let type_term = check.stated(node, head, sort, |form| match form {
-                    Form::Primitive {
-                        type_,
-                        primitive: Primitive::Array { .. } | Primitive::RepeatedArray { .. },
-                    } => Some(type_),
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::Match(..)
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => None,
-                })?;
-                // A repeated item is taken as many times as the count of
-                // the type says, which evaluation reads off the term: a
-                // list where it is a closed number, and a value nothing
-                // opens otherwise.
-                if repeated
-                    && !matches!(check.work().form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
-                {
-                    return Err(Wrong::Mismatch.into());
-                }
-                let cells_term = check.stated(node, cells, sort, |form| match form {
-                    Form::Primitive {
-                        primitive:
-                            Primitive::Array { cells_type, .. }
-                            | Primitive::RepeatedArray { cells_type, .. },
-                        ..
-                    } => Some(cells_type),
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::Match(..)
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => None,
-                })?;
+            ItemsEnd::Array { head, cells } => {
+                let type_term = array_type_stated(check, node, head, sort)?;
+                let cells_term = array_cells_stated(check, node, cells, sort)?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
-                let primitive = match (repeated, &items[..]) {
-                    (true, &[item]) => WrittenPrimitive::RepeatedArray {
-                        cells_type: cells_term,
-                        item,
-                    },
-                    (true, _) => return Err(Wrong::malformed().into()),
-                    (false, items) => WrittenPrimitive::Array {
-                        cells_type: cells_term,
-                        items,
-                    },
+                let primitive = WrittenPrimitive::Array {
+                    cells_type: cells_term,
+                    items: &items,
                 };
                 check.typed(node, head, None, |builder| {
                     builder.primitive(type_term, primitive).term()

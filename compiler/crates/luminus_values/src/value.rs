@@ -1072,15 +1072,17 @@ pub enum LiteralNode {
         magnitude: Magnitude,
     },
     /// The values of a list of the type `of`, a `type` stated to be
-    /// `List` at its argument. Where `repeated` holds a closed number
-    /// above zero, `items` is one value taken that many times, read one
-    /// copy at a time (`[e; n]` at an array, `language/values.md`,
-    /// Lists and arrays).
-    List {
-        of: Rigid,
-        items: Arguments,
-        repeated: Option<Magnitude>,
-    },
+    /// `List` at its argument (`ListItems`).
+    List { of: Rigid, items: ListItems },
+}
+
+/// The values a list literal holds: each item, or one item taken a
+/// closed number of times above zero, read one copy at a time (`[e; n]`
+/// at an array, `language/values.md`, Lists and arrays).
+#[derive(Clone, Copy, Debug)]
+pub enum ListItems {
+    Each(Arguments),
+    Repeated { item: Value, count: Magnitude },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1482,16 +1484,11 @@ impl LiteralNode {
         }
     }
 
-    /// The values of a list: its type, its items and how many times one
-    /// item is taken. O(1).
+    /// The values of a list: its type and its items. O(1).
     #[must_use]
-    pub fn list(self) -> Option<(Rigid, Arguments, Option<Magnitude>)> {
+    pub fn list(self) -> Option<(Rigid, ListItems)> {
         match self {
-            Self::List {
-                of,
-                items,
-                repeated,
-            } => Some((of, items, repeated)),
+            Self::List { of, items } => Some((of, items)),
             Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
         }
     }

@@ -33,7 +33,7 @@ use crate::layer::Converting;
 use crate::value::Mention;
 use crate::value::RigidNode;
 use crate::value::{
-    Addressed, Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance,
+    Addressed, Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, ListItems,
     LiteralNode, Local, Value,
 };
 use luminus_structures::Set;
@@ -373,9 +373,17 @@ impl<'s> Converting<'s> {
                         let type_ = check.mentions(walk, Value::Rigid(of), false)?;
                         Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
                     }
-                    LiteralNode::List { of, items, .. } => {
+                    LiteralNode::List { of, items } => {
                         let type_ = check.mentions(walk, Value::Rigid(of), false)?;
-                        Ok(type_.and(check.mentions_arguments(walk, items, under_constructors)?))
+                        let items = match items {
+                            ListItems::Each(items) => {
+                                check.mentions_arguments(walk, items, under_constructors)?
+                            }
+                            ListItems::Repeated { item, .. } => {
+                                check.mentions(walk, item, under_constructors)?
+                            }
+                        };
+                        Ok(type_.and(items))
                     }
                 },
                 // A row type mentions what its two types mention.

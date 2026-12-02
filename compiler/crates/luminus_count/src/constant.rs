@@ -96,7 +96,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;
-use crate::value::{Elimination, Head, Origin, Value};
+use crate::value::{Elimination, Head, ListItems, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::Aside;
 use luminus_work::run::Rule;
@@ -230,14 +230,16 @@ impl<'s> Counting<'s> {
                 | Value::TupleType(_)
                 | Value::Over(_)
                 | Value::Function(_) => {}
-                Value::Literal(literal) => {
-                    if let Some((_, items, _)) = self.state().region()[literal].list() {
+                Value::Literal(literal) => match self.state().region()[literal].list() {
+                    Some((_, ListItems::Each(items))) => {
                         for at in 0..items.count() {
                             let item = self.state().region().argument(items, at);
                             work.push((item.ok_or(Wrong::malformed())?, None));
                         }
                     }
-                }
+                    Some((_, ListItems::Repeated { item, .. })) => work.push((item, None)),
+                    None => {}
+                },
                 Value::Tuple(tuple) => {
                     let fields = self.state().region()[tuple].fields();
                     let telescope = match type_.map(|type_| self.weak_head(type_)).transpose()? {

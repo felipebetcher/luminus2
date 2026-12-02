@@ -29,7 +29,7 @@ use crate::forms::Names;
 use crate::layer::Typing;
 use crate::value::{
     Arguments, Closure, ClosureNode, ConstructedNode, Elimination, Environment, Head, Instance,
-    Literal, LiteralNode, Local, Neutral, Value,
+    ListItems, Literal, LiteralNode, Local, Neutral, Value,
 };
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Default;
@@ -323,26 +323,24 @@ pub enum LiteralShape {
         negative: bool,
         words: Vec<u32>,
     },
-    /// The values of a list of the type `of`; where `repeated` is a
-    /// number, its one item that many times.
-    List {
-        of: Value,
-        items: Arguments,
-        repeated: Option<Vec<u32>>,
-    },
+    /// The values of a list of the type `of`.
+    List { of: Value, items: ListShape },
+}
+
+/// The values a list holds: each item, or one item taken a closed number
+/// of times above zero (`luminus_values`, `ListItems`).
+#[derive(Clone, Debug)]
+pub enum ListShape {
+    Each(Arguments),
+    Repeated { item: Value, count: Vec<u32> },
 }
 
 impl LiteralShape {
-    /// The values of a list: its type, its items and how many times one
-    /// item is taken. O(1).
+    /// The values of a list: its type and its items. O(1).
     #[must_use]
-    pub fn list(self) -> Option<(Value, Arguments, Option<Vec<u32>>)> {
+    pub fn list(self) -> Option<(Value, ListShape)> {
         match self {
-            Self::List {
-                of,
-                items,
-                repeated,
-            } => Some((of, items, repeated)),
+            Self::List { of, items } => Some((of, items)),
             Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
         }
     }
@@ -824,14 +822,15 @@ impl<'s> Typing<'s> {
                 negative,
                 words: region.words(magnitude).to_vec(),
             },
-            LiteralNode::List {
-                of,
-                items,
-                repeated,
-            } => LiteralShape::List {
+            LiteralNode::List { of, items } => LiteralShape::List {
                 of: Value::Rigid(of),
-                items,
-                repeated: repeated.map(|count| region.words(count).to_vec()),
+                items: match items {
+                    ListItems::Each(items) => ListShape::Each(items),
+                    ListItems::Repeated { item, count } => ListShape::Repeated {
+                        item,
+                        count: region.words(count).to_vec(),
+                    },
+                },
             },
         }
     }

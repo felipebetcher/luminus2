@@ -126,8 +126,8 @@ use crate::collect::Visitor;
 use crate::limits::{Bounds, Shortcut, Wrong};
 use crate::value::{
     Arguments, Blocking, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
-    Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
+    Global, Head, Instance, InstanceNode, ListItems, LiteralNode, Mention, Neutral, ReadingStart,
+    Region, Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
 use luminus_terms::TermBuilder;
@@ -367,10 +367,9 @@ pub struct CaseArms {
     pub default: Option<luminus_terms::Branch>,
 }
 
-/// What an array holds of its items: each written, or one repeated a
-/// closed number of times or a count that stays open.
+/// How many times an array takes the one item it repeats: a closed
+/// number of times, or a count that stays open.
 enum Repeated {
-    Each,
     Closed(Vec<u32>),
     Open { count: Value, replicate: Value },
 }
@@ -1912,8 +1911,7 @@ impl<'s> State<'s> {
                 }
                 self.region.literal(LiteralNode::List {
                     of,
-                    items: given,
-                    repeated: None,
+                    items: ListItems::Each(given),
                 })
             }
             Form::Cast {
@@ -2675,16 +2673,16 @@ impl<'s> State<'s> {
             term,
             environment,
         } = closure;
-        let (type_, cells, items, repeated): (Term, Term, Vec<Term>, bool) =
+        let (type_, cells, written): (Term, Term, Result<Vec<Term>, Term>) =
             match self.form(work, instance, term) {
                 Form::Primitive {
                     type_,
                     primitive: Primitive::Array { cells_type, items },
-                } => (type_, cells_type, items.iter().collect(), false),
+                } => (type_, cells_type, Ok(items.iter().collect())),
                 Form::Primitive {
                     type_,
                     primitive: Primitive::RepeatedArray { cells_type, item },
-                } => (type_, cells_type, vec![item], true),
+                } => (type_, cells_type, Err(item)),
                 Form::Variable(_)
                 | Form::Mention(..)
                 | Form::Sort(..)
@@ -2722,61 +2720,71 @@ impl<'s> State<'s> {
                 crate::enumerations::ContentForm::Initialized.number(),
             )
             .ok_or(Wrong::malformed())?;
-        let repeated = if repeated {
-            match copies {
-                Copies::Closed(count) => Repeated::Closed(count),
-                Copies::Open { count, replicate } => Repeated::Open { count, replicate },
-                Copies::AsItStands => {
-                    let count = self
-                        .repeated_count(work, closure)?
-                        .ok_or(Wrong::malformed())?;
-                    let layer = self.layer(work, count);
-                    if layer.of.is_none() || layer.rest.is_some() {
-                        let closure = self.region.closure(closure);
-                        return Ok(self.region.neutral(Head::Unopened(closure), None, None));
-                    }
-                    Repeated::Closed(layer.closed)
-                }
-            }
-        } else {
-            Repeated::Each
+        // The cell of an item: `.Initialized` of its value.
+        let cell = |state: &mut Self, item: Term| -> Result<Value, Wrong> {
+            let value = state.argument(work, instance, item, environment)?;
+            let fields = state.run_of(&[held, value]);
+            state.member_at(work, RigidNode::new(initialized, Some(fields)))
         };
-        let given = self.region.reserve(items.len());
-        for (position, item) in items.iter().enumerate() {
-            let value = self.argument(work, instance, *item, environment)?;
-            let fields = self.run_of(&[held, value]);
-            let cell = self.member_at(work, RigidNode::new(initialized, Some(fields)))?;
-            self.region.give(given, position as u32, cell);
-        }
-        let list = match repeated {
+        let item = match written {
+            Ok(items) => {
+                let given = self.region.reserve(items.len());
+                for (position, item) in items.iter().enumerate() {
+                    let cell = cell(self, *item)?;
+                    self.region.give(given, position as u32, cell);
+                }
+                let items = ListItems::Each(given);
+                let list = self.region.literal(LiteralNode::List { of, items });
+                return self.array_seen(work, (instance, type_, environment), list);
+            }
+            Err(item) => item,
+        };
+        let count = match copies {
+            Copies::Closed(count) => Repeated::Closed(count),
+            Copies::Open { count, replicate } => Repeated::Open { count, replicate },
+            Copies::AsItStands => {
+                let count = self
+                    .repeated_count(work, closure)?
+                    .ok_or(Wrong::malformed())?;
+                let layer = self.layer(work, count);
+                if layer.of.is_none() || layer.rest.is_some() {
+                    let closure = self.region.closure(closure);
+                    return Ok(self.region.neutral(Head::Unopened(closure), None, None));
+                }
+                Repeated::Closed(layer.closed)
+            }
+        };
+        let cell = cell(self, item)?;
+        let list = match count {
             Repeated::Open { count, replicate } => {
                 // The call of a definition, which no step of the machine
                 // opens here: a neutral, as evaluation makes one.
-                let cell = self.region.argument(given, 0).ok_or(Wrong::malformed())?;
                 let arguments = self.run_of(&[Value::Rigid(content), count, cell]);
                 self.eliminated(replicate, Elimination::Apply(arguments))?
             }
             Repeated::Closed(magnitude) if magnitude.is_empty() => {
                 self.region.literal(LiteralNode::List {
                     of,
-                    items: Arguments::NONE,
-                    repeated: None,
+                    items: ListItems::Each(Arguments::NONE),
                 })
             }
             Repeated::Closed(magnitude) => {
-                let repeated = Some(self.magnitude(&magnitude)?);
-                self.region.literal(LiteralNode::List {
-                    of,
-                    items: given,
-                    repeated,
-                })
+                let count = self.magnitude(&magnitude)?;
+                let items = ListItems::Repeated { item: cell, count };
+                self.region.literal(LiteralNode::List { of, items })
             }
-            Repeated::Each => self.region.literal(LiteralNode::List {
-                of,
-                items: given,
-                repeated: None,
-            }),
         };
+        self.array_seen(work, (instance, type_, environment), list)
+    }
+
+    /// A list of cells seen as the array of its type, written at
+    /// `type_`, so that it is written back at its type.
+    fn array_seen(
+        &mut self,
+        work: &TermBuilder<'s>,
+        (instance, type_, environment): (Instance, Term, Environment),
+        list: Value,
+    ) -> Result<Value, Wrong> {
         let type_ = self.argument(work, instance, type_, environment)?;
         Ok(self.region.cast(crate::value::CastNode {
             from: type_,

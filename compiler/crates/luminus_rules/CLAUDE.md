@@ -1176,13 +1176,14 @@ The block in work is the check's writer (`Check::work`).
   the array type to itself, which a rule that compares opens and a
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
-  where code runs is `Primitive::Array`, or `RepeatedArray` (`cells.rs`, `array`): its items at
+  where code runs is `Primitive::Array`, or `RepeatedArray` (`cells.rs`, `array`,
+  `repeated_array`, two rules as the two primitives): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
   (`luminus_values`, `value.rs`, `Seen`), the constructors
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
-  `repeated`), where its count is a closed number as it stands, and a
+  `ListItems::Repeated`), where its count is a closed number as it stands, and a
   value evaluation does not open otherwise, its term kept as a move's
   is (`Head::Unopened`): a count a key gives is closed in each copy. A
   rule that compares opens it (`convert.rs`, `repeated_step`): to the

@@ -69,8 +69,8 @@ use luminus_structures::{Id, Marks};
 use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Constructed,
     ConstructedNode, Elimination, Environment, Flexible, FlexibleNode, Frame, FrameNode, Head,
-    Literal, LiteralNode, Local, LocalNode, Magnitude, Neutral, NeutralNode, Origin, Region, Rigid,
-    RigidNode, Suspended, SuspensionNode, TupleNode, Value,
+    ListItems, Literal, LiteralNode, Local, LocalNode, Magnitude, Neutral, NeutralNode, Origin,
+    Region, Rigid, RigidNode, Suspended, SuspensionNode, TupleNode, Value,
 };
 use luminus_structures::Set;
 
@@ -179,9 +179,12 @@ impl LiteralNode {
                 visitor.value(rest);
             }
             Self::Word { of, .. } => visitor.value(of),
-            Self::List { of, items, .. } => {
+            Self::List { of, items } => {
                 visitor.rigid(of);
-                visitor.arguments(items);
+                match items {
+                    ListItems::Each(items) => visitor.arguments(items),
+                    ListItems::Repeated { item, .. } => visitor.value(item),
+                }
             }
         }
     }
@@ -191,7 +194,14 @@ impl LiteralNode {
         match self {
             Self::Natural { magnitude, .. } | Self::Word { magnitude, .. } => Some(magnitude),
             Self::Offset { by, .. } => Some(by),
-            Self::List { repeated, .. } => repeated.as_mut(),
+            Self::List {
+                items: ListItems::Repeated { count, .. },
+                ..
+            } => Some(count),
+            Self::List {
+                items: ListItems::Each(_),
+                ..
+            } => None,
         }
     }
 }

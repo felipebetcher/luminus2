@@ -69,8 +69,8 @@ use std::collections::BTreeMap;
 
 use crate::layer::Typing;
 use crate::shape::{
-    Arms, ArmsShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape,
-    Mentioned, SequenceReader, Shape, StatementShape,
+    Arms, ArmsShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, ListShape,
+    LiteralShape, Mentioned, SequenceReader, Shape, StatementShape,
 };
 use crate::value::{Arguments, Environment, Instance, Local, Neutral, Seen, Value};
 use luminus_structures::Set;
@@ -624,25 +624,24 @@ impl Quote {
                         let type_ = self.value(check, of)?;
                         Ok(Self::builder(check).number(type_, negative, &words).term())
                     }
-                    LiteralShape::List {
-                        of,
-                        items,
-                        repeated,
-                    } => {
+                    LiteralShape::List { of, items } => {
                         let type_ = self.value(check, of)?;
-                        let mut terms = self.arguments(check, items)?;
-                        // A list repeated is written as its copies: one node
-                        // of that many words, each the one term of the item.
-                        // A copy past the bytes a check may hold is refused.
-                        if let (Some(count), [item]) = (repeated, &terms[..]) {
-                            let count = luminus_structures::natural::to_word(&count)
-                                .and_then(|count| usize::try_from(count).ok())
-                                .filter(|count| count.saturating_mul(4) <= check.limits().space)
-                                .ok_or(Escape::Wrong(Wrong::Bound(
-                                    luminus_work::run::Budget::Space,
-                                )))?;
-                            terms = vec![*item; count];
-                        }
+                        let terms = match items {
+                            ListShape::Each(items) => self.arguments(check, items)?,
+                            // A list repeated is written as its copies: one
+                            // node of that many words, each the one term of
+                            // the item. A copy past the bytes a check may
+                            // hold is refused.
+                            ListShape::Repeated { item, count } => {
+                                let count = luminus_structures::natural::to_word(&count)
+                                    .and_then(|count| usize::try_from(count).ok())
+                                    .filter(|count| count.saturating_mul(4) <= check.limits().space)
+                                    .ok_or(Escape::Wrong(Wrong::Bound(
+                                        luminus_work::run::Budget::Space,
+                                    )))?;
+                                vec![self.value(check, item)?; count]
+                            }
+                        };
                         Ok(Self::builder(check).list(type_, &terms).term())
                     }
                 },
@@ -1194,24 +1193,36 @@ impl Quote {
         let Some(literal) = check.shape(list)?.0.literal() else {
             return Err(Wrong::malformed().into());
         };
-        let Some((of, items, repeated)) = check.literal(literal).list() else {
+        let Some((of, items)) = check.literal(literal).list() else {
             return Err(Wrong::malformed().into());
         };
-        let mut terms = Vec::with_capacity(1 + items.count() as usize);
-        for position in 0..items.count() {
-            let cell = check.argument_at(items, position)?;
+        // The value of a cell, `.Initialized` of it.
+        let held = |quote: &mut Self, check: &mut Typing<'s>, cell: Value| {
             let Some((_, Some(fields))) = check.shape(cell)?.0.member_applied() else {
-                return Err(Wrong::malformed().into());
+                return Err(Escape::from(Wrong::malformed()));
             };
             let item = check.argument_at(fields, 1)?;
-            terms.push(check.nested(|check| self.value(check, item))?);
-        }
+            check.nested(|check| quote.value(check, item))
+        };
+        let written = match items {
+            ListShape::Each(items) => {
+                let mut terms = Vec::with_capacity(items.count() as usize);
+                for position in 0..items.count() {
+                    let cell = check.argument_at(items, position)?;
+                    terms.push(held(self, check, cell)?);
+                }
+                Ok(terms)
+            }
+            ListShape::Repeated { item, .. } => Err(held(self, check, item)?),
+        };
         let type_ = check.nested(|check| self.value(check, type_))?;
         let cells_type = check.nested(|check| self.value(check, of))?;
-        let primitive = match (repeated, &terms[..]) {
-            (Some(_), &[item]) => WrittenPrimitive::RepeatedArray { cells_type, item },
-            (Some(_), _) => return Err(Wrong::malformed().into()),
-            (None, items) => WrittenPrimitive::Array { cells_type, items },
+        let primitive = match &written {
+            Ok(items) => WrittenPrimitive::Array { cells_type, items },
+            Err(item) => WrittenPrimitive::RepeatedArray {
+                cells_type,
+                item: *item,
+            },
         };
         Ok(Self::builder(check).primitive(type_, primitive).term())
     }

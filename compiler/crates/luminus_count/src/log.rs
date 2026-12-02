@@ -103,7 +103,7 @@ use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
 use crate::here::{Here, Positions, Standing};
 use crate::layer::Counting;
-use crate::value::{Global, Holding, Local, Origin, Value};
+use crate::value::{Global, Holding, ListItems, Local, Origin, Value};
 use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::layer::Aside;
 use luminus_conversion::telescope::Telescope;
@@ -2248,14 +2248,19 @@ impl<'s> Counting<'s> {
                 | Value::FunctionType(_)
                 | Value::TupleType(_) => {}
                 Value::Literal(literal) => {
-                    if let Some((of, items, _)) = self.state().region()[literal].list() {
+                    if let Some((of, items)) = self.state().region()[literal].list() {
                         let element = self.state().region()[of]
                             .arguments()
                             .and_then(|given| self.state().region().argument(given, 0))
                             .ok_or(Wrong::malformed())?;
-                        for position in 0..items.count() {
-                            let item = self.state().region().argument(items, position);
-                            work.push((item.ok_or(Wrong::malformed())?, element));
+                        match items {
+                            ListItems::Each(items) => {
+                                for position in 0..items.count() {
+                                    let item = self.state().region().argument(items, position);
+                                    work.push((item.ok_or(Wrong::malformed())?, element));
+                                }
+                            }
+                            ListItems::Repeated { item, .. } => work.push((item, element)),
                         }
                     }
                 }

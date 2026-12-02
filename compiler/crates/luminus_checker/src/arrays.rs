@@ -176,7 +176,7 @@ pub(crate) fn repeated(
             let typed = check_against(check, item, asked)?;
             crate::front::named(check, item, began, typed)
         };
-        let step = check.array(Fresh::NEW, asked, cells, 1, true)?;
+        let step = check.repeated_array(Fresh::NEW, asked, cells)?;
         let typed =
             luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
                 walk(
@@ -237,8 +237,17 @@ fn literal<'s>(
         })?;
         let array = array_type(check, asked.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
         sized(check, node, walked, array)?
+    } else if repeated {
+        let step = check.repeated_array(Fresh::NEW, asked, cells)?;
+        luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
+            walk(
+                check,
+                position,
+                luminus_checker_asking::parts::asked(expected)?,
+            )
+        })?
     } else {
-        let step = check.array(Fresh::NEW, asked, cells, items, repeated)?;
+        let step = check.array(Fresh::NEW, asked, cells, items)?;
         luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
             walk(
                 check,

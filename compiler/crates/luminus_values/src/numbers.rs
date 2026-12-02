@@ -63,7 +63,7 @@
 //! literal fits the range of an integer type (`number_fits`).
 //!
 //! **A repeated list.** `[e; n]` at an array where code runs, with `n`
-//! closed as it stands, is one node of `e` and `n` (`repeated`), never
+//! closed as it stands, is one node of `e` and `n` (`ListItems::Repeated`), never
 //! `n` items (with `n` a key it is a value evaluation does not open,
 //! which a copy closes and a rule that compares opens to `replicate`,
 //! `evaluate.rs`, `array_at`): it
@@ -87,8 +87,8 @@ use luminus_terms::{ConstructorNumber, Known, NumberOf, Operation, Read, Target}
 use crate::evaluate::State;
 use crate::limits::Wrong;
 use crate::value::{
-    Arguments, Elimination, Global, Head, Literal, LiteralNode, Magnitude, Neutral, Rigid,
-    RigidNode, Value,
+    Arguments, Elimination, Global, Head, ListItems, Literal, LiteralNode, Magnitude, Neutral,
+    Rigid, RigidNode, Value,
 };
 use luminus_terms::TermBuilder;
 
@@ -519,38 +519,26 @@ impl<'s> State<'s> {
             }
             LiteralNode::List {
                 of,
-                items,
-                repeated: Some(count),
+                items: ListItems::Repeated { item, count },
             } => {
                 // One copy, and the rest: the item once fewer times.
-                let Some(first) = self.region.argument(items, 0) else {
-                    return Ok(None);
-                };
                 let words = self.region.words(count);
                 let fewer = natural::difference(&words, &[1]).expect("above zero");
-                let rest = if fewer.is_empty() {
-                    self.region.literal(LiteralNode::List {
-                        of,
-                        items: Arguments::NONE,
-                        repeated: None,
-                    })
+                let items = if fewer.is_empty() {
+                    ListItems::Each(Arguments::NONE)
                 } else {
-                    let fewer = self.magnitude(&fewer)?;
-                    self.region.literal(LiteralNode::List {
-                        of,
-                        items,
-                        repeated: Some(fewer),
-                    })
+                    let count = self.magnitude(&fewer)?;
+                    ListItems::Repeated { item, count }
                 };
+                let rest = self.region.literal(LiteralNode::List { of, items });
                 Ok(Some((
                     ListForm::Prepend.number(),
-                    self.run_of(&[first, rest]),
+                    self.run_of(&[item, rest]),
                 )))
             }
             LiteralNode::List {
                 of,
-                items,
-                repeated: None,
+                items: ListItems::Each(items),
             } => {
                 if items.count == 0 {
                     return Ok(Some((ListForm::Nil.number(), Arguments::NONE)));
@@ -560,8 +548,7 @@ impl<'s> State<'s> {
                 };
                 let rest = self.region.literal(LiteralNode::List {
                     of,
-                    items: items.skipping(1).ok_or(Wrong::malformed())?,
-                    repeated: None,
+                    items: ListItems::Each(items.skipping(1).ok_or(Wrong::malformed())?),
                 });
                 Ok(Some((
                     ListForm::Prepend.number(),

@@ -2201,16 +2201,16 @@ impl<'s> Typing<'s> {
     /// whose cells are the type it states of them.
     #[inline(never)]
     fn infer_array(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let (type_, cells, items, repeated): (Term, Term, Vec<Term>, bool) =
+        let (type_, cells, items): (Term, Term, Result<Vec<Term>, Term>) =
             match self.work().form(term) {
                 Form::Primitive {
                     type_,
                     primitive: Primitive::Array { cells_type, items },
-                } => (type_, cells_type, items.iter().collect(), false),
+                } => (type_, cells_type, Ok(items.iter().collect())),
                 Form::Primitive {
                     type_,
                     primitive: Primitive::RepeatedArray { cells_type, item },
-                } => (type_, cells_type, vec![item], true),
+                } => (type_, cells_type, Err(item)),
                 Form::Variable(_)
                 | Form::Mention(..)
                 | Form::Sort(..)
@@ -2245,10 +2245,20 @@ impl<'s> Typing<'s> {
         walked?;
         let expected = self.expected(stated[0]);
         let node = Self::read_node(term, environment);
-        let step = self.array(node, expected, stated[1], items.len(), repeated)?;
-        self.parts_driven(step, |check, position, expected| {
-            check.part_of(items[position], environment, expected)
-        })
+        match items {
+            Ok(items) => {
+                let step = self.array(node, expected, stated[1], items.len())?;
+                self.parts_driven(step, |check, position, expected| {
+                    check.part_of(items[position], environment, expected)
+                })
+            }
+            Err(item) => {
+                let step = self.repeated_array(node, expected, stated[1])?;
+                self.parts_driven(step, |check, _, expected| {
+                    check.part_of(item, environment, expected)
+                })
+            }
+        }
     }
 
     /// The type of a list of cells seen as an array, of a finished term.

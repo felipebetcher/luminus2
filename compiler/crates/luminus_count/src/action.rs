@@ -55,7 +55,9 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::Raised;
-use crate::value::{Closure, Elimination, Global, Head, Holding, Local, Neutral, Origin, Value};
+use crate::value::{
+    Closure, Elimination, Global, Head, Holding, ListItems, Local, Neutral, Origin, Value,
+};
 use luminus_conversion::class::Held;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
@@ -173,12 +175,14 @@ impl<'s> Counting<'s> {
                     return self.all_known(fields, members);
                 }
                 // A number holds no function; a list holds its values.
-                Value::Literal(literal) => {
-                    return match self.state().region()[literal].list() {
-                        Some((_, items, _)) => self.all_known(items, members),
-                        None => Ok(Verdict::Term),
-                    };
-                }
+                Value::Literal(literal) => match self.state().region()[literal].list() {
+                    Some((_, ListItems::Each(items))) => return self.all_known(items, members),
+                    // One item taken many times is known as the item is.
+                    Some((_, ListItems::Repeated { item, .. })) => {
+                        value = self.evaluating(|machine, work| machine.force(work, item))?;
+                    }
+                    None => return Ok(Verdict::Term),
+                },
                 Value::Local(local) => match self.state_mut().opened_local(local) {
                     Some(bound) => {
                         value = self.evaluating(|machine, work| machine.force(work, bound))?;

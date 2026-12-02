@@ -227,8 +227,8 @@ use luminus_work::run::{Refusal, Wrong};
 
 use crate::layer::Aside;
 use crate::value::{
-    Addressed, Arguments, Blocking, Closure, Elimination, Environment, Global, Head, LiteralNode,
-    Neutral, Value,
+    Addressed, Arguments, Blocking, Closure, Elimination, Environment, Global, Head, ListItems,
+    LiteralNode, Neutral, Value,
 };
 use luminus_work::layer::Nesting;
 
@@ -3124,13 +3124,11 @@ impl<'s> Converting<'s> {
                 }
                 (
                     Some(LiteralNode::List {
-                        items: left_items,
-                        repeated: None,
+                        items: ListItems::Each(left_items),
                         ..
                     }),
                     Some(LiteralNode::List {
-                        items: right_items,
-                        repeated: None,
+                        items: ListItems::Each(right_items),
                         ..
                     }),
                 ) => Some(if left_items.count() == right_items.count() {
@@ -3143,18 +3141,30 @@ impl<'s> Converting<'s> {
                 // compared a copy at a time.
                 (
                     Some(LiteralNode::List {
-                        items: left_items,
-                        repeated: Some(left_count),
+                        items:
+                            ListItems::Repeated {
+                                item: left_item,
+                                count: left_count,
+                            },
                         ..
                     }),
                     Some(LiteralNode::List {
-                        items: right_items,
-                        repeated: Some(right_count),
+                        items:
+                            ListItems::Repeated {
+                                item: right_item,
+                                count: right_count,
+                            },
                         ..
                     }),
                 ) if *self.state().region().words(left_count)
                     == *self.state().region().words(right_count) =>
                 {
+                    let (left_items, right_items) = self.evaluating(|machine, _| {
+                        Ok::<_, Wrong>((
+                            machine.run_of(&[left_item]),
+                            machine.run_of(&[right_item]),
+                        ))
+                    })?;
                     Some(self.compare_calls(rests, left_items, right_items, mode, None)?)
                 }
                 (Some(LiteralNode::List { .. }), Some(LiteralNode::List { .. })) => Some(pair(
