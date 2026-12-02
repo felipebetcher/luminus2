@@ -108,8 +108,10 @@ pub enum Ran {
 
 impl<'s> Counting<'s> {
     /// Whether a member is an action; none where it is not decided yet.
-    /// A declared function is one by its type alone. O(1), and O(the
-    /// binders) the first time for a declared function.
+    /// A declared function is one by its type alone, which waits where
+    /// that type waits on an unknown: only an answer of a type known is
+    /// kept. O(1), and O(the binders) the first time for a declared
+    /// function.
     pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
         match self.state().declaration(self.work(), global) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
@@ -126,6 +128,11 @@ impl<'s> Counting<'s> {
                     return Ok(Some(*known));
                 }
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+                // A type that waits on an unknown is not known to be no
+                // function type: the answer waits, and nothing is kept.
+                if let Some(unknown) = self.waits_on(type_)? {
+                    return Err(Refusal::Stuck(unknown));
+                }
                 let acts = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     Value::Sort(..)

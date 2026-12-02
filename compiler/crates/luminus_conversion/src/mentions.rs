@@ -218,13 +218,24 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn holds_compared_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
+        Ok(self.compared_unknown(value)?.is_some())
+    }
+
+    /// The first unknown a value holds that conversion may read
+    /// (`holds_compared_unknown`): what a question of the value's shape
+    /// waits on. O(as `holds_compared_unknown`).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn compared_unknown(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
         for unknown in self.unknowns_held(value)? {
             match self.entry_type(unknown) {
                 Some(type_) if self.is_proposition(type_)? || self.one_value_type(type_)? => {}
-                _ => return Ok(true),
+                _ => return Ok(Some(unknown)),
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// The unknowns with no solution a value holds, at any depth, as
