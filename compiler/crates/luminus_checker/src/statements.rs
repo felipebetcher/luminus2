@@ -68,7 +68,7 @@ pub(crate) fn block<'s>(
     // value would (`language/values.md`, `loop`).
     if value.is_none()
         && let Some(&last) = items.last()
-        && let StatementForm::Expression(jump) = check.state.statement().statement(last)
+        && let Some(jump) = check.state.statement().statement(last).expression()
         && crate::loops::is_jump(check, jump)
     {
         items.pop();

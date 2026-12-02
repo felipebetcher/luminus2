@@ -188,7 +188,9 @@ refuses: that is read in a round.
 `luminus_cli/tests/structure.rs` holds what the code must keep: every
 recursion of the compiler that passes no guard of depth, with its bound,
 and every integer constant, said a bound or a tuning. A new one fails
-there until it is listed with its reason.
+there until it is listed with its reason. A variant of the reduced form
+asked by `matches!`, `if let` or `let ... else` outside its crate fails
+there too: it asks the method beside the enum.
 
 ## The test of meetings
 

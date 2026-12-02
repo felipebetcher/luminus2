@@ -68,7 +68,7 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{FunctionWritten, Name, Node, NodeKind};
+use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::layer::Walking;
@@ -287,9 +287,9 @@ fn reach(
             None => {
                 // A field written of a local with no cell is the value
                 // written (`records.rs`).
-                if let Some((Step::Field(name), _)) = steps.peek()
+                if let Some(name) = steps.peek().and_then(|(step, _)| step.field())
                     && crate::records::any_written(check, local)
-                    && let Some(number) = crate::records::field_number(check, local, *name)?
+                    && let Some(number) = crate::records::field_number(check, local, name)?
                 {
                     steps.next();
                     At::Value(match crate::records::field_read(check, local, number) {
@@ -310,7 +310,7 @@ fn reach(
     };
     while let Some((step, subject)) = steps.next() {
         if named
-            && let Step::Field(name) = step
+            && let Some(name) = step.field()
             && let At::Value(value) | At::Constant { value, .. } = &at
             && crate::expression::stands_for_a_type(check, value)?
         {
@@ -395,7 +395,7 @@ fn taken(
                     // it is a projection of the content, never a load
                     // (`language/memory.md`, A record in a cell).
                     if erased && used != Use::Address {
-                        let Step::Field(name) = step else {
+                        let Some(name) = step.field() else {
                             return Err(through_address(check, node));
                         };
                         match crate::cells::field(check, node, value, name)? {
@@ -984,54 +984,16 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![part];
     while let Some(at) = work.pop() {
-        match statement.kind(at) {
-            NodeKind::Index => return true,
-            NodeKind::Block => {}
-            NodeKind::Error
-            | NodeKind::Definition
-            | NodeKind::Declaration
-            | NodeKind::External
-            | NodeKind::Binding
-            | NodeKind::Write
-            | NodeKind::Path
-            | NodeKind::Attributes
-            | NodeKind::Attribute
-            | NodeKind::Name
-            | NodeKind::Literal
-            | NodeKind::Hole
-            | NodeKind::Sort
-            | NodeKind::SelfValue
-            | NodeKind::SelfType
-            | NodeKind::Constructor
-            | NodeKind::Marked
-            | NodeKind::Operand
-            | NodeKind::Call
-            | NodeKind::Field
-            | NodeKind::Dereference
-            | NodeKind::Pointer
-            | NodeKind::Break
-            | NodeKind::ConstructorStep
-            | NodeKind::Entry
-            | NodeKind::Binders
-            | NodeKind::Binder
-            | NodeKind::Given
-            | NodeKind::Variadic
-            | NodeKind::Tuple
-            | NodeKind::List
-            | NodeKind::Array
-            | NodeKind::Type
-            | NodeKind::ConstructorDeclaration
-            | NodeKind::Function
-            | NodeKind::FunctionType
-            | NodeKind::Lambda
-            | NodeKind::Match
-            | NodeKind::Branch
-            | NodeKind::Loop
-            | NodeKind::Product
-            | NodeKind::Sum
-            | NodeKind::Comparison
-            | NodeKind::Alternatives
-            | NodeKind::As => work.extend(statement.children(at)),
+        match statement.postfix(at).step() {
+            Some(Step::Index(_)) => return true,
+            Some(Step::Field(_) | Step::Dereference) | None => {}
+        }
+        match statement.expression(at).part_with_ends() {
+            // A block holds its own.
+            Some(PartWithEnds::Block { .. }) => {}
+            Some(PartWithEnds::Match { .. } | PartWithEnds::Loop { .. }) | None => {
+                work.extend(statement.children(at));
+            }
         }
     }
     false

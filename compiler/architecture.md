@@ -1587,7 +1587,12 @@ or the sides of `p | q`, each with the name `as` gives it; a pattern among the
 parameters of a lambda is a parameter of a name nobody wrote, bound to
 the pattern at the head of the body; a block that only groups is its
 value; a statement `e;` is the binding of `e` to `_`, but a `loop` and a
-call or a `break` of a loop. Where a node or a name was written is
+call or a `break` of a loop. A question asked of a form, as the name an
+expression is, what gives it its type or the patterns inside a pattern,
+is a method beside its enum, whose `match` names every form; a reader
+gives each form a meaning of its own by a `match` that names every
+form, or asks the method, so a form added is weighed once in each
+method and in each such `match`. Where a node or a name was written is
 its origin, a table beside the nodes, which what reports reads: a node
 made of a merged form has as its origin the written node it was made
 from. The checker groups statements into

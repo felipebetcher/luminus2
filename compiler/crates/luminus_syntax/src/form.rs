@@ -64,6 +64,100 @@ pub enum Mark {
     Proposition,
 }
 
+impl Mark {
+    /// The mark a token writes, where it writes one.
+    #[must_use]
+    pub fn of_token(kind: TokenKind) -> Option<Self> {
+        match kind {
+            TokenKind::Free => Some(Self::Free),
+            TokenKind::Linear => Some(Self::Linear),
+            TokenKind::Ghost => Some(Self::Ghost),
+            TokenKind::Tracked => Some(Self::Tracked),
+            TokenKind::Proposition => Some(Self::Proposition),
+            TokenKind::LeftParenthesis
+            | TokenKind::RightParenthesis
+            | TokenKind::LeftBrace
+            | TokenKind::RightBrace
+            | TokenKind::LeftBracket
+            | TokenKind::RightBracket
+            | TokenKind::Comma
+            | TokenKind::Colon
+            | TokenKind::Semicolon
+            | TokenKind::Dot
+            | TokenKind::Ellipsis
+            | TokenKind::Equal
+            | TokenKind::EqualEqual
+            | TokenKind::NotEqual
+            | TokenKind::Arrow
+            | TokenKind::FatArrow
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual
+            | TokenKind::Bar
+            | TokenKind::Hash
+            | TokenKind::Underscore
+            | TokenKind::Sort
+            | TokenKind::Type
+            | TokenKind::Function
+            | TokenKind::Match
+            | TokenKind::As
+            | TokenKind::Else
+            | TokenKind::Loop
+            | TokenKind::Break
+            | TokenKind::Unbounded
+            | TokenKind::Public
+            | TokenKind::External
+            | TokenKind::SelfValue
+            | TokenKind::SelfType
+            | TokenKind::Constant
+            | TokenKind::Pointer
+            | TokenKind::Mutable
+            | TokenKind::Dereference
+            | TokenKind::Name
+            | TokenKind::Number
+            | TokenKind::Float
+            | TokenKind::String
+            | TokenKind::UnclosedString
+            | TokenKind::Unknown
+            | TokenKind::End => None,
+        }
+    }
+
+    /// The bits a node holds its mark in, zero for none: the one coding
+    /// of a mark, which the tree and the reduced form both hold.
+    #[must_use]
+    pub fn code(mark: Option<Self>) -> u8 {
+        match mark {
+            None => 0,
+            Some(Self::Free) => 1,
+            Some(Self::Linear) => 2,
+            Some(Self::Ghost) => 3,
+            Some(Self::Tracked) => 4,
+            Some(Self::Proposition) => 5,
+        }
+    }
+
+    /// The mark the bits of a node hold, none for zero (`code`).
+    #[must_use]
+    pub fn of_code(code: u8) -> Option<Self> {
+        [
+            Self::Free,
+            Self::Linear,
+            Self::Ghost,
+            Self::Tracked,
+            Self::Proposition,
+        ]
+        .into_iter()
+        .find(|mark| Self::code(Some(*mark)) == code)
+    }
+}
+
 /// The level at which operators bind, tightest first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -446,14 +540,7 @@ impl<'tree> Statement<'tree> {
                 name: self.token_at(node, 1),
             }),
             NodeKind::Marked => children.next().map(|operand| Expression::Marked {
-                mark: match self.flags(node) & flag::MARK {
-                    1 => Some(Mark::Free),
-                    2 => Some(Mark::Linear),
-                    3 => Some(Mark::Ghost),
-                    4 => Some(Mark::Tracked),
-                    5 => Some(Mark::Proposition),
-                    _ => None,
-                },
+                mark: Mark::of_code(self.flags(node) & flag::MARK),
                 lowest: self.has(node, flag::LOWEST),
                 constant: self.has(node, flag::CONSTANT),
                 operand,

@@ -125,6 +125,20 @@ impl<'file> StatementForm<'file> {
         }
     }
 
+    /// The expression a statement is, where it is one.
+    #[must_use]
+    pub fn expression(self) -> Option<Node> {
+        match self {
+            Self::Expression(node) => Some(node),
+            Self::Definition { .. }
+            | Self::Declaration { .. }
+            | Self::External { .. }
+            | Self::Binding { .. }
+            | Self::Write { .. }
+            | Self::Error => None,
+        }
+    }
+
     /// The binding a statement is, where it is one.
     #[must_use]
     pub fn binding(self) -> Option<Binding<'file>> {
@@ -155,23 +169,9 @@ pub struct Attribute<'file> {
     pub arguments: Children<'file>,
 }
 
-/// A mark before an operand.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mark {
-    Free,
-    Linear,
-    Ghost,
-    Tracked,
-    Proposition,
-}
-
-/// The level at which operators bind, tightest first.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Level {
-    Product,
-    Sum,
-    Comparison,
-}
+/// A mark before an operand, and the level at which operators bind: the
+/// words of the tree, and how a node holds a mark, are one in both forms.
+pub use luminus_syntax::{Level, Mark};
 
 /// What a literal is written as.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -185,6 +185,25 @@ pub enum LiteralKind {
 }
 
 impl LiteralKind {
+    /// The bits a node holds its kind in: the one coding of a kind, which
+    /// the nodes write and its form reads.
+    #[must_use]
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::Number => 0,
+            Self::Float => 1,
+            Self::String => 2,
+        }
+    }
+
+    /// The kind the bits of a node hold (`code`).
+    pub(crate) fn of_code(code: u8) -> Self {
+        [Self::Float, Self::String]
+            .into_iter()
+            .find(|kind| kind.code() == code)
+            .unwrap_or(Self::Number)
+    }
+
     /// Whether a literal of this kind takes the type expected of it: a
     /// number and a float do, "a literal is typed by the type expected of
     /// it", and a string has its own, "a string literal is a
@@ -903,6 +922,17 @@ pub enum Step {
     Dereference,
 }
 
+impl Step {
+    /// The name of the field a step reads, where it reads one.
+    #[must_use]
+    pub fn field(self) -> Option<Name> {
+        match self {
+            Self::Field(name) => Some(name),
+            Self::Index(_) | Self::Dereference => None,
+        }
+    }
+}
+
 /// What a postfix does to the place before it.
 #[derive(Clone, Copy)]
 pub enum OfPlace {
@@ -916,12 +946,7 @@ impl<'file> Postfix<'file> {
     /// The name of the field a postfix reads, where it reads one.
     #[must_use]
     pub fn field(self) -> Option<Name> {
-        match self.of_place() {
-            Some(OfPlace::Step(Step::Field(name))) => Some(name),
-            Some(OfPlace::Step(Step::Index(_) | Step::Dereference) | OfPlace::Pointer) | None => {
-                None
-            }
-        }
+        self.step().and_then(Step::field)
     }
 
     /// What a postfix does to the place before it, where it reads one; none
@@ -1436,11 +1461,7 @@ impl<'file> Statement<'file> {
         let form = match self.kind(node) {
             NodeKind::Name => Some(Expression::Name(self.name_of(node))),
             NodeKind::Literal => Some(Expression::Literal {
-                kind: match self.bits(node) & bit::LITERAL {
-                    0 => LiteralKind::Number,
-                    1 => LiteralKind::Float,
-                    _ => LiteralKind::String,
-                },
+                kind: LiteralKind::of_code(self.bits(node) & bit::LITERAL),
                 literal: self.literal_of(node),
             }),
             NodeKind::Hole => Some(Expression::Hole),
@@ -1451,14 +1472,7 @@ impl<'file> Statement<'file> {
                 name: self.optional_name(node, self.has(node, bit::NAMED)),
             }),
             NodeKind::Marked => children.next().map(|operand| Expression::Marked {
-                mark: match self.bits(node) & bit::MARK {
-                    1 => Some(Mark::Free),
-                    2 => Some(Mark::Linear),
-                    3 => Some(Mark::Ghost),
-                    4 => Some(Mark::Tracked),
-                    5 => Some(Mark::Proposition),
-                    _ => None,
-                },
+                mark: Mark::of_code(self.bits(node) & bit::MARK),
                 lowest: self.has(node, bit::LOWEST),
                 constant: self.has(node, bit::CONSTANT),
                 operand,
@@ -1730,6 +1744,23 @@ impl<'file> Statement<'file> {
         form.unwrap_or(Pattern::Error)
     }
 
+    /// The patterns right inside a pattern: the value of each field of
+    /// one that takes the value apart, and each side of `p | q`; none of
+    /// a binder. A walk of a pattern whole is a loop over these, and
+    /// whoever walks one reads here what each form holds. O(1) to make.
+    pub fn pattern_parts(self, pattern: Node) -> impl Iterator<Item = Node> + use<'file> {
+        let (fields, sides) = match self.pattern(pattern) {
+            Pattern::Apart { fields, .. } => (Some(fields), None),
+            Pattern::Alternatives { sides, .. } => (None, Some(sides)),
+            Pattern::Binder { .. } | Pattern::Error => (None, None),
+        };
+        fields
+            .into_iter()
+            .flatten()
+            .map(move |field| self.entry(field).value)
+            .chain(sides.into_iter().flatten())
+    }
+
     /// The names a pattern binds, each name `as` gives before the names
     /// of the pattern it names, and of `p | q` those of each side. O(the
     /// nodes of the pattern), with a stack of its own.
@@ -1740,14 +1771,8 @@ impl<'file> Statement<'file> {
         while let Some(pattern) = patterns.pop() {
             let form = self.pattern(pattern);
             names.extend(form.alias());
-            match form {
-                Pattern::Binder { name, .. } => names.extend(name),
-                Pattern::Apart { fields, .. } => {
-                    patterns.extend(fields.map(|field| self.entry(field).value));
-                }
-                Pattern::Alternatives { sides, .. } => patterns.extend(sides),
-                Pattern::Error => {}
-            }
+            names.extend(form.binder_name());
+            patterns.extend(self.pattern_parts(pattern));
         }
         names
     }

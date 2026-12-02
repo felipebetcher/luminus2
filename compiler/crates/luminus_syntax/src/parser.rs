@@ -1190,65 +1190,7 @@ impl Parser {
                 if lowest {
                     self.advance();
                 }
-                let mut flags = match self.at() {
-                    TokenKind::Free => 1,
-                    TokenKind::Linear => 2,
-                    TokenKind::Ghost => 3,
-                    TokenKind::Tracked => 4,
-                    TokenKind::Proposition => 5,
-                    TokenKind::LeftParenthesis
-                    | TokenKind::RightParenthesis
-                    | TokenKind::LeftBrace
-                    | TokenKind::RightBrace
-                    | TokenKind::LeftBracket
-                    | TokenKind::RightBracket
-                    | TokenKind::Comma
-                    | TokenKind::Colon
-                    | TokenKind::Semicolon
-                    | TokenKind::Dot
-                    | TokenKind::Ellipsis
-                    | TokenKind::Equal
-                    | TokenKind::EqualEqual
-                    | TokenKind::NotEqual
-                    | TokenKind::Arrow
-                    | TokenKind::FatArrow
-                    | TokenKind::Star
-                    | TokenKind::Slash
-                    | TokenKind::Percent
-                    | TokenKind::Plus
-                    | TokenKind::Minus
-                    | TokenKind::Less
-                    | TokenKind::LessEqual
-                    | TokenKind::Greater
-                    | TokenKind::GreaterEqual
-                    | TokenKind::Bar
-                    | TokenKind::Hash
-                    | TokenKind::Underscore
-                    | TokenKind::Sort
-                    | TokenKind::Type
-                    | TokenKind::Function
-                    | TokenKind::Match
-                    | TokenKind::As
-                    | TokenKind::Else
-                    | TokenKind::Loop
-                    | TokenKind::Break
-                    | TokenKind::Unbounded
-                    | TokenKind::Public
-                    | TokenKind::External
-                    | TokenKind::SelfValue
-                    | TokenKind::SelfType
-                    | TokenKind::Constant
-                    | TokenKind::Pointer
-                    | TokenKind::Mutable
-                    | TokenKind::Dereference
-                    | TokenKind::Name
-                    | TokenKind::Number
-                    | TokenKind::Float
-                    | TokenKind::String
-                    | TokenKind::UnclosedString
-                    | TokenKind::Unknown
-                    | TokenKind::End => 0,
-                };
+                let mut flags = crate::form::Mark::code(crate::form::Mark::of_token(self.at()));
                 if flags != 0 {
                     self.advance();
                 }
@@ -2517,12 +2459,5 @@ impl Parser {
 
 /// Whether a token is a mark.
 fn is_mark(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Free
-            | TokenKind::Linear
-            | TokenKind::Ghost
-            | TokenKind::Tracked
-            | TokenKind::Proposition
-    )
+    crate::form::Mark::of_token(kind).is_some()
 }

@@ -55,8 +55,8 @@ use luminus_structures::{Map, Set};
 
 use crate::names::At;
 use luminus_reduced::{
-    BinderForm, Children, Declaring, Expression, FunctionWritten, Name, Node, OfPlace, Pattern,
-    Postfix, Statement, StatementForm, Step,
+    BinderForm, Children, Declaring, Expression, FunctionWritten, Name, Node, OfPlace, Postfix,
+    Statement, StatementForm, Step,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -428,20 +428,8 @@ fn walk_with<'s>(
                 let form = statement.pattern(pattern);
                 // The name `as` gives is bound after the pattern's own.
                 work.extend(form.alias().map(Work::Bind));
-                match form {
-                    Pattern::Binder { name, .. } => {
-                        work.extend(name.map(Work::Bind));
-                    }
-                    Pattern::Apart { fields, .. } => {
-                        work.extend(
-                            fields.map(|field| Work::Pattern(statement.entry(field).value)),
-                        );
-                    }
-                    Pattern::Alternatives { sides, .. } => {
-                        work.extend(sides.map(Work::Pattern));
-                    }
-                    Pattern::Error => {}
-                }
+                work.extend(form.binder_name().map(Work::Bind));
+                work.extend(statement.pattern_parts(pattern).map(Work::Pattern));
             }
             Work::Branch(branch, taken) => {
                 if let Some(branch) = statement.branch(branch) {

@@ -1123,12 +1123,7 @@ fn module_pattern<'s>(
             Message::new("bind a module, or take the value apart inside a body"),
         )
     };
-    let luminus_reduced::Pattern::Apart {
-        head: luminus_reduced::Head::Tuple,
-        fields,
-        alias: None,
-    } = statement.pattern(pattern)
-    else {
+    let Some(fields) = statement.pattern(pattern).on_module() else {
         return Err(no_module(check));
     };
     let Some(Stands::Module(module)) = stands_for(check, value)? else {

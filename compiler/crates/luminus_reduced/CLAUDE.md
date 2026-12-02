@@ -19,7 +19,25 @@ the nodes of this crate, never those of the tree.
 - `form`: the forms, each read from a node in O(1). A reader matches on
   these. A name, a literal, an operator, a mark, whether a part is
   written: each is a field of its form, and no reader of a form reads a
-  token.
+  token. Each question asked of a form is a method beside its enum, with
+  a `match` that names every variant: what a form names, the operand,
+  the constructor and the call it is, a path, what gives an expression
+  its type (`TypeSource`), the function it writes (`FunctionWritten`),
+  the part with ends of its own it is (`PartWithEnds`), what a postfix
+  does to a place, what a statement declares (`Declaring`), what a binder
+  and a pattern bind, and the patterns inside a pattern
+  (`pattern_parts`), which every walk of a pattern loops over. A reader
+  elsewhere asks the method, or gives each form a meaning by a `match`
+  that names every one; `luminus_cli/tests/structure.rs` refuses a
+  `matches!`, an `if let` or a `let ... else` on a variant elsewhere
+  (`ASKED_BY_METHOD`). The tree has forms of its own, read from its own
+  layout (`luminus_syntax`, `form.rs`): its names are tokens at places
+  in a node where these are texts in a table, its kinds are others, and
+  its forms are those before they are merged. `nodes` reads the tree's
+  forms and writes these nodes, and `tests/forms.rs` reads each node
+  through both. What the two layouts hold alike is written once: a mark
+  and the level of an operator are the tree's (`Mark`, `Level`), and a
+  node holds a mark by the one coding of `Mark::code`.
 - `origin`: where a node and a name were written. The origin of a node
   is the written node it was made from, a table beside the nodes. Only
   what reports reads it, to say where, to write a fix or to quote the

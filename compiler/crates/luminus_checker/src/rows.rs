@@ -2449,8 +2449,9 @@ pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
             Pattern::Apart { .. } | Pattern::Error => return true,
-            Pattern::Alternatives { sides, .. } => work.extend(sides),
-            Pattern::Binder { .. } => {}
+            Pattern::Alternatives { .. } | Pattern::Binder { .. } => {
+                work.extend(statement.pattern_parts(pattern));
+            }
         }
     }
     false
@@ -2471,10 +2472,9 @@ fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
             Pattern::Alternatives { .. } => return true,
-            Pattern::Apart { fields, .. } => {
-                work.extend(fields.map(|field| statement.entry(field).value));
+            Pattern::Apart { .. } | Pattern::Binder { .. } | Pattern::Error => {
+                work.extend(statement.pattern_parts(pattern));
             }
-            Pattern::Binder { .. } | Pattern::Error => {}
         }
     }
     false
@@ -2644,15 +2644,13 @@ fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stoppin
         while let Some(pattern) = work.pop() {
             let form = statement.pattern(pattern);
             names.extend(form.alias().map(|alias| statement.text(alias)));
+            names.extend(form.binder_name().map(|name| statement.text(name)));
             match form {
-                Pattern::Binder { name, .. } => {
-                    names.extend(name.map(|name| statement.text(name)));
+                // The sides bind the same names, which the first gives.
+                Pattern::Alternatives { mut sides, .. } => work.extend(sides.next()),
+                Pattern::Binder { .. } | Pattern::Apart { .. } | Pattern::Error => {
+                    work.extend(statement.pattern_parts(pattern));
                 }
-                Pattern::Apart { fields, .. } => {
-                    work.extend(fields.map(|field| statement.entry(field).value));
-                }
-                Pattern::Alternatives { sides, .. } => work.extend(sides.take(1)),
-                Pattern::Error => {}
             }
         }
         names.sort_unstable();

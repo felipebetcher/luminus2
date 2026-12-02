@@ -908,6 +908,13 @@ impl Reduction<'_> {
         self.nodes.fields[index] = self.text(token).word();
     }
 
+    /// A literal of a kind, the kind in its bits.
+    fn literal(&mut self, index: usize, token: syntax::Token, kind: LiteralKind) -> bool {
+        self.name(index, token);
+        self.nodes.bits[index] |= kind.code();
+        true
+    }
+
     fn set(&mut self, index: usize, bit: u8, set: bool) {
         if set {
             self.nodes.bits[index] |= bit;
@@ -1013,62 +1020,9 @@ impl Reduction<'_> {
                     self.name(index, token);
                     true
                 }
-                Expression::Number(token)
-                | Expression::Float(token)
-                | Expression::String(token) => {
-                    self.name(index, token);
-                    self.nodes.bits[index] |= match statement.kind(node) {
-                        Written::Float => LiteralKind::Float,
-                        Written::String => LiteralKind::String,
-                        Written::Error
-                        | Written::Definition
-                        | Written::Declaration
-                        | Written::External
-                        | Written::Binding
-                        | Written::Write
-                        | Written::Path
-                        | Written::Attributes
-                        | Written::Attribute
-                        | Written::Name
-                        | Written::Number
-                        | Written::Hole
-                        | Written::Sort
-                        | Written::SelfValue
-                        | Written::SelfType
-                        | Written::Constructor
-                        | Written::Marked
-                        | Written::Operand
-                        | Written::Call
-                        | Written::Field
-                        | Written::Dereference
-                        | Written::Pointer
-                        | Written::Break
-                        | Written::Index
-                        | Written::UnnamedConstructor
-                        | Written::Entry
-                        | Written::Binders
-                        | Written::Binder
-                        | Written::Given
-                        | Written::Variadic
-                        | Written::Tuple
-                        | Written::List
-                        | Written::Array
-                        | Written::Block
-                        | Written::Type
-                        | Written::ConstructorDeclaration
-                        | Written::Function
-                        | Written::Lambda
-                        | Written::Match
-                        | Written::Branch
-                        | Written::Loop
-                        | Written::Product
-                        | Written::Sum
-                        | Written::Comparison
-                        | Written::Alternatives
-                        | Written::As => LiteralKind::Number,
-                    } as u8;
-                    true
-                }
+                Expression::Number(token) => self.literal(index, token, LiteralKind::Number),
+                Expression::Float(token) => self.literal(index, token, LiteralKind::Float),
+                Expression::String(token) => self.literal(index, token, LiteralKind::String),
                 Expression::Constructor { name } => {
                     self.set(index, bit::NAMED, true);
                     self.name(index, name);
@@ -1109,7 +1063,7 @@ impl Reduction<'_> {
                     constant,
                     ..
                 } => {
-                    self.nodes.bits[index] |= mark.map_or(0, |mark| mark as u8 + 1);
+                    self.nodes.bits[index] |= syntax::Mark::code(mark);
                     self.set(index, bit::LOWEST, lowest);
                     self.set(index, bit::CONSTANT, constant);
                     true

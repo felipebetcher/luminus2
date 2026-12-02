@@ -2126,10 +2126,17 @@ fn reported(
         Some(Failing::Literal(type_)) => {
             // The literal is said where the walk stands in its statement.
             if let Some(node) = check.state.node_in_work(at)
-                && let luminus_reduced::Expression::Literal {
-                    kind: luminus_reduced::LiteralKind::Number,
-                    literal: token,
-                } = check.state.statement().expression(node)
+                && let Some(token) =
+                    check
+                        .state
+                        .statement()
+                        .expression(node)
+                        .literal()
+                        .and_then(|(kind, token)| match kind {
+                            luminus_reduced::LiteralKind::Number => Some(token),
+                            luminus_reduced::LiteralKind::Float
+                            | luminus_reduced::LiteralKind::String => None,
+                        })
             {
                 return crate::deciders::does_not_fit(check, node, token, type_, message);
             }
