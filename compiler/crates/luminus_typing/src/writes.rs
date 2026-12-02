@@ -16,7 +16,6 @@ use crate::typed::Expected;
 use crate::typed::Typed;
 use crate::value::Elimination;
 use crate::value::Environment;
-use crate::value::Head;
 use crate::value::LiteralNode;
 use crate::value::Value;
 use crate::waiting::Compared;
@@ -178,7 +177,7 @@ impl<'s> Typing<'s> {
             return Ok(match node.arguments() {
                 None => Some(declared),
                 Some(given) => {
-                    let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                    let Some(closure) = self.function_type_at_head(declared)? else {
                         return Err(Wrong::malformed().into());
                     };
                     let mut telescope = self.telescope_of(closure)?;
@@ -207,16 +206,18 @@ impl<'s> Typing<'s> {
             // function type, at them.
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
-                    (node.head(), node.of(), node.elimination())
-                else {
+                let (Some(flexible), None, Some(given)) = (
+                    node.head().unknown(),
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                ) else {
                     return Ok(None);
                 };
                 let unknown = self.state().region()[flexible].unknown();
                 let Some(type_) = self.entries().type_of(unknown) else {
                     return Ok(None);
                 };
-                let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                let Some(closure) = self.weak_head(type_)?.function_type() else {
                     return Ok(None);
                 };
                 let mut telescope = self.telescope_of(closure)?;

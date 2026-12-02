@@ -139,6 +139,30 @@ pub enum Value {
 
 const _: () = assert!(size_of::<Value>() == 8);
 
+/// How a value stands at its head (`Value::blocking`): what may still
+/// open it, as Agda splits a term blocked from one not blocked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Blocking {
+    /// Its head is what it is under every refinement and every solution:
+    /// a sort, a type, a function, a tuple, a member applied, a number.
+    Whole,
+    /// A variable, or a neutral: it waits on a variable, or on the
+    /// unknown at its head (`State::flexible` tells which).
+    OnAVariable(StuckOn),
+    /// An unknown alone, not solved where it was read.
+    OnAnUnknown,
+    /// A value not forced yet (`Value::Suspended`).
+    Suspended,
+}
+
+/// A value that waits on a variable (`Blocking::OnAVariable`): the
+/// variable alone, or a neutral, a head with what takes it apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StuckOn {
+    Local(Local),
+    Neutral(Neutral),
+}
+
 impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
@@ -154,6 +178,164 @@ impl Value {
             | Self::Over(_)
             | Self::Literal(_) => true,
             Self::Sort(..) | Self::Local(_) | Self::Unknown(_) | Self::Suspended(_) => false,
+        }
+    }
+
+    /// How the value stands at its head: whole, or waiting on a variable,
+    /// on an unknown or on being forced. A reader that splits values by
+    /// what may still open them asks here, and names each group. O(1).
+    #[must_use]
+    pub fn blocking(self) -> Blocking {
+        match self {
+            Self::Local(local) => Blocking::OnAVariable(StuckOn::Local(local)),
+            Self::Neutral(neutral) => Blocking::OnAVariable(StuckOn::Neutral(neutral)),
+            Self::Unknown(_) => Blocking::OnAnUnknown,
+            Self::Suspended(_) => Blocking::Suspended,
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Over(_)
+            | Self::Literal(_) => Blocking::Whole,
+        }
+    }
+
+    /// Whether the value is a type by its form: a function type, a tuple
+    /// type or a row type, which is a type whatever it reads, with no
+    /// sort to ask of it. O(1).
+    #[must_use]
+    pub fn type_by_its_form(self) -> bool {
+        match self {
+            Self::FunctionType(_) | Self::TupleType(_) | Self::Over(_) => true,
+            Self::Sort(..)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Literal(_) => false,
+        }
+    }
+
+    /// The local a value is: a variable, or a name bound to a value.
+    /// None for any other value. A view of the value as it stands, which
+    /// an unknown is not: a reader asks it of a value it made a local, or
+    /// of a name in scope, where a value that is no local now is the
+    /// answer. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The neutral a value is: a head that waits, with what takes it
+    /// apart. None for any other value, an unknown alone among them. A
+    /// view of the value as it stands. O(1).
+    #[must_use]
+    pub fn neutral(self) -> Option<Neutral> {
+        match self {
+            Self::Neutral(neutral) => Some(neutral),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The parts of a sort, its class and its level, where the value is
+    /// one. None for any other value. A view of the value as it stands: a
+    /// reader of a type whose head may be an unknown asks
+    /// `Converting::sort_at_head`, whose third answer is the wait. O(1).
+    #[must_use]
+    pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
+        match self {
+            Self::Sort(class, level) => Some((class, level)),
+            Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The binders and the result of a function type, where the value is
+    /// one: a row type over binders (`Over`) is not. A view of the value
+    /// as it stands: a reader of a type whose head may be an unknown asks
+    /// `Converting::function_type_at_head`, whose third answer is the
+    /// wait. O(1).
+    #[must_use]
+    pub fn function_type(self) -> Option<Closure> {
+        match self {
+            Self::FunctionType(closure) => Some(closure),
+            Self::Sort(..)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The fields of a tuple type, where the value is one. A view of the
+    /// value as it stands: a reader of a type whose head may be an unknown
+    /// asks `Converting::tuple_type_at_head`, whose third answer is the
+    /// wait. O(1).
+    #[must_use]
+    pub fn tuple_type(self) -> Option<Closure> {
+        match self {
+            Self::TupleType(closure) => Some(closure),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
         }
     }
 
@@ -579,11 +761,9 @@ impl<'s> crate::evaluate::State<'s> {
         work: &TermBuilder<'s>,
         constructor: Mention,
     ) -> Option<Mention> {
-        let Some(luminus_terms::Declaration::Constructor { former, .. }) =
-            self.declaration(work, constructor.global)
-        else {
-            return None;
-        };
+        let (_, former, _, _) = self
+            .declaration(work, constructor.global)
+            .and_then(luminus_terms::Declaration::constructor)?;
         Some(Mention {
             global: Global {
                 source: constructor.global.source,
@@ -1034,6 +1214,165 @@ pub enum Head {
     Join(Closure, u32),
 }
 
+impl Head {
+    /// The variable a neutral waits on, where its head is one. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The unknown a neutral waits on, where its head is one. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<Flexible> {
+        match self {
+            Self::Unknown(flexible) => Some(flexible),
+            Self::Local(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The definition a neutral is a call of, where its head is one.
+    /// O(1).
+    #[must_use]
+    pub fn definition(self) -> Option<Mention> {
+        match self {
+            Self::Definition(mention) => Some(mention),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The cast at the head of a neutral, where it is one. O(1).
+    #[must_use]
+    pub fn cast(self) -> Option<Cast> {
+        match self {
+            Self::Cast(cast) => Some(cast),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The member with no body at the head of a neutral, at its
+    /// arguments, where it is one. O(1).
+    #[must_use]
+    pub fn member(self) -> Option<Rigid> {
+        match self {
+            Self::Member(rigid) => Some(rigid),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Unopened(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The term nothing opens at the head of a neutral, in its
+    /// environment, where it is one. O(1).
+    #[must_use]
+    pub fn unopened(self) -> Option<Closure> {
+        match self {
+            Self::Unopened(closure) => Some(closure),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Join(..) => None,
+        }
+    }
+
+    /// The join point at the head of a neutral, its sequence and its
+    /// cursor, where it is one. O(1).
+    #[must_use]
+    pub fn join(self) -> Option<(Closure, u32)> {
+        match self {
+            Self::Join(sequence, cursor) => Some((sequence, cursor)),
+            Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Definition(_)
+            | Self::Cast(_)
+            | Self::Ap(_)
+            | Self::Decided(_)
+            | Self::Member(_)
+            | Self::Unopened(_) => None,
+        }
+    }
+}
+
+impl Elimination {
+    /// The arguments a neutral is applied to, where it is a call. O(1).
+    #[must_use]
+    pub fn arguments(self) -> Option<Arguments> {
+        match self {
+            Self::Apply(arguments) => Some(arguments),
+            Self::Case(..) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The case that takes a neutral apart, its sequence and its cursor,
+    /// where it is one. O(1).
+    #[must_use]
+    pub fn case(self) -> Option<(Closure, u32)> {
+        match self {
+            Self::Case(sequence, cursor) => Some((sequence, cursor)),
+            Self::Apply(_) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The number of the field a neutral is read at, where it is a
+    /// projection. O(1).
+    #[must_use]
+    pub fn projection(self) -> Option<u32> {
+        match self {
+            Self::Project(field) => Some(field),
+            Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
+        }
+    }
+
+    /// The address a primitive makes of a neutral, its type and its
+    /// step, where it is one. O(1).
+    #[must_use]
+    pub fn address(self) -> Option<(Closure, Addressed)> {
+        match self {
+            Self::Address(type_, step) => Some((type_, step)),
+            Self::Apply(_) | Self::Case(..) | Self::Project(_) => None,
+        }
+    }
+}
+
 /// A value of the type `from` seen at the type `to`. The proof that the
 /// two are equal is kept for whoever writes the cast back as a term, and
 /// no rule reads it: a cast that a rule made on the way has none.
@@ -1108,6 +1447,95 @@ pub enum Seen {
     Sized(Value),
     /// `Primitive::Array`: the list of `.Initialized` of each item.
     Array,
+}
+
+impl LiteralNode {
+    /// A closed number of a `type` stated `Natural`: the type and the
+    /// number. O(1).
+    #[must_use]
+    pub fn natural(self) -> Option<(Rigid, Magnitude)> {
+        match self {
+            Self::Natural { of, magnitude } => Some((of, magnitude)),
+            Self::Offset { .. } | Self::Word { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// A number above another: its type, by how much, and the rest. O(1).
+    #[must_use]
+    pub fn offset(self) -> Option<(Rigid, Magnitude, Value)> {
+        match self {
+            Self::Offset { of, by, rest } => Some((of, by, rest)),
+            Self::Natural { .. } | Self::Word { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// An integer of a fixed type: its type, its sign and its magnitude. O(1).
+    #[must_use]
+    pub fn word(self) -> Option<(Value, bool, Magnitude)> {
+        match self {
+            Self::Word {
+                of,
+                negative,
+                magnitude,
+            } => Some((of, negative, magnitude)),
+            Self::Natural { .. } | Self::Offset { .. } | Self::List { .. } => None,
+        }
+    }
+
+    /// The values of a list: its type, its items and how many times one
+    /// item is taken. O(1).
+    #[must_use]
+    pub fn list(self) -> Option<(Rigid, Arguments, Option<Magnitude>)> {
+        match self {
+            Self::List {
+                of,
+                items,
+                repeated,
+            } => Some((of, items, repeated)),
+            Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
+        }
+    }
+}
+
+impl RowNode {
+    /// A row over the binders of a function type: its former and its two
+    /// sides. O(1).
+    #[must_use]
+    pub fn pointwise(self) -> Option<(RigidNode, Value, Value)> {
+        match self {
+            Self::Pointwise {
+                former,
+                left,
+                right,
+            } => Some((former, left, right)),
+            Self::Fields { .. } | Self::Over { .. } => None,
+        }
+    }
+
+    /// A row over the fields of a tuple type or a constructor: their types
+    /// and how many parameters are given. O(1).
+    #[must_use]
+    pub fn fields(self) -> Option<(Arguments, u32)> {
+        match self {
+            Self::Fields { types, parameters } => Some((types, parameters)),
+            Self::Pointwise { .. } | Self::Over { .. } => None,
+        }
+    }
+
+    /// A part of the equality of two types of one shape. O(1).
+    #[must_use]
+    pub fn over(self) -> Option<(RigidNode, Value, Value, Value, Part)> {
+        match self {
+            Self::Over {
+                former,
+                sort,
+                left,
+                right,
+                part,
+            } => Some((former, sort, left, right, part)),
+            Self::Pointwise { .. } | Self::Fields { .. } => None,
+        }
+    }
 }
 
 /// What a telescope that shows the row of an `Equal` adds to the
@@ -1979,6 +2407,24 @@ impl Values<'_> {
 }
 
 impl Region {
+    /// The member a neutral's head calls, by its mention: a definition,
+    /// or a member with no body at its arguments; none for any other
+    /// head. O(1).
+    #[must_use]
+    pub fn member_called(&self, head: Head) -> Option<Mention> {
+        match head {
+            Head::Definition(mention) => Some(mention),
+            Head::Member(rigid) => Some(self.rigids[rigid.0].mention()),
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => None,
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -2313,10 +2759,11 @@ impl Region {
 
     /// What a reading that began at `start` read that may change, for an
     /// answer to be kept with (`answers.rs`): the deepest refinement in
-    /// force it read, whether it read the position, and the unknowns it
-    /// met that `unsolved` says are still not solved. None where it read
-    /// a refinement in force where it began that is no longer (`deepest_read`). The
-    /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
+    /// force it read, whether it read the position, and the unknowns it met
+    /// that `unsolved` says are still not solved. None where it read a
+    /// refinement in force where it began that is no longer
+    /// (`deepest_read`). The one maker of `Reads`. O(`read_under`, and the
+    /// unknowns it met).
     pub(crate) fn reads_since(
         &self,
         start: ReadingStart,

@@ -227,7 +227,7 @@ impl InAttempt<DeclaringJoin> {
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
-        let Value::Local(local) = name_value else {
+        let Some(local) = name_value.local() else {
             return Err(Wrong::malformed().into());
         };
         check
@@ -507,7 +507,7 @@ impl InAttempt<LabelTyped> {
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
-        let Value::Local(local) = name_value else {
+        let Some(local) = name_value.local() else {
             return Err(Wrong::malformed().into());
         };
         check

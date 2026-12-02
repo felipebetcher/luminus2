@@ -92,7 +92,7 @@ impl<'s> Converting<'s> {
         // computation of `memory.lus`, bring it into its array first.
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
-        if let Value::Neutral(neutral) = at {
+        if let Some(neutral) = at.neutral() {
             let node = self.state().region()[neutral];
             let step = match node.elimination() {
                 Some(crate::value::Elimination::Address(_, crate::value::Addressed::Field(at))) => {
@@ -226,15 +226,16 @@ impl<'s> Converting<'s> {
                 return Ok(Some(Allocation::ReadOnly));
             }
             if node.arguments().is_none_or(|given| given.count() == 0)
-                && matches!(
-                    self.state().declaration(self.work(), node.global()),
-                    Some(luminus_terms::Declaration::StaticCell { .. })
-                )
+                && self
+                    .state()
+                    .declaration(self.work(), node.global())
+                    .and_then(luminus_terms::Declaration::static_cell)
+                    .is_some()
             {
                 return Ok(Some(Allocation::Static(node.global())));
             }
         }
-        let Value::Local(local) = root else {
+        let Some(local) = root.local() else {
             return Ok(None);
         };
         let Some(from) = self.state().region()[local].origin().taken_from() else {
@@ -242,11 +243,11 @@ impl<'s> Converting<'s> {
         };
         // The value `cell` gave, a local of its statement: a tuple one of
         // whose fields is the mark `Frame(at)` of the field the root is.
-        let Value::Local(of) = from else {
+        let Some(of) = from.local() else {
             return Ok(None);
         };
         let type_ = self.state().region()[of].type_();
-        let Value::TupleType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -300,24 +301,12 @@ impl<'s> Converting<'s> {
     /// O(1).
     pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
         let function = self.evaluating(|machine, work| machine.force(work, function))?;
-        Ok(match function {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+        Ok(match function.member_applied(self.state().region()) {
+            Some(node) => {
                 node.arguments().is_none()
                     && self.known_name(node.global()) == Some(Known::StaticCell)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         })
     }
 
@@ -344,8 +333,10 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let global = node.global();
-        let Some(luminus_terms::Declaration::StaticCell { call, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, call)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(luminus_terms::Declaration::static_cell)
         else {
             return Ok(None);
         };

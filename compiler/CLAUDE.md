@@ -215,14 +215,38 @@ why nothing can.
   handle is kept. A constructor applied is a value of its own
   (`luminus_values`, `ConstructedNode`), which only the maker that reads
   the declaration makes (`State::member_at`, `constructed`): the rules
-  have no maker of a rigid value, and who asks a declaration whether a
-  member is a constructor is listed (`DECIDERS`,
-  `Declaration::Constructor`), so a reader reads the node's number,
-  parameters and fields. What a review still refuses there: a rigid
-  value of a constructor's mention made by `bare` or `rigid_member`, and
-  a reader of every member applied alike (`Value::application`) that
-  reads what kind it found. What a review still refuses: `if let`,
-  `let ... else` and `matches!`, which the lints do not read; a `match`
+  have no maker of a rigid value, and the shape of a value keeps the
+  split (`luminus_typing`, `Shape::Constructed` beside `Shape::Rigid`,
+  `Shape::member_applied` for a reader of both alike), so a reader
+  reads the node's number, parameters and fields. What a review still
+  refuses there: a rigid value of a constructor's mention made by
+  `bare` or `rigid_member`, a reader of every member applied alike
+  (`Value::application`, `Shape::member_applied`) that reads what kind
+  it found, and a reader that asks a declaration whether a member is a
+  constructor where the value's shape says it. Each other question
+  asked of a value is
+  written once beside `Value` in the same way: the local it is, the
+  neutral, the parts of a sort, the binders of a function type, the
+  fields of a tuple type, and how it stands (`Value::blocking`, an enum
+  of its groups, which a reader matches naming each); and so is each
+  question of the head of a neutral and of what takes it apart (`Head`,
+  `Elimination`), of a shape (`luminus_typing`, `Shape`, `HeadShape`,
+  `EliminationShape`, `LiteralShape`), of a node (`LiteralNode`,
+  `RowNode`), of a form or a statement of a sequence (`luminus_terms`,
+  `Form`, `SequenceStatement`) and of a declaration (`Declaration`, and
+  `Declaration::giving`, the groups its readers split members by). A
+  known name is read by identity, a test that is right to say "no" of a
+  name added; how a rule asks for one is one table (`Known::asked_by`),
+  and its renaming names every field (`Known::renamed`). A question of
+  the head of a type has a third answer,
+  not known yet, which `?` passes up (`luminus_conversion`,
+  `weak_head.rs`), asked where a rule would refuse what it does not
+  find. `if let`, `let ... else` and `matches!`, which the lints do not
+  read, fail the structure test on those variants outside the module of
+  their enum (`QUESTIONS`); the driver of a finished term keeps the
+  patterns of forms that name every part
+  (`the_driver_names_every_part_of_a_form`). What a review still
+  refuses: such a test on another variant or another enum; a `match`
   over an `Option` or a `Result` of an enum, or over a tuple; and a
   variant whose fields an arm refutes, the rest of which a
   `Variant { .. }` takes. A form of the source is read so too: each

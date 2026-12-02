@@ -656,7 +656,7 @@ fn closed(check: &mut Searching<'_>, reader: &Reader, node: Node) -> Stopping<bo
         match reader.closure.applied(at) {
             None => {
                 let value = reader.nodes[at.0 as usize].value;
-                if !matches!(check.shape(value)?.0, Shape::Literal(_)) {
+                if !check.shape(value)?.0.literal().is_some() {
                     return Ok(false);
                 }
             }
@@ -1825,18 +1825,22 @@ pub(crate) fn holds_equal(
         return Ok(reader.closure.equal(node, other));
     }
     let (shape, _) = check.shape(value)?;
-    let applied = match shape {
-        Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
-        Shape::Neutral(neutral) => called(check, neutral)
-            .map(|(block, member, arguments)| (block, member, Some(arguments))),
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Local(_)
-        | Shape::Unknown { .. }
-        | Shape::Literal(_) => None,
+    let applied = match shape.member_applied() {
+        Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
+        None => match shape {
+            Shape::Neutral(neutral) => called(check, neutral)
+                .map(|(block, member, arguments)| (block, member, Some(arguments))),
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_)
+            | Shape::Rigid(..)
+            | Shape::Constructed(..) => None,
+        },
     };
     let Some((block, member, Some(arguments))) = applied else {
         return Ok(false);
@@ -1975,7 +1979,7 @@ fn given_after(
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
 fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value; 3]>> {
-    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+    if check.weak_head(type_)?.function_type().is_none() {
         return Ok(None);
     }
     let mut telescope = check.telescope(type_)?;
@@ -1994,23 +1998,12 @@ fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value;
     // Of a `type` with an index, the equation is of the tuples of the
     // indices and the value: the scrutinee and the constructor are the
     // last fields.
-    let [of, scrutinee, call] = match check.weak_head(of)? {
-        Value::TupleType(_) => match indexed_last(check, [of, scrutinee, call])? {
+    let [of, scrutinee, call] = match check.weak_head(of)?.tuple_type() {
+        Some(_) => match indexed_last(check, [of, scrutinee, call])? {
             Some(last) => last,
             None => return Ok(None),
         },
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => [of, scrutinee, call],
+        None => [of, scrutinee, call],
     };
     check.bind(&mut telescope)?;
     let result = check.result(&telescope)?;
@@ -2132,21 +2125,27 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
         if !reader.written.insert(value) {
             continue;
         }
-        let arguments = match check.shape(value)?.0 {
-            Shape::Rigid(_, Some(arguments)) => arguments,
-            Shape::Neutral(neutral) => match called(check, neutral) {
-                Some((_, _, arguments)) => arguments,
-                None => continue,
-            },
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Rigid(..)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_) => continue,
+        let arguments = {
+            let shape = check.shape(value)?.0;
+            match shape.member_applied() {
+                Some((_, Some(arguments))) => arguments,
+                Some((_, None)) | None => match shape {
+                    Shape::Neutral(neutral) => match called(check, neutral) {
+                        Some((_, _, arguments)) => arguments,
+                        None => continue,
+                    },
+                    Shape::Sort(..)
+                    | Shape::FunctionType
+                    | Shape::Function
+                    | Shape::TupleType
+                    | Shape::Tuple(_)
+                    | Shape::Rigid(..)
+                    | Shape::Constructed(..)
+                    | Shape::Local(_)
+                    | Shape::Unknown { .. }
+                    | Shape::Literal(_) => continue,
+                },
+            }
         };
         for position in 0..arguments.count() {
             work.push(check.argument_at(arguments, position)?);
@@ -2168,7 +2167,7 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
         // (`tests/memory/cells.lus`, `stepped`).
         let start = check.reading_starts();
         let opened = computed(check, value)?;
-        if check.rests_on(start).refined || matches!(check.force(opened)?, Value::Neutral(_)) {
+        if check.rests_on(start).refined || check.force(opened)?.neutral().is_some() {
             continue;
         }
         let computed = intern(check, reader, value, type_)?;
@@ -2208,8 +2207,8 @@ fn intern_once<'s>(
     // A list written as a literal is its constructors, as the rules
     // read it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
     // which the arithmetic reads.
-    if let (Shape::Literal(literal), _) = check.shape(read)?
-        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
+    if let Some(literal) = check.shape(read)?.0.literal()
+        && let Some(_) = check.literal(literal).list()
     {
         read = check.constructor_written(read)?;
     }
@@ -2222,12 +2221,12 @@ fn intern_once<'s>(
     {
         return Ok(node);
     }
-    if let Shape::Tuple(arguments) = shape
+    if let Some(arguments) = shape.tuple()
         && let Some(node) = tuple_node(check, reader, forced, type_, arguments)?
     {
         return Ok(node);
     }
-    if let Shape::Neutral(neutral) = shape
+    if let Some(neutral) = shape.neutral()
         && let Some(node) = field_node(check, reader, neutral, forced, type_)?
     {
         return Ok(node);
@@ -2235,7 +2234,7 @@ fn intern_once<'s>(
     if let Some(node) = call_node(check, reader, forced, type_)? {
         return Ok(node);
     }
-    if let Shape::Local(local) = shape {
+    if let Some(local) = shape.local() {
         let read = reader.locals.get(&local).cloned().unwrap_or_default();
         for node in read {
             if check.converts_with_parts_open(reader.nodes[node.0 as usize].type_, type_)? {
@@ -2254,15 +2253,14 @@ fn intern_once<'s>(
 fn written_with_constructor(check: &mut Searching<'_>, value: Value) -> Stopping<bool> {
     Ok(match check.shape(value)?.0 {
         Shape::Tuple(_) => true,
-        Shape::Rigid(mentioned, _) => {
+        Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
             let declaration = match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
                 None => check.writer().declaration(mentioned.member),
             };
-            matches!(
-                declaration,
-                Some(luminus_rules::terms::Declaration::Constructor { .. })
-            )
+            declaration
+                .and_then(luminus_rules::terms::Declaration::constructor)
+                .is_some()
         }
         Shape::Sort(..)
         | Shape::FunctionType
@@ -2284,19 +2282,23 @@ fn call_node(
     type_: Value,
 ) -> Stopping<Option<Node>> {
     let shape = check.shape(forced)?.0;
-    let applied = match shape {
-        Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
-        Shape::Neutral(neutral) => called(check, neutral)
-            .or(without_body(check, neutral)?)
-            .map(|(block, member, arguments)| (block, member, Some(arguments))),
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Local(_)
-        | Shape::Unknown { .. }
-        | Shape::Literal(_) => None,
+    let applied = match shape.member_applied() {
+        Some((mentioned, arguments)) => Some((mentioned.block, mentioned.member, arguments)),
+        None => match shape {
+            Shape::Neutral(neutral) => called(check, neutral)
+                .or(without_body(check, neutral)?)
+                .map(|(block, member, arguments)| (block, member, Some(arguments))),
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_)
+            | Shape::Rigid(..)
+            | Shape::Constructed(..) => None,
+        },
     };
     if let Some((block, member, arguments)) = applied {
         let values = match arguments {
@@ -2363,12 +2365,14 @@ fn without_body<'s>(
     neutral: luminus_rules::Neutral,
 ) -> Stopping<Option<Call<'s>>> {
     let shape = check.neutral(neutral);
-    let (HeadShape::Member(member), Some(EliminationShape::Apply(arguments)), None) =
-        (shape.head, shape.elimination, shape.of)
-    else {
+    let (Some(member), Some(arguments), None) = (
+        shape.head.member(),
+        shape.elimination.and_then(EliminationShape::arguments),
+        shape.of,
+    ) else {
         return Ok(None);
     };
-    let (Shape::Rigid(mentioned, None), _) = check.shape(member)? else {
+    let Some((mentioned, None)) = check.shape(member)?.0.member_applied() else {
         return Ok(None);
     };
     Ok(Some((mentioned.block, mentioned.member, arguments)))
@@ -2461,7 +2465,10 @@ pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Valu
         // and Oppen purify a term). One that computes to a closed number
         // or to a variable is that.
         (_, _, Some(operation))
-            if !matches!(check.shape(at)?.0, Shape::Literal(_) | Shape::Local(_)) =>
+            if {
+                let shape = check.shape(at)?.0;
+                shape.literal().is_none() && shape.local().is_none()
+            } =>
         {
             operation
         }
@@ -2476,7 +2483,7 @@ fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
-    let (Value::Neutral(before), Value::Neutral(after)) = (before, after) else {
+    let (Some(before), Some(after)) = (before.neutral(), after.neutral()) else {
         return false;
     };
     let (one, other) = (check.neutral(before), check.neutral(after));
@@ -2733,20 +2740,9 @@ fn tuple_head(
     if let Some(mut telescope) = fields.telescope {
         for _ in 0..count {
             types.push(check.parameter(&telescope)?);
-            match check.bind(&mut telescope)? {
-                Value::Local(local) => locals.push(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+            match check.bind(&mut telescope)?.local() {
+                Some(local) => locals.push(local),
+                None => return Ok(None),
             }
         }
     }
@@ -2803,7 +2799,7 @@ fn field_node<'s>(
     type_: Value,
 ) -> Stopping<Option<Node>> {
     let shape = check.neutral(neutral);
-    let Some(EliminationShape::Project(field)) = shape.elimination else {
+    let Some(field) = shape.elimination.and_then(EliminationShape::projection) else {
         return Ok(None);
     };
     let subject = match (shape.of, shape.head) {
@@ -2860,7 +2856,7 @@ fn field_head(
             reads_value = check.names_any_through(binder_type, &locals, &[])?;
             break;
         }
-        if let Value::Local(local) = check.bind(&mut telescope)? {
+        if let Some(local) = check.bind(&mut telescope)?.local() {
             locals.push(local);
         }
     }
@@ -3023,49 +3019,33 @@ fn read_head<'s>(
     let mut types = Vec::new();
     let mut locals = Vec::new();
     let mut result = type_;
-    if let Value::FunctionType(_) = check.weak_head(type_)? {
+    if check.weak_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         for _ in 0..telescope.count() {
             types.push(check.parameter(&telescope)?);
-            match check.bind(&mut telescope)? {
-                Value::Local(local) => locals.push(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+            match check.bind(&mut telescope)?.local() {
+                Some(local) => locals.push(local),
+                None => return Ok(None),
             }
         }
         result = check.result(&telescope)?;
     }
     // A constructor: its type, its number and how many of its binders are
     // the parameters of its type.
-    let constructor = match declaration {
-        luminus_rules::terms::Declaration::Constructor { former, number, .. } => {
+    let constructor = match declaration.constructor() {
+        Some((_, former, number, _)) => {
             let former_declaration = match block {
                 Some(block) => block.declaration(former),
                 None => check.writer().declaration(former),
             };
-            let Some(luminus_rules::terms::Declaration::Former {
-                parameters: count, ..
-            }) = former_declaration
+            let Some((_, count, _)) =
+                former_declaration.and_then(luminus_rules::terms::Declaration::former)
             else {
                 return Ok(None);
             };
             Some((former, number, (count as usize).min(types.len())))
         }
-        luminus_rules::terms::Declaration::Declared { .. }
-        | luminus_rules::terms::Declaration::Definition { .. }
-        | luminus_rules::terms::Declaration::External { .. }
-        | luminus_rules::terms::Declaration::StaticCell { .. }
-        | luminus_rules::terms::Declaration::Former { .. } => None,
+        None => None,
     };
     // A binder the result reads is fixed: of a constructor read at the
     // indices of its type, the parameters of its type alone, since the
@@ -3867,7 +3847,7 @@ fn congruence_of_field(
 /// unfolds at its arguments, and a constructor of a proposition or of a
 /// quotient.
 fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Value> {
-    if let Value::Neutral(neutral) = check.force(call)?
+    if let Some(neutral) = check.force(call)?.neutral()
         && let Some(of) = check.neutral(neutral).of
     {
         return Ok(Value::Neutral(of));
@@ -4094,7 +4074,7 @@ fn refutation_at(
                 motive: Box::new(Part::Value(motive)),
             }));
         }
-        let Value::Local(variable) = value else {
+        let Some(variable) = value.local() else {
             return Ok(None);
         };
         let environment = check.writer().environment_now();
@@ -4104,7 +4084,7 @@ fn refutation_at(
             let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
                 let mut found = None;
                 for &field in &probe.fields {
-                    let Value::Local(local) = field else {
+                    let Some(local) = field.local() else {
                         continue;
                     };
                     let field_type = check.local_type(local);
@@ -4232,7 +4212,7 @@ fn excluded_equality(
     let Some([of, left, right]) = check.equal_sides(equation)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if !matches!(check.weak_head(of)?, Value::TupleType(_)) {
+    if check.weak_head(of)?.tuple_type().is_none() {
         return Ok(Part::Step(proof));
     }
     let Some((signs, _)) = luminus_checker_report::printer::field_signs(check, of)? else {

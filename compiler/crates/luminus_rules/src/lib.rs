@@ -17,10 +17,10 @@ mod termination;
 pub mod terms {
     pub use luminus_terms::arithmetic;
     pub use luminus_terms::{
-        Acts, Binder, BinderLevel, Binders, Block, BranchNames, Case, Checkable, Class,
+        Acts, AskedBy, Binder, BinderLevel, Binders, Block, BranchNames, Case, Checkable, Class,
         ConstructorNumber, Declaration, Default, Depth, Ending, Ends, Form, FractionLaw,
-        FreezeError, Holds, Index, Inferable, Inside, Instruction, Judgment, Kind, Kinded, Known,
-        Log, Measure, Member, Memory, Name, Named, NumberOf, Opened, Operation, Polarities,
+        FreezeError, Giving, Holds, Index, Inferable, Inside, Instruction, Judgment, Kind, Kinded,
+        Known, Log, Measure, Member, Memory, Name, Named, NumberOf, Opened, Operation, Polarities,
         Polarity, Primitive, Read, RepWord, SequenceStatement, Site, Stating, Table, TagWidth,
         Target, Term, Unknown,
     };
@@ -163,6 +163,6 @@ pub use luminus_writer::proof::{
 pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
 pub use value::{
-    Addressed, Arguments, Closure, Environment, Flexible, Instance, Local, MetMark, Neutral,
-    ReadUnder, ReadingStart, Refinement, Region, Rigid, Suspended, Tuple, Value,
+    Addressed, Arguments, Blocking, Closure, Environment, Flexible, Instance, Local, MetMark,
+    Neutral, ReadUnder, ReadingStart, Refinement, Region, Rigid, StuckOn, Suspended, Tuple, Value,
 };

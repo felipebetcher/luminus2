@@ -42,24 +42,12 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn known_head(&mut self, type_: Value) -> Result<Option<Known>, Wrong> {
-        Ok(match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.known_name(node.global())
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        Ok(
+            match self.weak_head(type_)?.member_applied(self.state().region()) {
+                Some(node) => self.known_name(node.global()),
+                None => None,
+            },
+        )
     }
 
     /// The place of the part of a former, and its type: its first binder
@@ -70,7 +58,7 @@ impl<'s> Converting<'s> {
     ///
     /// The bound of the check.
     pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+        if self.weak_head(declared)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(declared)?;
@@ -113,17 +101,13 @@ impl<'s> Converting<'s> {
         // Its type at the reading the block states it read it under.
         let mention = match instance {
             Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                Head::Member(rigid) => self.state().region()[rigid].mention(),
-                Head::Definition(mention) => mention,
-                Head::Local(_)
-                | Head::Unknown(_)
-                | Head::Cast(_)
-                | Head::Ap(_)
-                | Head::Decided(_)
-                | Head::Unopened(_)
-                | Head::Join(..) => return Err(Wrong::malformed().into()),
-            },
+            Value::Neutral(neutral) => {
+                let head = self.state().region()[neutral].head();
+                match self.state().region().member_called(head) {
+                    Some(mention) => mention,
+                    None => return Err(Wrong::malformed().into()),
+                }
+            }
             Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)
@@ -157,7 +141,7 @@ impl<'s> Converting<'s> {
         };
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
-            && let Value::FunctionType(_) = self.weak_head(type_)?
+            && let Some(_) = self.weak_head(type_)?.function_type()
         {
             let mut telescope = self.telescope(type_)?;
             for position in 0..arguments.count() {
@@ -444,10 +428,12 @@ impl<'s> Converting<'s> {
         let Some(node) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(false);
         }
         let constructors = self

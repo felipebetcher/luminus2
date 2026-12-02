@@ -380,9 +380,7 @@ impl<'s> Converting<'s> {
                 },
                 // A row type mentions what its two types mention.
                 Value::Over(over) => {
-                    let crate::value::RowNode::Over { left, right, .. } =
-                        check.state().region()[over]
-                    else {
+                    let Some((_, _, left, right, _)) = check.state().region()[over].over() else {
                         return Err(Wrong::malformed());
                     };
                     let mut mentions = Mentions::No;
@@ -607,33 +605,16 @@ impl<'s> Converting<'s> {
                 }
                 None => {}
             }
-            match self.state().form(self.work(), instance, term) {
-                Form::Unknown { unknown, under } => match self.work().solution(unknown) {
+            match self.state().form(self.work(), instance, term).unknown() {
+                Some((unknown, under)) => match self.work().solution(unknown) {
                     Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
-                Form::Variable(_)
-                | Form::Mention(..)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. } => {
-                    self.state()
-                        .parts(self.work(), instance, term, &mut |part, binders| {
-                            work.push((part, inside.under(binders)));
-                        })
-                }
+                None => self
+                    .state()
+                    .parts(self.work(), instance, term, &mut |part, binders| {
+                        work.push((part, inside.under(binders)));
+                    }),
             }
         }
         Ok(mentions)
@@ -646,28 +627,17 @@ impl<'s> Converting<'s> {
         let parameters = self.state().parameters(self.work(), former.global())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
         let mut variables = Vec::with_capacity(parameters as usize);
-        let arguments = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let arguments = match self.weak_head(declared)?.function_type() {
+            Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for _ in 0..parameters {
-                    if let Value::Local(local) = self.bind(&mut telescope)? {
+                    if let Some(local) = self.bind(&mut telescope)?.local() {
                         variables.push(local);
                     }
                 }
                 Some(self.given(&telescope)).filter(|given| given.count() > 0)
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         let node = RigidNode::new(former, arguments);
         Ok((node, variables))

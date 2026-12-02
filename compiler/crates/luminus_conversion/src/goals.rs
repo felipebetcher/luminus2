@@ -136,7 +136,7 @@ impl<'s> Converting<'s> {
         loop {
             if let Some(cells) = self.state().sized_cells(value) {
                 value = self.force(cells)?;
-            } else if let Value::Local(local) = value
+            } else if let Some(local) = value.local()
                 && let Some(bound) = self.state_mut().opened_local(local)
             {
                 value = self.force(bound)?;

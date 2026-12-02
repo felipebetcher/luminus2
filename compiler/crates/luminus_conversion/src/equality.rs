@@ -100,9 +100,7 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::undecided::Conversion;
-use crate::value::{
-    Arguments, Environment, Global, Head, LiteralNode, Part, RigidNode, RowNode, Value,
-};
+use crate::value::{Arguments, Environment, Global, Part, RigidNode, RowNode, Value};
 use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -188,7 +186,7 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
         let block = builder
             .freeze()
             .expect("the block of a tuple type is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         Box::leak(Box::new((Arc::new(block), body)))
@@ -236,7 +234,7 @@ fn conjunction(count: usize) -> OwnBlock {
         let block = builder
             .freeze()
             .expect("the block of a conjunction is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         Box::leak(Box::new((Arc::new(block), body)))
@@ -293,7 +291,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
         let block = builder
             .freeze()
             .expect("the block of the rows is closed and whole");
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             unreachable!("the member was defined");
         };
         (Arc::new(block), body)
@@ -386,19 +384,11 @@ impl<'s> Converting<'s> {
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
                             Ok(match check.weak_head(side)? {
-                                Value::Literal(literal) => match check.state().region()[literal] {
-                                    LiteralNode::Word {
-                                        negative,
-                                        magnitude,
-                                        ..
-                                    } => Some((
-                                        negative,
-                                        check.state().region().words(magnitude).to_vec(),
-                                    )),
-                                    LiteralNode::Natural { .. }
-                                    | LiteralNode::Offset { .. }
-                                    | LiteralNode::List { .. } => None,
-                                },
+                                Value::Literal(literal) => check.state().region()[literal]
+                                    .word()
+                                    .map(|(_, negative, magnitude)| {
+                                        (negative, check.state().region().words(magnitude).to_vec())
+                                    }),
                                 Value::Sort(..)
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
@@ -540,9 +530,11 @@ impl<'s> Converting<'s> {
         }
         let (block, tuple) = fields_with_no_name(parts.len());
         let instance = self.state_mut().reading_of(block)?;
-        let Value::TupleType(closure) = self.evaluating(|machine, work| {
-            machine.evaluate(work, instance, *tuple, Environment::EMPTY)
-        })?
+        let Some(closure) = self
+            .evaluating(|machine, work| {
+                machine.evaluate(work, instance, *tuple, Environment::EMPTY)
+            })?
+            .tuple_type()
         else {
             return Err(Wrong::malformed());
         };
@@ -566,10 +558,12 @@ impl<'s> Converting<'s> {
     /// holds; and where two values are one by a relation (`values_of.rs`),
     /// of the two relations. None for a former that is no `type`.
     fn row_of_one_former(&mut self, node: RigidNode) -> Answer<Option<Vec<Part>>> {
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(None);
         }
         let parameters = self.state().parameters(self.work(), node.global())?;
@@ -625,14 +619,7 @@ impl<'s> Converting<'s> {
         node: RowNode,
         given: Option<Arguments>,
     ) -> Answer<Value> {
-        let RowNode::Over {
-            former,
-            sort,
-            left,
-            right,
-            part,
-        } = node
-        else {
+        let Some((former, sort, left, right, part)) = node.over() else {
             return Err(Wrong::malformed());
         };
         match part {
@@ -724,7 +711,7 @@ impl<'s> Converting<'s> {
     /// binders of `Equivalent` past the three of the first quotient for
     /// its relation. None for a constructor with no binder.
     pub(crate) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
-        let RowNode::Over { left, part, .. } = node else {
+        let Some((_, _, left, _, part)) = node.over() else {
             return Err(Wrong::malformed());
         };
         let telescope = match part {
@@ -746,7 +733,7 @@ impl<'s> Converting<'s> {
                 let mention = self.mentioned_here(equivalent, node.mention().reading())?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-                let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                let Some(closure) = self.weak_head(declared)?.function_type() else {
                     return Err(Wrong::malformed());
                 };
                 let mut telescope = self.telescope_of(closure)?;
@@ -824,7 +811,7 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Err(Wrong::malformed());
         };
         let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
@@ -923,8 +910,10 @@ impl<'s> Converting<'s> {
         known: &KnownValue<'_, 's>,
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row>> {
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), type_.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), type_.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1197,10 +1186,12 @@ impl<'s> Converting<'s> {
         let Some(node) = of.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        if !matches!(
-            self.state().declaration(self.work(), node.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), node.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let Some(block) = self.state().block_of(node.global()) else {
@@ -1219,17 +1210,13 @@ impl<'s> Converting<'s> {
         // `View(T, N)`.
         let mention = match instance {
             Value::Rigid(rigid) => self.state().region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                Head::Member(rigid) => self.state().region()[rigid].mention(),
-                Head::Definition(mention) => mention,
-                Head::Local(_)
-                | Head::Unknown(_)
-                | Head::Cast(_)
-                | Head::Ap(_)
-                | Head::Decided(_)
-                | Head::Unopened(_)
-                | Head::Join(..) => return Err(Wrong::malformed()),
-            },
+            Value::Neutral(neutral) => {
+                let head = self.state().region()[neutral].head();
+                match self.state().region().member_called(head) {
+                    Some(mention) => mention,
+                    None => return Err(Wrong::malformed()),
+                }
+            }
             Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)
@@ -1244,7 +1231,7 @@ impl<'s> Converting<'s> {
         };
         let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
-            let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            let Some(closure) = self.weak_head(type_)?.function_type() else {
                 return Err(Wrong::malformed());
             };
             let mut telescope = self.telescope_of(closure)?;
@@ -1312,10 +1299,12 @@ impl<'s> Converting<'s> {
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
-                    if !matches!(
-                        self.state().declaration(self.work(), global),
-                        Some(Declaration::Former { .. })
-                    ) {
+                    if !self
+                        .state()
+                        .declaration(self.work(), global)
+                        .and_then(Declaration::former)
+                        .is_some()
+                    {
                         continue;
                     }
                     // The result of a constructor mentions its own type.
@@ -1343,7 +1332,7 @@ impl<'s> Converting<'s> {
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1397,10 +1386,12 @@ impl<'s> Converting<'s> {
         let Some(former) = type_.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        if !matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         if self.class_of(type_)? != crate::class::TypeClass::GHOST {
@@ -1408,12 +1399,12 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
                 true => Gives::Variable,
                 false => Gives::Stops(()),
             })
@@ -1443,27 +1434,13 @@ impl<'s> Converting<'s> {
         if class != crate::class::TypeClass::GHOST {
             return Ok(false);
         }
-        match type_ {
-            Value::Rigid(rigid) => {
-                let former = self.state().region()[rigid];
-                match self.state().declaration(self.work(), former.global()) {
-                    Some(Declaration::External { .. }) => Ok(true),
-                    Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
-                    _ => Ok(false),
-                }
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+        match type_.member_applied(self.state().region()) {
+            Some(former) => match self.state().declaration(self.work(), former.global()) {
+                Some(Declaration::External { .. }) => Ok(true),
+                Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
+                _ => Ok(false),
+            },
+            None => Ok(false),
         }
     }
 
@@ -1479,12 +1456,12 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
                 true => Gives::Variable,
                 false => Gives::Stops(()),
             })

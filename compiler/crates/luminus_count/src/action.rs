@@ -55,9 +55,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::Raised;
-use crate::value::{
-    Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
-};
+use crate::value::{Closure, Elimination, Global, Head, Holding, Local, Neutral, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
@@ -133,20 +131,9 @@ impl<'s> Counting<'s> {
                 if let Some(unknown) = self.waits_on(type_)? {
                     return Err(Refusal::Stuck(unknown));
                 }
-                let acts = match self.weak_head(type_)? {
-                    Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
-                    Value::Sort(..)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => false,
+                let acts = match self.weak_head(type_)?.function_type() {
+                    Some(_) => self.takes_or_gives_used_once(type_)?,
+                    None => false,
                 };
                 self.count_memos.by_type.insert(key, acts);
                 Ok(Some(acts))
@@ -187,11 +174,9 @@ impl<'s> Counting<'s> {
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
-                    return match self.state().region()[literal] {
-                        LiteralNode::List { items, .. } => self.all_known(items, members),
-                        LiteralNode::Natural { .. }
-                        | LiteralNode::Offset { .. }
-                        | LiteralNode::Word { .. } => Ok(Verdict::Term),
+                    return match self.state().region()[literal].list() {
+                        Some((_, items, _)) => self.all_known(items, members),
+                        None => Ok(Verdict::Term),
                     };
                 }
                 Value::Local(local) => match self.state_mut().opened_local(local) {
@@ -202,7 +187,7 @@ impl<'s> Counting<'s> {
                 },
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
-                    if let (Head::Definition(mention), None) = (node.head(), node.elimination()) {
+                    if let (Some(mention), None) = (node.head().definition(), node.elimination()) {
                         let global = mention.global();
                         return Ok(match self.acts_of(global)? {
                             Some(true) => Verdict::NoTerm,
@@ -360,7 +345,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         let local = loop {
             let node = self.state().region()[at];
-            let Some(Elimination::Project(field)) = node.elimination() else {
+            let Some(field) = node.elimination().and_then(Elimination::projection) else {
                 return Ok(false);
             };
             fields.push(field);

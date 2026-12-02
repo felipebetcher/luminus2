@@ -100,7 +100,7 @@
 use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{AsItStands, Shape, Step, Typed, Value};
+use luminus_rules::{AsItStands, Step, Typed, Value};
 
 use crate::layer::Asking;
 use crate::token_requests::Held;
@@ -257,24 +257,7 @@ pub fn enters(
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[Value],
 ) {
-    let spine = binders
-        .iter()
-        .filter_map(|binder| match binder {
-            Value::Local(local) => Some(*local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
-        .collect();
+    let spine = binders.iter().filter_map(|binder| binder.local()).collect();
     let body = Body {
         rebinding,
         level,
@@ -999,7 +982,7 @@ pub(crate) fn differ(
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
 pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
+    let Some((_, Some(arguments))) = check.shape(value)?.0.member_applied() else {
         return Ok(None);
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
@@ -1011,10 +994,10 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
 
 /// Whether two values are one former, constructor or declared member.
 pub(crate) fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
-    let (Shape::Rigid(left, _), _) = check.shape(one)? else {
+    let Some((left, _)) = check.shape(one)?.0.member_applied() else {
         return Ok(false);
     };
-    let (Shape::Rigid(right, _), _) = check.shape(other)? else {
+    let Some((right, _)) = check.shape(other)?.0.member_applied() else {
         return Ok(false);
     };
     Ok(crate::shapes::same_member(&left, &right))
@@ -1103,6 +1086,15 @@ pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(Value, usize)> {
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
     Some((run.binders()[entry.binder as usize].local, depth))
+}
+
+/// The local a name is bound to where the walk stands, where it is
+/// bound to one, and how many binders stand outside it: none where the
+/// name is not in scope, or is bound to another value. A scope lookup:
+/// what the name is bound to now is the answer.
+pub fn local_named(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
+    let (value, depth) = local_of(check, name)?;
+    Some((value.local()?, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a

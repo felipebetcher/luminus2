@@ -10,7 +10,6 @@
 use crate::layer::Typing;
 use crate::value::Closure;
 use crate::value::Global;
-use crate::value::Head;
 use crate::value::Value;
 use luminus_count::action::Ran;
 use luminus_count::action::Reason;
@@ -19,7 +18,7 @@ use luminus_structures::Set;
 use luminus_terms::Acts;
 use luminus_terms::Among;
 use luminus_terms::Declaration;
-use luminus_terms::Form;
+use luminus_terms::Giving;
 use luminus_terms::Inside;
 use luminus_terms::Kind;
 use luminus_terms::Member;
@@ -40,10 +39,14 @@ impl<'s> Typing<'s> {
             return Ok(());
         }
         let acts = self.acts_of(global)?;
-        let defined = matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
-        );
+        let defined = match self
+            .state()
+            .declaration(self.work(), global)
+            .map(Declaration::giving)
+        {
+            Some(Giving::Body) => true,
+            Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
+        };
         if defined && self.state().block_of(global).is_none() {
             self.reason(Reason::Member(global.member()), acts);
         } else if acts == Some(true) {
@@ -98,23 +101,12 @@ impl<'s> Typing<'s> {
         }
         let verdict = self.known(function, members)?;
         let callee = self.evaluating(|machine, work| machine.force(work, function))?;
-        let named = match callee {
-            Value::Neutral(neutral) => {
+        let named = match callee.neutral() {
+            Some(neutral) => {
                 let node = self.state().region()[neutral];
-                matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
+                node.head().definition().is_some() && node.elimination().is_none()
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         };
         Ok((verdict, verdict == Verdict::NoTerm && named))
     }
@@ -193,7 +185,7 @@ impl<'s> Typing<'s> {
 /// field of it at any depth is read of (`ops.forge` of `ops`). O(the
 /// projections).
 fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
-    while let Form::Projection { value, .. } = reader.form(callee) {
+    while let Some((value, _)) = reader.form(callee).projection() {
         callee = value.term();
     }
     callee
@@ -202,10 +194,7 @@ fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
 /// The binders of a function type that a later binder's type or the
 /// result calls through, by their positions.
 pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
-    let Form::FunctionType {
-        binders, result, ..
-    } = reader.form(type_)
-    else {
+    let Some((_, binders, result)) = reader.form(type_).function_type() else {
         return;
     };
     // A term, how many binders of the type stand before it, and where it
@@ -223,8 +212,8 @@ pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
             continue;
         }
         let form = reader.form(term);
-        if let Form::Application { function, .. } = form
-            && let Form::Variable(index) = reader.form(callee_root(reader, function.term()))
+        if let Some((function, _)) = form.application()
+            && let Some(index) = reader.form(callee_root(reader, function.term())).variable()
             && let Some(out) = inside.outside(index)
             && let Among::Binder(position) = out.among(before)
         {

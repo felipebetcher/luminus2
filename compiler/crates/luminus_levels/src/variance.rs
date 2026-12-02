@@ -182,32 +182,14 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             }
             Declaration::Constructor { type_, former, .. } => {
                 let parameters = match block.declaration(former).map(Declaration::type_) {
-                    Some(former) => match block.form(former) {
-                        Form::FunctionType { binders, .. } => binders.len(),
-                        Form::Variable(_)
-                        | Form::Mention(..)
-                        | Form::Sort(..)
-                        | Form::Function { .. }
-                        | Form::Application { .. }
-                        | Form::Sequence { .. }
-                        | Form::TupleType { .. }
-                        | Form::Tuple { .. }
-                        | Form::Projection { .. }
-                        | Form::Primitive { .. }
-                        | Form::Cast { .. }
-                        | Form::Decided { .. }
-                        | Form::Ap { .. }
-                        | Form::Number { .. }
-                        | Form::Offset { .. }
-                        | Form::List { .. }
-                        | Form::Unknown { .. } => 0,
+                    Some(former) => match block.form(former).function_type() {
+                        Some((_, binders, _)) => binders.len(),
+                        None => 0,
                     },
                     None => 0,
                 };
-                match block.form(type_) {
-                    Form::FunctionType {
-                        binders, result, ..
-                    } => {
+                match block.form(type_).function_type() {
+                    Some((_, binders, result)) => {
                         for position in 0..binders.len() {
                             let binder = binders.get(position);
                             let standing = if position < parameters {
@@ -222,23 +204,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                         }
                         work.push((result, Standing::Irrelevant, false));
                     }
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => work.push((type_, Standing::Irrelevant, false)),
+                    None => work.push((type_, Standing::Irrelevant, false)),
                 }
             }
             Declaration::Declared { type_ } | Declaration::Definition { type_, .. } => {
@@ -281,7 +247,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                     | Form::Unknown { .. } => work.push((term, inside, false)),
                 };
                 function(type_, Standing::Invariant);
-                if let Declaration::Definition { body, .. } = declaration {
+                if let Some((_, body)) = declaration.definition() {
                     // A level only the body of a lemma names is the
                     // block's to choose.
                     let standing = if block.gives_proof(member) {
@@ -326,7 +292,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
         let proof = match block.form(term) {
             Form::Ap { .. } => true,
             Form::Application { function, .. } => {
-                matches!(block.form(function.term()), Form::Mention(target, _) if gives_proof(target))
+                matches!(block.form(function.term()).mention(), Some((target, _)) if gives_proof(target))
             }
             Form::Variable(_)
             | Form::Mention(..)

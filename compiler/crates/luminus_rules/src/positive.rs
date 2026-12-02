@@ -112,7 +112,7 @@ use crate::value::{
 };
 use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::Map;
-use luminus_terms::{Form, Primitive, Term};
+use luminus_terms::{Primitive, Term};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -559,17 +559,15 @@ impl<'s> Check<'s> {
         chain: &[(Neutral, Option<Elimination>)],
         callee: Itself,
     ) -> Rule<bool> {
-        let [
-            (_, None),
-            (_, Some(Elimination::Apply(arguments))),
-            over @ ..,
-        ] = chain
-        else {
+        let [(_, None), (_, Some(called)), over @ ..] = chain else {
+            return Ok(!self.occurs(reading, whole, false)?);
+        };
+        let Some(arguments) = called.arguments() else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         if over
             .iter()
-            .any(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))))
+            .any(|(_, elimination)| elimination.and_then(Elimination::case).is_some())
         {
             return self.strictly_on_chain(reading, whole, chain, None);
         }
@@ -591,7 +589,7 @@ impl<'s> Check<'s> {
         }
         let positive = self.positive_parameters(reading, callee)?;
         for position in 0..arguments.count() {
-            let value = self.state().region().argument(*arguments, position);
+            let value = self.state().region().argument(arguments, position);
             let value = value.ok_or(Wrong::malformed())?;
             let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                 self.strictly(reading, value)?
@@ -655,7 +653,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let first = chain
             .iter()
-            .position(|(_, elimination)| matches!(elimination, Some(Elimination::Case(..))));
+            .position(|(_, elimination)| elimination.and_then(Elimination::case).is_some());
         let scrutinee = match first {
             Some(0) => alone,
             Some(first) => Some(Value::Neutral(chain[first - 1].0)),
@@ -664,7 +662,10 @@ impl<'s> Check<'s> {
         let (Some(first), Some(scrutinee)) = (first, scrutinee) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
-        let Some(elimination @ Elimination::Case(..)) = chain[first].1 else {
+        let Some(elimination) = chain[first]
+            .1
+            .filter(|elimination| elimination.case().is_some())
+        else {
             return Err(Wrong::malformed().into());
         };
         let after: Vec<Elimination> = chain[first + 1..]
@@ -686,26 +687,12 @@ impl<'s> Check<'s> {
         elimination: Elimination,
         after: &[Elimination],
     ) -> Rule<bool> {
-        let Elimination::Case(closure, cursor) = elimination else {
+        let Some((closure, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let node = self.state().region()[closure];
         let former = match self.matched_type(scrutinee)? {
-            Some(type_) => match self.weak_head(type_)? {
-                Value::Rigid(former) => Some(self.state().region()[former]),
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            },
+            Some(type_) => self.weak_head(type_)?.member_applied(self.state().region()),
             None => None,
         };
         let motive = self.evaluating(|machine, work| {
@@ -739,11 +726,9 @@ impl<'s> Check<'s> {
         let case = self.state().case_at(self.work(), node, cursor)?;
         let in_cell = matches!(
             self.state()
-                .form(self.work(), node.instance(), case.scrutinee.term()),
-            Form::Primitive {
-                primitive: Primitive::Tag { .. },
-                ..
-            }
+                .form(self.work(), node.instance(), case.scrutinee.term())
+                .primitive(),
+            Some((_, Primitive::Tag { .. }))
         );
         let Some(former) = former.filter(|_| !chooses && !again && !in_cell) else {
             return Ok(!self.occurs(reading, whole, false)?);
@@ -802,11 +787,12 @@ impl<'s> Check<'s> {
             Body(Value),
         }
         let former = match callee {
-            Itself::Member(mention) => matches!(
-                self.state().declaration(self.work(), mention.global()),
-                Some(Declaration::Former { .. })
-            )
-            .then_some(mention),
+            Itself::Member(mention) => self
+                .state()
+                .declaration(self.work(), mention.global())
+                .and_then(Declaration::former)
+                .is_some()
+                .then_some(mention),
             Itself::Join { .. } => None,
         };
         let (read, variables) = match former {
@@ -886,8 +872,10 @@ impl<'s> Check<'s> {
     fn body_at_variables(&mut self, callee: Itself) -> Rule<Option<(Value, Vec<Option<Local>>)>> {
         let function = match callee {
             Itself::Member(mention) => {
-                let Some(Declaration::Definition { body, .. }) =
-                    self.state().declaration(self.work(), mention.global())
+                let Some((_, body)) = self
+                    .state()
+                    .declaration(self.work(), mention.global())
+                    .and_then(Declaration::definition)
                 else {
                     return Ok(None);
                 };
@@ -908,21 +896,7 @@ impl<'s> Check<'s> {
         let mut telescope = self.telescope_of(closure)?;
         let mut variables = Vec::with_capacity(telescope.count() as usize);
         while telescope.given() < telescope.count() {
-            variables.push(match self.bind(&mut telescope)? {
-                Value::Local(local) => Some(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            });
+            variables.push(self.bind(&mut telescope)?.local());
         }
         Ok(Some((self.result(&telescope)?, variables)))
     }

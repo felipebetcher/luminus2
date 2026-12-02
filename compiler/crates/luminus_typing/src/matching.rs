@@ -587,7 +587,7 @@ impl<'s> Typing<'s> {
         let mut naming = Vec::with_capacity(fields.len() + hypotheses.len());
         for field in fields {
             opened.variables.extend(self.bind_local(node, Some(*field)));
-            if let Value::Local(local) = *field {
+            if let Some(local) = (*field).local() {
                 naming.push((
                     local,
                     self.work().depth().innermost().expect("a binder is open"),
@@ -595,7 +595,7 @@ impl<'s> Typing<'s> {
             }
         }
         for hypothesis in hypotheses {
-            let Value::Local(local) = *hypothesis else {
+            let Some(local) = (*hypothesis).local() else {
                 return Err(refusal(Wrong::malformed()));
             };
             let type_ = self.state().region()[local].type_();
@@ -740,7 +740,7 @@ impl<'s> Typing<'s> {
         if let Some(unknown) = self.waits_on(stated)? {
             return Err(Refusal::Stuck(unknown));
         }
-        let Value::FunctionType(closure) = self.weak_head(stated)? else {
+        let Some(closure) = self.function_type_at_head(stated)? else {
             return Err(Wrong::HypothesisType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -776,7 +776,7 @@ impl<'s> Typing<'s> {
             // of the type at them: the constructor is of the type at its
             // own indices.
             Some((mut family, indices)) => {
-                let Value::TupleType(closure) = self.weak_head(equality.of)? else {
+                let Some(closure) = self.tuple_type_at_head(equality.of)? else {
                     return Err(Wrong::HypothesisType.into());
                 };
                 let mut tuple = self.telescope_of(closure)?;
@@ -819,24 +819,15 @@ impl<'s> Typing<'s> {
         }
         self.bind(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let empty = match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let rigid = self.state().region()[rigid];
+        let empty = match self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        {
+            Some(rigid) => {
                 rigid.arguments().is_none()
                     && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         };
         match answer {
             Conversion::Equal if empty => Ok(()),
@@ -911,7 +902,7 @@ impl<'s> Typing<'s> {
         let former = exclusion.former;
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1047,8 +1038,10 @@ impl<'s> Typing<'s> {
             | Value::Over(_)
             | Value::Literal(_)) => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
@@ -1105,10 +1098,11 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        Ok(matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::Former { .. })
-        ))
+        Ok(self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
+            .is_some())
     }
 
     /// How many constructors a proof by cases on a value of a type asks the
@@ -1124,8 +1118,10 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1157,8 +1153,10 @@ impl<'s> Typing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        let Some(Declaration::Former { .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some(_) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1452,24 +1450,13 @@ impl<'s> Typing<'s> {
         expected: Expected,
         variable: Value,
     ) -> Result<Term, Refusal> {
-        let naming: Vec<_> = match variable {
-            Value::Local(local) => self.state().region()[local]
+        let naming: Vec<_> = match variable.local() {
+            Some(local) => self.state().region()[local]
                 .level()
                 .map(|level| (local, level))
                 .into_iter()
                 .collect(),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Vec::new(),
+            None => Vec::new(),
         };
         self.write_back(expected.type_(), Value::sort(None), &naming)
     }
@@ -2449,14 +2436,14 @@ impl<'s> BindingRest {
             let mut naming = Vec::with_capacity(bound.len());
             for (position, variable) in bound.iter().enumerate() {
                 if position >= fields {
-                    let Value::Local(local) = *variable else {
+                    let Some(local) = (*variable).local() else {
                         return Err(Wrong::malformed().into());
                     };
                     let type_ = check.state().region()[local].type_();
                     types.push(check.write_back(type_, Value::sort(None), &naming)?);
                 }
                 check.named_in(sequence, names.get(position).copied().flatten());
-                if let Value::Local(local) = *variable {
+                if let Some(local) = (*variable).local() {
                     naming.push((
                         local,
                         check.work().depth().innermost().expect("a binder is open"),

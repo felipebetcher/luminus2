@@ -63,14 +63,17 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         | Shape::Function
         | Shape::TupleType
         | Shape::Tuple(_)
+        | Shape::Constructed(..)
         | Shape::Unknown { .. }
         | Shape::Literal(_) => return Ok(None),
     };
     let shape = check.neutral(neutral);
     // A call of a definition that does not unfold is the former of a type.
-    if let (HeadShape::Definition(of), Some(EliminationShape::Apply(arguments)), None) =
-        (shape.head, shape.elimination, shape.of)
-    {
+    if let (Some(of), Some(arguments), None) = (
+        shape.head.definition(),
+        shape.elimination.and_then(EliminationShape::arguments),
+        shape.of,
+    ) {
         return Ok(Some(Headed {
             head: Head::former(of.block, of.member),
             function: None,
@@ -352,15 +355,20 @@ pub(crate) fn matched(
         return compared(check, asked, theirs);
     }
     let theirs = check.weak_head(theirs)?;
-    match (check.shape(asked)?, check.shape(theirs)?) {
-        ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
+    let (asked_shape, _) = check.shape(asked)?;
+    let (theirs_shape, _) = check.shape(theirs)?;
+    let applied = (
+        applied_data(check, asked_shape),
+        applied_data(check, theirs_shape),
+    );
+    match ((asked_shape, applied.0), (theirs_shape, applied.1)) {
+        ((_, Some((one, ones, one_data))), (_, Some((other, others, other_data)))) => {
             let same = crate::shapes::same_member(&one, &other);
             if !same {
                 // A former or a constructor asked is never another head,
                 // and neither is a call that nothing opens later.
-                let settled =
-                    data_member(check, other.block, other.member) || !holds_unknown(check, theirs)?;
-                return Ok(if data_member(check, one.block, one.member) && settled {
+                let settled = other_data || !holds_unknown(check, theirs)?;
+                return Ok(if one_data && settled {
                     Matched::No
                 } else {
                     Matched::Doubt
@@ -381,17 +389,45 @@ pub(crate) fn matched(
         }
         // A tuple type is never a declared former or a call that nothing
         // opens later.
-        ((Shape::TupleType, _), (Shape::Rigid(other, _), _))
-            if data_member(check, other.block, other.member) || !holds_unknown(check, theirs)? =>
+        ((Shape::TupleType, _), (_, Some((_, _, other_data))))
+            if other_data || !holds_unknown(check, theirs)? =>
         {
             Ok(Matched::No)
         }
-        ((Shape::Rigid(one, _), _), (Shape::TupleType, _))
-            if data_member(check, one.block, one.member) =>
-        {
-            Ok(Matched::No)
-        }
+        ((_, Some((_, _, one_data))), (Shape::TupleType, _)) if one_data => Ok(Matched::No),
         _ => Ok(Matched::Doubt),
+    }
+}
+
+/// A member applied with its arguments, and whether it is a former or a
+/// constructor: a constructor is read off its shape, and a former is told
+/// from a declared member by its declaration (`data_member`). None for
+/// any other shape.
+fn applied_data<'s>(
+    check: &mut Asking<'s>,
+    shape: Shape<'s>,
+) -> Option<(
+    luminus_rules::Mentioned<'s>,
+    Option<luminus_rules::Arguments>,
+    bool,
+)> {
+    match shape {
+        Shape::Constructed(mentioned, node) => {
+            Some((mentioned, node.as_member().arguments(), true))
+        }
+        Shape::Rigid(mentioned, arguments) => {
+            let data = data_member(check, mentioned.block, mentioned.member);
+            Some((mentioned, arguments, data))
+        }
+        Shape::Sort(..)
+        | Shape::FunctionType
+        | Shape::Function
+        | Shape::TupleType
+        | Shape::Tuple(_)
+        | Shape::Local(_)
+        | Shape::Unknown { .. }
+        | Shape::Neutral(_)
+        | Shape::Literal(_) => None,
     }
 }
 
@@ -471,13 +507,15 @@ pub(crate) fn data_member(
         Some(block) => block.declaration(member),
         None => check.writer().declaration(member),
     };
-    matches!(
-        declaration,
+    match declaration.map(luminus_rules::terms::Declaration::giving) {
+        Some(luminus_rules::terms::Giving::Data) => true,
         Some(
-            luminus_rules::terms::Declaration::Former { .. }
-                | luminus_rules::terms::Declaration::Constructor { .. }
+            luminus_rules::terms::Giving::Body
+            | luminus_rules::terms::Giving::External
+            | luminus_rules::terms::Giving::StaticCell,
         )
-    )
+        | None => false,
+    }
 }
 
 /// The address of a token type, where its former has one.
@@ -490,7 +528,7 @@ pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value
 
 /// Whether a value is closed and computes to a form at its head.
 pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
-    Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
+    Ok(check.is_closed(value)? && check.weak_head(value)?.neutral().is_none())
 }
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -574,7 +612,7 @@ pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
     let standing: Vec<Value> = check.given_last_standing().collect();
     for variable in standing {
-        if let Value::Local(local) = variable
+        if let Some(local) = variable.local()
             && !found.contains(&local)
             && check.names_local(value, local)?
         {

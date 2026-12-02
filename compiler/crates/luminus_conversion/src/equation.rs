@@ -94,7 +94,8 @@ impl<'s> Converting<'s> {
     /// At the bound of the check, and for a value no typed term has.
     pub(crate) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let lowest = self.state().region()[spine.lowest()];
-        let (Head::Member(rigid), Some(elimination)) = (lowest.head(), lowest.elimination()) else {
+        let (Some(rigid), Some(elimination)) = (lowest.head().member(), lowest.elimination())
+        else {
             return Ok(None);
         };
         let member = self.state().region()[rigid];
@@ -183,14 +184,15 @@ impl<'s> Converting<'s> {
             return false;
         };
         let fields = self.state().region()[tuple].fields();
-        let Some(Value::Neutral(neutral)) = (field < fields.count())
+        let Some(neutral) = (field < fields.count())
             .then(|| self.state().region().argument(fields, field))
             .flatten()
+            .and_then(Value::neutral)
         else {
             return false;
         };
         let node = self.state().region()[neutral];
-        matches!(node.elimination(), Some(Elimination::Project(at)) if at == field)
+        matches!(node.elimination().and_then(Elimination::projection), Some(at) if at == field)
             && node.eliminated() == Some(call)
     }
 
@@ -202,10 +204,12 @@ impl<'s> Converting<'s> {
         runs: &[crate::value::Arguments],
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        if !matches!(
-            self.state().declaration(self.work(), member.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), member.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         match self.known_name(member.global()) {
@@ -271,7 +275,7 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -331,15 +335,17 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let callee = self.state().region()[call.member()];
-        if !matches!(
-            self.state().declaration(self.work(), callee.global()),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), callee.global())
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, callee.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -355,7 +361,7 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, argument)?;
         }
         let result = self.result(&telescope)?;
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -395,8 +401,8 @@ impl<'s> Converting<'s> {
         index: Value,
         statement: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let equation = match self.weak_head(statement)? {
-            Value::FunctionType(closure) => {
+        let equation = match self.weak_head(statement)?.function_type() {
+            Some(closure) => {
                 let mut binders = self.telescope_of(closure)?;
                 let mut index_given = false;
                 while binders.given() < binders.count() {
@@ -416,18 +422,7 @@ impl<'s> Converting<'s> {
                 }
                 self.result(&binders)?
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => statement,
+            None => statement,
         };
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -504,7 +499,7 @@ impl<'s> Converting<'s> {
         result: Value,
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -606,7 +601,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -625,7 +620,7 @@ impl<'s> Converting<'s> {
             }
         }
         let result = self.result(&telescope)?;
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -649,8 +644,8 @@ impl<'s> Converting<'s> {
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
-        let inside = match self.weak_head(held)? {
-            Value::TupleType(closure) => {
+        let inside = match self.weak_head(held)?.tuple_type() {
+            Some(closure) => {
                 let mut parts = self.telescope_of(closure)?;
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
@@ -662,18 +657,7 @@ impl<'s> Converting<'s> {
                 let inside = self.state_mut().run_of(&inside);
                 self.state_mut().values().tuple(inside)
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => self.state_mut().values().allocated(held),
+            None => self.state_mut().values().allocated(held),
         };
         let arguments = self.state_mut().run_of(&[held, inside]);
         let some = self.evaluating(|machine, work| {
@@ -711,7 +695,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let variable = self.bind(&mut telescope)?;
-        let Value::Local(named) = variable else {
+        let Some(named) = variable.local() else {
             return Ok(None);
         };
         let mut between = Vec::new();
@@ -776,9 +760,11 @@ impl<'s> Converting<'s> {
             }
         }
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
-            if let (Some(call), Value::Neutral(field)) = (
+            if let (Some(call), Some(field)) = (
                 call,
-                check.evaluating(|machine, work| machine.force(work, value))?,
+                check
+                    .evaluating(|machine, work| machine.force(work, value))?
+                    .neutral(),
             ) && check.state().region()[field].eliminated() == Some(call)
             {
                 return Ok(None);
@@ -941,23 +927,12 @@ impl<'s> Converting<'s> {
     fn proved_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
         let known = |check: &mut Self, row: Option<crate::equality::Row>, wanted| {
             Ok::<_, Wrong>(match row {
-                Some(crate::equality::Row::Type(type_)) => match check.weak_head(type_)? {
-                    Value::Rigid(rigid) => {
-                        let node = check.state().region()[rigid];
-                        check.known_name(node.global()) == Some(wanted)
-                    }
-                    Value::Sort(..)
-                    | Value::Constructed(_)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => false,
+                Some(crate::equality::Row::Type(type_)) => match check
+                    .weak_head(type_)?
+                    .member_applied(check.state().region())
+                {
+                    Some(node) => check.known_name(node.global()) == Some(wanted),
+                    None => false,
                 },
                 _ => false,
             })
@@ -992,23 +967,12 @@ impl<'s> Converting<'s> {
                     let negated = self.parameter(&telescope)?;
                     self.bind(&mut telescope)?;
                     let result = self.result(&telescope)?;
-                    let empty = match self.weak_head(result)? {
-                        Value::Rigid(rigid) => {
-                            let node = self.state().region()[rigid];
-                            self.known_name(node.global()) == Some(Known::Empty)
-                        }
-                        Value::Sort(..)
-                        | Value::Constructed(_)
-                        | Value::FunctionType(_)
-                        | Value::Function(_)
-                        | Value::TupleType(_)
-                        | Value::Tuple(_)
-                        | Value::Local(_)
-                        | Value::Unknown(_)
-                        | Value::Neutral(_)
-                        | Value::Suspended(_)
-                        | Value::Over(_)
-                        | Value::Literal(_) => false,
+                    let empty = match self
+                        .weak_head(result)?
+                        .member_applied(self.state().region())
+                    {
+                        Some(node) => self.known_name(node.global()) == Some(Known::Empty),
+                        None => false,
                     };
                     if empty && self.refuted_closed(negated)? {
                         return Ok(true);
@@ -1139,15 +1103,18 @@ impl<'s> Converting<'s> {
         variable: Value,
         bits: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-            (node.head(), node.of(), node.elimination())
-        else {
+        let (Some(mention), Some(of), Some(arguments)) = (
+            node.head().definition(),
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+        ) else {
             return Ok(false);
         };
         let global = mention.global();
@@ -1182,15 +1149,18 @@ impl<'s> Converting<'s> {
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
     pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of(), node.elimination(), node.head())
-        else {
+        let (None, Some(arguments), Some(rigid)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+            node.head().member(),
+        ) else {
             return Ok(false);
         };
         let global = self.state().region()[rigid].global();

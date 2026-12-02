@@ -408,7 +408,7 @@ pub(crate) fn in_hand_bounds(
         let [_, at] = call[..] else {
             continue;
         };
-        let Value::Local(local) = check.force(at)? else {
+        let Some(local) = check.force(at)?.local() else {
             continue;
         };
         if bounded.contains(&local) || check.in_hand(local).refused_as_none()? != Some(true) {
@@ -489,42 +489,14 @@ pub(crate) fn read_locals(
         .state
         .scope()
         .iter()
-        .filter_map(|entry| match entry.local {
-            Value::Local(local) => Some(local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        .filter_map(|entry| entry.local.local())
         .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
     if let Some(within) = of.within() {
         let branch = within
             .hypotheses
             .iter()
-            .filter_map(|&(proof, _)| match proof {
-                Value::Local(local) => Some(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Constructed(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            })
+            .filter_map(|&(proof, _)| proof.local())
             .chain(within.made.iter().map(|&(local, _)| local));
         for local in branch {
             if !scope.contains(&local) {

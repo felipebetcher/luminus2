@@ -153,9 +153,12 @@ impl<'a> SourceBinders<'a> {
                     .find_depth(written)
                     .filter(|depth| self.parameters.is_some_and(|from| *depth >= from))
                     .map(|depth| &run.scope()[depth]);
-                let Some((Value::Local(local), mark)) =
-                    parameter.map(|entry| (entry.local, run.binders()[entry.binder as usize].mark))
-                else {
+                let Some((Some(local), mark)) = parameter.map(|entry| {
+                    (
+                        entry.local.local(),
+                        run.binders()[entry.binder as usize].mark,
+                    )
+                }) else {
                     return Err(check.state.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
                         "syntax.md#functions",
@@ -241,7 +244,7 @@ impl<'a> SourceBinders<'a> {
             check.closed_at(index as usize, level);
         }
         let run = &mut check.below.state;
-        if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
+        if let (Item::Hole(hole), Some(local)) = (self.binders[position], local.local()) {
             check
                 .statement_walk
                 .signature_holes

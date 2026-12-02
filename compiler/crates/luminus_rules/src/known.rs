@@ -101,20 +101,9 @@ impl<'s> Check<'s> {
     /// O(the binders).
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.weak_head(declared)? {
-            Value::FunctionType(_) => self.telescope(declared)?.count(),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => 0,
+        let arity = match self.weak_head(declared)?.function_type() {
+            Some(_) => self.telescope(declared)?.count(),
+            None => 0,
         };
         let part = match judgment {
             Judgment::Splits => match self.part_binder(declared)? {
@@ -138,7 +127,7 @@ impl<'s> Check<'s> {
         // A judgment defined as a function type, as `Plain`, is the
         // result, and none of its binders is the instance's.
         if self.judgment_goal(type_)?.is_none()
-            && let Value::FunctionType(_) = self.weak_head(type_)?
+            && let Some(_) = self.weak_head(type_)?.function_type()
         {
             let mut telescope = self.telescope(type_)?;
             // The former's binders, given the instance's: each binder of
@@ -225,7 +214,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in given.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Value::Local(given), Value::Local(bound)) = (self.weak_head(argument)?, parameter)
+            let (Some(given), Some(bound)) = (self.weak_head(argument)?.local(), parameter.local())
             else {
                 return Ok(false);
             };
@@ -268,8 +257,8 @@ impl<'s> Check<'s> {
         };
         Ok(self.known_head(binders[0])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(Class::Tracked), _))
             ))
     }
 
@@ -286,7 +275,7 @@ impl<'s> Check<'s> {
         let Some((binders, _, result)) = self.opened_binders(types[0], 3)? else {
             return Ok(false);
         };
-        Ok(matches!(self.weak_head(binders[0])?, Value::Sort(..))
+        Ok(self.weak_head(binders[0])?.sort_parts().is_some()
             && matches!(
                 self.known_head(binders[1])?,
                 Some(Known::Former {
@@ -296,8 +285,8 @@ impl<'s> Check<'s> {
             )
             && self.known_head(binders[2])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(Class::Tracked), _))
             ))
     }
 
@@ -331,13 +320,13 @@ impl<'s> Check<'s> {
             self.known_applied(binders[2])?,
             Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(matches!(self.weak_head(binders[0])?, Value::Sort(..))
+        Ok(self.weak_head(binders[0])?.sort_parts().is_some()
             && at
             && content
             && self.known_head(binders[3])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(Class::Tracked), _))
             ))
     }
 
@@ -352,7 +341,7 @@ impl<'s> Check<'s> {
         let [constructor] = self.constructor_types(global)?[..] else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(constructor)?, Value::FunctionType(_)) {
+        if self.weak_head(constructor)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(constructor)?;
@@ -375,24 +364,13 @@ impl<'s> Check<'s> {
     /// as they stand. O(the binders).
     fn is_view_instance(&mut self, global: Global, view: Global, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
-        let arity = match self.weak_head(declared)? {
-            Value::FunctionType(_) => self.telescope(declared)?.count(),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => 0,
+        let arity = match self.weak_head(declared)?.function_type() {
+            Some(_) => self.telescope(declared)?.count(),
+            None => 0,
         };
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut parameters = Vec::with_capacity(arity as usize);
-        if let Value::FunctionType(_) = self.weak_head(type_)? {
+        if self.weak_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             if telescope.count() != arity {
                 return Ok(false);
@@ -427,7 +405,7 @@ impl<'s> Check<'s> {
         }
         for (position, parameter) in parameters.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position as u32)?;
-            let (Value::Local(given), Value::Local(bound)) = (self.weak_head(argument)?, parameter)
+            let (Some(given), Some(bound)) = (self.weak_head(argument)?.local(), parameter.local())
             else {
                 return Ok(false);
             };
@@ -601,10 +579,11 @@ impl<'s> Check<'s> {
                 }) && self.is_waited(global, obligations)?
             }
             Known::EndCell => self.is_end_cell(global)?,
-            Known::Held => matches!(
-                self.state().declaration(self.work(), global),
-                Some(Declaration::External { .. })
-            ),
+            Known::Held => self
+                .state()
+                .declaration(self.work(), global)
+                .and_then(Declaration::external)
+                .is_some(),
             Known::Opened => self.is_opened(global)?,
             Known::Mask { first, bound } => {
                 let first = self.companion(global, first)?;
@@ -661,20 +640,9 @@ impl<'s> Check<'s> {
         let computed = match luminus_values::numbers::computed_operands(operation) {
             Some((first, operands)) => {
                 let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-                let binders = match self.weak_head(type_)? {
-                    Value::FunctionType(_) => self.telescope(type_)?.count(),
-                    Value::Sort(..)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => 0,
+                let binders = match self.weak_head(type_)?.function_type() {
+                    Some(_) => self.telescope(type_)?.count(),
+                    None => 0,
                 };
                 binders == first + operands
             }
@@ -741,10 +709,11 @@ impl<'s> Check<'s> {
             let fixed = self.companion(global, fixed)?;
             if !(of
                 && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
-                && matches!(
-                    self.state().declaration(self.work(), global),
-                    Some(Declaration::External { .. })
-                ))
+                && self
+                    .state()
+                    .declaration(self.work(), global)
+                    .and_then(Declaration::external)
+                    .is_some())
             {
                 return Ok(false);
             }
@@ -803,10 +772,12 @@ impl<'s> Check<'s> {
         natural: Global,
     ) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let Some((_, operands)) = luminus_values::numbers::computed_operands(operation) else {
@@ -1039,7 +1010,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+        if self.weak_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let types = self.constructor_types(global)?;
@@ -1066,7 +1037,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        Ok(matches!(self.weak_head(type_)?, Value::Sort(..)))
+        Ok(self.weak_head(type_)?.sort_parts().is_some())
     }
 
     /// `of` a `type` of no binder, with `top` of it to its numbers, the
@@ -1081,7 +1052,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+        if self.weak_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let number = |check: &mut Self, type_: Value, signed: bool| {
@@ -1115,7 +1086,7 @@ impl<'s> Check<'s> {
         let Some((type_, 0)) = self.former_type(global)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+        if self.weak_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         let constructors = self.constructor_types(global)?;
@@ -1143,8 +1114,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
-            && matches!(self.weak_head(result)?, Value::Sort(..)))
+        if !(self.weak_head(types[0])?.sort_parts().is_some()
+            && self.weak_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -1184,8 +1155,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
-            && matches!(self.weak_head(result)?, Value::Sort(..)))
+        if !(self.weak_head(types[0])?.sort_parts().is_some()
+            && self.weak_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -1216,17 +1187,19 @@ impl<'s> Check<'s> {
     /// an `Array` of them, to an `Equal` at the `Natural` whose right
     /// side is the second binder.
     fn is_array_length(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
+        if !(self.weak_head(types[0])?.sort_parts().is_some()
             && self.known_head(types[1])? == Some(Known::Natural))
         {
             return Ok(false);
@@ -1260,17 +1233,19 @@ impl<'s> Check<'s> {
     /// (`convert.rs`, `repeated_step`), so the equations are what makes it
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(types[0])?, Value::Sort(..))
+        if self.weak_head(types[0])?.sort_parts().is_none()
             || self.known_head(types[1])? != Some(Known::Natural)
             || !self.same(types[2], own[0])?
         {
@@ -1318,10 +1293,12 @@ impl<'s> Check<'s> {
     /// `Frame`: a declared former of a type and an address of it to the
     /// `tracked` sort.
     fn is_frame(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1333,21 +1310,23 @@ impl<'s> Check<'s> {
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
+        Ok(self.weak_head(types[0])?.sort_parts().is_some()
             && pointer
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(luminus_terms::Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
 
     /// `static`: a declared function of two binders, a sort and a value
     /// of it, to the known address of a cell of that type.
     fn is_static_cell(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1359,7 +1338,7 @@ impl<'s> Check<'s> {
             Some((Known::Former { table: Some(Table::Address), .. }, ref given))
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
-        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
+        Ok(self.weak_head(types[0])?.sort_parts().is_some()
             && self.same(types[1], own[0])?
             && pointer)
     }
@@ -1367,48 +1346,41 @@ impl<'s> Check<'s> {
     /// `Obligations(thread, owed)`: a declared former of two binders, the
     /// second a `List` of `list`, to a `tracked` sort.
     fn is_obligations(&mut self, global: Global, list: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        let owed = match self.weak_head(types[1])? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.state().same_global(node.global(), list)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+        let owed = match self
+            .weak_head(types[1])?
+            .member_applied(self.state().region())
+        {
+            Some(node) => self.state().same_global(node.global(), list),
+            None => false,
         };
         Ok(owed
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(luminus_terms::Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
 
     /// `end_cell`: a declared function to `Unit` with a binder of a
     /// `Frame`.
     fn is_end_cell(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1448,14 +1420,16 @@ impl<'s> Check<'s> {
     /// third of one `List`: the kinds `.Atomic`, `.Local(thread)` and
     /// `.Sequential(cells)` of an invariant.
     fn is_opened(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let count = self.telescope(type_)?.count();
@@ -1466,8 +1440,8 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.weak_head(result)?,
-            Value::Sort(Some(Class::Tracked), _)
+            self.weak_head(result)?.sort_parts(),
+            Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
         }
@@ -1518,10 +1492,12 @@ impl<'s> Check<'s> {
     /// of one.
     fn is_mask(&mut self, global: Global, first: Global, bound: Global) -> Rule<bool> {
         for declared in [global, first] {
-            if !matches!(
-                self.state().declaration(self.work(), declared),
-                Some(Declaration::External { .. })
-            ) {
+            if !self
+                .state()
+                .declaration(self.work(), declared)
+                .and_then(Declaration::external)
+                .is_some()
+            {
                 return Ok(false);
             }
         }
@@ -1530,8 +1506,8 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         if !matches!(
-            self.weak_head(result)?,
-            Value::Sort(Some(Class::Tracked), _)
+            self.weak_head(result)?.sort_parts(),
+            Some((Some(Class::Tracked), _))
         ) {
             return Ok(false);
         }
@@ -1574,11 +1550,11 @@ impl<'s> Check<'s> {
                 if given.len() == 1 && self.same(given[0], own[0])?
         );
         Ok(pointer
-            && matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && self.weak_head(types[0])?.sort_parts().is_some()
             && self.known_head(types[2])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(Class::Tracked), _))
             ))
     }
 
@@ -1586,14 +1562,16 @@ impl<'s> Check<'s> {
     /// is tracked for an observation. One on a sequential cell takes an
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1642,14 +1620,16 @@ impl<'s> Check<'s> {
     /// `List`, the signals, and whose result is the former `obligations`
     /// applied, which the type of one of its binders is too.
     fn is_waited(&mut self, global: Global, obligations: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1677,14 +1657,16 @@ impl<'s> Check<'s> {
     /// known `Effects` applied. The rest of its type the checker checks
     /// where the role is declared. O(its binders).
     fn is_progressed(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -1711,32 +1693,22 @@ impl<'s> Check<'s> {
 
     /// Whether a type is the former `former` applied, at its weak head.
     fn is_applied(&mut self, type_: Value, former: Global) -> Rule<bool> {
-        Ok(match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                self.state().same_global(node.global(), former)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self.weak_head(type_)?.member_applied(self.state().region()) {
+                Some(node) => self.state().same_global(node.global(), former),
+                None => false,
+            },
+        )
     }
 
     /// A declared former of a `sign` and a `width`.
     fn is_fixed_integer(&mut self, global: Global, sign: Global, width: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -1745,7 +1717,7 @@ impl<'s> Check<'s> {
         };
         Ok(self.is_bare(types[0], sign)?
             && self.is_bare(types[1], width)?
-            && matches!(self.weak_head(result)?, Value::Sort(..)))
+            && self.weak_head(result)?.sort_parts().is_some())
     }
 
     /// `Effects(done)`: a member, a `type` or one declared, whose type is a
@@ -1756,7 +1728,7 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(result)?, Value::Sort(..)) {
+        if self.weak_head(result)?.sort_parts().is_none() {
             return Ok(false);
         }
         let Some((Known::List, item)) = self.known_applied(types[0])? else {
@@ -1778,8 +1750,10 @@ impl<'s> Check<'s> {
     }
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -1789,13 +1763,16 @@ impl<'s> Check<'s> {
 
     fn is_proposition_sort(&mut self, type_: Value) -> Result<bool, Wrong> {
         Ok(matches!(
-            self.weak_head(type_)?,
-            Value::Sort(Some(Class::Proposition), _)
+            self.weak_head(type_)?.sort_parts(),
+            Some((Some(Class::Proposition), _))
         ))
     }
 
     fn is_bare_sort(&mut self, type_: Value) -> Result<bool, Wrong> {
-        Ok(matches!(self.weak_head(type_)?, Value::Sort(None, _)))
+        Ok(matches!(
+            self.weak_head(type_)?.sort_parts(),
+            Some((None, _))
+        ))
     }
 
     fn constructor_types(&mut self, former: Global) -> Rule<Vec<Value>> {
@@ -1835,8 +1812,10 @@ impl<'s> Check<'s> {
     /// equal, which is what a rule of computation reads
     /// (`computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
         else {
             return Ok(false);
         };
@@ -1863,8 +1842,10 @@ impl<'s> Check<'s> {
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
     fn is_gives(&mut self, global: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), global)
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
         else {
             return Ok(false);
         };
@@ -1872,8 +1853,8 @@ impl<'s> Check<'s> {
         let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(binders[0])?, Value::Sort(..))
-            || !matches!(self.weak_head(result)?, Value::Sort(..))
+        if self.weak_head(binders[0])?.sort_parts().is_none()
+            || self.weak_head(result)?.sort_parts().is_none()
         {
             return Ok(false);
         }
@@ -1899,7 +1880,7 @@ impl<'s> Check<'s> {
         type_: Value,
         count: u32,
     ) -> Rule<Option<(Vec<Value>, Vec<Value>, Value)>> {
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(type_)?;
@@ -2071,7 +2052,7 @@ impl<'s> Check<'s> {
         };
         if !(self.is_bare_sort(types[0])?
             && self.is_relation(types[1], variables[0])?
-            && matches!(self.weak_head(result)?, Value::Sort(..)))
+            && self.weak_head(result)?.sort_parts().is_some())
         {
             return Ok(false);
         }
@@ -2114,7 +2095,7 @@ impl<'s> Check<'s> {
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+        if self.weak_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
         if memory == Some(Memory::Pointer) {
@@ -2138,23 +2119,25 @@ impl<'s> Check<'s> {
             && family
             && self.known_head(types[3])? == Some(Known::Part)
             && matches!(
-                self.weak_head(result)?,
-                Value::Sort(Some(luminus_terms::Class::Tracked), _)
+                self.weak_head(result)?.sort_parts(),
+                Some((Some(luminus_terms::Class::Tracked), _))
             ))
     }
 
     /// Whether a member is a declared former that gives a sort, of the
     /// shape its row of the backend's table reads. O(the binders).
     fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut binders = Vec::new();
-        if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             binders.extend(
                 self.open_binders(&mut telescope)?
@@ -2163,7 +2146,7 @@ impl<'s> Check<'s> {
             );
             type_ = self.result(&telescope)?;
         }
-        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+        if self.weak_head(type_)?.sort_parts().is_none() {
             return Ok(false);
         }
         match table {
@@ -2175,75 +2158,63 @@ impl<'s> Check<'s> {
     /// Whether a member is a declared function of a type and a value of
     /// it to `natural`. O(1).
     fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(types[0])?, Value::Sort(..))
-            || !self.same(types[1], variables[0])?
-        {
+        if self.weak_head(types[0])?.sort_parts().is_none() || !self.same(types[1], variables[0])? {
             return Ok(false);
         }
-        Ok(match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                node.arguments().is_none() && self.state().same_global(node.global(), natural)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            {
+                Some(node) => {
+                    node.arguments().is_none() && self.state().same_global(node.global(), natural)
+                }
+                None => false,
+            },
+        )
     }
 
     /// Whether a member is a declared function of one type to `natural`.
     /// O(1).
     fn is_depth(&mut self, global: Global, natural: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+        if self.weak_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
-        Ok(match self.weak_head(result)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
-                node.arguments().is_none() && self.state().same_global(node.global(), natural)
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
-        })
+        Ok(
+            match self
+                .weak_head(result)?
+                .member_applied(self.state().region())
+            {
+                Some(node) => {
+                    node.arguments().is_none() && self.state().same_global(node.global(), natural)
+                }
+                None => false,
+            },
+        )
     }
 
     /// Whether a member is the former of a judgment read off a type: of
@@ -2255,10 +2226,11 @@ impl<'s> Check<'s> {
         // their bodies where nothing asks the judgment; the others are
         // names that only the judgment proves.
         let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
-        let external = matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        );
+        let external = self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some();
         if judgment == Judgment::Depth || external == defined {
             return Ok(false);
         }
@@ -2266,8 +2238,8 @@ impl<'s> Check<'s> {
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
-            && matches!(self.weak_head(result)?, Value::Sort(..)))
+        Ok(self.weak_head(types[0])?.sort_parts().is_some()
+            && self.weak_head(result)?.sort_parts().is_some())
     }
 
     /// Whether the binders of a declared former are those its row of the
@@ -2279,29 +2251,21 @@ impl<'s> Check<'s> {
         Ok(match (table, binders) {
             (Table::Byte, []) => true,
             (Table::Address | Table::Unaligned, [of]) => {
-                matches!(self.weak_head(*of)?, Value::Sort(..))
+                self.weak_head(*of)?.sort_parts().is_some()
             }
             (Table::Array, [of, count]) => {
-                matches!(self.weak_head(*of)?, Value::Sort(..))
+                self.weak_head(*of)?.sort_parts().is_some()
                     && self.known_head(*count)? == Some(Known::Natural)
             }
-            (Table::Float, [precision]) => match self.weak_head(*precision)? {
-                Value::Rigid(rigid) => {
-                    let former = self.state().region()[rigid].global();
+            (Table::Float, [precision]) => match self
+                .weak_head(*precision)?
+                .member_applied(self.state().region())
+            {
+                Some(rigid) => {
+                    let former = rigid.global();
                     self.has_fields(former, &[0, 0])?
                 }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+                None => false,
             },
             (Table::Vector { count }, [sign, width, lanes]) => {
                 let count = self.companion(former, count)?;
@@ -2318,10 +2282,12 @@ impl<'s> Check<'s> {
     /// layout reads by computing it, so no place of a constructor means
     /// a count. O(1).
     fn is_lane_count(&mut self, count: Global, lanes: Value) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), count),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), count)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, count))?;
@@ -2334,14 +2300,16 @@ impl<'s> Check<'s> {
     /// `lane`: a declared function whose last two binders are a vector and
     /// a `Natural`, to a `Natural`. O(the binders).
     fn is_lane(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
@@ -2363,20 +2331,22 @@ impl<'s> Check<'s> {
     /// What a vector literal is written with: a declared function whose
     /// result is a tuple whose first field is a vector. O(the binders).
     fn is_vector_literal(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
         self.open_binders(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(false);
         };
         let fields = self.telescope_of(closure)?;
@@ -2407,18 +2377,22 @@ impl<'s> Check<'s> {
     /// gives is checked where it is given: each word is compared with
     /// the type `rep` states (`rep.rs`).
     fn is_rep(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
-            && self.same(types[1], variables[0])?)
+        Ok(
+            self.weak_head(types[0])?.sort_parts().is_some()
+                && self.same(types[1], variables[0])?,
+        )
     }
 
     /// A word of `rep`: a definition of the binders its kind is given,
@@ -2426,10 +2400,12 @@ impl<'s> Check<'s> {
     /// integer, or the type and an address. Its result is compared with
     /// the type `rep` states where it is given (`rep.rs`).
     fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
             return Ok(false);
         }
         let count = match word {
@@ -2445,17 +2421,19 @@ impl<'s> Check<'s> {
     /// `language/memory.md` says (`layout.rs`), with a kind of scalar of
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
-        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+        if self.weak_head(types[0])?.sort_parts().is_none() {
             return Ok(false);
         }
         let Some(layout) = self
@@ -2529,23 +2507,14 @@ impl<'s> Check<'s> {
         let Some((fields, _, _)) = self.opened_binders(number, 1)? else {
             return Ok(false);
         };
-        match self.weak_head(fields[0])? {
-            Value::Rigid(flag) => {
-                let flag = self.state().region()[flag];
+        match self
+            .weak_head(fields[0])?
+            .member_applied(self.state().region())
+        {
+            Some(flag) => {
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+            None => Ok(false),
         }
     }
 
@@ -2590,10 +2559,12 @@ impl<'s> Check<'s> {
     /// `from_bits`: a declared function of a precision and an integer
     /// type to a tuple of a float and a proof.
     fn is_from_bits(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2603,7 +2574,7 @@ impl<'s> Check<'s> {
         if !matches!(self.known_head(types[1])?, Some(Known::FixedInteger { .. })) {
             return Ok(false);
         }
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(false);
         };
         let telescope = self.telescope_of(closure)?;
@@ -2617,10 +2588,12 @@ impl<'s> Check<'s> {
     /// `bits_of`: a declared function of a precision and a float to the
     /// `Natural`.
     fn is_bits_of(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2638,14 +2611,16 @@ impl<'s> Check<'s> {
     /// at compile time, so its value is fixed when the program is built.
     /// O(the binders).
     fn is_static_address(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let node = self.state().region()[closure];
@@ -2673,14 +2648,16 @@ impl<'s> Check<'s> {
     /// address reads its arguments by their places (`cells.rs`,
     /// `address_step`).
     fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
@@ -2701,10 +2678,12 @@ impl<'s> Check<'s> {
     /// Whether a member stated `outer` is a declared function of a type
     /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
     fn is_outer(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2742,10 +2721,12 @@ impl<'s> Check<'s> {
     /// `unaligned` is a declared function of a type `T` and a value of
     /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
     fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -2777,19 +2758,21 @@ impl<'s> Check<'s> {
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(false);
         }
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_some() {
             let mut telescope = self.telescope(type_)?;
             self.open_binders(&mut telescope)?;
             type_ = self.result(&telescope)?;
         }
-        let Value::TupleType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.tuple_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;

@@ -28,20 +28,9 @@ impl<'s> Typing<'s> {
         if let Some(unknown) = self.compared_unknown(type_)? {
             return Err(Refusal::Stuck(unknown));
         }
-        match self.weak_head(type_)? {
-            Value::FunctionType(closure) => self.chooses_at_compile_time(closure),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+        match self.weak_head(type_)?.function_type() {
+            Some(closure) => self.chooses_at_compile_time(closure),
+            None => Ok(false),
         }
     }
 

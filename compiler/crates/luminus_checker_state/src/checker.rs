@@ -1007,7 +1007,7 @@ impl<'s> CheckerState<'s> {
         mark: Option<Class>,
         origin: Option<Local>,
     ) {
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             assert!(
                 self.bound_at(local).is_none(),
                 "a local is entered once while it is in scope"
@@ -1023,7 +1023,7 @@ impl<'s> CheckerState<'s> {
             origin,
             hides: false,
         });
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             self.locals.insert(local, binder);
         }
         self.push_entry(name, local, binder);
@@ -1033,20 +1033,9 @@ impl<'s> CheckerState<'s> {
     fn push_entry(&mut self, name: Option<&'s str>, local: Value, binder: u32) {
         let at = self.scope.len();
         let hidden = name.and_then(|name| self.innermost.insert(name, at));
-        let hidden_origin = match local {
-            Value::Local(local) => self.innermost_of.insert(self.origin_of(local), at),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        let hidden_origin = match local.local() {
+            Some(local) => self.innermost_of.insert(self.origin_of(local), at),
+            None => None,
         };
         self.scope.push(ScopeEntry {
             name,
@@ -1114,7 +1103,7 @@ impl<'s> CheckerState<'s> {
     ) -> Option<Local> {
         let mut at = *self.innermost.get(name)?;
         loop {
-            if let Value::Local(local) = self.scope[at].local
+            if let Some(local) = self.scope[at].local.local()
                 && !skip(self, local)
             {
                 return Some(local);
@@ -1173,21 +1162,7 @@ impl<'s> CheckerState<'s> {
     /// place in the scope. O(1).
     pub fn standing_for(&self, origin: Local) -> Option<(usize, Local)> {
         let at = *self.innermost_of.get(&origin)?;
-        match self.scope[at].local {
-            Value::Local(local) => Some((at, local)),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        }
+        Some((at, self.scope[at].local.local()?))
     }
 
     /// The mark the binder of a local writes, where it is in scope.
@@ -1208,7 +1183,7 @@ impl<'s> CheckerState<'s> {
                     None => self.innermost.remove(name),
                 };
             }
-            if let Value::Local(local) = entry.local {
+            if let Some(local) = entry.local.local() {
                 let origin = self.origin_of(local);
                 match entry.hidden_origin {
                     Some(hidden) => self.innermost_of.insert(origin, hidden),

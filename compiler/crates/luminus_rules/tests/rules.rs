@@ -327,10 +327,10 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one.term());
     let chosen = value_of(&mut check, chosen.term());
-    assert!(matches!(check.weak_head(chosen), Ok(Value::Neutral(_))));
+    assert!(check.weak_head(chosen).unwrap().neutral().is_some());
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
     let opened = check.weak_head(chosen).unwrap();
-    assert!(!matches!(opened, Value::Neutral(_)));
+    assert!(opened.neutral().is_none());
     assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
 }
 
@@ -636,7 +636,7 @@ fn a_part_walked_is_taken_or_given_up() {
             .map(|typed| typed.type_())
     })
     .unwrap();
-    assert!(matches!(sort, Value::Sort(..)));
+    assert!(sort.sort_parts().is_some());
     assert!(settled(&mut check).is_ok());
 }
 
@@ -663,8 +663,10 @@ fn a_member_settled_inside_a_bracket_is_a_fault_of_the_driver() {
 #[test]
 fn a_frozen_block_reads_as_it_was_written() {
     let naturals = naturals();
-    let Some(Declaration::Constructor { former, number, .. }) =
-        naturals.block.declaration(naturals.successor)
+    let Some((_, former, number, _)) = naturals
+        .block
+        .declaration(naturals.successor)
+        .and_then(Declaration::constructor)
     else {
         panic!("the successor is a constructor");
     };

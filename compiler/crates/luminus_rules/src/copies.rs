@@ -231,23 +231,10 @@ impl<'s> Check<'s> {
         copies: &mut Copies,
     ) -> Result<Copied, Wrong> {
         let layout = match layout {
-            Some(layout) => match self.weak_head(layout)? {
-                Value::Rigid(rigid) => {
-                    Some(RigidNode::new(self.state().region()[rigid].mention(), None))
-                }
-                Value::Sort(..)
-                | Value::Constructed(_)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            },
+            Some(layout) => self
+                .weak_head(layout)?
+                .member_applied(self.state().region())
+                .map(|rigid| RigidNode::new(rigid.mention(), None)),
             None => None,
         };
         let mut crossed = Vec::new();
@@ -332,8 +319,10 @@ impl<'s> Check<'s> {
     ) -> Result<Option<CopyFails>, Refusal> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
-        if let Some(Declaration::External { variadic, .. }) =
-            self.state().declaration(self.work(), copy.mention.global())
+        if let Some((_, _, variadic, _, _, _)) = self
+            .state()
+            .declaration(self.work(), copy.mention.global())
+            .and_then(Declaration::external)
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
@@ -351,7 +340,7 @@ impl<'s> Check<'s> {
         // The declared type, given what the body's binders are given: its
         // result at the copy.
         let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
-        let Value::FunctionType(stated) = self.weak_head(stated)? else {
+        let Some(stated) = self.function_type_at_head(stated)? else {
             return Err(Wrong::malformed().into());
         };
         let mut signature = self.telescope_of(stated)?;
@@ -375,7 +364,7 @@ impl<'s> Check<'s> {
                     self.bind(&mut declared)?;
                     match held {
                         Held::Ghost | Held::Tracked => {
-                            if let Value::Local(local) = local
+                            if let Some(local) = local.local()
                                 && matches!(was, Held::Linear | Held::Free)
                             {
                                 erased.push(local);
@@ -400,8 +389,7 @@ impl<'s> Check<'s> {
         {
             return Ok(Some(fails));
         }
-        let Form::Function { body: inside, .. } = self.state().form(self.work(), instance, body)
-        else {
+        let Some((_, _, inside)) = self.state().form(self.work(), instance, body).function() else {
             return Err(Wrong::malformed().into());
         };
         let mut parts = vec![Part2 {
@@ -596,7 +584,10 @@ impl<'s> Check<'s> {
             }
             self.bind(&mut telescope)?;
         }
-        let Form::Function { body, .. } = self.state().form(self.work(), instance, part.term)
+        let Some((_, _, body)) = self
+            .state()
+            .form(self.work(), instance, part.term)
+            .function()
         else {
             return Err(Wrong::malformed().into());
         };
@@ -624,10 +615,25 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let at = |term| Part2 { term, environment };
-        if !matches!(
-            self.state().form(self.work(), instance, function),
-            Form::Mention(..) | Form::Variable(_)
-        ) {
+        if !match self.state().form(self.work(), instance, function) {
+            Form::Mention(..) | Form::Variable(..) => true,
+            Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => false,
+        } {
             parts.push(at(function));
         }
         let head = self
@@ -741,7 +747,7 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut given = self.telescope_of(closure)?;
@@ -904,7 +910,7 @@ impl<'s> Check<'s> {
                     let taken = self.weak_head(taken)?;
                     let count =
                         arms.len() + usize::from(default.is_some()) + usize::from(rest.is_some());
-                    if let Value::Local(local) = taken
+                    if let Some(local) = taken.local()
                         && erased.contains(&local)
                         && count > 1
                     {

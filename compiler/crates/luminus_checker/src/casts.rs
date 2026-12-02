@@ -58,7 +58,7 @@ pub(crate) fn transport<'s>(
     // The side that is a variable with no value, the other not naming it.
     let mut sides = None;
     for (variable, other) in [(right, left), (left, right)] {
-        if let Value::Local(local) = check.force(variable)?
+        if let Some(local) = check.force(variable)?.local()
             && check.local_value(local).is_none()
             && !check.names_local(other, local)?
         {

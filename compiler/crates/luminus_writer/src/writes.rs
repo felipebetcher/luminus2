@@ -685,13 +685,8 @@ impl<'s> Writing<'s> {
         let node = luminus_work::builder::Fresh::read(term.term(), environment);
         let mut sequence = self.sequence(node, None, 1);
         let binding = self.bind_in_front(&mut sequence, (part, began), None, false)?;
-        let (
-            Value::Local(local),
-            luminus_terms::Form::Sequence {
-                result: Some(result),
-                ..
-            },
-        ) = (binding, self.work().form(term.term()))
+        let (Some(local), Some((_, Some(result)))) =
+            (binding.local(), self.work().form(term.term()).sequence())
         else {
             return Err(Wrong::malformed().into());
         };
@@ -810,7 +805,7 @@ impl<'s> Writing<'s> {
         let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
-        let Value::Local(local) = binding else {
+        let Some(local) = binding.local() else {
             return Err(Wrong::malformed().into());
         };
         let at = sequence.next_at();
@@ -917,7 +912,7 @@ impl<'s> Writing<'s> {
     ///
     /// What writing the value back refuses.
     pub fn decide_late(&mut self, binding: Value) -> Result<Option<Late>, Refusal> {
-        let Value::Local(local) = binding else {
+        let Some(local) = binding.local() else {
             return Ok(None);
         };
         let node = self.state().region()[local];

@@ -197,9 +197,10 @@ pub(crate) fn by_binders(
     expected: Value,
     declared: Value,
 ) -> Stopping<Conversion> {
-    let (Value::FunctionType(_), Value::FunctionType(_)) =
-        (check.weak_head(expected)?, check.weak_head(declared)?)
-    else {
+    let (Some(_), Some(_)) = (
+        check.weak_head(expected)?.function_type(),
+        check.weak_head(declared)?.function_type(),
+    ) else {
         return Ok(luminus_checker_asking::unify::converted_at_last(
             check, expected, declared,
         )?);

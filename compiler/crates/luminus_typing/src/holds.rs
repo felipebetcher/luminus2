@@ -56,7 +56,7 @@
 //! O(1). Space: the places walked.
 
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Declaration, Holds, Member, Read, Target, Unknown};
+use luminus_terms::{Declaration, Giving, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
 use luminus_work::for_rules::WorkForRules;
 
@@ -214,10 +214,14 @@ impl<'s> Typing<'s> {
     fn places_unknown(&mut self, global: Global) -> bool {
         self.state().block_of(global).is_none()
             && self.work().termination(global.member()).is_none()
-            && matches!(
-                self.state().declaration(self.work(), global),
-                Some(Declaration::Definition { .. } | Declaration::Declared { .. })
-            )
+            && match self
+                .state()
+                .declaration(self.work(), global)
+                .map(Declaration::giving)
+            {
+                Some(Giving::Body) => true,
+                Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
+            }
     }
 
     /// Whether a place holds anything, or may: one not stated yet.
@@ -699,8 +703,10 @@ impl<'s> Typing<'s> {
             let Ok((_, field_type)) = self.field_type(type_, whole, field) else {
                 continue;
             };
-            if matches!(self.weak_head(field_type), Ok(Value::FunctionType(_)))
-                && self.takes_or_gives_used_once(field_type).unwrap_or(false)
+            if matches!(
+                self.weak_head(field_type).map(Value::function_type),
+                Ok(Some(_))
+            ) && self.takes_or_gives_used_once(field_type).unwrap_or(false)
             {
                 never.push(field);
             }
@@ -747,14 +753,14 @@ impl<'s> Typing<'s> {
 /// Whether the binder at `position` of a function type is declared of a
 /// function type.
 fn declared_function(reader: &impl Read, term: luminus_terms::Term, position: usize) -> bool {
-    let luminus_terms::Form::FunctionType { binders, .. } = reader.form(term) else {
+    let Some((_, binders, _)) = reader.form(term).function_type() else {
         return false;
     };
     position < binders.len()
-        && matches!(
-            reader.form(binders.get(position).type_),
-            luminus_terms::Form::FunctionType { .. }
-        )
+        && reader
+            .form(binders.get(position).type_)
+            .function_type()
+            .is_some()
 }
 
 impl<'s> Typing<'s> {
@@ -865,7 +871,7 @@ impl<'s> Typing<'s> {
 
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
-        if let (Value::Local(local), Some(holding)) = (local, holding) {
+        if let (Some(local), Some(holding)) = (local.local(), holding) {
             self.typing_memos.hold(local, *holding);
         }
     }

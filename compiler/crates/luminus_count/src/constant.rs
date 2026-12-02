@@ -96,7 +96,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;
-use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
+use crate::value::{Elimination, Head, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::Aside;
 use luminus_work::run::Rule;
@@ -231,7 +231,7 @@ impl<'s> Counting<'s> {
                 | Value::Over(_)
                 | Value::Function(_) => {}
                 Value::Literal(literal) => {
-                    if let LiteralNode::List { items, .. } = self.state().region()[literal] {
+                    if let Some((_, items, _)) = self.state().region()[literal].list() {
                         for at in 0..items.count() {
                             let item = self.state().region().argument(items, at);
                             work.push((item.ok_or(Wrong::malformed())?, None));
@@ -345,7 +345,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if !matches!(node.elimination(), Some(Elimination::Address(..))) {
+            if !node.elimination().and_then(Elimination::address).is_some() {
                 return false;
             }
             match node.of() {
@@ -359,8 +359,7 @@ impl<'s> Counting<'s> {
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-        Ok(self.chosen_at_compile_time(type_)?
-            && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
+        Ok(self.chosen_at_compile_time(type_)? && self.weak_head(type_)?.function_type().is_some())
     }
 
     /// What stops a subject the checker computes, read off its head: a
@@ -434,7 +433,7 @@ impl<'s> Counting<'s> {
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if matches!(node.elimination(), Some(Elimination::Case(..))) {
+            if node.elimination().and_then(Elimination::case).is_some() {
                 lowest = match node.of() {
                     Some(of) => (Subject::Node(of), true),
                     None => (Subject::Head(node.head()), true),

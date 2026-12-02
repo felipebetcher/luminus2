@@ -51,9 +51,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::spine::{Spine, Stepped};
-use crate::value::{
-    Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
-};
+use crate::value::{Arguments, Cast, CastNode, Closure, Elimination, Neutral, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -92,8 +90,8 @@ impl<'s> Converting<'s> {
     pub fn cast_opened(&mut self, from: Value, to: Value, value: Value) -> Answer<Option<Value>> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
-        if let Value::Neutral(neutral) = opened
-            && let Head::Cast(_) = self.state().region()[neutral].head()
+        if let Some(neutral) = opened.neutral()
+            && let Some(_) = self.state().region()[neutral].head().cast()
         {
             return Ok(None);
         }
@@ -105,7 +103,7 @@ impl<'s> Converting<'s> {
     /// its head is no cast or the cast waits. O(1) where the head is no
     /// cast.
     pub(crate) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
-        let Head::Cast(cast) = self.state().region()[spine.lowest()].head() else {
+        let Some(cast) = self.state().region()[spine.lowest()].head().cast() else {
             return Ok(None);
         };
         if let Some(value) = self.nested(|check| check.cast_alone(cast))? {
@@ -114,7 +112,10 @@ impl<'s> Converting<'s> {
         let Some(&above) = spine.nodes().get(1) else {
             return Ok(None);
         };
-        if let Some(Elimination::Project(field)) = self.state().region()[above].elimination() {
+        if let Some(field) = self.state().region()[above]
+            .elimination()
+            .and_then(Elimination::projection)
+        {
             return Ok(self
                 .nested(|check| check.cast_projected(cast, field))?
                 .map(|value| Stepped::kept(spine, 1, value)));
@@ -216,8 +217,10 @@ impl<'s> Converting<'s> {
         if !self.state().same_global(from.global(), to.global()) {
             return Ok(None);
         }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), from.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), from.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -309,13 +312,17 @@ impl<'s> Converting<'s> {
     /// A cast between two function types, called: `called` is the
     /// neutral that calls it.
     fn cast_called(&mut self, cast: Cast, called: Neutral) -> Answer<Option<Value>> {
-        let Some(Elimination::Apply(given)) = self.state().region()[called].elimination() else {
+        let Some(given) = self.state().region()[called]
+            .elimination()
+            .and_then(Elimination::arguments)
+        else {
             return Ok(None);
         };
         let node = self.state().region()[cast];
-        let (Value::FunctionType(from), Value::FunctionType(to)) =
-            (self.weak_head(node.from())?, self.weak_head(node.to())?)
-        else {
+        let (Some(from), Some(to)) = (
+            self.weak_head(node.from())?.function_type(),
+            self.weak_head(node.to())?.function_type(),
+        ) else {
             return Ok(None);
         };
         let (mut from, mut to) = (self.telescope_of(from)?, self.telescope_of(to)?);

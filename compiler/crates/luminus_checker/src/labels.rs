@@ -204,21 +204,7 @@ pub(crate) fn label<'s>(
                             written: written.clone(),
                             carried: carried.clone(),
                             value: value.type_(),
-                            label: match binding.name() {
-                                Value::Local(local) => Some((local, outer)),
-                                Value::Sort(..)
-                                | Value::FunctionType(_)
-                                | Value::Function(_)
-                                | Value::Rigid(_)
-                                | Value::TupleType(_)
-                                | Value::Tuple(_)
-                                | Value::Constructed(_)
-                                | Value::Unknown(_)
-                                | Value::Neutral(_)
-                                | Value::Suspended(_)
-                                | Value::Over(_)
-                                | Value::Literal(_) => None,
-                            },
+                            label: binding.name().local().map(|local| (local, outer)),
                             depth,
                             meeting: None,
                             tails: Vec::new(),
@@ -257,7 +243,10 @@ pub(crate) fn label<'s>(
     };
     let bound = bound?;
     stand_at(check, at_node(node));
-    let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
+    let Some(value) = bound
+        .get(written.len())
+        .and_then(|(_, value)| value.local())
+    else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.variable(Fresh::NEW, value)?;

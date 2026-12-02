@@ -181,11 +181,9 @@ impl<'s> State<'s> {
     ) -> Result<Vec<Value>, Wrong> {
         let region = &self.region;
         Ok(match value {
-            Value::Literal(literal) => match region.literals[literal.0] {
-                LiteralNode::Offset { rest, .. } => vec![rest],
-                LiteralNode::Natural { .. }
-                | LiteralNode::Word { .. }
-                | LiteralNode::List { .. } => Vec::new(),
+            Value::Literal(literal) => match region.literals[literal.0].offset() {
+                Some((_, _, rest)) => vec![rest],
+                None => Vec::new(),
             },
             Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
                 Some(arguments) => self.run(arguments)?,

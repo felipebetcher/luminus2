@@ -92,7 +92,7 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::{Aside, Converting, Gives};
-use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
+use crate::value::{Arguments, Global, Holding, Local, Origin, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -578,8 +578,10 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(type_)?;
         if let Some(node) = weak.member_applied(self.state().region())
             && self.stated_class(node)? == Some(Class::Ghost)
-            && let Some(Declaration::Former { .. }) =
-                self.state().declaration(self.work(), node.global())
+            && let Some(_) = self
+                .state()
+                .declaration(self.work(), node.global())
+                .and_then(Declaration::former)
         {
             return self.nested(|check| check.class_by_fields(node));
         }
@@ -615,10 +617,10 @@ impl<'s> Converting<'s> {
     /// What `class_of` refuses.
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
-        while let Origin::Field {
-            from: Value::Local(from),
-            ..
-        } = self.state().region()[chain[chain.len() - 1]].origin()
+        while let Some(from) = self.state().region()[chain[chain.len() - 1]]
+            .origin()
+            .taken_from()
+            .and_then(Value::local)
         {
             if chain.contains(&from) {
                 break;
@@ -670,7 +672,7 @@ impl<'s> Converting<'s> {
         if let Some(former) = type_.member_applied(self.state().region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-            if let Value::FunctionType(closure) = self.weak_head(declared)? {
+            if let Some(closure) = self.weak_head(declared)?.function_type() {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
@@ -699,7 +701,7 @@ impl<'s> Converting<'s> {
     /// As `class_of`.
     pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
-        let Value::FunctionType(closure) = type_ else {
+        let Some(closure) = type_.function_type() else {
             return self.walk(&mut ClassOf { least }, type_);
         };
         let node = self.state().region()[closure];
@@ -720,7 +722,7 @@ impl<'s> Converting<'s> {
         least: bool,
     ) -> Rule<Kind> {
         let result = self.weak_head(result)?;
-        if let Value::Sort(..) = result {
+        if result.sort_parts().is_some() {
             return Ok(Kind::Erased);
         }
         let class = self.counted_class(result, least)?;
@@ -768,7 +770,7 @@ impl<'s> Converting<'s> {
             binders.push((variable, type_));
         }
         let result = self.result(&telescope)?;
-        if matches!(self.weak_head(result)?, Value::Sort(..)) {
+        if self.weak_head(result)?.sort_parts().is_some() {
             return Ok(Vec::new());
         }
         let mut none = Vec::new();
@@ -782,22 +784,16 @@ impl<'s> Converting<'s> {
             // A type whose head is a variable is what the value of that
             // variable makes it, at each call: an `Owes` of a trait is
             // `Unit` at one instance and a fact at another.
-            let open = match self.weak_head(type_)? {
-                Value::Local(_) => true,
-                Value::Neutral(neutral) => {
-                    matches!(self.state().region()[neutral].head(), Head::Local(_))
-                }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+            let open = match self.weak_head(type_)?.blocking() {
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Local(_),
+                ) => true,
+                luminus_values::value::Blocking::OnAVariable(
+                    luminus_values::value::StuckOn::Neutral(neutral),
+                ) => self.state().region()[neutral].head().local().is_some(),
+                luminus_values::value::Blocking::Whole
+                | luminus_values::value::Blocking::OnAnUnknown
+                | luminus_values::value::Blocking::Suspended => false,
             };
             // A key is given at each call that is compiled.
             let key = self
@@ -809,7 +805,7 @@ impl<'s> Converting<'s> {
                 || !matches!(self.one_value(type_), Ok(None))
                 || !matches!(self.found_in_scope(type_), Ok(false))
                 || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
-            let Value::Local(local) = variable else {
+            let Some(local) = variable.local() else {
                 continue;
             };
             if answered {

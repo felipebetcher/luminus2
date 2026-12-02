@@ -490,6 +490,7 @@ pub fn constructing(
         | Shape::Function
         | Shape::TupleType
         | Shape::Tuple(_)
+        | Shape::Constructed(..)
         | Shape::Local(_)
         | Shape::Neutral(_)
         | Shape::Literal(_) => {

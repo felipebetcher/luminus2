@@ -117,7 +117,7 @@ impl Typing<'_> {
         }
         let mut sought = Vec::with_capacity(N);
         for local in locals {
-            let Value::Local(local) = local else {
+            let Some(local) = local.local() else {
                 return Err(Wrong::Cut.into());
             };
             sought.push(local);
@@ -130,7 +130,7 @@ impl Typing<'_> {
                 .argument(arguments, place)
                 .ok_or(Wrong::malformed())?;
             let argument = self.evaluating(|machine, work| machine.force(work, argument))?;
-            let Value::Local(local) = argument else {
+            let Some(local) = argument.local() else {
                 continue;
             };
             for (at, &binder) in sought.iter().enumerate() {

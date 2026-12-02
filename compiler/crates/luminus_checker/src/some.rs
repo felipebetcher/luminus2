@@ -177,7 +177,7 @@ pub(crate) fn formed<'s>(
             while forming.fields < position.min(left.len()) {
                 let local = check.state.scope()[depth + forming.fields].local;
                 forming.fields += 1;
-                if let Value::Local(field) = local
+                if let Some(field) = local.local()
                     && luminus_checker_asking::unify::give_fitted(
                         check,
                         &mut forming.telescope,

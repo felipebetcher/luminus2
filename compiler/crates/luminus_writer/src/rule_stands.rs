@@ -338,9 +338,10 @@ impl Shapes<'_> {
             // A list is its constructors, from the last item out, as
             // the same list written with them is.
             Form::List { type_, items } => {
-                let (Some([nil, prepend]), Form::Application { arguments, .. }) =
-                    (list_constructors(block, type_), block.form(type_))
-                else {
+                let (Some([nil, prepend]), Some((_, arguments))) = (
+                    list_constructors(block, type_),
+                    block.form(type_).application(),
+                ) else {
                     return Ok(None);
                 };
                 let element = arguments.get(0);
@@ -372,25 +373,9 @@ impl Shapes<'_> {
             Form::Application {
                 function,
                 arguments,
-            } => match block.form(function.term()) {
-                Form::Mention(target, _) => (target, Some(arguments)),
-                Form::Variable(_)
-                | Form::Sort(..)
-                | Form::FunctionType { .. }
-                | Form::Function { .. }
-                | Form::Application { .. }
-                | Form::Sequence { .. }
-                | Form::TupleType { .. }
-                | Form::Tuple { .. }
-                | Form::Projection { .. }
-                | Form::Primitive { .. }
-                | Form::Cast { .. }
-                | Form::Decided { .. }
-                | Form::Ap { .. }
-                | Form::Number { .. }
-                | Form::Offset { .. }
-                | Form::List { .. }
-                | Form::Unknown { .. } => return Ok(None),
+            } => match block.form(function.term()).mention() {
+                Some((target, _)) => (target, Some(arguments)),
+                None => return Ok(None),
             },
             Form::Variable(_)
             | Form::FunctionType { .. }
@@ -407,10 +392,16 @@ impl Shapes<'_> {
             | Form::Unknown { .. } => return Ok(None),
         };
         let (of, member) = named(block, target);
-        let rank = matches!(
-            of.declaration(member),
-            Some(Declaration::Definition { .. } | Declaration::External { .. })
-        )
+        let rank = match of.declaration(member) {
+            Some(Declaration::Definition { .. } | Declaration::External { .. }) => true,
+            Some(
+                Declaration::Declared { .. }
+                | Declaration::StaticCell { .. }
+                | Declaration::Former { .. }
+                | Declaration::Constructor { .. },
+            )
+            | None => false,
+        }
         .then(|| precedence(of, member));
         let mut children = Vec::new();
         if let Some(arguments) = arguments {
@@ -633,7 +624,7 @@ fn argument_order(block: &Arc<Block>, member: Member, count: usize) -> Vec<usize
         return written;
     };
     let type_ = declaration.type_();
-    let Form::FunctionType { binders, .. } = block.form(type_) else {
+    let Some((_, binders, _)) = block.form(type_).function_type() else {
         return written;
     };
     if binders.len() != count {
@@ -649,7 +640,7 @@ fn argument_order(block: &Arc<Block>, member: Member, count: usize) -> Vec<usize
                 continue;
             }
             let form = block.form(term);
-            if let Form::Variable(index) = form
+            if let Some(index) = form.variable()
                 && let Some(out) = inside.outside(index)
                 && let Among::Binder(position) = out.among(later as u32)
             {
@@ -885,7 +876,7 @@ impl<'s> Writing<'s> {
         opened: &Opened,
     ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
-            let Value::Local(local) = opened.variables[condition as usize] else {
+            let Some(local) = opened.variables[condition as usize].local() else {
                 return Err(Wrong::malformed().into());
             };
             let type_ = self.state().region()[local].type_();
@@ -927,25 +918,9 @@ impl<'s> Writing<'s> {
                     })?;
                     return Ok((value, position + 1));
                 };
-                let callee = match rule.lemma.form(term) {
-                    Form::Application { function, .. } => function.term(),
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::List { .. }
-                    | Form::Unknown { .. } => term,
+                let callee = match rule.lemma.form(term).application() {
+                    Some((function, _)) => function.term(),
+                    None => term,
                 };
                 self.evaluating(|machine, work| {
                     machine.evaluate(work, instance, callee, environment)
@@ -954,7 +929,7 @@ impl<'s> Writing<'s> {
             // A constructor of the list: `.Prepend` of the item and the
             // rest, or `.Nil`, read off the `List` the list is of.
             Written::List { list, from } => {
-                let Form::List { type_, items } = rule.lemma.form(list) else {
+                let Some((type_, items)) = rule.lemma.form(list).list() else {
                     return Err(Wrong::malformed().into());
                 };
                 let form = match items.len() > from as usize {
@@ -983,7 +958,7 @@ impl<'s> Writing<'s> {
         }
         let inside = *changed;
         *changed |= before;
-        if let (Some(split), true, Value::Neutral(neutral)) = (opening, call, value)
+        if let (Some(split), true, Some(neutral)) = (opening, call, value.neutral())
             && splits.is_none()
             && let Some(unfolded) =
                 self.evaluating(|machine, work| machine.unfolded(work, neutral))?
@@ -994,9 +969,9 @@ impl<'s> Writing<'s> {
             // opened: a call that does not compute, which a rule may read,
             // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
-            if let Value::Neutral(waiting) = weak {
+            if let Some(waiting) = weak.neutral() {
                 let node = self.state().region()[waiting];
-                if let crate::value::Head::Local(local) = node.head()
+                if let Some(local) = node.head().local()
                     && !node.plain()
                     && let Some(parameter) = opened
                         .variables
@@ -1090,7 +1065,7 @@ impl<'s> Writing<'s> {
         let before = self.state().region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
-                let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
+                let Some(local) = sides[*side].variables[*parameter as usize].local() else {
                     return Err(Wrong::malformed().into());
                 };
                 let (mut changed, mut splits) = (false, None);
@@ -1166,10 +1141,12 @@ impl<'s> Writing<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(false);
         };
-        if !matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(false);
         }
         split[parameter] = true;

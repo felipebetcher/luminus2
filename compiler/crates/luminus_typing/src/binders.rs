@@ -66,7 +66,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
-use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Variable};
+use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{BinderPart, DefaultPart};
@@ -383,7 +383,7 @@ impl<'s, E: Closing> AskingDefault<E> {
             .state_mut()
             .values()
             .give_in_frame(binders.frame, position as u32, local);
-        if let Value::Local(local) = local
+        if let Some(local) = local.local()
             && !part.constant
             && !check.chosen_at_compile_time(type_)?
             && matches!(
@@ -842,7 +842,7 @@ impl<'s> Function {
         if self.of_caller.is_some() {
             check.parameter_of_caller(local);
         }
-        if let (true, Value::Local(local)) = (self.called.contains(&(position as u32)), local) {
+        if let (true, Some(local)) = (self.called.contains(&(position as u32)), local.local()) {
             check.call_through(local);
         }
         self.entered.push((position, local, mark));
@@ -1154,7 +1154,7 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Misplaced.into());
         }
         self.take_place(type_)?;
-        let Form::FunctionType { binders, .. } = self.work().form(type_.term()) else {
+        let Some((_, binders, _)) = self.work().form(type_.term()).function_type() else {
             return Err(Wrong::malformed().into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();

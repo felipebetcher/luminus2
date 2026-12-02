@@ -396,10 +396,11 @@ fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value
         let luminus_names::names::Stands::Member(block, member) = &named.stands else {
             continue;
         };
-        if !matches!(
-            block.declaration(*member),
-            Some(luminus_rules::terms::Declaration::External { .. })
-        ) {
+        if !block
+            .declaration(*member)
+            .and_then(luminus_rules::terms::Declaration::external)
+            .is_some()
+        {
             continue;
         }
         // Whether it is an address is asked in an attempt given up: the

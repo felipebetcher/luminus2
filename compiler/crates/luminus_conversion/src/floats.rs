@@ -8,7 +8,7 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
-use crate::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
+use crate::value::{Elimination, Global, LiteralNode, RigidNode, Value};
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
@@ -28,15 +28,18 @@ impl<'s> Converting<'s> {
         value: Value,
         variable: Value,
     ) -> Result<Option<Global>, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
-        let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of(), node.elimination(), node.head())
-        else {
+        let (None, Some(arguments), Some(rigid)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+            node.head().member(),
+        ) else {
             return Ok(None);
         };
         let global = self.state().region()[rigid].global();
@@ -76,15 +79,17 @@ impl<'s> Converting<'s> {
         precision: Value,
         bits: &[u32],
     ) -> Result<Option<Value>, Wrong> {
-        if !matches!(
-            self.state().declaration(self.work(), from_bits),
-            Some(Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), from_bits)
+            .and_then(Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let mention = self.state_mut().by_rule(from_bits)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

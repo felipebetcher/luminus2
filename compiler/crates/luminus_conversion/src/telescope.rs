@@ -124,8 +124,10 @@ impl<'s> Converting<'s> {
                 _ => Ok(None),
             };
         }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -192,8 +194,10 @@ impl<'s> Converting<'s> {
         if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
         }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state().declaration(self.work(), former.global())
+        let Some((_, parameters, _)) = self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
         else {
             return Ok(None);
         };
@@ -263,7 +267,7 @@ impl<'s> Converting<'s> {
         mut telescope: Telescope,
         row: crate::value::RowNode,
     ) -> Telescope {
-        if matches!(row, crate::value::RowNode::Pointwise { .. }) {
+        if row.pointwise().is_some() {
             // A proof of an equality of two functions is erased.
             telescope.kind = Some(Kind::Erased);
         }
@@ -309,7 +313,10 @@ impl<'s> Converting<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
-        if let Some(crate::value::RowNode::Fields { types, parameters }) = self.row_of(telescope) {
+        if let Some((types, parameters)) = self
+            .row_of(telescope)
+            .and_then(crate::value::RowNode::fields)
+        {
             let field = telescope
                 .given
                 .checked_sub(parameters)
@@ -368,7 +375,9 @@ impl<'s> Converting<'s> {
         if telescope.given != telescope.count {
             return Err(Wrong::ArgumentCount);
         }
-        if let Some(row @ crate::value::RowNode::Over { .. }) = self.row_of(telescope) {
+        if let Some(row) = self.row_of(telescope)
+            && row.over().is_some()
+        {
             let given = self.given(telescope);
             return self.part_past_its_binders(row, Some(given));
         }

@@ -29,7 +29,6 @@ use luminus_diagnostics::Message;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
-use luminus_rules::Shape;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Inferable, Unknown};
@@ -252,7 +251,7 @@ pub(crate) fn met(
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
-    if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
+    if !(sorts.0.sort_parts().is_some() && sorts.1.sort_parts().is_some())
         && let Some(cast) = cast_where_equal(check, node, typed, wanted)?.answer()
     {
         return Ok(cast);
@@ -472,7 +471,7 @@ pub(crate) fn view_at(
 ) -> Stopping<Typed> {
     for &value in &values {
         let value = check.read_through(value)?;
-        if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
+        if let Some((unknown, _)) = check.shape(value)?.0.unknown() {
             let step = crate::waiting::TokensStep::View {
                 node,
                 value: walked,

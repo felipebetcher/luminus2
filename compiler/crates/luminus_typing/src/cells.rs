@@ -133,7 +133,7 @@ impl<'s> Typing<'s> {
             None => of,
         };
         if let Some(count) = self.some_type(of)?
-            && let Value::TupleType(closure) = self.weak_head(of)?
+            && let Some(closure) = self.weak_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -157,7 +157,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn some_type(&mut self, of: Value) -> Rule<Option<u32>> {
-        let Value::TupleType(closure) = self.weak_head(of)? else {
+        let Some(closure) = self.weak_head(of)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -324,7 +324,7 @@ impl<'s> Typing<'s> {
         let mut record_type = of;
         let mut record_value = value;
         if let Some(count) = self.some_type(of)?
-            && let Value::TupleType(closure) = self.weak_head(of)?
+            && let Some(closure) = self.weak_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -535,7 +535,7 @@ impl<'s> Typing<'s> {
         for at in 0..=position {
             let mut named = Vec::new();
             for before in 0..at {
-                let Value::Local(local) = frame.binders[before].local else {
+                let Some(local) = frame.binders[before].local.local() else {
                     return Err(Wrong::malformed());
                 };
                 if self.names_local(frame.binders[at].type_, local)? {
@@ -586,7 +586,7 @@ impl<'s> Typing<'s> {
         if mentioned.is_empty() {
             return self.fits_alone(binder.type_, cell);
         }
-        let Value::TupleType(closure) = self.weak_head(cell)? else {
+        let Some(closure) = self.tuple_type_at_head(cell)? else {
             return Err(Wrong::CellType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1098,15 +1098,15 @@ impl<'s> Typing<'s> {
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
     fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
-        let Value::Neutral(neutral) = self.force(value)? else {
+        let Some(neutral) = self.force(value)?.neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
-        let (
-            crate::value::Head::Definition(mention),
-            Some(crate::value::Elimination::Apply(arguments)),
-        ) = (node.head(), node.elimination())
-        else {
+        let (Some(mention), Some(arguments)) = (
+            node.head().definition(),
+            node.elimination()
+                .and_then(crate::value::Elimination::arguments),
+        ) else {
             return Ok(false);
         };
         if !matches!(
@@ -1215,7 +1215,7 @@ impl<'s> Typing<'s> {
     fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
         let whole = self.divided_whole(divided, token)?;
         let fields = self.divided_fields(whole[0])?;
-        let Value::TupleType(closure) = self.weak_head(stated)? else {
+        let Some(closure) = self.tuple_type_at_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1237,7 +1237,7 @@ impl<'s> Typing<'s> {
     /// instance, or of the family of the instance of `Shelled` it is cut
     /// through (`divided.rs`).
     fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
-        let Value::TupleType(closure) = self.weak_head(stated)? else {
+        let Some(closure) = self.tuple_type_at_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
         // A cut whose shell keeps a constructor is the start of it: of the
@@ -2183,26 +2183,8 @@ impl<'s> Items {
         let sort = Value::sort(None);
         let typed = match ends {
             ItemsEnd::List { type_, head } => {
-                let stated = check.stated(node, head, sort, |form| match form {
-                    Form::List { type_, .. } => Some(type_),
-                    Form::Variable(_)
-                    | Form::Mention(..)
-                    | Form::Sort(..)
-                    | Form::FunctionType { .. }
-                    | Form::Function { .. }
-                    | Form::Application { .. }
-                    | Form::Sequence { .. }
-                    | Form::TupleType { .. }
-                    | Form::Tuple { .. }
-                    | Form::Projection { .. }
-                    | Form::Primitive { .. }
-                    | Form::Cast { .. }
-                    | Form::Decided { .. }
-                    | Form::Ap { .. }
-                    | Form::Number { .. }
-                    | Form::Offset { .. }
-                    | Form::Unknown { .. } => None,
-                })?;
+                let stated =
+                    check.stated(node, head, sort, |form| form.list().map(|(type_, _)| type_))?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
                 check.typed(node, type_, None, |builder| {
                     builder.list(stated, &items).term()
@@ -2242,10 +2224,7 @@ impl<'s> Items {
                 // list where it is a closed number, and a value nothing
                 // opens otherwise.
                 if repeated
-                    && !matches!(
-                        check.work().form(type_term),
-                        Form::Application { arguments, .. } if arguments.iter().nth(1).is_some()
-                    )
+                    && !matches!(check.work().form(type_term).application(), Some((_, arguments)) if arguments.iter().nth(1).is_some())
                 {
                     return Err(Wrong::Mismatch.into());
                 }

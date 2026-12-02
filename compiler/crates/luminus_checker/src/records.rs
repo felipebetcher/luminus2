@@ -139,7 +139,7 @@ pub(crate) fn field_written(
         ));
     };
     let held = crate::statements::bind_unnamed(check, value, Some(type_))?;
-    let Value::Local(held) = held else {
+    let Some(held) = held.local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let at = check.state.scope().len() - 1;
@@ -187,7 +187,7 @@ pub(crate) fn path_written(
     let mut walk =
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::statements::bind_walked_value(check, item, &mut walk)?;
-    let Value::Local(held) = held else {
+    let Some(held) = held.local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let at = check.state.scope().len() - 1;

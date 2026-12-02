@@ -248,20 +248,8 @@ impl<'s> Converting<'s> {
             | Value::Literal(_) => return None,
         };
         let head = self.state().region()[neutral].head();
-        let tree = match head {
-            Head::Definition(mention) => self.tree_of(mention.global(), conditional)?,
-            Head::Member(rigid) => {
-                let global = self.state().region()[rigid].global();
-                self.tree_of(global, conditional)?
-            }
-            Head::Local(_)
-            | Head::Unknown(_)
-            | Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Unopened(_)
-            | Head::Join(..) => return None,
-        };
+        let called = self.state().region().member_called(head)?;
+        let tree = self.tree_of(called.global(), conditional)?;
         let mut eliminations = Vec::new();
         loop {
             let node = self.state().region()[neutral];
@@ -269,9 +257,10 @@ impl<'s> Converting<'s> {
                 (None, Some(elimination), Head::Member(rigid)) => {
                     // A member alone is called by the elimination nearest
                     // it, as a call of one the machine computes stands.
-                    if let (None, Elimination::Apply(arguments)) =
-                        (self.state().region()[rigid].arguments(), elimination)
-                    {
+                    if let (None, Some(arguments)) = (
+                        self.state().region()[rigid].arguments(),
+                        elimination.arguments(),
+                    ) {
                         eliminations.reverse();
                         return Some((
                             Call {
@@ -289,7 +278,7 @@ impl<'s> Converting<'s> {
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.state().region()[of];
-                    if let (None, Elimination::Apply(arguments)) = (below.of(), elimination)
+                    if let (None, Some(arguments)) = (below.of(), elimination.arguments())
                         && below.elimination().is_none()
                     {
                         eliminations.reverse();
@@ -336,9 +325,11 @@ impl<'s> Converting<'s> {
         match value {
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                let (Some(of), Some(Elimination::Apply(arguments)), Head::Definition(mention)) =
-                    (node.of(), node.elimination(), node.head())
-                else {
+                let (Some(of), Some(arguments), Some(mention)) = (
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                    node.head().definition(),
+                ) else {
                     return Written::Other;
                 };
                 let global = mention.global();
@@ -370,11 +361,7 @@ impl<'s> Converting<'s> {
     /// is written. O(the layers, each costing its words).
     fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
         if let Value::Literal(literal) = value
-            && let crate::value::LiteralNode::Word {
-                negative,
-                magnitude,
-                ..
-            } = self.state().region()[literal]
+            && let Some((_, negative, magnitude)) = self.state().region()[literal].word()
         {
             let words = self.state().region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
@@ -592,10 +579,10 @@ impl<'s> Converting<'s> {
         let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) = lemma else {
+        let Some(neutral) = lemma.neutral() else {
             return Err(Wrong::NoRule);
         };
-        let Head::Definition(lemma) = self.state().region()[neutral].head() else {
+        let Some(lemma) = self.state().region()[neutral].head().definition() else {
             return Err(Wrong::NoRule);
         };
         Ok(Some(lemma))
@@ -698,7 +685,7 @@ impl<'s> Converting<'s> {
         }
         match left {
             Value::Neutral(_) => {
-                if !matches!(right, Value::Neutral(_)) {
+                if right.neutral().is_none() {
                     return Ok(different(self));
                 }
                 self.written_compared(left, right)
@@ -733,17 +720,11 @@ impl<'s> Converting<'s> {
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
     pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
-        let global = match self.state().region()[neutral].head() {
-            Head::Definition(mention) => mention.global(),
-            Head::Member(rigid) => self.state().region()[rigid].global(),
-            Head::Local(_)
-            | Head::Unknown(_)
-            | Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Unopened(_)
-            | Head::Join(..) => return false,
+        let head = self.state().region()[neutral].head();
+        let Some(called) = self.state().region().member_called(head) else {
+            return false;
         };
+        let global = called.global();
         self.has_rules(global).is_some()
     }
 
@@ -780,8 +761,8 @@ impl<'s> Converting<'s> {
         loop {
             self.state_mut().step()?;
             at = self.evaluating(|machine, work| machine.force(work, at))?;
-            let known = match at {
-                Value::Neutral(neutral) => {
+            let known = match at.neutral() {
+                Some(neutral) => {
                     let node = self.state().region()[neutral];
                     (first && below)
                         || asked.is_some_and(|asked| {
@@ -790,38 +771,13 @@ impl<'s> Converting<'s> {
                         })
                         || self.evaluating(|machine, work| machine.waits(work, neutral, true))
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+                None => false,
             };
             if !known && let Reading::Read(read) = self.rule_step(at)? {
                 return Ok(OnTheWay::Read(read));
             }
             first = false;
-            asked = match at {
-                Value::Neutral(neutral) => Some(neutral),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            };
+            asked = at.neutral();
             if Some(at) == to {
                 return Ok(OnTheWay::Reached);
             }

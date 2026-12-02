@@ -565,8 +565,7 @@ impl TermBuilder<'_> {
             if let Some(error) = reached {
                 return Err(error);
             }
-            if stated.termination.is_none() && matches!(declaration, Declaration::Definition { .. })
-            {
+            if stated.termination.is_none() && declaration.definition().is_some() {
                 clock += 1;
                 stated.termination = Some(Termination {
                     closed: clock,

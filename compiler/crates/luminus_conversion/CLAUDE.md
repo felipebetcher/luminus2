@@ -30,7 +30,10 @@ which holds this layer beneath its own.
   `computation.rs`: weak head, the machine of conversion, what it leaves
   blocked and the one place a fit refuses (`fitted_after`), the one list
   of the steps that open a neutral by comparing, the rules of
-  computation.
+  computation. A question of the head of a type has three answers, the
+  third the unknown it waits on as `Refusal::Stuck`, which `?` passes up
+  (`settled_head`, `function_type_at_head`, `tuple_type_at_head`,
+  `sort_at_head`).
 - `equation.rs`, `cast.rs`, `equality.rs`, `proposition.rs`,
   `checked.rs`, `addresses.rs`, `layout.rs`, `layout_node.rs`, `rep.rs`,
   `floats.rs`, `numbers.rs`, `calls.rs`: the steps a comparison opens and

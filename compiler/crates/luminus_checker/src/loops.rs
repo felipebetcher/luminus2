@@ -80,7 +80,7 @@ use crate::writes::{
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::local_of;
+use luminus_checker_asking::heads::{local_named, local_of};
 use luminus_checker_asking::heads::{standing, standing_for};
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
@@ -121,8 +121,9 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
     let type_ = check.local_type(local);
     Ok(
         match luminus_checker_tokens::address::access_address(check, type_)? {
-            Some(address) => matches!(check.force(address)?,
-            Value::Local(at) if crate::cells::cell_of(check, at).is_some()),
+            Some(address) => {
+                matches!(check.force(address)?.local(), Some(at) if crate::cells::cell_of(check, at).is_some())
+            }
             None => false,
         },
     )
@@ -426,7 +427,7 @@ fn call_loop<'s>(
             in_work.carried.clone(),
         )
     };
-    let Value::Local(join) = join else {
+    let Some(join) = join.local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     call_join(
@@ -879,7 +880,7 @@ fn join_in<'s>(
     };
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
-    let fuel = if let (Some(made), Value::Local(join)) = (made, binding.name()) {
+    let fuel = if let (Some(made), Some(join)) = (made, binding.name().local()) {
         Some(crate::measure::begins(check, join, layout.fuel_at(), made))
     } else {
         None
@@ -1181,7 +1182,7 @@ fn parted<'s>(
             // What the turns add starts as the unit.
             let start = log.map_or(argument, |log| log.unit());
             follows.push(followed(check, written, start, of)?);
-            parts.push(!matches!(check.weak_head(of)?, Value::Sort(..)));
+            parts.push(check.weak_head(of)?.sort_parts().is_none());
             logs.push(log);
         }
         if parts.iter().any(|&part| part) {
@@ -1458,8 +1459,7 @@ fn signature<'s>(
                 // point, which the rules refuse as written on a path it
                 // does not decide (LUS2034).
                 let name = written[at];
-                let constant = matches!(local_of(check, name),
-                    Some((Value::Local(local), _)) if check.is_constant(local));
+                let constant = matches!(local_named(check, name), Some((local, _)) if check.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
                     name: Some(check.rules.name(name)),
                     mark,
@@ -1563,7 +1563,7 @@ fn signature<'s>(
                 check.state.enter_marked(Some(written[at]), local, mark);
             }
             Place::Opened => {
-                if let Value::Local(local) = local {
+                if let Some(local) = local.local() {
                     opened.set(Some(local));
                 }
                 check
@@ -1715,7 +1715,7 @@ fn entry_invariants<'s>(
         Ok((shape, whole))
     })?;
     let (shape, whole) = ended;
-    let Value::Local(whole) = whole else {
+    let Some(whole) = whole.local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let opened = crate::statements::opened_statement(check, whole, &vec![None; count])?;
@@ -1910,7 +1910,7 @@ fn call_loop_at_entry<'s>(
     (written, carried): (&[&'s str], &[Handed<'s>]),
     entry: &[luminus_rules::Local],
 ) -> Stopping<Typed> {
-    let Value::Local(local) = join.join else {
+    let Some(local) = join.join.local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     // The entry gives a value carried with a log cast to `join(t0, unit)`
@@ -1960,7 +1960,7 @@ fn with_cells<'s>(
 ) -> Stopping<Vec<Handed<'s>>> {
     for written in written_by(check, node) {
         let name = written.name;
-        let Some((Value::Local(at), _)) = local_of(check, name) else {
+        let Some((at, _)) = local_named(check, name) else {
             continue;
         };
         if crate::cells::cell_of(check, at).is_none() {
@@ -2113,7 +2113,7 @@ pub(crate) fn handed_locals<'s>(
         if bound.contains(&name) {
             continue;
         }
-        let Some((Value::Local(local), position)) = local_of(check, name) else {
+        let Some((local, position)) = local_named(check, name) else {
             continue;
         };
         read_locals.push(local);
@@ -2309,7 +2309,7 @@ pub(crate) fn local_recursion<'s>(
     let function = check.variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
-        let Value::Local(local) = *parameter else {
+        let Some(local) = (*parameter).local() else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let part =
@@ -2344,7 +2344,7 @@ fn recursive_join<'s>(
         }
     };
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, written)?;
-    let Value::Local(join) = binding.name() else {
+    let Some(join) = binding.name().local() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     check.state.enter(None, binding.name());

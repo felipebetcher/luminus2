@@ -62,7 +62,11 @@ impl<'s> Typing<'s> {
     ///
     /// `FieldNotObjective`, and what the classes refuse.
     pub(crate) fn proposition_holds(&mut self, former: Member) -> Rule<()> {
-        let Some(Declaration::Former { parameters, .. }) = self.work().declaration(former) else {
+        let Some((_, parameters, _)) = self
+            .work()
+            .declaration(former)
+            .and_then(Declaration::former)
+        else {
             return Ok(());
         };
         let root = self.state().root();
@@ -70,15 +74,15 @@ impl<'s> Typing<'s> {
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut sort = self.weak_head(declared)?;
-        if let Value::FunctionType(_) = sort {
+        if sort.function_type().is_some() {
             let mut telescope = self.telescope(declared)?;
             self.open_binders(&mut telescope)?;
             let result = self.result(&telescope)?;
             sort = self.weak_head(result)?;
         }
         if !matches!(
-            sort,
-            Value::Sort(Some(luminus_terms::Class::Proposition), _)
+            sort.sort_parts(),
+            Some((Some(luminus_terms::Class::Proposition), _))
         ) {
             return Ok(());
         }
@@ -102,7 +106,7 @@ impl<'s> Typing<'s> {
         itself: Option<Global>,
     ) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+        if self.weak_head(declared)?.function_type().is_none() {
             return Ok(true);
         }
         let mut telescope = self.telescope(declared)?;
@@ -113,22 +117,12 @@ impl<'s> Typing<'s> {
                 .map(|(type_, variable)| (variable, type_)),
         );
         let result = self.result(&telescope)?;
-        let indices = match self.weak_head(result)? {
-            Value::Rigid(rigid) => self.state().region()[rigid]
-                .arguments()
-                .unwrap_or(Arguments::NONE),
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Arguments::NONE,
+        let indices = match self
+            .weak_head(result)?
+            .member_applied(self.state().region())
+        {
+            Some(rigid) => rigid.arguments().unwrap_or(Arguments::NONE),
+            None => Arguments::NONE,
         };
         for &(field, type_) in &binders[parameters as usize..] {
             if let Some(itself) = itself {
@@ -160,7 +154,7 @@ impl<'s> Typing<'s> {
         result: Arguments,
         parameters: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Local(field) = field else {
+        let Some(field) = field.local() else {
             return Ok(false);
         };
         for position in parameters..result.count() {

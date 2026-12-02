@@ -288,9 +288,7 @@ impl Ending {
 }
 
 fn ending(check: &Walking<'_>, local: Value) -> Option<Ending> {
-    let Value::Local(local) = local else {
-        return None;
-    };
+    let local = local.local()?;
     match check.thawed(local) {
         Some(thawed) => Some(Ending::Thawed(thawed)),
         None => crate::cells::cell_of(check, local).map(Ending::Cell),
@@ -323,20 +321,9 @@ pub(crate) fn close<'s>(
     let ends: Vec<(Local, Ending)> = check.state.scope()[depth.min(check.state.scope().len())..]
         .iter()
         .rev()
-        .filter_map(|entry| match entry.local {
-            Value::Local(local) => ending(check, entry.local).map(|ending| (local, ending)),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        .filter_map(|entry| match entry.local.local() {
+            Some(local) => ending(check, entry.local).map(|ending| (local, ending)),
+            None => None,
         })
         .filter(|(_, ending)| closing != Closing::Statement || ending.of_statement())
         .collect();
@@ -379,20 +366,9 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         [depth.min(check.state.scope().len())..]
         .iter()
         .rev()
-        .filter_map(|entry| match entry.local {
-            Value::Local(local) => check.thawed(local).map(|thawed| (local, thawed)),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        .filter_map(|entry| match entry.local.local() {
+            Some(local) => check.thawed(local).map(|thawed| (local, thawed)),
+            None => None,
         })
         .collect();
     for (local, thawed) in thawed {
@@ -493,19 +469,8 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     let named = crate::ends::ended(check, |check| {
         crate::statements::bind_unnamed(check, value, type_)
     })?;
-    match named {
-        Value::Local(local) => Ok(Given::Named(local)),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => Err(luminus_rules::Wrong::malformed().into()),
+    match named.local() {
+        Some(local) => Ok(Given::Named(local)),
+        None => Err(luminus_rules::Wrong::malformed().into()),
     }
 }

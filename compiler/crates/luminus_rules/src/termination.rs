@@ -40,7 +40,7 @@ impl<'s> Check<'s> {
         mentions: &[CycleMention],
     ) -> Result<(), Wrong> {
         let root = &self.work();
-        let Some(Declaration::Definition { .. }) = root.declaration(member) else {
+        let Some(_) = root.declaration(member).and_then(Declaration::definition) else {
             return Ok(());
         };
         let own = root.termination(member).ok_or(Wrong::Position)?;
@@ -51,7 +51,10 @@ impl<'s> Check<'s> {
         for mention in mentions.iter().filter(|mention| mention.caller == member) {
             // A member declared ahead that is written a `type`, or left
             // with no body, never unfolds, and closes no cycle.
-            let Some(Declaration::Definition { .. }) = root.declaration(mention.callee) else {
+            let Some(_) = root
+                .declaration(mention.callee)
+                .and_then(Declaration::definition)
+            else {
                 continue;
             };
             let other = root.termination(mention.callee).ok_or(Wrong::Recursion)?;

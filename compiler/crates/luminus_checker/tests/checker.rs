@@ -264,10 +264,10 @@ same = identity(T = _, value = word);"
     let all = checked_block(&text);
     let block = all.last().unwrap().block().cloned().unwrap();
     let member = block.members().next().unwrap();
-    let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("`same` is a definition");
     };
-    let Form::Mention(_, Some(site)) = block.form(type_) else {
+    let Some((_, Some(site))) = block.form(type_).mention() else {
         panic!("its type is a mention at a site");
     };
     assert!(block.of_site(site).path.is_some());
@@ -341,13 +341,13 @@ long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
     let all = checked_block(&text);
     let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
-    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+    let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("`long` is a definition");
     };
-    let Form::Function { body, .. } = block.form(body) else {
+    let Some((_, _, body)) = block.form(body).function() else {
         panic!("its body is a function");
     };
-    let Form::Sequence { statements, .. } = block.form(body) else {
+    let Some((statements, _)) = block.form(body).sequence() else {
         panic!("the body of the function is one sequence");
     };
     assert!(statements.len() > 20_000);
@@ -367,30 +367,26 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
     let all = checked_block(text);
     let block = all[4].block().unwrap();
     let member = all[4].exports[0].member().unwrap();
-    let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("`held` is a definition");
     };
-    let Form::Application { arguments, .. } = block.form(type_) else {
+    let Some((_, arguments)) = block.form(type_).application() else {
         panic!("its type is `Holds` at a function");
     };
-    let Form::Function { body, .. } = block.form(arguments.get(0)) else {
+    let Some((_, _, body)) = block.form(arguments.get(0)).function() else {
         panic!("the argument is a function");
     };
-    let Form::Sequence {
-        statements,
-        result: Some(result),
-    } = block.form(body)
-    else {
+    let Some((statements, Some(result))) = block.form(body).sequence() else {
         panic!("the body written back is a sequence");
     };
     let kinds: Vec<bool> = statements
         .iter()
-        .map(|statement| matches!(statement, SequenceStatement::Bind { .. }))
+        .map(|statement| statement.bind().is_some())
         .collect();
     assert_eq!(kinds, [true, false]);
     assert!(matches!(
-        block.form(result),
-        Form::Variable(luminus_rules::terms::Index::INNERMOST)
+        block.form(result).variable(),
+        Some(luminus_rules::terms::Index::INNERMOST)
     ));
 }
 
@@ -450,20 +446,16 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     let last = all.last().unwrap();
     let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
-    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+    let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("a definition");
     };
-    let Form::Function { body, .. } = block.form(body) else {
+    let Some((_, _, body)) = block.form(body).function() else {
         panic!("a function");
     };
-    let Form::Sequence {
-        statements,
-        result: None,
-    } = block.form(body)
-    else {
+    let Some((statements, None)) = block.form(body).sequence() else {
         panic!("its body is the `match`");
     };
-    let Some(SequenceStatement::Case(case)) = statements.iter().next() else {
+    let Some(case) = statements.iter().next().and_then(SequenceStatement::case) else {
         panic!("a `match` is a case");
     };
     assert_eq!(case.branches.len(), 2);
@@ -497,24 +489,18 @@ long = function (option: Option(Color)) -> Color {
     let all = checked_block(&text);
     let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
-    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+    let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("`long` is a definition");
     };
-    let Form::Function { body, .. } = block.form(body) else {
+    let Some((_, _, body)) = block.form(body).function() else {
         panic!("its body is a function");
     };
-    let Form::Sequence {
-        statements: written,
-        ..
-    } = block.form(body)
-    else {
+    let Some((written, _)) = block.form(body).sequence() else {
         panic!("the body of the function is one sequence");
     };
     let taken = written
         .iter()
-        .filter(
-            |statement| matches!(statement, SequenceStatement::Case(case) if case.rest.is_some()),
-        )
+        .filter(|statement| matches!(statement.case(), Some(case) if case.rest.is_some()))
         .count();
     assert_eq!(taken, statements + 1);
 }
@@ -1138,16 +1124,16 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     let last = all.last().unwrap();
     let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
-    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+    let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("`left_out` is a definition");
     };
     let (mut matches, mut work) = (0, vec![body]);
     while let Some(term) = work.pop() {
         let form = block.form(term);
-        if let Form::Sequence { statements, .. } = form {
+        if let Some((statements, _)) = form.sequence() {
             matches += statements
                 .iter()
-                .filter(|statement| matches!(statement, SequenceStatement::Case(_)))
+                .filter(|statement| statement.case().is_some())
                 .count();
         }
         form.parts(|branch| block.branch_form(branch), &mut |part, _| {
@@ -1294,26 +1280,8 @@ fn a_kind_that_rises_is_found_in_place() {
 /// The kind and the binders of a function type as written; none for any
 /// other form.
 fn function_type<U>(form: Form<'_, U>) -> Option<(Kinded<U>, luminus_rules::terms::Binders<'_>)> {
-    match form {
-        Form::FunctionType { kind, binders, .. } => Some((kind, binders)),
-        Form::Variable(_)
-        | Form::Mention(..)
-        | Form::Sort(..)
-        | Form::Function { .. }
-        | Form::Application { .. }
-        | Form::Sequence { .. }
-        | Form::TupleType { .. }
-        | Form::Tuple { .. }
-        | Form::Projection { .. }
-        | Form::Primitive { .. }
-        | Form::Cast { .. }
-        | Form::Decided { .. }
-        | Form::Ap { .. }
-        | Form::Number { .. }
-        | Form::Offset { .. }
-        | Form::List { .. }
-        | Form::Unknown { .. } => None,
-    }
+    form.function_type()
+        .map(|(kind, binders, _)| (kind, binders))
 }
 
 /// What the bound of space refuses does not depend on when a collection

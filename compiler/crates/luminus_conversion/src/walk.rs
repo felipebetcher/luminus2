@@ -393,10 +393,10 @@ impl<'s> Converting<'s> {
             }
             Value::Constructed(_) => return Err(self.refuse(type_, Wrong::NotAType)),
             Value::Neutral(neutral)
-                if matches!(
-                    self.state().region()[neutral].elimination(),
-                    Some(Elimination::Case(..))
-                ) =>
+                if self.state().region()[neutral]
+                    .elimination()
+                    .and_then(Elimination::case)
+                    .is_some() =>
             {
                 Shape::Branches(neutral)
             }
@@ -485,7 +485,7 @@ impl<'s> Converting<'s> {
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?;
-                    let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
+                    let of_a_sort = self.weak_head(binder)?.sort_parts().is_some();
                     let polarity = if of_a_sort {
                         polarities.of(position)
                     } else {
@@ -790,7 +790,10 @@ impl<'s> Converting<'s> {
         neutral: Neutral,
     ) -> Rule<P::Answer> {
         let node = self.state().region()[neutral];
-        let Some(elimination @ Elimination::Case(stopped, cursor)) = node.elimination() else {
+        let Some(elimination) = node.elimination() else {
+            return Err(Wrong::malformed().into());
+        };
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let closure = self.state().region()[stopped];
@@ -802,21 +805,10 @@ impl<'s> Converting<'s> {
         });
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
-                Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
-                    Value::Rigid(former) => Some((scrutinee, self.state().region()[former])),
-                    Value::Sort(..)
-                    | Value::Constructed(_)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => None,
-                },
+                Some(scrutinee_type) => self
+                    .weak_head(scrutinee_type)?
+                    .member_applied(self.state().region())
+                    .map(|former| (scrutinee, former)),
                 None => None,
             },
             None => None,
@@ -942,7 +934,7 @@ impl<'s> Converting<'s> {
         arm: Arm,
         taken: Option<(usize, Value)>,
     ) -> Rule<Option<P::Answer>> {
-        let Elimination::Case(stopped, cursor) = elimination else {
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
         let branch = self.evaluating(|machine, work| match (arm, taken) {
@@ -952,8 +944,10 @@ impl<'s> Converting<'s> {
             _ => machine.enter_branch(work, (closure, cursor), arm, &[]),
         })?;
         let branch = self.weak_head(branch)?;
-        if let Value::Neutral(neutral) = branch
-            && let Some(Elimination::Case(inner, at)) = self.state().region()[neutral].elimination()
+        if let Some(neutral) = branch.neutral()
+            && let Some((inner, at)) = self.state().region()[neutral]
+                .elimination()
+                .and_then(Elimination::case)
         {
             let inner = self.state().region()[inner];
             if at == cursor && self.state().same_term(inner, closure) {
@@ -1057,7 +1051,7 @@ impl<'s> Converting<'s> {
         let mut renamed: Vec<Renamed> = Vec::new();
         for at in opened..self.walking.made.len() {
             let (variable, place) = self.walking.made[at];
-            let (Value::Local(local), Some(place)) = (variable, place) else {
+            let (Some(local), Some(place)) = (variable.local(), place) else {
                 continue;
             };
             let mut named = false;
@@ -1087,7 +1081,7 @@ impl<'s> Converting<'s> {
         // One to one: what is met now names none of the variables the
         // renaming gives.
         for &(_, earlier) in &renamed {
-            let Value::Local(earlier) = earlier else {
+            let Some(earlier) = earlier.local() else {
                 return Ok(false);
             };
             for &argument in &arguments {
@@ -1103,7 +1097,7 @@ impl<'s> Converting<'s> {
         let alike = (|| {
             for &(local, earlier) in &renamed {
                 let type_ = self.state().region()[local].type_();
-                let Value::Local(earlier) = earlier else {
+                let Some(earlier) = earlier.local() else {
                     return Ok(false);
                 };
                 let earlier_type = self.state().region()[earlier].type_();

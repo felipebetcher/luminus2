@@ -182,22 +182,16 @@ pub(crate) fn proved(
     proof: Value,
     equation: [Value; 3],
 ) -> Stopping<Typed> {
-    match check.force(proof)? {
-        Value::Local(local) if check.state.locals().contains_key(&local) => {
+    match check.force(proof)?.blocking() {
+        luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
+            if check.state.locals().contains_key(&local) =>
+        {
             Ok(check.variable(Fresh::NEW, local)?)
         }
-        Value::Local(_) | Value::Neutral(_) => Ok(check.written_typed(proof)?),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => {
+        luminus_rules::Blocking::OnAVariable(_) => Ok(check.written_typed(proof)?),
+        luminus_rules::Blocking::Whole
+        | luminus_rules::Blocking::OnAnUnknown
+        | luminus_rules::Blocking::Suspended => {
             let Some(goal) = luminus_checker_asking::library::role_value(
                 check,
                 luminus_names::role_table::Role::Equal,
@@ -460,7 +454,7 @@ pub(crate) fn arguments(
     let mut opened_types = Vec::with_capacity(asked.len());
     for _ in &asked {
         opened_types.push(check.parameter(&open)?);
-        let Value::Local(local) = check.bind(&mut open)? else {
+        let Some(local) = check.bind(&mut open)?.local() else {
             return Ok(false);
         };
         binders.push(local);

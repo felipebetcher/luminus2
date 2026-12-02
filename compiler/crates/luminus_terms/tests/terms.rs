@@ -10,7 +10,7 @@ use luminus_terms::{
 /// Whether a form is the variable that names the binder `count` binders
 /// out from the innermost.
 fn is_variable<U>(form: Form<'_, U>, count: u32) -> bool {
-    matches!(form, Form::Variable(index) if index.among(count + 1) == Among::Binder(0))
+    matches!(form.variable(), Some(index) if index.among(count + 1) == Among::Binder(0))
 }
 
 /// The depth under `count` binders.
@@ -112,13 +112,10 @@ fn two_builders_that_write_one_block_freeze_to_the_same_reading() {
         panic!("the member is declared");
     };
     assert_eq!(plain_declaration, padded_declaration);
-    let Declaration::External { type_, .. } = plain_declaration else {
+    let Some((type_, _, _, _, _, _)) = plain_declaration.external() else {
         panic!("the member is declared with no body");
     };
-    let Form::FunctionType {
-        binders, result, ..
-    } = plain.form(type_)
-    else {
+    let Some((_, binders, result)) = plain.form(type_).function_type() else {
         panic!("the type is a function type");
     };
     assert_eq!(binders.len(), 2);
@@ -197,16 +194,14 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     builder.solve(unknown, solution);
 
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _, _, _, _, _)) = block.declaration(member).and_then(Declaration::external)
+    else {
         panic!("the member is declared with no body");
     };
-    let Form::FunctionType { result, .. } = block.form(type_) else {
+    let Some((_, _, result)) = block.form(type_).function_type() else {
         panic!("the type is a function type");
     };
-    let Form::FunctionType {
-        binders, result, ..
-    } = block.form(result)
-    else {
+    let Some((_, binders, result)) = block.form(result).function_type() else {
         panic!("its result is a function type");
     };
     // `T` is the innermost binder where `value` is declared, and one
@@ -237,13 +232,14 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     builder.solve(unknown, solution);
 
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _, _, _, _, _)) = block.declaration(member).and_then(Declaration::external)
+    else {
         panic!("the member is declared with no body");
     };
-    let Form::FunctionType { result, .. } = block.form(type_) else {
+    let Some((_, _, result)) = block.form(type_).function_type() else {
         panic!("the type is a function type");
     };
-    let Form::FunctionType { result, .. } = block.form(result) else {
+    let Some((_, _, result)) = block.form(result).function_type() else {
         panic!("its result is a function type");
     };
     assert!(is_variable(block.form(result), 1));
@@ -281,16 +277,17 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     builder.external(member, outer);
 
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _, _, _, _, _)) = block.declaration(member).and_then(Declaration::external)
+    else {
         panic!("the member is declared with no body");
     };
-    let Form::FunctionType { result, .. } = block.form(type_) else {
+    let Some((_, _, result)) = block.form(type_).function_type() else {
         panic!("the type is a function type");
     };
-    let Form::FunctionType { result, .. } = block.form(result) else {
+    let Some((_, _, result)) = block.form(result).function_type() else {
         panic!("its result is a function type");
     };
-    let Form::FunctionType { result, .. } = block.form(result) else {
+    let Some((_, _, result)) = block.form(result).function_type() else {
         panic!("what is raised is a function type");
     };
     assert!(is_variable(block.form(result), 0));
@@ -345,10 +342,11 @@ fn frozen_applied(
     builder.attach(detached);
     builder.solve(unknown, solution);
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _, _, _, _, _)) = block.declaration(member).and_then(Declaration::external)
+    else {
         panic!("the member is declared with no body");
     };
-    let Form::FunctionType { result, .. } = block.form(type_) else {
+    let Some((_, _, result)) = block.form(type_).function_type() else {
         panic!("the type is a function type");
     };
     (block, result)
@@ -368,7 +366,7 @@ fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
         let (t, x) = (builder.at(t), builder.at(x));
         builder.tuple(&[t.term(), x.term()])
     });
-    let Form::Tuple { fields } = block.form(result) else {
+    let Some(fields) = block.form(result).tuple() else {
         panic!("the body is a tuple");
     };
     assert!(is_variable(block.form(fields.get(0)), 2));
@@ -382,20 +380,20 @@ fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
         let x = builder.at(x);
         builder.function(Kind::Erased, &[(z, binder(type_.term()))], x)
     });
-    let Form::Function { body, .. } = block.form(result) else {
+    let Some((_, _, body)) = block.form(result).function() else {
         panic!("the body is a function");
     };
     assert!(is_variable(block.form(body), 1));
     // A function that runs is written as it was, applied.
     let (block, result) = frozen_applied(Kind::Runs, |builder, [_, _, y]| builder.at(y).term());
-    assert!(matches!(block.form(result), Form::Application { .. }));
+    assert!(block.form(result).application().is_some());
 }
 
 /// `{ pair: (a: Type, b: a) = (Type, T); (first, second) = pair; second }`
 /// under a binder `T`, as the body of `function (T: Type) -> ...`.
 #[test]
 fn a_sequence_is_one_term_and_freezes_with_its_statements() {
-    use luminus_terms::{Bound, SequenceStatement};
+    use luminus_terms::Bound;
     let mut builder = TermBuilder::new();
     let site = builder.site();
     let sort = builder.sort(None, Some(site));
@@ -415,8 +413,8 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let result = builder.variable(second);
     let projected = builder.projection(pair_term, 1);
     assert!(matches!(
-        builder.form(projected.term()),
-        Form::Projection { field: 1, .. }
+        builder.form(projected.term()).projection(),
+        Some((_, 1))
     ));
     let sequence = builder.sequence(
         &[
@@ -441,35 +439,28 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     builder.define(member, sort, function);
     let block = builder.freeze().expect("the block is closed");
 
-    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+    let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
         panic!("the member is a definition");
     };
-    let Form::Function { body, .. } = block.form(body) else {
+    let Some((_, _, body)) = block.form(body).function() else {
         panic!("the body is a function");
     };
-    let Form::Sequence {
-        statements,
-        result: Some(result),
-    } = block.form(body)
-    else {
+    let Some((statements, Some(result))) = block.form(body).sequence() else {
         panic!("the body of the function is a sequence with a result");
     };
     assert_eq!((statements.len(), statements.slots()), (2, 3));
     assert!(is_variable(block.form(result), 0));
     let read: Vec<_> = statements.iter().collect();
-    let SequenceStatement::Bind {
-        type_, name, value, ..
-    } = read[0]
-    else {
+    let Some((type_, name, _, _, value)) = read[0].bind() else {
         panic!("the first statement binds");
     };
     assert_eq!(name.map(|name| block.name(name)), Some("pair"));
-    assert!(matches!(block.form(type_), Form::TupleType { binders } if binders.len() == 2));
-    let Form::Tuple { fields } = block.form(value) else {
+    assert!(matches!(block.form(type_).tuple_type(), Some(binders) if binders.len() == 2));
+    let Some(fields) = block.form(value).tuple() else {
         panic!("the value is a tuple");
     };
     assert!(is_variable(block.form(fields.get(1)), 0));
-    let SequenceStatement::Open { value, names } = read[1] else {
+    let Some((value, names)) = read[1].open() else {
         panic!("the second statement opens");
     };
     assert_eq!(names.len(), 2);
@@ -639,7 +630,7 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
         let member = builder.reserve();
         builder.define(member, type_, body);
         let block = builder.freeze().unwrap();
-        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
             panic!("the member is a definition");
         };
         let mut sites = Vec::new();
@@ -721,15 +712,13 @@ fn a_primitive_reads_back_by_name_and_a_wrong_count_is_unreadable() {
     );
     builder.external(member, cut);
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+    let Some((type_, _, _, _, _, _)) = block.declaration(member).and_then(Declaration::external)
+    else {
         panic!("the member is declared with no body");
     };
     assert!(matches!(
-        block.form(type_),
-        Form::Primitive {
-            primitive: Primitive::CutThrough { .. },
-            ..
-        }
+        block.form(type_).primitive(),
+        Some((_, Primitive::CutThrough { .. }))
     ));
     let mut words: Vec<u32> = block
         .to_bytes(|_, _| 0)

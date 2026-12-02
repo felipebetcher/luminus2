@@ -74,7 +74,7 @@ use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag}
 use crate::numbers::Numeric;
 use crate::reading::{Relation, StandsFor};
 use crate::telescope::Telescope;
-use crate::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Global, Rigid, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -447,7 +447,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, call.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -630,7 +630,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Laid>, Wrong> {
         self.state_mut().step()?;
         let type_ = self.weak_head(type_)?;
-        if matches!(type_, Value::Sort(..)) {
+        if type_.sort_parts().is_some() {
             return self.laid_empty(words, true).map(Some);
         }
         match self.in_program(type_)? {
@@ -705,7 +705,7 @@ impl<'s> Converting<'s> {
         };
         let count = self.count_member(node, count)?;
         let type_of_count = self.type_of_count(count)?;
-        let Value::FunctionType(closure) = self.weak_head(type_of_count)? else {
+        let Some(closure) = self.weak_head(type_of_count)?.function_type() else {
             return Ok(None);
         };
         let telescope = self.telescope_of(closure)?;
@@ -770,10 +770,10 @@ impl<'s> Converting<'s> {
 
     /// The type of the member `count` is, a function of the lanes.
     fn type_of_count(&mut self, count: Value) -> Result<Value, Wrong> {
-        let Value::Neutral(neutral) = count else {
+        let Some(neutral) = count.neutral() else {
             return Err(Wrong::malformed());
         };
-        let crate::value::Head::Definition(mention) = self.state().region()[neutral].head() else {
+        let Some(mention) = self.state().region()[neutral].head().definition() else {
             return Err(Wrong::malformed());
         };
         Ok(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
@@ -995,10 +995,12 @@ impl<'s> Converting<'s> {
             }
             _ => {}
         }
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::former)
+            .is_some()
+        {
             // A declared type the table does not hold.
             return Ok(None);
         }
@@ -1369,12 +1371,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let LiteralNode::Word {
-            negative: false,
-            magnitude,
-            ..
-        } = self.state().region()[literal]
-        else {
+        let Some((_, false, magnitude)) = self.state().region()[literal].word() else {
             return Ok(None);
         };
         let words = self.state().region().words(magnitude).to_vec();
@@ -1386,24 +1383,13 @@ impl<'s> Converting<'s> {
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
         let mention = self.state_mut().by_rule(global)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let arguments = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let arguments = match self.weak_head(declared)?.function_type() {
+            Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 Some(self.given(&telescope))
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         Ok(RigidNode::new(mention, arguments))
     }
@@ -1642,23 +1628,10 @@ impl<'s> Converting<'s> {
         let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
             return Ok(None);
         };
-        Ok(match self.weak_head(value)? {
-            Value::Rigid(rigid) => {
-                Some(RigidNode::new(self.state().region()[rigid].mention(), None))
-            }
-            Value::Sort(..)
-            | Value::Constructed(_)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        Ok(self
+            .weak_head(value)?
+            .member_applied(self.state().region())
+            .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }
 }
 

@@ -505,7 +505,7 @@ fn candidate(
     name: Option<&str>,
     local: Value,
 ) -> Stopping<Option<Candidate>> {
-    let Value::Local(of) = local else {
+    let Some(of) = local.local() else {
         return Ok(None);
     };
     let name = name.unwrap_or("_");
@@ -638,7 +638,7 @@ pub(crate) fn turn_at_last_call(
 
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Walking<'_>, local: Value) {
-    if let Value::Local(local) = local {
+    if let Some(local) = local.local() {
         check.change_last_frame::<Fuel, ()>(|fuel| {
             let current = fuel.current;
             let before = fuel.members[current].binder.replace(local);
@@ -1802,7 +1802,7 @@ fn rewritten<'s>(
                                 count + 1,
                                 |check, parameter| {
                                     if parameter.position < count {
-                                        let Value::Local(local) = locals[parameter.position] else {
+                                        let Some(local) = locals[parameter.position].local() else {
                                             return Err(luminus_rules::Wrong::malformed().into());
                                         };
                                         let typed =

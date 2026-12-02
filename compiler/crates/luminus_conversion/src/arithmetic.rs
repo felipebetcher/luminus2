@@ -36,10 +36,10 @@ impl<'s> Converting<'s> {
     /// closed number more than a value. O(1).
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
-            Value::Literal(literal) => matches!(
-                self.state().region()[literal],
-                LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
-            ),
+            Value::Literal(literal) => match self.state().region()[literal] {
+                LiteralNode::Natural { .. } | LiteralNode::Offset { .. } => true,
+                LiteralNode::Word { .. } | LiteralNode::List { .. } => false,
+            },
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)

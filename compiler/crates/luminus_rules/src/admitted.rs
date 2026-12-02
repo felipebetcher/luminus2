@@ -26,9 +26,7 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_structures::Map;
-use luminus_terms::{
-    Block, Form, Known, Member, Reached, Read, Shape, Site, Stating, Target, Term,
-};
+use luminus_terms::{Block, Known, Member, Reached, Read, Shape, Site, Stating, Target, Term};
 
 use luminus_levels::{LevelsKept, Of};
 use luminus_work::rules_in_force::{Rule, Rules, RulesByBlock, Symbol};
@@ -120,7 +118,7 @@ impl Stated {
 /// The member a mention a block states it read names: one of another
 /// block, or none.
 fn stated_member(block: &Block, mention: Term) -> Option<(&Arc<Block>, Member)> {
-    let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+    let Some((Target::Imported(import), _)) = block.form(mention).mention() else {
         return None;
     };
     Some(block.imported(import))

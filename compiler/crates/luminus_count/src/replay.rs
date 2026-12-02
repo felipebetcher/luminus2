@@ -1404,7 +1404,11 @@ impl<'s> Counting<'s> {
             else {
                 break;
             };
-            let Some(Value::Local(inner)) = self.state().region().argument(node.fields(), field)
+            let Some(inner) = self
+                .state()
+                .region()
+                .argument(node.fields(), field)
+                .and_then(Value::local)
             else {
                 break;
             };

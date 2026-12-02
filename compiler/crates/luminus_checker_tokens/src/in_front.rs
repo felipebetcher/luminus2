@@ -229,7 +229,7 @@ pub fn opened(
     typed: Typed,
     count: usize,
 ) -> Stopping<Option<Vec<luminus_rules::Local>>> {
-    let tuple = matches!(check.weak_head(typed.type_())?, Value::TupleType(_));
+    let tuple = check.weak_head(typed.type_())?.tuple_type().is_some();
     let Some(local) = bound_local(check, node, began, typed)? else {
         return Ok(None);
     };
@@ -257,7 +257,7 @@ pub(crate) fn opened_names(
     }
     let mut locals = Vec::with_capacity(bindings.len());
     for binding in bindings {
-        let Value::Local(local) = binding else {
+        let Some(local) = binding.local() else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push(local);
@@ -438,7 +438,7 @@ fn bind_as<'s>(
     })?;
     // Entered once, under the name it has from here on.
     check.state.enter(name, binding);
-    let Value::Local(local) = binding else {
+    let Some(local) = binding.local() else {
         return Err(Stop::from(luminus_rules::Wrong::malformed()));
     };
     // A message names a part bound with no name as it is written.
@@ -495,7 +495,7 @@ pub(crate) fn reserved_local(
     let (binding, reserved) = made?;
     check.reservations_open.insert(reserved.unknown(), serial);
     check.state.enter(None, binding);
-    let Value::Local(local) = binding else {
+    let Some(local) = binding.local() else {
         return Err(Stop::from(luminus_rules::Wrong::malformed()));
     };
     if let Some(node) = node {
@@ -593,22 +593,11 @@ pub fn through(
     )?;
     // The first name of the place kept for it stands in the scope, where
     // the walk stands in a sequence.
-    let reserved = match check.value(&typed)? {
-        Value::Local(name) => (depth..check.state.scope().len())
+    let reserved = match check.value(&typed)?.local() {
+        Some(name) => (depth..check.state.scope().len())
             .find(|&place| check.state.scope()[place].local == Value::Local(name))
             .map(|place| (name, place)),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => None,
+        None => None,
     };
     check.logs.environments.push(Reached {
         kept,

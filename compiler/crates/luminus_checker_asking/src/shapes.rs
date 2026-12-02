@@ -119,20 +119,27 @@ pub fn member_called<'s>(
 ) -> Stopping<Option<Called<'s>>> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
-        Ok(match check.shape(weak)?.0 {
-            Shape::Rigid(mentioned, arguments) => {
-                Some((mentioned.block, mentioned.member, arguments))
+        Ok({
+            let shape = check.shape(weak)?.0;
+            match shape.member_applied() {
+                Some((mentioned, arguments)) => {
+                    Some((mentioned.block, mentioned.member, arguments))
+                }
+                None => match shape {
+                    Shape::Neutral(neutral) => luminus_checker_state::roles::called(check, neutral)
+                        .map(|(block, member, arguments)| (block, member, Some(arguments))),
+                    Shape::Sort(..)
+                    | Shape::FunctionType
+                    | Shape::Function
+                    | Shape::TupleType
+                    | Shape::Tuple(_)
+                    | Shape::Local(_)
+                    | Shape::Unknown { .. }
+                    | Shape::Literal(_)
+                    | Shape::Rigid(..)
+                    | Shape::Constructed(..) => None,
+                },
             }
-            Shape::Neutral(neutral) => luminus_checker_state::roles::called(check, neutral)
-                .map(|(block, member, arguments)| (block, member, Some(arguments))),
-            Shape::Sort(..)
-            | Shape::FunctionType
-            | Shape::Function
-            | Shape::TupleType
-            | Shape::Tuple(_)
-            | Shape::Local(_)
-            | Shape::Unknown { .. }
-            | Shape::Literal(_) => None,
         })
     })
 }
@@ -141,7 +148,7 @@ pub fn member_called<'s>(
 pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
-        Ok(matches!(check.shape(weak)?.0, Shape::Literal(_)))
+        Ok(check.shape(weak)?.0.literal().is_some())
     })
 }
 
@@ -156,6 +163,7 @@ pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Ki
             Shape::Function
             | Shape::Tuple(_)
             | Shape::Rigid(..)
+            | Shape::Constructed(..)
             | Shape::Local(_)
             | Shape::Unknown { .. }
             | Shape::Neutral(_)
@@ -180,6 +188,7 @@ pub fn stuck(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<O
             | Shape::TupleType
             | Shape::Tuple(_)
             | Shape::Rigid(..)
+            | Shape::Constructed(..)
             | Shape::Local(_)
             | Shape::Unknown { .. }
             | Shape::Literal(_) => None,
@@ -215,8 +224,8 @@ pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former
 /// literal read as its constructors; none for any other value.
 pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;
-    if let (Shape::Literal(literal), _) = check.shape(weak)?
-        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
+    if let Some(literal) = check.shape(weak)?.0.literal()
+        && let Some(_) = check.literal(literal).list()
     {
         weak = check.constructor_written(weak)?;
     }
@@ -229,7 +238,8 @@ pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option
         Some(block) => block.declaration(mentioned.member),
         None => check.writer().declaration(mentioned.member),
     };
-    let Some(luminus_rules::terms::Declaration::Constructor { former, number, .. }) = declaration
+    let Some((_, former, number, _)) =
+        declaration.and_then(luminus_rules::terms::Declaration::constructor)
     else {
         return Ok(None);
     };

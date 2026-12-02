@@ -525,10 +525,10 @@ impl<'s> Check<'s> {
             .work()
             .members()
             .filter(|&member| {
-                matches!(
-                    self.work().declaration(member),
-                    Some(Declaration::Former { .. })
-                )
+                self.work()
+                    .declaration(member)
+                    .and_then(Declaration::former)
+                    .is_some()
             })
             .collect();
         let positive = self.positive(&own);
@@ -760,7 +760,10 @@ impl<'s> Check<'s> {
             if self.work().failed().contains(&member) {
                 return Err(refused(member)(Wrong::Failed));
             }
-            let Some(Declaration::Definition { type_, .. }) = self.work().declaration(member)
+            let Some((type_, _)) = self
+                .work()
+                .declaration(member)
+                .and_then(Declaration::definition)
             else {
                 continue;
             };

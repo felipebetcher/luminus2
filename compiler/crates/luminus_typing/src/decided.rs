@@ -121,8 +121,9 @@ impl<'s> Typing<'s> {
     /// The binders of a closed goal opened, each a new variable: the types
     /// of those past the first `locals`, the hypotheses, and the result.
     fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Wrong> {
-        let Value::FunctionType(closure) =
-            self.evaluating(|machine, work| machine.force(work, goal))?
+        let Some(closure) = self
+            .evaluating(|machine, work| machine.force(work, goal))?
+            .function_type()
         else {
             return Err(Wrong::malformed());
         };

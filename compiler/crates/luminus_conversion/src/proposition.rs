@@ -51,10 +51,12 @@ impl<'s> Converting<'s> {
         let Some(former) = self.weak_head(type_)?.member_applied(self.state().region()) else {
             return Ok(None);
         };
-        if !matches!(
-            self.state().declaration(self.work(), former.global()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), former.global())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return Ok(None);
         }
         let [constructor] = self
@@ -85,7 +87,7 @@ impl<'s> Converting<'s> {
         if !self.converts_as_it_stands(gives, type_)? {
             return Ok(None);
         }
-        let Elimination::Case(stopped, cursor) = elimination else {
+        let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed());
         };
         let only = (luminus_terms::ConstructorNumber::ONLY, fields.len());

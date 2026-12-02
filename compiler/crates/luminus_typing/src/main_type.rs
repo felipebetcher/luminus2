@@ -94,7 +94,7 @@ impl Typing<'_> {
     /// Where a type is one of the three of `main`, the first thread its
     /// `Mask` binder names, where it has one.
     pub(crate) fn main_entered(&mut self, type_: Value) -> Rule<Option<Option<Global>>> {
-        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(type_)?;
@@ -270,10 +270,12 @@ impl Typing<'_> {
             return Ok(None);
         }
         let global = rigid.global();
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(luminus_terms::Declaration::External { .. })
-        ) {
+        if !self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(luminus_terms::Declaration::external)
+            .is_some()
+        {
             return Ok(None);
         }
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -367,7 +369,7 @@ impl Typing<'_> {
     /// Whether a type is `(effects: Effects(_))`: a tuple whose last field
     /// is `Effects` at a list, each field before it a `List(Event)`.
     fn effects_back(&mut self, type_: Value) -> Rule<bool> {
-        if !matches!(self.weak_head(type_)?, Value::TupleType(_)) {
+        if self.weak_head(type_)?.tuple_type().is_none() {
             return Ok(false);
         }
         let mut telescope = self.open(type_)?;

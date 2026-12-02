@@ -619,9 +619,7 @@ impl<'s> State<'s> {
             return None;
         }
         let node = self.region.neutrals[neutral.0];
-        let Some(Elimination::Apply(arguments)) = node.elimination else {
-            return None;
-        };
+        let arguments = node.elimination.and_then(Elimination::arguments)?;
         let (global, function) = match (node.head, node.of) {
             (Head::Definition(mention), Some(of)) => {
                 let below = self.region.neutrals[of.0];
@@ -639,66 +637,14 @@ impl<'s> State<'s> {
             }
             _ => return None,
         };
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "an identity test: a known name but an operation and a number of a type is no computed call"
+        )]
         let (computed, system) = match self.known(work, global)? {
             Known::Operation { operation, of } => (Computed::Operation(operation), of),
             Known::NumberOf { number, of } => (Computed::NumberOf(number), of),
-            Known::Unit
-            | Known::Empty
-            | Known::Equal { .. }
-            | Known::Equivalent
-            | Known::Quotient { .. }
-            | Known::Judged(_)
-            | Known::Fractional
-            | Known::Divisible
-            | Known::Shelled
-            | Known::Instance { .. }
-            | Known::Depth { .. }
-            | Known::Nodes { .. }
-            | Known::Former { .. }
-            | Known::Allocates
-            | Known::StaticAddress
-            | Known::AtOffset
-            | Known::Retype
-            | Known::Outer
-            | Known::Packing { .. }
-            | Known::FromBits { .. }
-            | Known::Lane
-            | Known::VectorLiteral
-            | Known::Layout
-            | Known::Rep { .. }
-            | Known::RepWord { .. }
-            | Known::Computes { .. }
-            | Known::Gives
-            | Known::Natural
-            | Known::Integer { .. }
-            | Known::List
-            | Known::Content
-            | Known::Effects
-            | Known::Event
-            | Known::Exited
-            | Known::Result
-            | Known::Replicate
-            | Known::ArrayLength
-            | Known::Obligations { .. }
-            | Known::Waited { .. }
-            | Known::Progressed
-            | Known::StaticCell
-            | Known::Frame
-            | Known::EndCell
-            | Known::Held
-            | Known::Sign
-            | Known::Width
-            | Known::FixedInteger { .. }
-            | Known::Part
-            | Known::Rational
-            | Known::Fraction { .. }
-            | Known::FractionLaw { .. }
-            | Known::View
-            | Known::ViewOf { .. }
-            | Known::Opened
-            | Known::Mask { .. }
-            | Known::Device
-            | Known::Instruction(_) => return None,
+            _ => return None,
         };
         let (first, operands) = match computed {
             // Only the `Natural` is computed in binary.
@@ -771,12 +717,9 @@ impl<'s> State<'s> {
             self.region.give(run, held, written);
         }
         let above = match self.region.argument(run, slot) {
-            Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
-                LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
-                LiteralNode::Natural { .. }
-                | LiteralNode::Word { .. }
-                | LiteralNode::List { .. } => None,
-            },
+            Some(Value::Literal(literal)) => self.region.literals[literal.0]
+                .offset()
+                .map(|(of, by, _)| (of, self.region.words(by).to_vec())),
             _ => None,
         };
         let layer = self.layer(work, value);
@@ -1134,12 +1077,7 @@ impl<'s> State<'s> {
         call: &Call,
         word: Literal,
     ) -> Result<Option<Value>, Wrong> {
-        let LiteralNode::Word {
-            negative,
-            magnitude,
-            ..
-        } = self.region.literals[word.0]
-        else {
+        let Some((_, negative, magnitude)) = self.region.literals[word.0].word() else {
             return Ok(None);
         };
         let words = self.region.words(magnitude).to_vec();

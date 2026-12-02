@@ -143,7 +143,7 @@ use crate::enumerations::BoundForm;
 use crate::goals::GoalHead;
 use crate::known::Premise;
 use crate::layer::Converting;
-use crate::value::{Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Environment, Local, Neutral, RigidNode, Value};
 use crate::walk::{Kept, Part, Property, Shape};
 use luminus_work::run::{Refusal, Wrong};
 
@@ -274,9 +274,11 @@ impl<'s> Converting<'s> {
             }
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
-                if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-                    (node.head(), node.of(), node.elimination())
-                    && self.state().region()[of].elimination().is_none()
+                if let (Some(mention), Some(of), Some(arguments)) = (
+                    node.head().definition(),
+                    node.of(),
+                    node.elimination().and_then(Elimination::arguments),
+                ) && self.state().region()[of].elimination().is_none()
                     && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
                 {
                     return self.judgment_of(judgment, Some(arguments));
@@ -416,7 +418,7 @@ impl<'s> Converting<'s> {
                 continue;
             };
             for &(inside, _) in &inside {
-                if let Value::Local(local) = inside
+                if let Some(local) = inside.local()
                     && self.names_local(*value, local)?
                 {
                     return Ok(None);
@@ -499,7 +501,11 @@ impl<'s> Converting<'s> {
         while let Some(frame) = environment.frame() {
             let node = self.state().region()[frame];
             for position in 0..environment.visible() {
-                let Some(Value::Local(local)) = self.state().region().frame_value(frame, position)
+                let Some(local) = self
+                    .state()
+                    .region()
+                    .frame_value(frame, position)
+                    .and_then(Value::local)
                 else {
                     continue;
                 };
@@ -529,7 +535,7 @@ impl<'s> Converting<'s> {
         fact: Value,
         part: Value,
     ) -> Rule<Option<(Vec<Value>, Value)>> {
-        if !matches!(self.weak_head(fact)?, Value::FunctionType(_)) {
+        if self.weak_head(fact)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(fact)?;
@@ -537,7 +543,7 @@ impl<'s> Converting<'s> {
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
             let variable = self.state_mut().values().local(type_);
-            let Value::Local(local) = variable else {
+            let Some(local) = variable.local() else {
                 return Err(Wrong::malformed().into());
             };
             self.give(&mut telescope, variable)?;
@@ -586,7 +592,7 @@ impl<'s> Converting<'s> {
     ) -> Rule<bool> {
         self.nested(|check| {
             let pattern = check.weak_head(pattern)?;
-            if let Value::Local(local) = pattern
+            if let Some(local) = pattern.local()
                 && let Some(at) = binders.iter().position(|&binder| binder == local)
             {
                 return match found[at] {
@@ -610,26 +616,11 @@ impl<'s> Converting<'s> {
                 );
                 return check.arguments_matched(one, other, binders, found);
             }
-            match pattern {
-                Value::Neutral(one) => {
-                    if let Value::Neutral(other) = target
-                        && let Some(answer) = check.spine_matched(one, other, binders, found)?
-                    {
-                        return Ok(answer);
-                    }
-                }
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => {}
+            if let Some(one) = pattern.neutral()
+                && let Some(other) = target.neutral()
+                && let Some(answer) = check.spine_matched(one, other, binders, found)?
+            {
+                return Ok(answer);
             }
             Ok(check.converts_as_it_stands(pattern, target)?)
         })
@@ -674,12 +665,13 @@ impl<'s> Converting<'s> {
             self.state().region()[pattern],
             self.state().region()[target],
         );
-        let (Head::Local(head), Head::Local(other_head)) = (one.head(), other.head()) else {
+        let (Some(head), Some(other_head)) = (one.head().local(), other.head().local()) else {
             return Ok(None);
         };
-        let (Some(Elimination::Apply(arguments)), Some(Elimination::Apply(other_arguments))) =
-            (one.elimination(), other.elimination())
-        else {
+        let (Some(arguments), Some(other_arguments)) = (
+            one.elimination().and_then(Elimination::arguments),
+            other.elimination().and_then(Elimination::arguments),
+        ) else {
             return Ok(None);
         };
         if head != other_head {
@@ -1187,10 +1179,10 @@ impl<'s> Judging<'_, '_> {
             Some(Class::Ghost | Class::Proposition)
         );
         let enters = if facts { Some(None) } else { None };
-        let Some(Declaration::External {
-            depth: Some(position),
-            ..
-        }) = check.state().declaration(check.work(), node.global())
+        let Some((_, _, _, _, Some(position), _)) = check
+            .state()
+            .declaration(check.work(), node.global())
+            .and_then(Declaration::external)
         else {
             return Ok(enters);
         };

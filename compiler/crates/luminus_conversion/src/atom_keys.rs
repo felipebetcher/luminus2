@@ -263,7 +263,7 @@ impl<'s> Converting<'s> {
             if self.is_arithmetic(value) {
                 return Ok(Some(value));
             }
-            if let Value::Neutral(neutral) = value
+            if let Some(neutral) = value.neutral()
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
                 value = self.evaluating(|machine, work| machine.force(work, read))?;
@@ -271,11 +271,11 @@ impl<'s> Converting<'s> {
             }
             let mut next = self.opened_value(value)?;
             if next.is_none()
-                && let Value::Neutral(neutral) = value
+                && let Some(neutral) = value.neutral()
             {
                 next = self.compared_step(neutral)?;
                 if next.is_none()
-                    && let Head::Definition(mention) = self.state().region()[neutral].head()
+                    && let Some(mention) = self.state().region()[neutral].head().definition()
                     && self.state().only_when_closed(self.work(), mention.global())
                 {
                     next = self.held_step(neutral, true)?;
@@ -499,7 +499,7 @@ impl<'s> Converting<'s> {
         }
         let mut positions = Vec::with_capacity(count as usize);
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        if let Value::FunctionType(closure) = self.weak_head(declared)? {
+        if let Some(closure) = self.weak_head(declared)?.function_type() {
             let mut telescope = self.telescope_of(closure)?;
             while positions.len() < count as usize && telescope.given() < telescope.count() {
                 let type_ = self.parameter(&telescope)?;

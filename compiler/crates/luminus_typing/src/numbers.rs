@@ -7,8 +7,8 @@
 //! Time: O(the words of the number). Space: none.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_terms::Known;
 use luminus_terms::Unknown;
-use luminus_terms::{Form, Known};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -80,25 +80,8 @@ impl<'s> Typing<'s> {
             | Numeric::Other => type_,
         };
         let sort = Value::sort(None);
-        let stated = self.stated(node, stated, sort, |form| match form {
-            Form::Number { type_, .. } => Some(type_),
-            Form::Variable(_)
-            | Form::Mention(..)
-            | Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => None,
+        let stated = self.stated(node, stated, sort, |form| {
+            form.number().map(|(type_, _, _)| type_)
         })?;
         Ok(self.typed(node, type_, None, |builder| {
             builder.number(stated, negative, magnitude).term()

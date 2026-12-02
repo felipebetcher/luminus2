@@ -149,7 +149,7 @@ pub(crate) fn instance_field<'s>(
         let read = (|| {
             let mut type_ = check.declared_type_of(target)?;
             let mut binders = 0;
-            while let Value::FunctionType(_) = check.weak_head(type_)? {
+            while check.weak_head(type_)?.function_type().is_some() {
                 let mut telescope = check.telescope(type_)?;
                 while telescope.given() < telescope.count() {
                     check.bind(&mut telescope)?;
@@ -225,12 +225,18 @@ pub(crate) fn head_member<'s>(
     loop {
         let (shape, forced) = check.shape(value)?;
         match shape {
-            Shape::Rigid(mentioned, _) => return Ok(Some((mentioned.block, mentioned.member))),
+            Shape::Rigid(mentioned, _) | Shape::Constructed(mentioned, _) => {
+                return Ok(Some((mentioned.block, mentioned.member)));
+            }
             Shape::Neutral(neutral) => {
                 let mut eliminated = Some(neutral);
                 while let Some(at) = eliminated {
                     let read = check.neutral(at);
-                    if let Some(luminus_rules::EliminationShape::Case(..)) = read.elimination {
+                    if read
+                        .elimination
+                        .and_then(luminus_rules::EliminationShape::case)
+                        .is_some()
+                    {
                         return Ok(None);
                     }
                     eliminated = read.of;
@@ -239,18 +245,11 @@ pub(crate) fn head_member<'s>(
                     luminus_rules::HeadShape::Definition(mentioned) => {
                         Some((mentioned.block, mentioned.member))
                     }
-                    luminus_rules::HeadShape::Member(member) => match check.shape(member)?.0 {
-                        Shape::Rigid(mentioned, _) => Some((mentioned.block, mentioned.member)),
-                        Shape::Sort(..)
-                        | Shape::FunctionType
-                        | Shape::Function
-                        | Shape::TupleType
-                        | Shape::Tuple(_)
-                        | Shape::Local(_)
-                        | Shape::Unknown { .. }
-                        | Shape::Neutral(_)
-                        | Shape::Literal(_) => None,
-                    },
+                    luminus_rules::HeadShape::Member(member) => check
+                        .shape(member)?
+                        .0
+                        .member_applied()
+                        .map(|(mentioned, _)| (mentioned.block, mentioned.member)),
                     HeadShape::Local(_)
                     | HeadShape::Unknown { .. }
                     | HeadShape::Cast { .. }
@@ -347,7 +346,7 @@ pub fn gives_tuple<'s>(
 ) -> Stopping<bool> {
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
+    while check.weak_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         while telescope.given() < telescope.count() {
             check.bind(&mut telescope)?;
@@ -373,7 +372,7 @@ pub(crate) fn held_by<'s>(
     let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
+    while check.weak_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         while telescope.given() < telescope.count() {
             let parameter = check.parameter(&telescope)?;
@@ -525,29 +524,36 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
 /// decides; none for any other, which is opened a step.
 pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
-    let (head, arguments) = match shape {
-        Shape::Rigid(mentioned, arguments) => (
+    let (head, arguments) = match shape.member_applied() {
+        Some((mentioned, arguments)) => (
             mentioned.block.map(|block| (block, mentioned.member)),
             arguments,
         ),
-        Shape::Neutral(neutral) => {
-            let read = check.neutral(neutral);
-            match (read.head, read.elimination) {
-                (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) => (
-                    mentioned.block.map(|block| (block, mentioned.member)),
-                    Some(arguments),
-                ),
-                _ => (None, None),
+        None => match shape {
+            Shape::Neutral(neutral) => {
+                let read = check.neutral(neutral);
+                match (read.head, read.elimination) {
+                    (
+                        HeadShape::Definition(mentioned),
+                        Some(EliminationShape::Apply(arguments)),
+                    ) => (
+                        mentioned.block.map(|block| (block, mentioned.member)),
+                        Some(arguments),
+                    ),
+                    _ => (None, None),
+                }
             }
-        }
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Local(_)
-        | Shape::Unknown { .. }
-        | Shape::Literal(_) => (None, None),
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_)
+            | Shape::Rigid(..)
+            | Shape::Constructed(..) => (None, None),
+        },
     };
     let Some((block, member)) = head else {
         return Ok(None);
@@ -634,25 +640,28 @@ pub fn decision_value(
 /// and `b`. O(the arguments).
 pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
-    let (mentioned, arguments) = match shape {
-        Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),
-        Shape::Neutral(neutral) => match check.neutral(neutral) {
-            luminus_rules::NeutralShape {
-                head: HeadShape::Definition(mentioned),
-                elimination: Some(EliminationShape::Apply(arguments)),
-                ..
-            } => (mentioned, arguments),
-            _ => return Ok(None),
+    let (mentioned, arguments) = match shape.member_applied() {
+        Some((mentioned, Some(arguments))) => (mentioned, arguments),
+        Some((_, None)) | None => match shape {
+            Shape::Neutral(neutral) => match check.neutral(neutral) {
+                luminus_rules::NeutralShape {
+                    head: HeadShape::Definition(mentioned),
+                    elimination: Some(EliminationShape::Apply(arguments)),
+                    ..
+                } => (mentioned, arguments),
+                _ => return Ok(None),
+            },
+            Shape::Sort(..)
+            | Shape::FunctionType
+            | Shape::Function
+            | Shape::TupleType
+            | Shape::Tuple(_)
+            | Shape::Rigid(..)
+            | Shape::Constructed(..)
+            | Shape::Local(_)
+            | Shape::Unknown { .. }
+            | Shape::Literal(_) => return Ok(None),
         },
-        Shape::Sort(..)
-        | Shape::FunctionType
-        | Shape::Function
-        | Shape::TupleType
-        | Shape::Tuple(_)
-        | Shape::Rigid(..)
-        | Shape::Local(_)
-        | Shape::Unknown { .. }
-        | Shape::Literal(_) => return Ok(None),
     };
     let values = (0..arguments.count())
         .map(|position| check.argument_at(arguments, position))

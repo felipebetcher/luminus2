@@ -713,8 +713,7 @@ fn met<'s>(
     // where a statement can stand in front.
     let written = check.meetings[meeting].written.clone();
     for name in written {
-        if let Some((Value::Local(local), _)) = luminus_checker_asking::heads::local_of(check, name)
-        {
+        if let Some((local, _)) = luminus_checker_asking::heads::local_named(check, name) {
             crate::records::whole(check, node, name, local)?;
         }
     }
@@ -762,20 +761,9 @@ fn named_value(
             crate::statements::block_value(check, node, None, Some(asked))
         }),
     })?;
-    match named {
-        Value::Local(local) => Ok(crate::paths::Given::Named(local)),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => Err(luminus_rules::Wrong::malformed().into()),
+    match named.local() {
+        Some(local) => Ok(crate::paths::Given::Named(local)),
+        None => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

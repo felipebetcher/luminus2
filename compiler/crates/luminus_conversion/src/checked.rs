@@ -43,8 +43,10 @@ impl<'s> Converting<'s> {
         if !self.state().runs_in_checker(self.work(), mention) {
             return Ok(None);
         }
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), mention.global())
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), mention.global())
+            .and_then(Declaration::definition)
         else {
             return Ok(None);
         };
@@ -137,7 +139,7 @@ impl<'s> Converting<'s> {
                 };
                 self.open_binders(&mut telescope)?;
                 let result = self.result(&telescope)?;
-                Ok(matches!(self.weak_head(result)?, Value::Sort(..)))
+                Ok(self.weak_head(result)?.sort_parts().is_some())
             }
             Value::Function(_)
             | Value::Rigid(_)

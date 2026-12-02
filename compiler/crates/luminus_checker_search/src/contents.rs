@@ -653,7 +653,15 @@ fn length_step(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<(Value
         return Ok(None);
     };
     let list = check.force(list)?;
-    if matches!(list, Value::Local(_) | Value::Neutral(_))
+    // Only a list that waits on a variable is read by the length its
+    // array type states.
+    let on_a_variable = match list.blocking() {
+        luminus_rules::Blocking::OnAVariable(_) => true,
+        luminus_rules::Blocking::Whole
+        | luminus_rules::Blocking::OnAnUnknown
+        | luminus_rules::Blocking::Suspended => false,
+    };
+    if on_a_variable
         && let Some(type_) = check.type_of_waiting(list)?
         && let Some(array) = luminus_checker_asking::library::array_type(check, type_)?
     {

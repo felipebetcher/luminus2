@@ -29,8 +29,8 @@ use crate::evaluate::Arm;
 use crate::forms::Names;
 use crate::layer::Typing;
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Head, Instance, Literal,
-    LiteralNode, Local, Neutral, Value,
+    Arguments, Closure, ClosureNode, ConstructedNode, Elimination, Environment, Head, Instance,
+    Literal, LiteralNode, Local, Neutral, Value,
 };
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Default;
@@ -62,9 +62,13 @@ pub enum Shape<'s> {
     TupleType,
     /// A value of a tuple type, with its fields.
     Tuple(Arguments),
-    /// A former, a constructor or a declared member, with its arguments
-    /// once it is called.
+    /// A former or a declared member, with its arguments once it is
+    /// called.
     Rigid(Mentioned<'s>, Option<Arguments>),
+    /// A constructor at the parameters of its type and its fields: its
+    /// number, parameters and fields are read off the node
+    /// (`ConstructedNode`), and no reader asks its declaration.
+    Constructed(Mentioned<'s>, ConstructedNode),
     Local(Local),
     /// An unknown with no solution, in the environment it is read in.
     Unknown {
@@ -74,6 +78,233 @@ pub enum Shape<'s> {
     Neutral(Neutral),
     /// A number or a list, read through `Check::literal`.
     Literal(Literal),
+}
+
+impl<'s> Shape<'s> {
+    /// The unknown a value is, with no solution, and the environment it
+    /// is read in. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<(Unknown, Environment)> {
+        match self {
+            Self::Unknown {
+                unknown,
+                environment,
+            } => Some((unknown, environment)),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Tuple(_)
+            | Self::Rigid(..)
+            | Self::Constructed(..)
+            | Self::Local(_)
+            | Self::Neutral(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The local a value is, as it stands. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Tuple(_)
+            | Self::Rigid(..)
+            | Self::Constructed(..)
+            | Self::Unknown { .. }
+            | Self::Neutral(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The neutral a value is, as it stands. O(1).
+    #[must_use]
+    pub fn neutral(self) -> Option<Neutral> {
+        match self {
+            Self::Neutral(neutral) => Some(neutral),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Tuple(_)
+            | Self::Rigid(..)
+            | Self::Constructed(..)
+            | Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The number or the list a value is. O(1).
+    #[must_use]
+    pub fn literal(self) -> Option<Literal> {
+        match self {
+            Self::Literal(literal) => Some(literal),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Tuple(_)
+            | Self::Rigid(..)
+            | Self::Constructed(..)
+            | Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Neutral(_) => None,
+        }
+    }
+
+    /// The fields of a value of a tuple type. O(1).
+    #[must_use]
+    pub fn tuple(self) -> Option<Arguments> {
+        match self {
+            Self::Tuple(fields) => Some(fields),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Rigid(..)
+            | Self::Constructed(..)
+            | Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Neutral(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The member applied, of every kind, with its arguments: a former, a
+    /// declared member or a constructor. None for any other shape. For a
+    /// reader of every member applied alike, as one that writes the value
+    /// again or walks its parts; a reader of one kind matches its
+    /// variant. O(1).
+    #[must_use]
+    pub fn member_applied(self) -> Option<(Mentioned<'s>, Option<Arguments>)> {
+        match self {
+            Self::Rigid(mentioned, arguments) => Some((mentioned, arguments)),
+            Self::Constructed(mentioned, node) => Some((mentioned, node.as_member().arguments())),
+            Self::Sort(..)
+            | Self::FunctionType
+            | Self::Function
+            | Self::TupleType
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Neutral(_)
+            | Self::Literal(_) => None,
+        }
+    }
+}
+
+impl<'s> HeadShape<'s> {
+    /// The unknown at the head of a neutral, and the environment it is
+    /// read in. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<(Unknown, Environment)> {
+        match self {
+            Self::Unknown {
+                unknown,
+                environment,
+            } => Some((unknown, environment)),
+            Self::Local(_)
+            | Self::Definition(_)
+            | Self::Cast { .. }
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Ap { .. }
+            | Self::Join { .. }
+            | Self::Decided(_) => None,
+        }
+    }
+
+    /// The variable at the head of a neutral. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Unknown { .. }
+            | Self::Definition(_)
+            | Self::Cast { .. }
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Ap { .. }
+            | Self::Join { .. }
+            | Self::Decided(_) => None,
+        }
+    }
+
+    /// The definition a neutral is a call of. O(1).
+    #[must_use]
+    pub fn definition(self) -> Option<Mentioned<'s>> {
+        match self {
+            Self::Definition(mentioned) => Some(mentioned),
+            Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Cast { .. }
+            | Self::Member(_)
+            | Self::Unopened(_)
+            | Self::Ap { .. }
+            | Self::Join { .. }
+            | Self::Decided(_) => None,
+        }
+    }
+
+    /// The member with no body at the head of a neutral, at its arguments.
+    /// O(1).
+    #[must_use]
+    pub fn member(self) -> Option<Value> {
+        match self {
+            Self::Member(member) => Some(member),
+            Self::Local(_)
+            | Self::Unknown { .. }
+            | Self::Definition(_)
+            | Self::Cast { .. }
+            | Self::Unopened(_)
+            | Self::Ap { .. }
+            | Self::Join { .. }
+            | Self::Decided(_) => None,
+        }
+    }
+}
+
+impl EliminationShape {
+    /// The arguments a neutral is applied to, where it is a call. O(1).
+    #[must_use]
+    pub fn arguments(self) -> Option<Arguments> {
+        match self {
+            Self::Apply(arguments) => Some(arguments),
+            Self::Case(..) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The case that takes a neutral apart, its sequence and its cursor. O(1).
+    #[must_use]
+    pub fn case(self) -> Option<(Closure, u32)> {
+        match self {
+            Self::Case(sequence, cursor) => Some((sequence, cursor)),
+            Self::Apply(_) | Self::Project(_) | Self::Address(..) => None,
+        }
+    }
+
+    /// The field a neutral is read at, where it is a projection. O(1).
+    #[must_use]
+    pub fn projection(self) -> Option<u32> {
+        match self {
+            Self::Project(field) => Some(field),
+            Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
+        }
+    }
+
+    /// The address a primitive makes of a neutral, its type and its step. O(1).
+    #[must_use]
+    pub fn address(self) -> Option<(Closure, crate::value::Addressed)> {
+        match self {
+            Self::Address(type_, step) => Some((type_, step)),
+            Self::Apply(_) | Self::Case(..) | Self::Project(_) => None,
+        }
+    }
 }
 
 /// A number or a list, with its type.
@@ -100,6 +331,22 @@ pub enum LiteralShape {
         items: Arguments,
         repeated: Option<Vec<u32>>,
     },
+}
+
+impl LiteralShape {
+    /// The values of a list: its type, its items and how many times one
+    /// item is taken. O(1).
+    #[must_use]
+    pub fn list(self) -> Option<(Value, Arguments, Option<Vec<u32>>)> {
+        match self {
+            Self::List {
+                of,
+                items,
+                repeated,
+            } => Some((of, items, repeated)),
+            Self::Natural { .. } | Self::Offset { .. } | Self::Word { .. } => None,
+        }
+    }
 }
 
 /// A shape and the value it is of, forced.
@@ -366,7 +613,11 @@ impl<'s> Typing<'s> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn shape(&mut self, value: Value) -> Result<Shaped<'s>, Wrong> {
         let value = self.force(value)?;
-        if let Some(node) = value.application(self.state().region()) {
+        if let Some(node) = value.constructor_applied(self.state().region()) {
+            let shape = Shape::Constructed(self.mentioned(node.mention()), node);
+            return Ok((shape, value));
+        }
+        if let Some(node) = value.member_applied(self.state().region()) {
             let shape = Shape::Rigid(self.mentioned(node.mention()), node.arguments());
             return Ok((shape, value));
         }
@@ -423,7 +674,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn constructor_written(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut weak = self.weak_head(value)?;
-        while let Value::Neutral(neutral) = weak
+        while let Some(neutral) = weak.neutral()
             && let Some(step) = self.held_step(neutral, true)?
         {
             weak = self.weak_head(step)?;
@@ -770,7 +1021,9 @@ impl<'s> Typing<'s> {
             None => match forced {
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
-                    let Some(crate::value::Elimination::Apply(arguments)) = node.elimination()
+                    let Some(arguments) = node
+                        .elimination()
+                        .and_then(crate::value::Elimination::arguments)
                     else {
                         return Ok(None);
                     };
@@ -890,7 +1143,7 @@ impl<'s> Typing<'s> {
         }
         while let Some((term, inside)) = work.pop() {
             self.state_mut().step()?;
-            if let Form::Variable(read) = self.state().form(self.work(), instance, term) {
+            if let Some(read) = self.state().form(self.work(), instance, term).variable() {
                 if inside.outside(read) == Some(index) {
                     return Ok(true);
                 }
@@ -919,13 +1172,17 @@ impl<'s> Typing<'s> {
         reader: &SequenceReader,
     ) -> Result<Option<Index>, Wrong> {
         let closure = reader.closure;
-        let Form::Sequence { statements, .. } =
-            self.state()
-                .form(self.work(), closure.instance(), closure.term())
+        let Some((statements, _)) = self
+            .state()
+            .form(self.work(), closure.instance(), closure.term())
+            .sequence()
         else {
             return Err(Wrong::malformed());
         };
-        let Some((SequenceStatement::Case(case), _)) = statements.read(reader.cursor) else {
+        let Some(case) = statements
+            .read(reader.cursor)
+            .and_then(|(statement, _)| statement.case())
+        else {
             return Ok(None);
         };
         let Some(index) = self.variable_replaced(
@@ -1015,7 +1272,7 @@ impl<'s> Typing<'s> {
         term: luminus_terms::Term,
         environment: Environment,
     ) -> Result<Option<Index>, Wrong> {
-        let Form::Variable(index) = self.state().form(self.work(), instance, term) else {
+        let Some(index) = self.state().form(self.work(), instance, term).variable() else {
             return Ok(None);
         };
         let value = match self.state().lookup(environment, index)? {
@@ -1041,7 +1298,7 @@ impl<'s> Typing<'s> {
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.weak_head(value)?;
-        if matches!(head, Value::Local(_))
+        if head.local().is_some()
             || self
                 .evaluating(|machine, work| machine.taken(work, head))?
                 .is_some()
@@ -1130,9 +1387,10 @@ impl<'s> Typing<'s> {
         waits: Option<Value>,
     ) -> Result<SequenceReader, Wrong> {
         let stopped = self.state().region()[closure];
-        let Form::Sequence { statements, .. } =
-            self.state()
-                .form(self.work(), stopped.instance(), stopped.term())
+        let Some((statements, _)) = self
+            .state()
+            .form(self.work(), stopped.instance(), stopped.term())
+            .sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -1221,9 +1479,10 @@ impl<'s> Typing<'s> {
         reader: &mut SequenceReader,
     ) -> Result<Option<StatementShape>, Wrong> {
         let closure = reader.closure;
-        let Form::Sequence { statements, .. } =
-            self.state()
-                .form(self.work(), closure.instance(), closure.term())
+        let Some((statements, _)) = self
+            .state()
+            .form(self.work(), closure.instance(), closure.term())
+            .sequence()
         else {
             return Err(Wrong::malformed());
         };
@@ -1424,31 +1683,21 @@ impl<'s> Typing<'s> {
                         // The fields of the constructor at the type of the
                         // value, where that type is found.
                         let mut telescope = match self.matched_type(value)? {
-                            Some(type_) => match self.weak_head(type_)? {
-                                Value::Rigid(former) => {
-                                    let former = self.state().region()[former];
-                                    match self.state().constructor_mention(
-                                        self.work(),
-                                        former.mention(),
-                                        constructor,
-                                    ) {
-                                        Some(mention) => self.fields_of(former, mention)?.0,
-                                        None => None,
+                            Some(type_) => {
+                                match self.weak_head(type_)?.member_applied(self.state().region()) {
+                                    Some(former) => {
+                                        match self.state().constructor_mention(
+                                            self.work(),
+                                            former.mention(),
+                                            constructor,
+                                        ) {
+                                            Some(mention) => self.fields_of(former, mention)?.0,
+                                            None => None,
+                                        }
                                     }
+                                    None => None,
                                 }
-                                Value::Sort(..)
-                                | Value::Constructed(_)
-                                | Value::FunctionType(_)
-                                | Value::Function(_)
-                                | Value::TupleType(_)
-                                | Value::Tuple(_)
-                                | Value::Local(_)
-                                | Value::Unknown(_)
-                                | Value::Neutral(_)
-                                | Value::Suspended(_)
-                                | Value::Over(_)
-                                | Value::Literal(_) => None,
-                            },
+                            }
                             None => None,
                         };
                         let mut bindings = Vec::with_capacity(names.len());
@@ -1527,9 +1776,10 @@ impl<'s> Typing<'s> {
     /// `Malformed` where a statement is left.
     pub(crate) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
         let closure = reader.closure;
-        let Form::Sequence { statements, result } =
-            self.state()
-                .form(self.work(), closure.instance(), closure.term())
+        let Some((statements, result)) = self
+            .state()
+            .form(self.work(), closure.instance(), closure.term())
+            .sequence()
         else {
             return Err(Wrong::malformed());
         };

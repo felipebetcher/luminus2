@@ -1784,20 +1784,9 @@ fn one_constructor_built<'s>(
     let target = check.rules.import(block, constructor);
     let (_, declared) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let binders = match check.weak_head(declared)? {
-        Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
-        Value::Sort(..)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => 0,
+    let binders = match check.weak_head(declared)?.function_type() {
+        Some(_) => check.telescope(declared)?.count() as usize,
+        None => 0,
     };
     let Some(parameters) = binders.checked_sub(fields.len()) else {
         return Ok(Err(Answer::NotMine));

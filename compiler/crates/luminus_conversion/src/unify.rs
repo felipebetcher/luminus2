@@ -260,20 +260,9 @@ impl<'s> Converting<'s> {
                 let parameters = one.parameters().count();
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
-                let telescope = match self.weak_head(declared)? {
-                    Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
-                    Value::Sort(..)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => None,
+                let telescope = match self.weak_head(declared)?.function_type() {
+                    Some(closure) => Some(self.telescope_of(closure)?),
+                    None => None,
                 };
                 let (one, other) = (one.arguments(), other.arguments());
                 Ok(Step::Split(self.pairs(
@@ -288,7 +277,7 @@ impl<'s> Converting<'s> {
                 let Value::Tuple(other) = right else {
                     return Ok(Step::Waits);
                 };
-                let Value::TupleType(closure) = self.weak_head(equation.left_type)? else {
+                let Some(closure) = self.weak_head(equation.left_type)?.tuple_type() else {
                     return Ok(Step::Waits);
                 };
                 let telescope = self.telescope_of(closure)?;

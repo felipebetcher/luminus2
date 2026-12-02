@@ -44,7 +44,6 @@ use crate::value::{Origin, RigidNode, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Declaration;
-use luminus_terms::Form;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
@@ -284,11 +283,11 @@ impl<'s> Counting<'s> {
             None => match self.evaluating(|machine, work| machine.force(work, function))? {
                 Value::Rigid(rigid)
                     if self.state().region()[rigid].arguments().is_none()
-                        && matches!(
-                            self.state()
-                                .declaration(self.work(), self.state().region()[rigid].global()),
-                            Some(Declaration::External { .. })
-                        ) =>
+                        && self
+                            .state()
+                            .declaration(self.work(), self.state().region()[rigid].global())
+                            .and_then(Declaration::external)
+                            .is_some() =>
                 {
                     self.state().region()[rigid].mention()
                 }
@@ -307,15 +306,16 @@ impl<'s> Counting<'s> {
                 | Value::Literal(_) => return Ok(None),
             },
         };
-        let external = matches!(
-            self.state().declaration(self.work(), mention.global()),
-            Some(Declaration::External { .. })
-        );
+        let external = self
+            .state()
+            .declaration(self.work(), mention.global())
+            .and_then(Declaration::external)
+            .is_some();
         if !external && self.runs(mention)?.is_none() {
             return Ok(None);
         }
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -348,43 +348,36 @@ impl<'s> Counting<'s> {
     pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
-            match self.evaluating(|machine, work| machine.force(work, function))? {
-                Value::Neutral(neutral) => {
+            match self
+                .evaluating(|machine, work| machine.force(work, function))?
+                .neutral()
+            {
+                Some(neutral) => {
                     let node = self.state().region()[neutral];
                     match (node.head(), node.elimination()) {
                         (Head::Definition(mention), None) => Some(mention),
                         _ => None,
                     }
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
+                None => None,
             },
         )
     }
 
     /// The body of a definition whose value is a function that runs.
     pub(crate) fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), mention.global())
+        let Some((_, body)) = self
+            .state()
+            .declaration(self.work(), mention.global())
+            .and_then(Declaration::definition)
         else {
             return Ok(None);
         };
         Ok(matches!(
-            self.state().form(self.work(), mention.reading(), body),
-            Form::Function {
-                kind: Kinded::Is(Kind::Runs),
-                ..
-            }
+            self.state()
+                .form(self.work(), mention.reading(), body)
+                .function(),
+            Some((Kinded::Is(Kind::Runs), _, _))
         )
         .then_some(body))
     }

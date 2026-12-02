@@ -87,11 +87,11 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Declaration, Measure, Member, Read};
+use luminus_terms::{Declaration, Giving, Measure, Member, Read};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
-use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
+use crate::value::{Arguments, Elimination, Global, Local, Neutral, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -702,7 +702,7 @@ impl<'s> Typing<'s> {
 
     /// A binder of the function that is the body in work.
     pub(crate) fn parameter_of_caller(&mut self, local: Value) {
-        if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last(), local) {
+        if let (Some(caller), Some(local)) = (self.recursion.callers.last(), local.local()) {
             self.recursion.parameters[caller.parameters].push(local);
         }
     }
@@ -751,13 +751,19 @@ impl<'s> Typing<'s> {
         }
         // A `type` declared ahead, before its statement, is no
         // definition: the block holds it as the former it becomes.
-        if !matches!(
-            self.state().declaration(self.work(), global),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
-        ) || matches!(
-            self.work().declaration(global.member()),
-            Some(Declaration::Former { .. })
-        ) {
+        if !match self
+            .state()
+            .declaration(self.work(), global)
+            .map(Declaration::giving)
+        {
+            Some(Giving::Body) => true,
+            Some(Giving::External | Giving::StaticCell | Giving::Data) | None => false,
+        } || self
+            .work()
+            .declaration(global.member())
+            .and_then(Declaration::former)
+            .is_some()
+        {
             return;
         }
         self.recursion.callee = Some(self.recursion.mentions.len());
@@ -776,14 +782,15 @@ impl<'s> Typing<'s> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, function))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, function))?
+            .neutral()
         else {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
-        let (Head::Definition(definition), None, None) =
-            (node.head(), node.of(), node.elimination())
+        let (Some(definition), None, None) =
+            (node.head().definition(), node.of(), node.elimination())
         else {
             return Ok(None);
         };
@@ -837,8 +844,7 @@ impl<'s> Typing<'s> {
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
     pub(crate) fn jumps_to(&self, function: Value) -> bool {
-        matches!(function, Value::Local(local)
-            if self.recursion.labels.iter().any(|entry| entry.label == local))
+        matches!(function.local(), Some(local) if self.recursion.labels.iter().any(|entry| entry.label == local))
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
@@ -862,7 +868,7 @@ impl<'s> Typing<'s> {
             return;
         };
         for (position, parameter) in parameters.iter().enumerate() {
-            if let Value::Local(local) = *parameter {
+            if let Some(local) = (*parameter).local() {
                 let given = calls
                     .iter()
                     .filter_map(|arguments| arguments.get(position).copied())
@@ -880,7 +886,7 @@ impl<'s> Typing<'s> {
         function: Value,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
-        let Value::Local(local) = function else {
+        let Some(local) = function.local() else {
             return Ok(());
         };
         if let Some(at) = self
@@ -1103,7 +1109,7 @@ impl<'s> Typing<'s> {
         };
         let global = rigid.global();
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(Passed::Other);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1168,7 +1174,7 @@ impl<'s> Typing<'s> {
     /// The value a cast with nothing applied to it sees at another type.
     fn cast_of(&self, neutral: Neutral) -> Option<Value> {
         let node = self.state().region()[neutral];
-        let (Head::Cast(cast), None, None) = (node.head(), node.of(), node.elimination()) else {
+        let (Some(cast), None, None) = (node.head().cast(), node.of(), node.elimination()) else {
             return None;
         };
         Some(self.state().region()[cast].value())
@@ -1218,10 +1224,10 @@ impl<'s> Typing<'s> {
         while let Some(of) = self.state().region()[at].of() {
             at = of;
         }
-        let projected = matches!(
-            self.state().region()[at].elimination(),
-            Some(Elimination::Project(_))
-        );
+        let projected = self.state().region()[at]
+            .elimination()
+            .and_then(Elimination::projection)
+            .is_some();
         Some((local, projected))
     }
 }
@@ -1345,7 +1351,7 @@ impl<'s> Typing<'s> {
                 continue;
             }
             let mut itself = self.evaluating(|machine, work| machine.force(work, value))?;
-            while let Value::Local(local) = itself
+            while let Some(local) = itself.local()
                 && let Some(bound) = self.state_mut().opened_local(local)
             {
                 itself = self.evaluating(|machine, work| machine.force(work, bound))?;
@@ -1360,7 +1366,7 @@ impl<'s> Typing<'s> {
                 handed.push(Handed {
                     from: from as u32,
                     to,
-                    grows: !matches!(itself, Value::Local(named) if named == local),
+                    grows: !matches!(itself.local(), Some(named) if named == local),
                 });
             }
         }

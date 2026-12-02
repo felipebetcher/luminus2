@@ -46,7 +46,7 @@
 //! the solutions of unknowns, O(their statements); the rest is O(1), and
 //! an `Inferable` is the `Term` it wraps.
 
-use crate::form::{Case, Form, Read, SequenceStatement, Term};
+use crate::form::{Case, Form, Read, Term};
 
 /// A term whose type the rules find from it (the top of this module).
 /// Only this crate makes one: a constructor of a form that infers, a read
@@ -127,12 +127,10 @@ pub(crate) fn inferable<R: Read + ?Sized>(reader: &R, term: Term) -> Result<Infe
                 statements,
                 result: Some(result),
             } => {
-                if statements.iter().any(|statement| {
-                    matches!(
-                        statement,
-                        SequenceStatement::Case(Case { rest: Some(_), .. })
-                    )
-                }) {
+                if statements
+                    .iter()
+                    .any(|statement| matches!(statement.case(), Some(Case { rest: Some(_), .. })))
+                {
                     return Err(term);
                 }
                 at = result;

@@ -170,20 +170,9 @@ impl<'s> Writing<'s> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
-        match self.new_variable(type_) {
-            Value::Local(local) => local,
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => unreachable!("a new variable is a local"),
+        match self.new_variable(type_).local() {
+            Some(local) => local,
+            None => unreachable!("a new variable is a local"),
         }
     }
 
@@ -290,18 +279,13 @@ impl<'s> Writing<'s> {
         let mention = match value.application(self.state().region()) {
             Some(node) => node.mention(),
             None => match value {
-                Value::Neutral(neutral) => match self.state().region()[neutral].head() {
-                    crate::value::Head::Definition(mention) => mention,
-                    // A member with no body, at its arguments.
-                    crate::value::Head::Member(rigid) => self.state().region()[rigid].mention(),
-                    crate::value::Head::Local(_)
-                    | crate::value::Head::Unknown(_)
-                    | crate::value::Head::Cast(_)
-                    | crate::value::Head::Ap(_)
-                    | crate::value::Head::Decided(_)
-                    | crate::value::Head::Unopened(_)
-                    | crate::value::Head::Join(..) => return Ok(None),
-                },
+                Value::Neutral(neutral) => {
+                    let head = self.state().region()[neutral].head();
+                    match self.state().region().member_called(head) {
+                        Some(mention) => mention,
+                        None => return Ok(None),
+                    }
+                }
                 // A member applied is read above.
                 Value::Rigid(_)
                 | Value::Constructed(_)
@@ -823,8 +807,8 @@ impl<'s> Writing<'s> {
             let level = variable.level();
             naming.push((*local, level));
             for probe in probes {
-                if let Some(Value::Local(again)) = probe.fields.get(position) {
-                    naming.push((*again, level));
+                if let Some(again) = probe.fields.get(position).and_then(|field| field.local()) {
+                    naming.push((again, level));
                 }
             }
             names.push((variable, None));

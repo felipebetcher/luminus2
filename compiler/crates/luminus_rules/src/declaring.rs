@@ -204,7 +204,7 @@ impl<'s> crate::check::Check<'s> {
         &mut self,
         type_: crate::value::Value,
     ) -> luminus_work::run::Rule<bool> {
-        if !matches!(self.weak_head(type_)?, crate::value::Value::FunctionType(_)) {
+        if self.weak_head(type_)?.function_type().is_none() {
             return Ok(false);
         }
         let telescope = self.telescope(type_)?;
@@ -225,20 +225,9 @@ impl<'s> crate::check::Check<'s> {
         if !self.in_force(type_.refined()) {
             return Err(Wrong::Misplaced);
         }
-        match self.weak_head(type_.type_())? {
-            crate::value::Value::Sort(..) => Ok(()),
-            crate::value::Value::FunctionType(_)
-            | crate::value::Value::Function(_)
-            | crate::value::Value::Rigid(_)
-            | crate::value::Value::Constructed(_)
-            | crate::value::Value::TupleType(_)
-            | crate::value::Value::Tuple(_)
-            | crate::value::Value::Local(_)
-            | crate::value::Value::Unknown(_)
-            | crate::value::Value::Neutral(_)
-            | crate::value::Value::Suspended(_)
-            | crate::value::Value::Over(_)
-            | crate::value::Value::Literal(_) => Err(Wrong::malformed()),
+        match self.weak_head(type_.type_())?.sort_parts() {
+            Some(_) => Ok(()),
+            None => Err(Wrong::malformed()),
         }
     }
 

@@ -909,10 +909,7 @@ impl<'s> Typing<'s> {
         let forced = self.force(value)?;
         // A function type, a tuple type or a row is a type by its form,
         // and is not written back to be read so.
-        if !matches!(
-            forced,
-            Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_)
-        ) {
+        if !forced.type_by_its_form() {
             let type_ = self.type_of_value(forced)?.ok_or(Wrong::NotAType)?;
             self.is_sort(type_)?;
         }

@@ -1345,7 +1345,7 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
     };
     for (position, &argument) in asked.arguments.iter().enumerate() {
         let weak = check.weak_head(argument)?;
-        let (luminus_rules::Shape::Unknown { unknown, .. }, _) = check.shape(weak)? else {
+        let Some((unknown, _)) = check.shape(weak)?.0.unknown() else {
             continue;
         };
         let goal = asked.types[position];
@@ -1463,21 +1463,7 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
         .state
         .scope()
         .iter()
-        .filter_map(|entry| match entry.local {
-            Value::Local(local) => Some(local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        .filter_map(|entry| entry.local.local())
         .collect();
     for local in locals {
         let weak = check.local_type(local);
