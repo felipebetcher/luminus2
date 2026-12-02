@@ -228,8 +228,8 @@ use luminus_work::run::{Refusal, Wrong};
 
 use crate::layer::Aside;
 use crate::value::{
-    Addressed, Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral,
-    Value,
+    Addressed, Arguments, Blocking, Closure, Elimination, Environment, Global, Head, LiteralNode,
+    Neutral, Value,
 };
 use luminus_work::layer::Nesting;
 
@@ -1833,7 +1833,7 @@ impl<'s> Converting<'s> {
         // end. O(the pairs of types in work) comparisons as written, each
         // a run of its own, which compares nothing but as written.
         let of_types = match one.or(other) {
-            Some(equality) => matches!(self.weak_head(equality.of)?, Value::Sort(..)),
+            Some(equality) => self.weak_head(equality.of)?.sort_parts().is_some(),
             None => false,
         };
         if of_types {
@@ -1955,7 +1955,7 @@ impl<'s> Converting<'s> {
         right: Value,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (Value::Neutral(left), Value::Neutral(right)) = (left, right) else {
+        let (Some(left), Some(right)) = (left.neutral(), right.neutral()) else {
             return Ok(Step::Answer(self.different()));
         };
         let (left_node, right_node) = (self.state().region()[left], self.state().region()[right]);
@@ -2038,7 +2038,7 @@ impl<'s> Converting<'s> {
                 (left, left_head, right, true),
                 (right, right_head, left, false),
             ] {
-                if let (Value::Neutral(neutral), Head::Definition(held)) = (one, one_head)
+                if let (Some(neutral), Head::Definition(held)) = (one.neutral(), one_head)
                     && self.state().only_when_closed(self.work(), held.global())
                 {
                     // Against a number the call is an atom, and the
@@ -2219,7 +2219,7 @@ impl<'s> Converting<'s> {
         // A held definition opens against a value that does not wait,
         // whatever its arguments, but a number, where it is an atom.
         if opened == waiting
-            && let Value::Neutral(neutral) = waiting
+            && let Some(neutral) = waiting.neutral()
             && !self.is_arithmetic(other)
             && let Some(step) = self.held_step(neutral, true)?
         {
@@ -2916,7 +2916,10 @@ impl<'s> Converting<'s> {
         {
             return Ok(next);
         }
-        let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
+        let waits = |value: Value| match value.blocking() {
+            Blocking::OnAVariable => true,
+            Blocking::Whole | Blocking::OnAnUnknown | Blocking::Suspended => false,
+        };
         match (waits(left), waits(right)) {
             (true, true) => return self.compare_waiting(rests, left, right, mode, fit),
             (true, false) => return self.compare_with_waiting(rests, left, right, mode, false),
@@ -2996,7 +2999,7 @@ impl<'s> Converting<'s> {
         // right as its own kind or answers that.
         let answer = match left {
             Value::Sort(left, left_level) => {
-                let Value::Sort(right, right_level) = right else {
+                let Some((right, right_level)) = right.sort_parts() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let levels = if fit {
@@ -3007,13 +3010,13 @@ impl<'s> Converting<'s> {
                 self.equal_if(left == right && levels)
             }
             Value::FunctionType(left) => {
-                let Value::FunctionType(right) = right else {
+                let Some(right) = right.function_type() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.binders_begin(rests, left, right, mode, fit);
             }
             Value::TupleType(left) => {
-                let Value::TupleType(right) = right else {
+                let Some(right) = right.tuple_type() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.binders_begin(rests, left, right, mode, false);
@@ -3554,7 +3557,7 @@ impl<'s> Converting<'s> {
         }
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut positions = Vec::new();
-        if let Value::FunctionType(closure) = self.weak_head(declared)? {
+        if let Some(closure) = self.weak_head(declared)?.function_type() {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() < telescope.count() {
                 let type_ = self.parameter(&telescope)?;
@@ -3635,7 +3638,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value that waits is a call of its head.
     fn is_call(&self, value: Value) -> bool {
-        let Value::Neutral(mut neutral) = value else {
+        let Some(mut neutral) = value.neutral() else {
             return false;
         };
         loop {
@@ -3694,7 +3697,7 @@ impl<'s> Converting<'s> {
     /// arguments hold none. O(1) where no head is held.
     fn held_against_number(&mut self, left: Value, right: Value) -> Result<Option<Unknown>, Wrong> {
         for (one, other) in [(left, right), (right, left)] {
-            let Value::Neutral(neutral) = one else {
+            let Some(neutral) = one.neutral() else {
                 continue;
             };
             let Head::Definition(held) = self.state().region()[neutral].head() else {
@@ -3802,7 +3805,7 @@ impl<'s> Converting<'s> {
             let mut value = self.state().argument_of(&call, position)?;
             if (call.first()..call.first() + call.operands()).contains(&position) {
                 let head = self.weak_head(value)?;
-                if !matches!(head, Value::Neutral(_))
+                if head.neutral().is_none()
                     || self
                         .evaluating(|machine, work| machine.float_bits(work, head))
                         .is_some()
@@ -3950,7 +3953,7 @@ impl<'s> Converting<'s> {
     /// The function type a value is cast to, where the value is a cast
     /// alone that waits and the type it is cast to is a function type.
     fn cast_to_function(&mut self, value: Value) -> Answer<Option<Closure>> {
-        let Value::Neutral(neutral) = value else {
+        let Some(neutral) = value.neutral() else {
             return Ok(None);
         };
         let node = self.state().region()[neutral];
@@ -3958,21 +3961,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let to = self.state().region()[cast].to();
-        Ok(match self.weak_head(to)? {
-            Value::FunctionType(closure) => Some(closure),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        })
+        Ok(self.weak_head(to)?.function_type())
     }
 
     /// A value that waits, opened for a comparison of two that wait.
@@ -3996,24 +3985,13 @@ impl<'s> Converting<'s> {
     /// Time: for a spine, the steps of its head and one elimination a
     /// level; O(1) and one new value for a call.
     fn opened_side(&mut self, value: Value, mode: Mode) -> Result<Option<Value>, Wrong> {
-        let spine = match value {
-            Value::Neutral(neutral) => {
+        let spine = match value.neutral() {
+            Some(neutral) => {
                 let node = self.state().region()[neutral];
                 node.of()
                     .is_some_and(|of| self.state().region()[of].of().is_some())
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         };
         if !spine && mode != Mode::Opened {
             return self.opened_value(value);
@@ -4093,7 +4071,7 @@ impl<'s> Converting<'s> {
         let Some(given) = member.arguments() else {
             return Ok(Some(declared));
         };
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -4391,7 +4369,7 @@ impl<'s> Converting<'s> {
             let after = match node.elimination() {
                 None => before,
                 Some(Elimination::Apply(arguments)) => {
-                    let Value::FunctionType(closure) = self.weak_head(before)? else {
+                    let Some(closure) = self.weak_head(before)?.function_type() else {
                         return Ok(None);
                     };
                     let mut telescope = self.telescope_of(closure)?;

@@ -906,7 +906,7 @@ impl<'s> Function {
         let callee = check.evaluating(|machine, work| machine.force(work, function))?;
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
-        if let Value::Local(local) = callee
+        if let Some(local) = callee.local()
             && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
         {
             check.join_point_called(local);
@@ -1358,7 +1358,7 @@ impl<'s> Typing<'s> {
             }
             last.push(token);
             types.push(type_);
-            let Value::Local(local) = self.bind(&mut walk)? else {
+            let Some(local) = self.bind(&mut walk)?.local() else {
                 return Err(Wrong::malformed());
             };
             locals.push(local);

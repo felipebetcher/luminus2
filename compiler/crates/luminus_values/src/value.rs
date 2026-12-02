@@ -139,6 +139,22 @@ pub enum Value {
 
 const _: () = assert!(size_of::<Value>() == 8);
 
+/// How a value stands at its head (`Value::blocking`): what may still
+/// open it, as Agda splits a term blocked from one not blocked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Blocking {
+    /// Its head is what it is under every refinement and every solution:
+    /// a sort, a type, a function, a tuple, a member applied, a number.
+    Whole,
+    /// A variable, or a neutral: it waits on a variable, or on the
+    /// unknown at its head (`State::flexible` tells which).
+    OnAVariable,
+    /// An unknown alone, not solved where it was read.
+    OnAnUnknown,
+    /// A value not forced yet (`Value::Suspended`).
+    Suspended,
+}
+
 impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
@@ -154,6 +170,143 @@ impl Value {
             | Self::Over(_)
             | Self::Literal(_) => true,
             Self::Sort(..) | Self::Local(_) | Self::Unknown(_) | Self::Suspended(_) => false,
+        }
+    }
+
+    /// How the value stands at its head: whole, or waiting on a variable,
+    /// on an unknown or on being forced. A reader that splits values by
+    /// what may still open them asks here, and names each group. O(1).
+    #[must_use]
+    pub fn blocking(self) -> Blocking {
+        match self {
+            Self::Local(_) | Self::Neutral(_) => Blocking::OnAVariable,
+            Self::Unknown(_) => Blocking::OnAnUnknown,
+            Self::Suspended(_) => Blocking::Suspended,
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Over(_)
+            | Self::Literal(_) => Blocking::Whole,
+        }
+    }
+
+    /// The local a value is: a variable, or a name bound to a value.
+    /// None for any other value. A view of the value as it stands, which
+    /// an unknown is not: a reader asks it of a value it made a local, or
+    /// of a name in scope, where a value that is no local now is the
+    /// answer. O(1).
+    #[must_use]
+    pub fn local(self) -> Option<Local> {
+        match self {
+            Self::Local(local) => Some(local),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The neutral a value is: a head that waits, with what takes it
+    /// apart. None for any other value, an unknown alone among them. A
+    /// view of the value as it stands. O(1).
+    #[must_use]
+    pub fn neutral(self) -> Option<Neutral> {
+        match self {
+            Self::Neutral(neutral) => Some(neutral),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The parts of a sort, its class and its level, where the value is
+    /// one. None for any other value. A view of the value as it stands: a
+    /// reader of a type whose head may be an unknown asks
+    /// `Converting::sort_at_head`, whose third answer is the wait. O(1).
+    #[must_use]
+    pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
+        match self {
+            Self::Sort(class, level) => Some((class, level)),
+            Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The binders and the result of a function type, where the value is
+    /// one: a row type over binders (`Over`) is not. A view of the value
+    /// as it stands: a reader of a type whose head may be an unknown asks
+    /// `Converting::function_type_at_head`, whose third answer is the
+    /// wait. O(1).
+    #[must_use]
+    pub fn function_type(self) -> Option<Closure> {
+        match self {
+            Self::FunctionType(closure) => Some(closure),
+            Self::Sort(..)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
+    /// The fields of a tuple type, where the value is one. A view of the
+    /// value as it stands: a reader of a type whose head may be an unknown
+    /// asks `Converting::tuple_type_at_head`, whose third answer is the
+    /// wait. O(1).
+    #[must_use]
+    pub fn tuple_type(self) -> Option<Closure> {
+        match self {
+            Self::TupleType(closure) => Some(closure),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::Tuple(_)
+            | Self::Constructed(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
         }
     }
 

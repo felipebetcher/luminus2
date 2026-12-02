@@ -70,7 +70,7 @@ impl<'s> Converting<'s> {
     ///
     /// The bound of the check.
     pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+        if self.weak_head(declared)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(declared)?;
@@ -157,7 +157,7 @@ impl<'s> Converting<'s> {
         };
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
-            && let Value::FunctionType(_) = self.weak_head(type_)?
+            && let Some(_) = self.weak_head(type_)?.function_type()
         {
             let mut telescope = self.telescope(type_)?;
             for position in 0..arguments.count() {

@@ -133,20 +133,9 @@ impl<'s> Counting<'s> {
                 if let Some(unknown) = self.waits_on(type_)? {
                     return Err(Refusal::Stuck(unknown));
                 }
-                let acts = match self.weak_head(type_)? {
-                    Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
-                    Value::Sort(..)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => false,
+                let acts = match self.weak_head(type_)?.function_type() {
+                    Some(_) => self.takes_or_gives_used_once(type_)?,
+                    None => false,
                 };
                 self.count_memos.by_type.insert(key, acts);
                 Ok(Some(acts))

@@ -178,7 +178,7 @@ impl<'s> Typing<'s> {
             return Ok(match node.arguments() {
                 None => Some(declared),
                 Some(given) => {
-                    let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                    let Some(closure) = self.weak_head(declared)?.function_type() else {
                         return Err(Wrong::malformed().into());
                     };
                     let mut telescope = self.telescope_of(closure)?;
@@ -216,7 +216,7 @@ impl<'s> Typing<'s> {
                 let Some(type_) = self.entries().type_of(unknown) else {
                     return Ok(None);
                 };
-                let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                let Some(closure) = self.weak_head(type_)?.function_type() else {
                     return Ok(None);
                 };
                 let mut telescope = self.telescope_of(closure)?;

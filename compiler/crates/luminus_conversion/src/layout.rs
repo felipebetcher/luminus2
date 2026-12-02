@@ -447,7 +447,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, call.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -630,7 +630,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Laid>, Wrong> {
         self.state_mut().step()?;
         let type_ = self.weak_head(type_)?;
-        if matches!(type_, Value::Sort(..)) {
+        if type_.sort_parts().is_some() {
             return self.laid_empty(words, true).map(Some);
         }
         match self.in_program(type_)? {
@@ -705,7 +705,7 @@ impl<'s> Converting<'s> {
         };
         let count = self.count_member(node, count)?;
         let type_of_count = self.type_of_count(count)?;
-        let Value::FunctionType(closure) = self.weak_head(type_of_count)? else {
+        let Some(closure) = self.weak_head(type_of_count)?.function_type() else {
             return Ok(None);
         };
         let telescope = self.telescope_of(closure)?;
@@ -770,7 +770,7 @@ impl<'s> Converting<'s> {
 
     /// The type of the member `count` is, a function of the lanes.
     fn type_of_count(&mut self, count: Value) -> Result<Value, Wrong> {
-        let Value::Neutral(neutral) = count else {
+        let Some(neutral) = count.neutral() else {
             return Err(Wrong::malformed());
         };
         let crate::value::Head::Definition(mention) = self.state().region()[neutral].head() else {
@@ -1386,24 +1386,13 @@ impl<'s> Converting<'s> {
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
         let mention = self.state_mut().by_rule(global)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let arguments = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let arguments = match self.weak_head(declared)?.function_type() {
+            Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 Some(self.given(&telescope))
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         Ok(RigidNode::new(mention, arguments))
     }

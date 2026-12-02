@@ -416,7 +416,7 @@ impl<'s> Converting<'s> {
                 continue;
             };
             for &(inside, _) in &inside {
-                if let Value::Local(local) = inside
+                if let Some(local) = inside.local()
                     && self.names_local(*value, local)?
                 {
                     return Ok(None);
@@ -499,7 +499,11 @@ impl<'s> Converting<'s> {
         while let Some(frame) = environment.frame() {
             let node = self.state().region()[frame];
             for position in 0..environment.visible() {
-                let Some(Value::Local(local)) = self.state().region().frame_value(frame, position)
+                let Some(local) = self
+                    .state()
+                    .region()
+                    .frame_value(frame, position)
+                    .and_then(Value::local)
                 else {
                     continue;
                 };
@@ -529,7 +533,7 @@ impl<'s> Converting<'s> {
         fact: Value,
         part: Value,
     ) -> Rule<Option<(Vec<Value>, Value)>> {
-        if !matches!(self.weak_head(fact)?, Value::FunctionType(_)) {
+        if self.weak_head(fact)?.function_type().is_none() {
             return Ok(None);
         }
         let mut telescope = self.telescope(fact)?;
@@ -537,7 +541,7 @@ impl<'s> Converting<'s> {
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
             let variable = self.state_mut().values().local(type_);
-            let Value::Local(local) = variable else {
+            let Some(local) = variable.local() else {
                 return Err(Wrong::malformed().into());
             };
             self.give(&mut telescope, variable)?;
@@ -586,7 +590,7 @@ impl<'s> Converting<'s> {
     ) -> Rule<bool> {
         self.nested(|check| {
             let pattern = check.weak_head(pattern)?;
-            if let Value::Local(local) = pattern
+            if let Some(local) = pattern.local()
                 && let Some(at) = binders.iter().position(|&binder| binder == local)
             {
                 return match found[at] {
@@ -610,26 +614,11 @@ impl<'s> Converting<'s> {
                 );
                 return check.arguments_matched(one, other, binders, found);
             }
-            match pattern {
-                Value::Neutral(one) => {
-                    if let Value::Neutral(other) = target
-                        && let Some(answer) = check.spine_matched(one, other, binders, found)?
-                    {
-                        return Ok(answer);
-                    }
-                }
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => {}
+            if let Some(one) = pattern.neutral()
+                && let Some(other) = target.neutral()
+                && let Some(answer) = check.spine_matched(one, other, binders, found)?
+            {
+                return Ok(answer);
             }
             Ok(check.converts_as_it_stands(pattern, target)?)
         })

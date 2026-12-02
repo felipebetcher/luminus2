@@ -170,20 +170,9 @@ impl<'s> Writing<'s> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
-        match self.new_variable(type_) {
-            Value::Local(local) => local,
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => unreachable!("a new variable is a local"),
+        match self.new_variable(type_).local() {
+            Some(local) => local,
+            None => unreachable!("a new variable is a local"),
         }
     }
 
@@ -823,8 +812,8 @@ impl<'s> Writing<'s> {
             let level = variable.level();
             naming.push((*local, level));
             for probe in probes {
-                if let Some(Value::Local(again)) = probe.fields.get(position) {
-                    naming.push((*again, level));
+                if let Some(again) = probe.fields.get(position).and_then(|field| field.local()) {
+                    naming.push((again, level));
                 }
             }
             names.push((variable, None));

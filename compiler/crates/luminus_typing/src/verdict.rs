@@ -98,23 +98,12 @@ impl<'s> Typing<'s> {
         }
         let verdict = self.known(function, members)?;
         let callee = self.evaluating(|machine, work| machine.force(work, function))?;
-        let named = match callee {
-            Value::Neutral(neutral) => {
+        let named = match callee.neutral() {
+            Some(neutral) => {
                 let node = self.state().region()[neutral];
                 matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => false,
+            None => false,
         };
         Ok((verdict, verdict == Verdict::NoTerm && named))
     }

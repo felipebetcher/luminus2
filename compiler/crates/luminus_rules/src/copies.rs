@@ -351,7 +351,7 @@ impl<'s> Check<'s> {
         // The declared type, given what the body's binders are given: its
         // result at the copy.
         let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
-        let Value::FunctionType(stated) = self.weak_head(stated)? else {
+        let Some(stated) = self.weak_head(stated)?.function_type() else {
             return Err(Wrong::malformed().into());
         };
         let mut signature = self.telescope_of(stated)?;
@@ -375,7 +375,7 @@ impl<'s> Check<'s> {
                     self.bind(&mut declared)?;
                     match held {
                         Held::Ghost | Held::Tracked => {
-                            if let Value::Local(local) = local
+                            if let Some(local) = local.local()
                                 && matches!(was, Held::Linear | Held::Free)
                             {
                                 erased.push(local);
@@ -741,7 +741,7 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut given = self.telescope_of(closure)?;
@@ -904,7 +904,7 @@ impl<'s> Check<'s> {
                     let taken = self.weak_head(taken)?;
                     let count =
                         arms.len() + usize::from(default.is_some()) + usize::from(rest.is_some());
-                    if let Value::Local(local) = taken
+                    if let Some(local) = taken.local()
                         && erased.contains(&local)
                         && count > 1
                     {

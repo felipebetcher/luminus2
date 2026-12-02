@@ -109,7 +109,7 @@ impl<'s> Writing<'s> {
         if values.is_empty() {
             return Ok((function, type_));
         }
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Err(Wrong::ArgumentCount.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -135,7 +135,7 @@ impl<'s> Writing<'s> {
         tuple_type: Value,
         fields: &[Value],
     ) -> Result<Fitted<Value>, Refusal> {
-        let Value::TupleType(closure) = self.weak_head(tuple_type)? else {
+        let Some(closure) = self.weak_head(tuple_type)?.tuple_type() else {
             return Err(Wrong::TupleUnexpected.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -235,7 +235,7 @@ impl<'s> Writing<'s> {
         binder: Value,
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
-        let Value::TupleType(closure) = self.weak_head(binder)? else {
+        let Some(closure) = self.weak_head(binder)?.tuple_type() else {
             // A type of one value whose head waits, as a `match` whose
             // every branch is a tuple type: the tuple is checked as the
             // rules check it.

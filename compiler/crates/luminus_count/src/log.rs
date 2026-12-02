@@ -2262,7 +2262,7 @@ impl<'s> Counting<'s> {
                     }
                 }
                 Value::Tuple(tuple) => {
-                    let Value::TupleType(closure) = self.weak_head(type_)? else {
+                    let Some(closure) = self.weak_head(type_)?.tuple_type() else {
                         return Ok(false);
                     };
                     let telescope = self.telescope_of(closure)?;
@@ -2951,7 +2951,7 @@ impl<'s> Counting<'s> {
     /// constant of a sequence (`language/values.md`, Constants and
     /// keys). It is closed, and has the class of its type.
     pub(crate) fn bound_constant(&mut self, local: Value) {
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             let place = self.count.place;
             let origin = if !self.count.positions.counted() {
                 Origin::Bound(Holding::Erased)
@@ -3145,7 +3145,7 @@ impl<'s> Counting<'s> {
         from: Option<Value>,
         value: Option<u32>,
     ) {
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             let place = self.count.place;
             let holding = if !self.count.positions.counted() {
                 Holding::Erased
@@ -3932,7 +3932,7 @@ impl<'s> Counting<'s> {
     ///
     /// The bound of the check.
     pub fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let closure = self.state().region()[closure];

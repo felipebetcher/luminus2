@@ -885,7 +885,7 @@ impl<'s> Writing<'s> {
         opened: &Opened,
     ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
-            let Value::Local(local) = opened.variables[condition as usize] else {
+            let Some(local) = opened.variables[condition as usize].local() else {
                 return Err(Wrong::malformed().into());
             };
             let type_ = self.state().region()[local].type_();
@@ -983,7 +983,7 @@ impl<'s> Writing<'s> {
         }
         let inside = *changed;
         *changed |= before;
-        if let (Some(split), true, Value::Neutral(neutral)) = (opening, call, value)
+        if let (Some(split), true, Some(neutral)) = (opening, call, value.neutral())
             && splits.is_none()
             && let Some(unfolded) =
                 self.evaluating(|machine, work| machine.unfolded(work, neutral))?
@@ -994,7 +994,7 @@ impl<'s> Writing<'s> {
             // opened: a call that does not compute, which a rule may read,
             // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
-            if let Value::Neutral(waiting) = weak {
+            if let Some(waiting) = weak.neutral() {
                 let node = self.state().region()[waiting];
                 if let crate::value::Head::Local(local) = node.head()
                     && !node.plain()
@@ -1090,7 +1090,7 @@ impl<'s> Writing<'s> {
         let before = self.state().region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
-                let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
+                let Some(local) = sides[*side].variables[*parameter as usize].local() else {
                     return Err(Wrong::malformed().into());
                 };
                 let (mut changed, mut splits) = (false, None);

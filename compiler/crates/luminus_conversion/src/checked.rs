@@ -137,7 +137,7 @@ impl<'s> Converting<'s> {
                 };
                 self.open_binders(&mut telescope)?;
                 let result = self.result(&telescope)?;
-                Ok(matches!(self.weak_head(result)?, Value::Sort(..)))
+                Ok(self.weak_head(result)?.sort_parts().is_some())
             }
             Value::Function(_)
             | Value::Rigid(_)

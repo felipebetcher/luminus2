@@ -70,15 +70,15 @@ impl<'s> Typing<'s> {
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut sort = self.weak_head(declared)?;
-        if let Value::FunctionType(_) = sort {
+        if sort.function_type().is_some() {
             let mut telescope = self.telescope(declared)?;
             self.open_binders(&mut telescope)?;
             let result = self.result(&telescope)?;
             sort = self.weak_head(result)?;
         }
         if !matches!(
-            sort,
-            Value::Sort(Some(luminus_terms::Class::Proposition), _)
+            sort.sort_parts(),
+            Some((Some(luminus_terms::Class::Proposition), _))
         ) {
             return Ok(());
         }
@@ -102,7 +102,7 @@ impl<'s> Typing<'s> {
         itself: Option<Global>,
     ) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+        if self.weak_head(declared)?.function_type().is_none() {
             return Ok(true);
         }
         let mut telescope = self.telescope(declared)?;
@@ -160,7 +160,7 @@ impl<'s> Typing<'s> {
         result: Arguments,
         parameters: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Local(field) = field else {
+        let Some(field) = field.local() else {
             return Ok(false);
         };
         for position in parameters..result.count() {

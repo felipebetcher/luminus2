@@ -615,10 +615,10 @@ impl<'s> Converting<'s> {
     /// What `class_of` refuses.
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
-        while let Origin::Field {
-            from: Value::Local(from),
-            ..
-        } = self.state().region()[chain[chain.len() - 1]].origin()
+        while let Some(from) = self.state().region()[chain[chain.len() - 1]]
+            .origin()
+            .taken_from()
+            .and_then(Value::local)
         {
             if chain.contains(&from) {
                 break;
@@ -670,7 +670,7 @@ impl<'s> Converting<'s> {
         if let Some(former) = type_.member_applied(self.state().region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-            if let Value::FunctionType(closure) = self.weak_head(declared)? {
+            if let Some(closure) = self.weak_head(declared)?.function_type() {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
@@ -699,7 +699,7 @@ impl<'s> Converting<'s> {
     /// As `class_of`.
     pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
-        let Value::FunctionType(closure) = type_ else {
+        let Some(closure) = type_.function_type() else {
             return self.walk(&mut ClassOf { least }, type_);
         };
         let node = self.state().region()[closure];
@@ -720,7 +720,7 @@ impl<'s> Converting<'s> {
         least: bool,
     ) -> Rule<Kind> {
         let result = self.weak_head(result)?;
-        if let Value::Sort(..) = result {
+        if result.sort_parts().is_some() {
             return Ok(Kind::Erased);
         }
         let class = self.counted_class(result, least)?;
@@ -768,7 +768,7 @@ impl<'s> Converting<'s> {
             binders.push((variable, type_));
         }
         let result = self.result(&telescope)?;
-        if matches!(self.weak_head(result)?, Value::Sort(..)) {
+        if self.weak_head(result)?.sort_parts().is_some() {
             return Ok(Vec::new());
         }
         let mut none = Vec::new();
@@ -809,7 +809,7 @@ impl<'s> Converting<'s> {
                 || !matches!(self.one_value(type_), Ok(None))
                 || !matches!(self.found_in_scope(type_), Ok(false))
                 || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
-            let Value::Local(local) = variable else {
+            let Some(local) = variable.local() else {
                 continue;
             };
             if answered {

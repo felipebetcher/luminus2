@@ -908,21 +908,7 @@ impl<'s> Check<'s> {
         let mut telescope = self.telescope_of(closure)?;
         let mut variables = Vec::with_capacity(telescope.count() as usize);
         while telescope.given() < telescope.count() {
-            variables.push(match self.bind(&mut telescope)? {
-                Value::Local(local) => Some(local),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            });
+            variables.push(self.bind(&mut telescope)?.local());
         }
         Ok(Some((self.result(&telescope)?, variables)))
     }

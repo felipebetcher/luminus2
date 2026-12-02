@@ -92,7 +92,7 @@ impl<'s> Converting<'s> {
     pub fn cast_opened(&mut self, from: Value, to: Value, value: Value) -> Answer<Option<Value>> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
-        if let Value::Neutral(neutral) = opened
+        if let Some(neutral) = opened.neutral()
             && let Head::Cast(_) = self.state().region()[neutral].head()
         {
             return Ok(None);
@@ -313,9 +313,10 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let node = self.state().region()[cast];
-        let (Value::FunctionType(from), Value::FunctionType(to)) =
-            (self.weak_head(node.from())?, self.weak_head(node.to())?)
-        else {
+        let (Some(from), Some(to)) = (
+            self.weak_head(node.from())?.function_type(),
+            self.weak_head(node.to())?.function_type(),
+        ) else {
             return Ok(None);
         };
         let (mut from, mut to) = (self.telescope_of(from)?, self.telescope_of(to)?);

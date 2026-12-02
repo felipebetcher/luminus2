@@ -485,7 +485,7 @@ impl<'s> Converting<'s> {
                         .region()
                         .argument(given, position)
                         .ok_or(Wrong::malformed())?;
-                    let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
+                    let of_a_sort = self.weak_head(binder)?.sort_parts().is_some();
                     let polarity = if of_a_sort {
                         polarities.of(position)
                     } else {
@@ -952,7 +952,7 @@ impl<'s> Converting<'s> {
             _ => machine.enter_branch(work, (closure, cursor), arm, &[]),
         })?;
         let branch = self.weak_head(branch)?;
-        if let Value::Neutral(neutral) = branch
+        if let Some(neutral) = branch.neutral()
             && let Some(Elimination::Case(inner, at)) = self.state().region()[neutral].elimination()
         {
             let inner = self.state().region()[inner];
@@ -1057,7 +1057,7 @@ impl<'s> Converting<'s> {
         let mut renamed: Vec<Renamed> = Vec::new();
         for at in opened..self.walking.made.len() {
             let (variable, place) = self.walking.made[at];
-            let (Value::Local(local), Some(place)) = (variable, place) else {
+            let (Some(local), Some(place)) = (variable.local(), place) else {
                 continue;
             };
             let mut named = false;
@@ -1087,7 +1087,7 @@ impl<'s> Converting<'s> {
         // One to one: what is met now names none of the variables the
         // renaming gives.
         for &(_, earlier) in &renamed {
-            let Value::Local(earlier) = earlier else {
+            let Some(earlier) = earlier.local() else {
                 return Ok(false);
             };
             for &argument in &arguments {
@@ -1103,7 +1103,7 @@ impl<'s> Converting<'s> {
         let alike = (|| {
             for &(local, earlier) in &renamed {
                 let type_ = self.state().region()[local].type_();
-                let Value::Local(earlier) = earlier else {
+                let Some(earlier) = earlier.local() else {
                     return Ok(false);
                 };
                 let earlier_type = self.state().region()[earlier].type_();

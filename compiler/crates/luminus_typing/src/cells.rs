@@ -133,7 +133,7 @@ impl<'s> Typing<'s> {
             None => of,
         };
         if let Some(count) = self.some_type(of)?
-            && let Value::TupleType(closure) = self.weak_head(of)?
+            && let Some(closure) = self.weak_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -157,7 +157,7 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check, and the unknown the type waits on.
     pub fn some_type(&mut self, of: Value) -> Rule<Option<u32>> {
-        let Value::TupleType(closure) = self.weak_head(of)? else {
+        let Some(closure) = self.weak_head(of)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -324,7 +324,7 @@ impl<'s> Typing<'s> {
         let mut record_type = of;
         let mut record_value = value;
         if let Some(count) = self.some_type(of)?
-            && let Value::TupleType(closure) = self.weak_head(of)?
+            && let Some(closure) = self.weak_head(of)?.tuple_type()
         {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() + 1 < count {
@@ -535,7 +535,7 @@ impl<'s> Typing<'s> {
         for at in 0..=position {
             let mut named = Vec::new();
             for before in 0..at {
-                let Value::Local(local) = frame.binders[before].local else {
+                let Some(local) = frame.binders[before].local.local() else {
                     return Err(Wrong::malformed());
                 };
                 if self.names_local(frame.binders[at].type_, local)? {
@@ -586,7 +586,7 @@ impl<'s> Typing<'s> {
         if mentioned.is_empty() {
             return self.fits_alone(binder.type_, cell);
         }
-        let Value::TupleType(closure) = self.weak_head(cell)? else {
+        let Some(closure) = self.weak_head(cell)?.tuple_type() else {
             return Err(Wrong::CellType.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1098,7 +1098,7 @@ impl<'s> Typing<'s> {
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
     fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
-        let Value::Neutral(neutral) = self.force(value)? else {
+        let Some(neutral) = self.force(value)?.neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
@@ -1215,7 +1215,7 @@ impl<'s> Typing<'s> {
     fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
         let whole = self.divided_whole(divided, token)?;
         let fields = self.divided_fields(whole[0])?;
-        let Value::TupleType(closure) = self.weak_head(stated)? else {
+        let Some(closure) = self.weak_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1237,7 +1237,7 @@ impl<'s> Typing<'s> {
     /// instance, or of the family of the instance of `Shelled` it is cut
     /// through (`divided.rs`).
     fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
-        let Value::TupleType(closure) = self.weak_head(stated)? else {
+        let Some(closure) = self.weak_head(stated)?.tuple_type() else {
             return Err(Wrong::Cut.into());
         };
         // A cut whose shell keeps a constructor is the start of it: of the

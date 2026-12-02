@@ -383,7 +383,7 @@ impl<'s, E: Closing> AskingDefault<E> {
             .state_mut()
             .values()
             .give_in_frame(binders.frame, position as u32, local);
-        if let Value::Local(local) = local
+        if let Some(local) = local.local()
             && !part.constant
             && !check.chosen_at_compile_time(type_)?
             && matches!(
@@ -842,7 +842,7 @@ impl<'s> Function {
         if self.of_caller.is_some() {
             check.parameter_of_caller(local);
         }
-        if let (true, Value::Local(local)) = (self.called.contains(&(position as u32)), local) {
+        if let (true, Some(local)) = (self.called.contains(&(position as u32)), local.local()) {
             check.call_through(local);
         }
         self.entered.push((position, local, mark));

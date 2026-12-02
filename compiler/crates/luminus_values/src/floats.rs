@@ -71,9 +71,7 @@ impl<'s> State<'s> {
     /// call, and the field. The arguments are those the member holds or
     /// is applied to; a call at runs of arguments is none. O(1).
     pub fn field_of_call(&self, value: Value) -> Option<(Call, u32)> {
-        let Value::Neutral(neutral) = value else {
-            return None;
-        };
+        let neutral = value.neutral()?;
         let node = self.region.neutrals[neutral.0];
         let Some(Elimination::Project(field)) = node.elimination else {
             return None;

@@ -111,6 +111,15 @@ one another.
   reader that writes the value again or walks its parts
   (`Value::application`). A reader of a constructor reads its number,
   its parameters and its fields off the node, and asks no declaration.
+- Every other question asked of a value is a method beside `Value` too,
+  a view of the value as it stands, one `match` that names every
+  variant: the local it is (`local`), its neutral (`neutral`), the parts
+  of a sort (`sort_parts`), the binders of a function type
+  (`function_type`), the fields of a tuple type (`tuple_type`). How a
+  value stands is a grouping (`blocking`, `Blocking`): whole, on a
+  variable, on an unknown, not forced; a reader matches it naming each
+  group, so a variant is weighed once, in the method, and a group added
+  at every reader.
 - A constructor at its arguments has a node of its own
   (`ConstructedNode`): one run, the parameters of its type and then its
   fields, and where the fields begin, which its maker reads off the type.

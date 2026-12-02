@@ -755,7 +755,7 @@ impl Quote {
             let local = check.bind(&mut telescope)?;
             let builder = Self::builder(check);
             let variable = builder.bind();
-            if let Value::Local(local) = local {
+            if let Some(local) = local.local() {
                 self.bound.push((local, variable.level()));
             }
             let name = shape.name.map(|name| builder.name(&name));
@@ -902,7 +902,7 @@ impl Quote {
         let local = check.new_variable(Value::sort(None));
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             self.bound.push((local, variable.level()));
         }
         (local, variable)
@@ -918,7 +918,7 @@ impl Quote {
     ) -> Result<Vec<Term>, Escape> {
         let mut types = Vec::with_capacity(hypotheses.len());
         for hypothesis in hypotheses {
-            let Value::Local(local) = *hypothesis else {
+            let Some(local) = (*hypothesis).local() else {
                 return Err(Wrong::malformed().into());
             };
             let type_ = check.local_type(local);
@@ -1029,7 +1029,7 @@ impl Quote {
                     let builder = Self::builder(check);
                     for (name, binding) in taken.names.iter().zip(&taken.bindings).take(fields) {
                         let variable = builder.bind();
-                        if let Value::Local(local) = *binding {
+                        if let Some(local) = (*binding).local() {
                             self.bound.push((local, variable.level()));
                         }
                         names.push((variable, name.as_ref().map(|name| builder.name(name))));
@@ -1059,7 +1059,7 @@ impl Quote {
                     let builder = Self::builder(check);
                     for (name, parameter) in parameters {
                         let variable = builder.bind();
-                        if let Value::Local(local) = parameter {
+                        if let Some(local) = parameter.local() {
                             self.bound.push((local, variable.level()));
                         }
                         names.push((variable, name.map(|name| builder.name(&name))));
@@ -1076,7 +1076,7 @@ impl Quote {
             let builder = Self::builder(check);
             for (name, binding) in bindings {
                 let variable = builder.bind();
-                if let Value::Local(local) = binding {
+                if let Some(local) = binding.local() {
                     self.bound.push((local, variable.level()));
                 }
                 names.push((variable, name.map(|name| builder.name(&name))));
@@ -1123,7 +1123,7 @@ impl Quote {
         let type_ = self.value(check, type_)?;
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Value::Local(local) = binding {
+        if let Some(local) = binding.local() {
             self.bound.push((local, variable.level()));
         }
         let value = check.nested(|check| self.value(check, value))?;
@@ -1441,7 +1441,7 @@ impl Quote {
         if let Some(EliminationShape::Case(closure, cursor)) = shape.elimination {
             let now = check.weak_head(Value::Neutral(neutral))?;
             let same_case = |check: &mut Typing<'s>, now: Value| {
-                let Value::Neutral(now) = now else {
+                let Some(now) = now.neutral() else {
                     return false;
                 };
                 let Some(EliminationShape::Case(again, at)) = check.neutral(now).elimination else {
@@ -1962,7 +1962,7 @@ impl Quote {
     fn bind_local<'s>(&mut self, check: &mut Typing<'s>, local: Value) -> luminus_terms::Variable {
         let builder = Self::builder(check);
         let variable = builder.bind();
-        if let Value::Local(local) = local {
+        if let Some(local) = local.local() {
             self.bound.push((local, variable.level()));
         }
         variable

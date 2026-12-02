@@ -154,7 +154,7 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Err(Wrong::FormerType);
         };
         let (mut left_types, mut right_types) =
@@ -205,8 +205,8 @@ impl<'s> Converting<'s> {
         let mention = self.state_mut().by_rule(former)?;
         let parameters = self.state().parameters(self.work(), former)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let indexed = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let indexed = match self.weak_head(declared)?.function_type() {
+            Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 let indexed = telescope.count() > parameters;
                 for _ in 0..parameters {
@@ -214,18 +214,7 @@ impl<'s> Converting<'s> {
                 }
                 indexed.then(|| self.given(&telescope))
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         let Some(arguments) = indexed else {
             self.conversion_memos.tags.insert(key, true);

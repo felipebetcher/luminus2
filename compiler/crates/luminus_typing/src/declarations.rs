@@ -83,7 +83,7 @@ impl<'s> Typing<'s> {
         let mut result = self.weak_head(type_)?;
         let mut kind = None;
         let mut binders = Vec::new();
-        if matches!(result, Value::FunctionType(_)) {
+        if result.function_type().is_some() {
             let mut telescope = self.telescope(result)?;
             kind = Some(self.telescope_kind(&telescope)?);
             let names = self
@@ -97,7 +97,7 @@ impl<'s> Typing<'s> {
             for name in names {
                 let binder = self.next_binder(&telescope)?;
                 let parameter = self.parameter(&telescope)?;
-                let sort = matches!(self.weak_head(parameter)?, Value::Sort(..));
+                let sort = self.weak_head(parameter)?.sort_parts().is_some();
                 binders.push((name, sort));
                 if runs && !binder.constant {
                     self.oblige(Obligation::NoOpened {
@@ -116,7 +116,7 @@ impl<'s> Typing<'s> {
             }
             result = self.weak_head(under)?;
         }
-        if let Value::Sort(class, _) = result {
+        if let Some((class, _)) = result.sort_parts() {
             return match class {
                 None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
                 _ => Ok(Declared::Sort { class, binders }),
@@ -162,7 +162,7 @@ impl<'s> Typing<'s> {
     /// What reading the type refuses.
     pub fn former_binders(&mut self, type_: Value) -> Result<Vec<(Option<String>, bool)>, Refusal> {
         let result = self.weak_head(type_)?;
-        if !matches!(result, Value::FunctionType(_)) {
+        if result.function_type().is_none() {
             return Ok(Vec::new());
         }
         let mut telescope = self.telescope(result)?;
@@ -174,25 +174,14 @@ impl<'s> Typing<'s> {
         let mut binders = Vec::new();
         for name in names {
             let parameter = self.parameter(&telescope)?;
-            let sort = matches!(self.weak_head(parameter)?, Value::Sort(..));
+            let sort = self.weak_head(parameter)?.sort_parts().is_some();
             binders.push((name, sort));
             self.bind(&mut telescope)?;
         }
         let under = self.result(&telescope)?;
-        Ok(match self.weak_head(under)? {
-            Value::Sort(..) => binders,
-            Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Vec::new(),
+        Ok(match self.weak_head(under)?.sort_parts() {
+            Some(_) => binders,
+            None => Vec::new(),
         })
     }
 
@@ -210,7 +199,7 @@ impl<'s> Typing<'s> {
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let (result, telescope) = self.under_binders(type_)?;
-        if !matches!(result, Value::Sort(Some(Class::Free), _)) {
+        if !matches!(result.sort_parts(), Some((Some(Class::Free), _))) {
             return Ok(());
         }
         let root = self.state().root();
@@ -229,7 +218,7 @@ impl<'s> Typing<'s> {
         type_: Value,
     ) -> Result<(Value, Option<luminus_conversion::telescope::Telescope>), Refusal> {
         let result = self.weak_head(type_)?;
-        if !matches!(result, Value::FunctionType(_)) {
+        if result.function_type().is_none() {
             return Ok((result, None));
         }
         let mut binders = self.telescope(result)?;
@@ -247,20 +236,9 @@ impl<'s> Typing<'s> {
     ///
     /// What reading the type refuses.
     pub fn class_declared(&mut self, type_: Value) -> Result<Option<Class>, Refusal> {
-        Ok(match self.under_binders(type_)?.0 {
-            Value::Sort(class, _) => class,
-            Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        Ok(match self.under_binders(type_)?.0.sort_parts() {
+            Some((class, _)) => class,
+            None => None,
         })
     }
 
@@ -342,20 +320,9 @@ impl<'s> Typing<'s> {
     ///
     /// What the classes of the binders refuse.
     pub fn acts_by_type(&mut self, type_: Value) -> Result<bool, Refusal> {
-        match self.weak_head(type_)? {
-            Value::FunctionType(_) => self.takes_or_gives_used_once(type_),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(false),
+        match self.weak_head(type_)?.function_type() {
+            Some(_) => self.takes_or_gives_used_once(type_),
+            None => Ok(false),
         }
     }
 
@@ -556,20 +523,9 @@ impl<'s> Typing<'s> {
         let former_type = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
-        let mut of_former = match self.weak_head(former_type)? {
-            Value::FunctionType(_) => Some(self.telescope(former_type)?),
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        let mut of_former = match self.weak_head(former_type)?.function_type() {
+            Some(_) => Some(self.telescope(former_type)?),
+            None => None,
         };
         let mut takes = 0;
         let result = match self.weak_head(type_)? {
@@ -630,7 +586,7 @@ impl<'s> Typing<'s> {
             }
             None => former_type,
         };
-        let Value::Sort(_, sort) = self.weak_head(sort)? else {
+        let Some((_, sort)) = self.weak_head(sort)?.sort_parts() else {
             return Err(Wrong::FormerType.into());
         };
         let fields = levels.get(parameters.len()..).unwrap_or(&[]);

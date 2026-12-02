@@ -592,7 +592,7 @@ impl<'s> Converting<'s> {
         let Some((_, lemma)) = self.stated_mention(Stating::Rule, Some((lemma, member)))? else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) = lemma else {
+        let Some(neutral) = lemma.neutral() else {
             return Err(Wrong::NoRule);
         };
         let Head::Definition(lemma) = self.state().region()[neutral].head() else {
@@ -698,7 +698,7 @@ impl<'s> Converting<'s> {
         }
         match left {
             Value::Neutral(_) => {
-                if !matches!(right, Value::Neutral(_)) {
+                if right.neutral().is_none() {
                     return Ok(different(self));
                 }
                 self.written_compared(left, right)
@@ -780,8 +780,8 @@ impl<'s> Converting<'s> {
         loop {
             self.state_mut().step()?;
             at = self.evaluating(|machine, work| machine.force(work, at))?;
-            let known = match at {
-                Value::Neutral(neutral) => {
+            let known = match at.neutral() {
+                Some(neutral) => {
                     let node = self.state().region()[neutral];
                     (first && below)
                         || asked.is_some_and(|asked| {
@@ -790,38 +790,13 @@ impl<'s> Converting<'s> {
                         })
                         || self.evaluating(|machine, work| machine.waits(work, neutral, true))
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => false,
+                None => false,
             };
             if !known && let Reading::Read(read) = self.rule_step(at)? {
                 return Ok(OnTheWay::Read(read));
             }
             first = false;
-            asked = match at {
-                Value::Neutral(neutral) => Some(neutral),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => None,
-            };
+            asked = at.neutral();
             if Some(at) == to {
                 return Ok(OnTheWay::Reached);
             }

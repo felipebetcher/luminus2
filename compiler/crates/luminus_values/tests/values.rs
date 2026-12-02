@@ -35,21 +35,11 @@ fn sort_class<'s>(
     work: &TermBuilder<'s>,
     value: Value,
 ) -> Option<Option<Class>> {
-    match state.force(work, value).unwrap() {
-        Value::Sort(class, _) => Some(class),
-        Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::Constructed(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => None,
-    }
+    state
+        .force(work, value)
+        .unwrap()
+        .sort_parts()
+        .map(|(class, _)| class)
 }
 
 /// An unknown read before it is solved is that unknown, and is read

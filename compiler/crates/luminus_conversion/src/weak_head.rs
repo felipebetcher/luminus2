@@ -2,16 +2,28 @@
 //! evaluation and by the steps a rule that compares takes
 //! (`compared_step`), the rules of computation in force included.
 //!
+//! A question about the head of a type has three answers: the head
+//! answers yes, it answers no, or it is not known yet, since an unknown
+//! not solved stands at it or was met on the way to it. The third is
+//! `Refusal::Stuck` on the side of `Rule` no answer is on, so `?` passes
+//! it up and a reader that would take it for "no" names it
+//! (`settled_head`, `function_type_at_head`, `tuple_type_at_head`,
+//! `sort_at_head`). This is Agda's `Blocked` and `NotBlocked`
+//! (`Reduce.hs`, `ifBlocked`), with no `ignoreBlocking`: nothing here
+//! makes a `bool` of a wait.
+//!
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.
 
 use crate::computation::OnTheWay;
 use crate::layer::Converting;
-use crate::value::Value;
+use crate::value::{Blocking, Closure, Value};
+use luminus_terms::Class;
 use luminus_terms::Unknown;
+use luminus_values::levels::Found;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
-use luminus_work::run::Wrong;
+use luminus_work::run::{Refusal, Rule, Wrong};
 
 impl<'s> Converting<'s> {
     /// The value with definitions opened until its head is none, and a
@@ -105,5 +117,62 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
         Ok(self.state().flexible(weak).or(self.rests_on(start).unknown))
+    }
+
+    /// The value at its weak head, where that head is what it is: a
+    /// head that waits on an unknown not solved, the unknown alone or a
+    /// call stuck on one or on what reads one, is `Refusal::Stuck` on
+    /// that unknown. A head that waits on a variable is given: it stays
+    /// so under every solution. O(the steps of `weak_head`).
+    ///
+    /// # Errors
+    ///
+    /// The wait, at the bound of the check, and for a value no typed term
+    /// has.
+    pub fn settled_head(&mut self, value: Value) -> Rule<Value> {
+        let start = self.reading_starts();
+        let weak = self.weak_head(value)?;
+        match weak.blocking() {
+            Blocking::Whole => Ok(weak),
+            Blocking::OnAVariable | Blocking::OnAnUnknown | Blocking::Suspended => {
+                match self.state().flexible(weak).or(self.rests_on(start).unknown) {
+                    Some(unknown) => Err(Refusal::Stuck(unknown)),
+                    None => Ok(weak),
+                }
+            }
+        }
+    }
+
+    /// The binders and the result of a type at its weak head, where it is
+    /// a function type; none where it is another type; the wait where it
+    /// is not known yet (`settled_head`).
+    ///
+    /// # Errors
+    ///
+    /// As `settled_head`.
+    pub fn function_type_at_head(&mut self, type_: Value) -> Rule<Option<Closure>> {
+        Ok(self.settled_head(type_)?.function_type())
+    }
+
+    /// The fields of a type at its weak head, where it is a tuple type;
+    /// none where it is another type; the wait where it is not known yet
+    /// (`settled_head`).
+    ///
+    /// # Errors
+    ///
+    /// As `settled_head`.
+    pub fn tuple_type_at_head(&mut self, type_: Value) -> Rule<Option<Closure>> {
+        Ok(self.settled_head(type_)?.tuple_type())
+    }
+
+    /// The class and the level of a type at its weak head, where it is a
+    /// sort; none where it is another type; the wait where it is not
+    /// known yet (`settled_head`).
+    ///
+    /// # Errors
+    ///
+    /// As `settled_head`.
+    pub fn sort_at_head(&mut self, type_: Value) -> Rule<Option<(Option<Class>, Found)>> {
+        Ok(self.settled_head(type_)?.sort_parts())
     }
 }

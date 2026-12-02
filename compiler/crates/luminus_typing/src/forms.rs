@@ -1003,7 +1003,9 @@ impl<'s> Typing<'s> {
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
         );
-        let (Value::Sort(_, found_level), Value::Sort(sort, expected_level)) = sorts else {
+        let (Some((_, found_level)), Some((sort, expected_level))) =
+            (sorts.0.sort_parts(), sorts.1.sort_parts())
+        else {
             return Ok(self.fit_or_waits(found, expected)?);
         };
         if !self
@@ -1127,7 +1129,7 @@ impl<'s> Typing<'s> {
         // taken (`holds.rs`).
         let root = self.state().root();
         let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
-        let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
+        let function = self.weak_head(type_)?.function_type().is_some();
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
             builder.mention(target, site).term()
@@ -1151,7 +1153,7 @@ impl<'s> Typing<'s> {
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         if !self.position_here().erased()
-            && let Value::FunctionType(closure) = self.weak_head(type_)?
+            && let Some(closure) = self.weak_head(type_)?.function_type()
         {
             let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
@@ -1490,7 +1492,7 @@ impl<'s> Typing<'s> {
         local: Option<Value>,
     ) -> Option<luminus_terms::Variable> {
         let variable = self.work_mut().bind(node)?;
-        if let Some(Value::Local(local)) = local {
+        if let Some(local) = local.and_then(Value::local) {
             let level = variable.level();
             self.state_mut().values().set_level(local, level);
         }
@@ -1516,7 +1518,7 @@ impl<'s> Typing<'s> {
             }
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
-        if let (Verdict::Undecided, Value::Local(local)) = (verdict, name) {
+        if let (Verdict::Undecided, Some(local)) = (verdict, name.local()) {
             self.typing_memos.lean(local, members);
         }
         if constant {
@@ -2312,20 +2314,9 @@ impl<'s> Typing<'s> {
         index: luminus_terms::Index,
         environment: Environment,
     ) -> Rule<Typed> {
-        match self.state().lookup(environment, index)? {
-            Value::Local(local) => self.variable(Self::read_node(term, environment), local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Err(Wrong::malformed().into()),
+        match self.state().lookup(environment, index)?.local() {
+            Some(local) => self.variable(Self::read_node(term, environment), local),
+            None => Err(Wrong::malformed().into()),
         }
     }
 

@@ -646,28 +646,17 @@ impl<'s> Converting<'s> {
         let parameters = self.state().parameters(self.work(), former.global())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
         let mut variables = Vec::with_capacity(parameters as usize);
-        let arguments = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
+        let arguments = match self.weak_head(declared)?.function_type() {
+            Some(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for _ in 0..parameters {
-                    if let Value::Local(local) = self.bind(&mut telescope)? {
+                    if let Some(local) = self.bind(&mut telescope)?.local() {
                         variables.push(local);
                     }
                 }
                 Some(self.given(&telescope)).filter(|given| given.count() > 0)
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         let node = RigidNode::new(former, arguments);
         Ok((node, variables))

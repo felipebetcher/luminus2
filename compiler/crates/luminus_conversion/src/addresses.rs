@@ -92,7 +92,7 @@ impl<'s> Converting<'s> {
         // computation of `memory.lus`, bring it into its array first.
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
-        if let Value::Neutral(neutral) = at {
+        if let Some(neutral) = at.neutral() {
             let node = self.state().region()[neutral];
             let step = match node.elimination() {
                 Some(crate::value::Elimination::Address(_, crate::value::Addressed::Field(at))) => {
@@ -234,7 +234,7 @@ impl<'s> Converting<'s> {
                 return Ok(Some(Allocation::Static(node.global())));
             }
         }
-        let Value::Local(local) = root else {
+        let Some(local) = root.local() else {
             return Ok(None);
         };
         let Some(from) = self.state().region()[local].origin().taken_from() else {
@@ -242,11 +242,11 @@ impl<'s> Converting<'s> {
         };
         // The value `cell` gave, a local of its statement: a tuple one of
         // whose fields is the mark `Frame(at)` of the field the root is.
-        let Value::Local(of) = from else {
+        let Some(of) = from.local() else {
             return Ok(None);
         };
         let type_ = self.state().region()[of].type_();
-        let Value::TupleType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

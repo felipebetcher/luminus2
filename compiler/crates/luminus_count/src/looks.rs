@@ -86,8 +86,8 @@ impl Counting<'_> {
         let positions: Vec<usize> = taken.iter().map(|&(position, _)| position).collect();
         let result = self.result(&telescope)?;
         let mut given = Vec::new();
-        match self.weak_head(result)? {
-            Value::TupleType(closure) => {
+        match self.weak_head(result)?.tuple_type() {
+            Some(closure) => {
                 let mut fields = self.telescope_of(closure)?;
                 self.over_binders(&mut fields, |check, fields, type_| {
                     let mark = check.next_binder(fields)?.mark;
@@ -97,18 +97,7 @@ impl Counting<'_> {
                     Ok::<_, Refusal>(Gives::<()>::Variable)
                 })?;
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {
+            None => {
                 if self.counted_in_tracked(None, result)? {
                     given.push(result);
                 }

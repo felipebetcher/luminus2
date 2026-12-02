@@ -183,9 +183,10 @@ impl<'s> Converting<'s> {
             return false;
         };
         let fields = self.state().region()[tuple].fields();
-        let Some(Value::Neutral(neutral)) = (field < fields.count())
+        let Some(neutral) = (field < fields.count())
             .then(|| self.state().region().argument(fields, field))
             .flatten()
+            .and_then(Value::neutral)
         else {
             return false;
         };
@@ -271,7 +272,7 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -339,7 +340,7 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, callee.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -355,7 +356,7 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, argument)?;
         }
         let result = self.result(&telescope)?;
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -395,8 +396,8 @@ impl<'s> Converting<'s> {
         index: Value,
         statement: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let equation = match self.weak_head(statement)? {
-            Value::FunctionType(closure) => {
+        let equation = match self.weak_head(statement)?.function_type() {
+            Some(closure) => {
                 let mut binders = self.telescope_of(closure)?;
                 let mut index_given = false;
                 while binders.given() < binders.count() {
@@ -416,18 +417,7 @@ impl<'s> Converting<'s> {
                 }
                 self.result(&binders)?
             }
-            Value::Sort(..)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => statement,
+            None => statement,
         };
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -504,7 +494,7 @@ impl<'s> Converting<'s> {
         result: Value,
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -606,7 +596,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -625,7 +615,7 @@ impl<'s> Converting<'s> {
             }
         }
         let result = self.result(&telescope)?;
-        let Value::TupleType(closure) = self.weak_head(result)? else {
+        let Some(closure) = self.weak_head(result)?.tuple_type() else {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
@@ -649,8 +639,8 @@ impl<'s> Converting<'s> {
             .region()
             .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
-        let inside = match self.weak_head(held)? {
-            Value::TupleType(closure) => {
+        let inside = match self.weak_head(held)?.tuple_type() {
+            Some(closure) => {
                 let mut parts = self.telescope_of(closure)?;
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
@@ -662,18 +652,7 @@ impl<'s> Converting<'s> {
                 let inside = self.state_mut().run_of(&inside);
                 self.state_mut().values().tuple(inside)
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => self.state_mut().values().allocated(held),
+            None => self.state_mut().values().allocated(held),
         };
         let arguments = self.state_mut().run_of(&[held, inside]);
         let some = self.evaluating(|machine, work| {
@@ -711,7 +690,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let variable = self.bind(&mut telescope)?;
-        let Value::Local(named) = variable else {
+        let Some(named) = variable.local() else {
             return Ok(None);
         };
         let mut between = Vec::new();
@@ -776,9 +755,11 @@ impl<'s> Converting<'s> {
             }
         }
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
-            if let (Some(call), Value::Neutral(field)) = (
+            if let (Some(call), Some(field)) = (
                 call,
-                check.evaluating(|machine, work| machine.force(work, value))?,
+                check
+                    .evaluating(|machine, work| machine.force(work, value))?
+                    .neutral(),
             ) && check.state().region()[field].eliminated() == Some(call)
             {
                 return Ok(None);
@@ -1139,8 +1120,9 @@ impl<'s> Converting<'s> {
         variable: Value,
         bits: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(false);
         };
@@ -1182,8 +1164,9 @@ impl<'s> Converting<'s> {
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
     pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(false);
         };

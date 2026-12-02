@@ -152,7 +152,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         words.crossing = true;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

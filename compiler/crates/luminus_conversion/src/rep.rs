@@ -115,7 +115,7 @@ impl<'s> Converting<'s> {
     fn rep_type(&mut self, rep: RigidNode, type_: Value, value: Value) -> Result<Value, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, rep.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -453,7 +453,7 @@ impl<'s> Converting<'s> {
                     })?;
                     heads.push(head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
-                    let Value::TupleType(closure) = self.weak_head(result)? else {
+                    let Some(closure) = self.weak_head(result)?.tuple_type() else {
                         return Ok(None);
                     };
                     let mut pair = self.telescope_of(closure)?;
@@ -503,7 +503,7 @@ impl<'s> Converting<'s> {
         };
         // Its type at these arguments is the type `rep` states, by shape.
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, read_global))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;

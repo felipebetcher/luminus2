@@ -124,9 +124,9 @@ use luminus_structures::{GrowingStack, deeper};
 use crate::collect::Visitor;
 use crate::limits::{Bounds, Shortcut, Wrong};
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame, Global, Head,
-    Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region, Rigid, RigidNode,
-    Since, Source, Suspended, SuspensionNode, Value,
+    Arguments, Blocking, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
+    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
+    Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
 use luminus_terms::TermBuilder;
@@ -373,10 +373,10 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
 /// refinement: no neutral, no variable and no unknown, which may go on
 /// once a variable is defined or an unknown solved.
 pub(crate) fn is_whole(value: Value) -> bool {
-    !matches!(
-        value,
-        Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
-    )
+    match value.blocking() {
+        Blocking::Whole => true,
+        Blocking::OnAVariable | Blocking::OnAnUnknown | Blocking::Suspended => false,
+    }
 }
 
 impl Control {
@@ -1978,9 +1978,7 @@ impl<'s> State<'s> {
     /// The list of a list of cells seen as an array, alone, with nothing
     /// that eliminates it; none for any other value.
     pub fn sized_cells(&self, value: Value) -> Option<Value> {
-        let Value::Neutral(neutral) = value else {
-            return None;
-        };
+        let neutral = value.neutral()?;
         let node = self.region.neutrals[neutral.0];
         let (Head::Cast(cast), None, None) = (node.head, node.of, node.elimination) else {
             return None;
@@ -2769,7 +2767,7 @@ impl<'s> State<'s> {
             return Err(Wrong::malformed());
         };
         let mut count = self.argument(work, instance, count, environment)?;
-        while let Value::Local(local) = count
+        while let Some(local) = count.local()
             && let Some(value) = self.opened_local(local)
         {
             count = value;
@@ -2880,7 +2878,10 @@ impl<'s> State<'s> {
         }
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
-        if shared && let Some(value @ Value::Neutral(_)) = self.region.mentions.get(key) {
+        if shared
+            && let Some(value) = self.region.mentions.get(key)
+            && value.neutral().is_some()
+        {
             return Ok(value);
         }
         let value = self.region.neutral(Head::Definition(mention), None, None);
@@ -3352,7 +3353,7 @@ impl<'s> State<'s> {
         let step = self.machine(work, None, Control::Unfold(neutral));
         self.region.give_weak_head(neutral, weak);
         let step = step?;
-        if let Value::Neutral(next) = step
+        if let Some(next) = step.neutral()
             && next != neutral
             && self.region.neutrals[next.0].unfolded.is_none()
         {

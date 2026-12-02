@@ -540,9 +540,11 @@ impl<'s> Converting<'s> {
         }
         let (block, tuple) = fields_with_no_name(parts.len());
         let instance = self.state_mut().reading_of(block)?;
-        let Value::TupleType(closure) = self.evaluating(|machine, work| {
-            machine.evaluate(work, instance, *tuple, Environment::EMPTY)
-        })?
+        let Some(closure) = self
+            .evaluating(|machine, work| {
+                machine.evaluate(work, instance, *tuple, Environment::EMPTY)
+            })?
+            .tuple_type()
         else {
             return Err(Wrong::malformed());
         };
@@ -746,7 +748,7 @@ impl<'s> Converting<'s> {
                 let mention = self.mentioned_here(equivalent, node.mention().reading())?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-                let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                let Some(closure) = self.weak_head(declared)?.function_type() else {
                     return Err(Wrong::malformed());
                 };
                 let mut telescope = self.telescope_of(closure)?;
@@ -824,7 +826,7 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Err(Wrong::malformed());
         };
         let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
@@ -1244,7 +1246,7 @@ impl<'s> Converting<'s> {
         };
         let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
-            let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            let Some(closure) = self.weak_head(type_)?.function_type() else {
                 return Err(Wrong::malformed());
             };
             let mut telescope = self.telescope_of(closure)?;
@@ -1343,7 +1345,7 @@ impl<'s> Converting<'s> {
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1408,12 +1410,12 @@ impl<'s> Converting<'s> {
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+        let Some(closure) = self.weak_head(declared)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
                 true => Gives::Variable,
                 false => Gives::Stops(()),
             })
@@ -1479,12 +1481,12 @@ impl<'s> Converting<'s> {
         }
         let type_ =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
         let stopped = self.over_binders(&mut telescope, |check, _, binder| {
-            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+            Ok::<_, Wrong>(match check.weak_head(binder)?.sort_parts().is_some() {
                 true => Gives::Variable,
                 false => Gives::Stops(()),
             })

@@ -1153,7 +1153,7 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn is_number_operation(&mut self, value: Value) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) = self.force(value)? else {
+        let Some(neutral) = self.force(value)?.neutral() else {
             return Ok(false);
         };
         let node = self.state().region()[neutral];
@@ -1619,7 +1619,7 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub fn negated(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -1648,7 +1648,7 @@ impl<'s> Converting<'s> {
                 if opened.is_some() {
                     return Ok::<_, Wrong>(None);
                 }
-                let Value::FunctionType(closure) = function else {
+                let Some(closure) = function.function_type() else {
                     return Ok(None);
                 };
                 let mut telescope = check.telescope_of(closure)?;
@@ -1670,7 +1670,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value, as it stands, has the head of a goal form.
     fn is_goal_form(&mut self, value: Value) -> Result<bool, Wrong> {
-        if let Value::Neutral(neutral) = value
+        if let Some(neutral) = value.neutral()
             && let Some(call) =
                 self.evaluating(|machine, work| machine.computed_call(work, neutral))
         {
@@ -1776,8 +1776,7 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => {}
         }
-        if (matches!(value, Value::TupleType(_))
-            || value.member_applied(self.state().region()).is_some())
+        if (value.tuple_type().is_some() || value.member_applied(self.state().region()).is_some())
             && let Some(record) = self.record(value)?
             && let Some(mut telescope) = record.telescope
         {
@@ -2165,7 +2164,7 @@ impl<'s> Converting<'s> {
         if self.state().flexible(met).is_some() {
             return Ok(Err(Unread));
         }
-        if let Value::Neutral(neutral) = met
+        if let Some(neutral) = met.neutral()
             && let Some((global, operands)) = self.defined_call(reader, neutral)?
             && let Some(Known::Operation {
                 operation: function,
@@ -2564,7 +2563,7 @@ impl<'s> Converting<'s> {
     ) -> Result<bool, Wrong> {
         let of_type = Value::Rigid(self.state_mut().bare(natural)?);
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -2654,7 +2653,7 @@ impl<'s> Converting<'s> {
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state_mut().bare(former)?);
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -2809,7 +2808,7 @@ impl<'s> Converting<'s> {
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state_mut().bare(former)?);
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -2913,7 +2912,7 @@ impl<'s> Converting<'s> {
         if guarded && !self.guard_said(&mut reader, global, &values)? {
             return Ok(false);
         }
-        let Value::Neutral(neutral) = opened else {
+        let Some(neutral) = opened.neutral() else {
             return Ok(false);
         };
         let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
@@ -2988,7 +2987,7 @@ impl<'s> Converting<'s> {
         values: &[Value],
     ) -> Result<bool, Wrong> {
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+        let Some(closure) = self.weak_head(type_)?.function_type() else {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -3110,8 +3109,9 @@ impl<'s> Converting<'s> {
         is: fn(Operation) -> bool,
         of: Global,
     ) -> Result<Option<Vec<Value>>, Wrong> {
-        let Value::Neutral(neutral) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(neutral) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .neutral()
         else {
             return Ok(None);
         };
@@ -3231,8 +3231,9 @@ impl<'s> Converting<'s> {
                 .region()
                 .argument(given, 0)
                 .ok_or(Wrong::malformed())?;
-            let Value::Neutral(neutral) =
-                self.evaluating(|machine, work| machine.force(work, inner))?
+            let Some(neutral) = self
+                .evaluating(|machine, work| machine.force(work, inner))?
+                .neutral()
             else {
                 return Ok(false);
             };
@@ -3568,7 +3569,7 @@ impl<'s> Converting<'s> {
         // keeps; one that waits is opened a step at a time below.
         if linear && opens {
             let weak = self.weak_head(value)?;
-            if !matches!(weak, Value::Neutral(_)) {
+            if weak.neutral().is_none() {
                 value = weak;
             }
         }
@@ -3607,7 +3608,7 @@ impl<'s> Converting<'s> {
                 }
                 return Ok(Ok(field));
             }
-            if let Value::Neutral(neutral) = value
+            if let Some(neutral) = value.neutral()
                 && let Some(call) =
                     self.evaluating(|machine, work| machine.computed_call(work, neutral))
             {
@@ -3727,7 +3728,7 @@ impl<'s> Converting<'s> {
                     Computed::Operation(_) | Computed::NumberOf(_) => {}
                 }
             }
-            if let Value::Neutral(neutral) = value
+            if let Some(neutral) = value.neutral()
                 && let Some((operation, system, operands)) = self.operation_call(reader, neutral)?
                 && !matches!(operation, Operation::LessOrEqual { .. })
             {
@@ -3788,7 +3789,7 @@ impl<'s> Converting<'s> {
             }
             // A call that waits and that a rule of computation reads is
             // what the rule gives: met there, an atom as the rule wrote it.
-            if let Value::Neutral(neutral) = value
+            if let Some(neutral) = value.neutral()
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
                 value = self.evaluating(|machine, work| machine.force(work, read))?;
@@ -3801,20 +3802,9 @@ impl<'s> Converting<'s> {
             // number is read as what it computes to, as conversion has it.
             let next = match self.opened_value(value)? {
                 Some(next) => Some(next),
-                None => match value {
-                    Value::Neutral(neutral) => self.compared_step(neutral)?,
-                    Value::Sort(..)
-                    | Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_) => None,
+                None => match value.neutral() {
+                    Some(neutral) => self.compared_step(neutral)?,
+                    None => None,
                 },
             };
             match next {
@@ -3955,20 +3945,9 @@ fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
 /// is no function type.
 fn telescope_count<'s>(check: &mut Converting<'s>, global: Global) -> Result<usize, Wrong> {
     let type_ = check.evaluating(|machine, work| machine.type_by_rule(work, global))?;
-    Ok(match check.weak_head(type_)? {
-        Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
-        Value::Sort(..)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::Constructed(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => 0,
+    Ok(match check.weak_head(type_)?.function_type() {
+        Some(closure) => check.telescope_of(closure)?.count() as usize,
+        None => 0,
     })
 }
 

@@ -359,8 +359,7 @@ impl<'s> Counting<'s> {
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-        Ok(self.chosen_at_compile_time(type_)?
-            && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
+        Ok(self.chosen_at_compile_time(type_)? && self.weak_head(type_)?.function_type().is_some())
     }
 
     /// What stops a subject the checker computes, read off its head: a

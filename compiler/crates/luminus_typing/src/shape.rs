@@ -423,7 +423,7 @@ impl<'s> Typing<'s> {
     /// At the bound of the check.
     pub fn constructor_written(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut weak = self.weak_head(value)?;
-        while let Value::Neutral(neutral) = weak
+        while let Some(neutral) = weak.neutral()
             && let Some(step) = self.held_step(neutral, true)?
         {
             weak = self.weak_head(step)?;
@@ -1041,7 +1041,7 @@ impl<'s> Typing<'s> {
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.weak_head(value)?;
-        if matches!(head, Value::Local(_))
+        if head.local().is_some()
             || self
                 .evaluating(|machine, work| machine.taken(work, head))?
                 .is_some()
