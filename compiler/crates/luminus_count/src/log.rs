@@ -2269,7 +2269,7 @@ impl<'s> Counting<'s> {
                     let fields = self.state().region()[tuple].fields();
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
-                Value::Rigid(rigid) => {
+                Value::Rigid(_) | Value::Constructed(_) => {
                     // A former applied is a type. A constructor holds the
                     // parameters of its former, then its fields. A call of
                     // a member with no body, as a `ghost` external, is none
@@ -2278,11 +2278,16 @@ impl<'s> Counting<'s> {
                     let Some((node, _)) =
                         self.evaluating(|machine, work| machine.constructor_of(work, value))?
                     else {
-                        let global = self.state().region()[rigid].global();
-                        if matches!(
-                            self.state().declaration(self.work(), global),
-                            Some(luminus_terms::Declaration::Former { .. })
-                        ) {
+                        let former =
+                            value
+                                .member_applied(self.state().region())
+                                .is_some_and(|member| {
+                                    matches!(
+                                        self.state().declaration(self.work(), member.global()),
+                                        Some(luminus_terms::Declaration::Former { .. })
+                                    )
+                                });
+                        if former {
                             continue;
                         }
                         return Ok(false);

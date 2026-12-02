@@ -298,7 +298,7 @@ impl<'s> Converting<'s> {
             // What a member with no body gives at its arguments is
             // compared with the members at their arguments.
             Value::Rigid(rigid) => return self.rigid_key(keys, rigid),
-            Value::Literal(_) => KeyPart::Constructed,
+            Value::Literal(_) | Value::Constructed(_) => KeyPart::Constructed,
             Value::Neutral(neutral) => return self.spine_key(keys, neutral),
             Value::Unknown(_) => return Ok(None),
             Value::Sort(..)
@@ -535,6 +535,7 @@ impl<'s> Converting<'s> {
             | Value::Function(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
+            | Value::Constructed(_)
             | Value::Local(_)
             | Value::Unknown(_)
             | Value::Neutral(_)

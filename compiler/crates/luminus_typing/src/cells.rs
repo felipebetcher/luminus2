@@ -1986,6 +1986,7 @@ impl<'s> Typing<'s> {
         let rigid = match head {
             Value::Rigid(rigid) => self.state().region()[rigid],
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

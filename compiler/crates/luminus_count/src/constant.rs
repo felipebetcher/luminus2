@@ -194,8 +194,10 @@ impl<'s> Counting<'s> {
                     };
                     self.held_parts(&mut work, fields, telescope, 0)?;
                 }
-                Value::Rigid(rigid) => {
-                    let node = self.state().region()[rigid];
+                Value::Rigid(_) | Value::Constructed(_) => {
+                    let Some(node) = value.application(self.state().region()) else {
+                        continue;
+                    };
                     let Some(arguments) = node.arguments() else {
                         continue;
                     };

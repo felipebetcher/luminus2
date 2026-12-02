@@ -284,6 +284,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)

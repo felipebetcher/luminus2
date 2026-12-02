@@ -333,6 +333,10 @@ impl<'s> Typing<'s> {
                         .is_none()
                         .then(|| self.mentioned(node.mention()))
                 }
+                Value::Constructed(constructed) => {
+                    let node = self.state().region()[constructed];
+                    (node.arguments().count() == 0).then(|| self.mentioned(node.mention()))
+                }
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
                     match (node.head(), node.of(), node.elimination()) {
@@ -373,6 +377,10 @@ impl<'s> Typing<'s> {
             Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
             Value::Rigid(rigid) => {
                 let node = self.state().region()[rigid];
+                Shape::Rigid(self.mentioned(node.mention()), node.arguments())
+            }
+            Value::Constructed(constructed) => {
+                let node = self.state().region()[constructed].as_member();
                 Shape::Rigid(self.mentioned(node.mention()), node.arguments())
             }
             Value::Local(local) => Shape::Local(local),
@@ -552,6 +560,7 @@ impl<'s> Typing<'s> {
         // again, so a kind added is read here too.
         let node = match self.force(value)? {
             Value::Rigid(rigid) => self.state().region()[rigid],
+            Value::Constructed(constructed) => self.state().region()[constructed].as_member(),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -614,6 +623,7 @@ impl<'s> Typing<'s> {
             Value::Over(over) => Ok(self.over_telescope(over)?),
             other @ (Value::Sort(..)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -759,9 +769,12 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
-        let (function, arguments) = match self.force(value)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+        let forced = self.force(value)?;
+        let (function, arguments) = match forced {
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(node) = forced.application(self.state().region()) else {
+                    return Ok(None);
+                };
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
@@ -1025,6 +1038,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -1434,6 +1448,7 @@ impl<'s> Typing<'s> {
                                     }
                                 }
                                 Value::Sort(..)
+                                | Value::Constructed(_)
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
                                 | Value::TupleType(_)

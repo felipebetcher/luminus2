@@ -1132,6 +1132,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)

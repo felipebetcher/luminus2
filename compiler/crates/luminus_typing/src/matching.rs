@@ -826,6 +826,7 @@ impl<'s> Typing<'s> {
                     && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1037,6 +1038,7 @@ impl<'s> Typing<'s> {
         let former = match self.weak_head(type_).map_err(refusal)? {
             Value::Rigid(rigid) => self.state().region()[rigid],
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1463,6 +1465,7 @@ impl<'s> Typing<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)

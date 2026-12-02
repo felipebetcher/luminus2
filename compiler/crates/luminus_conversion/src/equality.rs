@@ -404,6 +404,7 @@ impl<'s> Converting<'s> {
                                 | Value::FunctionType(_)
                                 | Value::Function(_)
                                 | Value::Rigid(_)
+                                | Value::Constructed(_)
                                 | Value::TupleType(_)
                                 | Value::Tuple(_)
                                 | Value::Local(_)
@@ -437,6 +438,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Function(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -1108,6 +1110,7 @@ impl<'s> Converting<'s> {
                 Some(TypeHead::Former(block, global.member()))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1230,6 +1233,7 @@ impl<'s> Converting<'s> {
                 | Head::Join(..) => return Err(Wrong::malformed()),
             },
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1368,6 +1372,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::Tuple(_)
             | Value::Local(_)
             | Value::Unknown(_)
@@ -1450,6 +1455,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

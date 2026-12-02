@@ -77,7 +77,7 @@ impl<'s> Converting<'s> {
                 // One step, as a rule that compares takes it: a
                 // definition, a rule of computation, a cast, a local a
                 // refinement defined.
-                Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
+                Value::Rigid(_) | Value::Constructed(_) | Value::Neutral(_) | Value::Local(_) => {
                     match self.opened_value(forced)? {
                         Some(next) => reading.value = next,
                         None => return Ok(GoalRead::Result(reading.result)),

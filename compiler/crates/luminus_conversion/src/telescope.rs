@@ -63,6 +63,7 @@ impl<'s> Converting<'s> {
             other @ (Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -93,6 +94,7 @@ impl<'s> Converting<'s> {
             }
             Value::Rigid(rigid) => self.state().region()[rigid],
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Tuple(_)

@@ -48,6 +48,7 @@ impl<'s> Converting<'s> {
                 self.known_name(node.global())
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -124,6 +125,7 @@ impl<'s> Converting<'s> {
                 | Head::Join(..) => return Err(Wrong::malformed().into()),
             },
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -230,6 +232,7 @@ impl<'s> Converting<'s> {
         // A member alone: a definition waits as its head until opened.
         let found = match value {
             Value::Rigid(rigid) => self.state().region()[rigid].global(),
+            Value::Constructed(constructed) => self.state().region()[constructed].global(),
             Value::Neutral(neutral) => {
                 let node = self.state().region()[neutral];
                 match (node.head(), node.elimination(), node.of()) {

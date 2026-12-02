@@ -131,6 +131,7 @@ impl<'s> Counting<'s> {
                     Value::Sort(..)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -161,9 +162,11 @@ impl<'s> Counting<'s> {
                 Value::Sort(..) | Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
                     return Ok(Verdict::Term);
                 }
-                Value::Rigid(rigid) => {
-                    let node = self.state().region()[rigid];
-                    let Some(arguments) = node.arguments() else {
+                Value::Rigid(_) | Value::Constructed(_) => {
+                    let Some(arguments) = value
+                        .application(self.state().region())
+                        .and_then(|node| node.arguments())
+                    else {
                         return Ok(Verdict::Term);
                     };
                     return self.all_known(arguments, members);
@@ -322,6 +325,7 @@ impl<'s> Counting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)

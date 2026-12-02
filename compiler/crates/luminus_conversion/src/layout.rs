@@ -501,6 +501,7 @@ impl<'s> Converting<'s> {
                 return Ok(match self.weak_head(type_)? {
                     Value::Rigid(rigid) => Some(rigid),
                     Value::Sort(..)
+                    | Value::Constructed(_)
                     | Value::FunctionType(_)
                     | Value::Function(_)
                     | Value::TupleType(_)
@@ -662,6 +663,7 @@ impl<'s> Converting<'s> {
             }
             Value::Rigid(rigid) => self.laid_former(words, type_, rigid, laying),
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1256,6 +1258,7 @@ impl<'s> Converting<'s> {
                     );
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Tuple(_)
@@ -1392,6 +1395,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1643,6 +1647,7 @@ impl<'s> Converting<'s> {
                 Some(RigidNode::new(self.state().region()[rigid].mention(), None))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

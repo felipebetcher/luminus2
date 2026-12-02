@@ -186,6 +186,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -232,9 +233,11 @@ impl<'s> Converting<'s> {
         let left = self.evaluating(|machine, work| machine.constructor_form(work, left))?;
         let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
         match left {
-            Value::Rigid(one) => {
-                let one = self.state().region()[one];
-                let Some(other) = right.member_applied(self.state().region()) else {
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let region = self.state().region();
+                let (Some(one), Some(other)) =
+                    (left.application(region), right.application(region))
+                else {
                     return Ok(Step::Waits);
                 };
                 let constructor = |check: &mut Self, global| match check
@@ -270,6 +273,7 @@ impl<'s> Converting<'s> {
                     Value::Sort(..)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)

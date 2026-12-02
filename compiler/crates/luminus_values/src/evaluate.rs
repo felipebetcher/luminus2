@@ -781,6 +781,10 @@ impl<'s> State<'s> {
                 Value::Tuple(tuple) => {
                     push(&self.region, &mut stack, self.region.tuples[tuple.0].fields)?;
                 }
+                Value::Constructed(constructed) => {
+                    let node = self.region.constructeds[constructed.0];
+                    push(&self.region, &mut stack, node.arguments)?;
+                }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(bound) => stack.push(bound),
                     None => return Ok(false),
@@ -1990,6 +1994,7 @@ impl<'s> State<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -2116,6 +2121,7 @@ impl<'s> State<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Unknown(_)
@@ -2878,7 +2884,8 @@ impl<'s> State<'s> {
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
             Value::Rigid(rigid) => (Head::Member(rigid), None),
-            Value::Sort(..)
+            Value::Constructed(_)
+            | Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2942,6 +2949,7 @@ impl<'s> State<'s> {
             | Value::FunctionType(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
+            | Value::Constructed(_)
             | Value::Local(_)
             | Value::Unknown(_)
             | Value::Neutral(_)
@@ -2991,6 +2999,9 @@ impl<'s> State<'s> {
     fn field(&mut self, work: &TermBuilder<'s>, value: Value, field: u32) -> Result<Value, Wrong> {
         let (fields, skipped) = match value {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
+            Value::Constructed(constructed) => {
+                (self.region.constructeds[constructed.0].fields(), 0)
+            }
             Value::Rigid(handle) => {
                 let rigid = self.region.rigids[handle.0];
                 let Some(former) = self.former_of(work, rigid.global()) else {
@@ -3050,6 +3061,10 @@ impl<'s> State<'s> {
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
         let rigid = match value {
             Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Constructed(constructed) => {
+                let node = self.region.constructeds[constructed.0];
+                return Ok(Some((node.number, node.arguments)));
+            }
             Value::Literal(_) => return self.constructor_parts(value),
             Value::Sort(..)
             | Value::FunctionType(_)
@@ -3131,6 +3146,10 @@ impl<'s> State<'s> {
     ) -> Option<(RigidNode, ConstructorNumber)> {
         let rigid = match value {
             Value::Rigid(handle) => self.region.rigids[handle.0],
+            Value::Constructed(constructed) => {
+                let node = self.region.constructeds[constructed.0];
+                return Some((node.as_member(), node.number));
+            }
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -3173,6 +3192,7 @@ impl<'s> State<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -3721,6 +3741,7 @@ impl<'s> State<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)

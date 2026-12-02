@@ -308,8 +308,10 @@ impl<'s> Converting<'s> {
                 (walk.sought)(Met::Unknown(unknown));
                 Ok(Mentions::Waits(unknown))
             }
-            Value::Rigid(rigid) => {
-                let rigid = check.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(rigid) = value.application(check.state().region()) else {
+                    return Ok(Mentions::No);
+                };
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
@@ -640,6 +642,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)

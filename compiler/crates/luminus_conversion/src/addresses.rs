@@ -307,6 +307,7 @@ impl<'s> Converting<'s> {
                     && self.known_name(node.global()) == Some(Known::StaticCell)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

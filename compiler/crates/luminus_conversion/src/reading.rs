@@ -1077,7 +1077,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn is_arithmetic(&mut self, value: Value) -> bool {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
-            Value::Rigid(_) => {
+            Value::Rigid(_) | Value::Constructed(_) => {
                 self.evaluating(|machine, work| machine.layer(work, value))
                     .of()
                     .is_some()
@@ -1102,7 +1102,7 @@ impl<'s> Converting<'s> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_)
+            Value::Rigid(_) | Value::Constructed(_)
                 if self
                     .evaluating(|machine, work| machine.layer(work, value))
                     .of()
@@ -1110,7 +1110,11 @@ impl<'s> Converting<'s> {
             {
                 Some(Sort::Natural)
             }
-            Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
+            Value::Rigid(_) | Value::Constructed(_)
+                if self.integer_constructor(value).is_some() =>
+            {
+                Some(Sort::Integer)
+            }
             Value::Neutral(neutral) => match self.linear_operation(neutral)? {
                 Some((Operation::SignedDifference { .. }, _)) => Some(Sort::Integer),
                 Some((_, of)) => match self.known_name(of) {
@@ -1128,6 +1132,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -1761,6 +1766,7 @@ impl<'s> Converting<'s> {
             }
             Value::FunctionType(closure) => return self.guarded_fact(reader, closure).map(Some),
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::Function(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
@@ -3808,6 +3814,7 @@ impl<'s> Converting<'s> {
                     | Value::FunctionType(_)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -3960,6 +3967,7 @@ fn telescope_count<'s>(check: &mut Converting<'s>, global: Global) -> Result<usi
         Value::Sort(..)
         | Value::Function(_)
         | Value::Rigid(_)
+        | Value::Constructed(_)
         | Value::TupleType(_)
         | Value::Tuple(_)
         | Value::Local(_)

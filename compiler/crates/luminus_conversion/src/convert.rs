@@ -750,6 +750,7 @@ impl<'s> Converting<'s> {
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1659,6 +1660,7 @@ impl<'s> Converting<'s> {
         let equality = |check: &Self, value| match value {
             Value::Rigid(rigid) => check.equality_of(check.state().region()[rigid]),
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2252,8 +2254,10 @@ impl<'s> Converting<'s> {
                 }
                 (fields, 0)
             }
-            Value::Rigid(rigid) => {
-                let rigid = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some(rigid) = other.application(self.state().region()) else {
+                    return Ok(Step::Answer(self.different()));
+                };
                 // An equality against a type that waits: what it stands
                 // for, where that is a type of its own.
                 if let Some(equality) = self.equality_of(rigid) {
@@ -2964,9 +2968,11 @@ impl<'s> Converting<'s> {
                 };
                 return self.compare_functions(left, right, mode);
             }
-            Value::Rigid(left) => {
-                let left = self.state().region()[left];
-                let Some(right) = right.member_applied(self.state().region()) else {
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let region = self.state().region();
+                let (Some(left), Some(right)) =
+                    (left.application(region), right.application(region))
+                else {
                     return Ok(Step::Answer(self.different()));
                 };
                 // Two proofs are one, with or without the shortcut that
@@ -3062,6 +3068,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3479,6 +3486,10 @@ impl<'s> Converting<'s> {
                 let global = self.state().region()[rigid].global();
                 return Ok(self.state().gives_proof(self.work(), global));
             }
+            Value::Constructed(constructed) => {
+                let global = self.state().region()[constructed].global();
+                return Ok(self.state().gives_proof(self.work(), global));
+            }
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -3596,6 +3607,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3861,6 +3873,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3912,6 +3925,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -3929,6 +3943,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)
@@ -3954,6 +3969,7 @@ impl<'s> Converting<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -3996,6 +4012,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -4257,6 +4274,7 @@ impl<'s> Converting<'s> {
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Unknown(_)

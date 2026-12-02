@@ -296,6 +296,7 @@ impl<'s> Counting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -359,6 +360,7 @@ impl<'s> Counting<'s> {
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
@@ -443,7 +445,9 @@ impl<'s> Counting<'s> {
             // A former at arguments that are not known, as a fixed
             // integer of a sign that is a key, and a tuple type whose
             // fields are.
-            Value::Rigid(_) | Value::TupleType(_) => self.names_a_constant(value)?,
+            Value::Rigid(_) | Value::Constructed(_) | Value::TupleType(_) => {
+                self.names_a_constant(value)?
+            }
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)

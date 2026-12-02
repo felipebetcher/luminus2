@@ -101,10 +101,15 @@ one another.
 - A value headed by a member is read by the question its reader asks,
   each one `match` that names every kind of value, so a kind added is
   read in each: the head of a type or a call of a member with no body
-  (`Value::member_applied`), and the constructor a value is written with
-  as it stands (`State::constructor_applied`), or with a number or a list
-  read as its constructor (`constructor_of`, `taken`). A reader of every
-  kind of member applied names every kind itself (`with_arguments`).
+  (`Value::member_applied`); the constructor a value is written with as
+  it stands (`State::constructor_applied`), or with a number or a list
+  read as its constructor (`constructor_of`, `taken`); and every member
+  applied alike, for a reader that writes the value again or walks its
+  parts (`Value::application`).
+- A constructor at its arguments has a node of its own
+  (`ConstructedNode`): one run, the parameters of its type and then its
+  fields, and where the fields begin. No maker makes one yet: every
+  reader reads one as the rigid value of the constructor it stands for.
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.

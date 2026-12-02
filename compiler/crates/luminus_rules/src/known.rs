@@ -61,6 +61,7 @@ impl<'s> Check<'s> {
                 Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
             other @ (Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -105,6 +106,7 @@ impl<'s> Check<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -378,6 +380,7 @@ impl<'s> Check<'s> {
             Value::Sort(..)
             | Value::Function(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)
@@ -663,6 +666,7 @@ impl<'s> Check<'s> {
                     Value::Sort(..)
                     | Value::Function(_)
                     | Value::Rigid(_)
+                    | Value::Constructed(_)
                     | Value::TupleType(_)
                     | Value::Tuple(_)
                     | Value::Local(_)
@@ -1380,6 +1384,7 @@ impl<'s> Check<'s> {
                 self.state().same_global(node.global(), list)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -1713,6 +1718,7 @@ impl<'s> Check<'s> {
                 self.state().same_global(node.global(), former)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2191,6 +2197,7 @@ impl<'s> Check<'s> {
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2226,6 +2233,7 @@ impl<'s> Check<'s> {
                 node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -2284,6 +2292,7 @@ impl<'s> Check<'s> {
                     self.has_fields(former, &[0, 0])?
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -2527,6 +2536,7 @@ impl<'s> Check<'s> {
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)

@@ -234,6 +234,7 @@ impl<'s> Check<'s> {
                     Some(RigidNode::new(self.state().region()[rigid].mention(), None))
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -639,6 +640,9 @@ impl<'s> Check<'s> {
             .definition_named(head)?
             .or(match self.weak_head(head)? {
                 Value::Rigid(rigid) => Some(self.state().region()[rigid].mention()),
+                Value::Constructed(constructed) => {
+                    Some(self.state().region()[constructed].mention())
+                }
                 Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
@@ -656,6 +660,7 @@ impl<'s> Check<'s> {
             other @ (Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Rigid(_)
+            | Value::Constructed(_)
             | Value::TupleType(_)
             | Value::Tuple(_)
             | Value::Local(_)

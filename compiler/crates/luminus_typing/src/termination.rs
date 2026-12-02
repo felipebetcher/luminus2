@@ -1075,6 +1075,7 @@ impl<'s> Typing<'s> {
                     };
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)
@@ -1194,6 +1195,7 @@ impl<'s> Typing<'s> {
                     };
                 }
                 Value::Sort(..)
+                | Value::Constructed(_)
                 | Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::TupleType(_)

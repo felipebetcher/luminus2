@@ -437,8 +437,10 @@ impl<'s> State<'s> {
                 },
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => other,
             },
-            Value::Rigid(rigid) => {
-                let node = self.region.rigids[rigid.0];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let Some((node, _)) = self.constructor_applied(work, value) else {
+                    return other;
+                };
                 match self.natural_constructor(work, node) {
                     Some((NaturalForm::Zero, of)) => Layer {
                         closed: Vec::new(),

@@ -284,6 +284,7 @@ impl<'s> Converting<'s> {
                 Ok(None)
             }
             Value::Sort(..)
+            | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)
             | Value::TupleType(_)
@@ -598,9 +599,10 @@ impl<'s> Converting<'s> {
             }
             let target = check.weak_head(target)?;
             match pattern {
-                Value::Rigid(one) => {
-                    let one = check.state().region()[one];
-                    if let Some(other) = target.member_applied(check.state().region())
+                Value::Rigid(_) | Value::Constructed(_) => {
+                    let region = check.state().region();
+                    if let (Some(one), Some(other)) =
+                        (pattern.application(region), target.application(region))
                         && check.state().same_global(one.global(), other.global())
                     {
                         let none = Arguments::NONE;
@@ -1012,6 +1014,7 @@ impl<'s> Judging<'_, '_> {
                 other @ (Value::FunctionType(_)
                 | Value::Function(_)
                 | Value::Rigid(_)
+                | Value::Constructed(_)
                 | Value::TupleType(_)
                 | Value::Tuple(_)
                 | Value::Local(_)
