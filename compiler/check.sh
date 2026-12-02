@@ -1,5 +1,5 @@
 #!/bin/sh
-# The check before a commit, cheapest first; it stops at the first failure.
+# The check before a push, cheapest first; it stops at the first failure.
 set -e
 cd "$(dirname "$0")"
 PATH="$HOME/.cargo/bin:$PATH"
