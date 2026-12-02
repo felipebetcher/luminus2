@@ -180,7 +180,7 @@ impl Typing<'_> {
                 let bound = self.weak_head(*bound)?;
                 let top = self.evaluating(|machine, work| machine.constructor_of(work, bound))?;
                 (self.is_mention_of(*at, thread)?
-                    && matches!(top, Some((_, number)) if number == BoundForm::Top.number()))
+                    && top.is_some_and(|top| top.number() == BoundForm::Top.number()))
                 .then_some((Entered::Mask, Binder::First(thread)))
             }
             (Known::Obligations { .. }, [thread, owed]) => match first {

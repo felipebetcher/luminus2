@@ -414,7 +414,7 @@ impl<'s> Converting<'s> {
         // A value is read at its weak head: an argument of a type is
         // suspended until then.
         let value = self.weak_head(value)?;
-        let Some((constructor, number)) =
+        let Some(constructor) =
             self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
@@ -422,7 +422,9 @@ impl<'s> Converting<'s> {
         let former = self
             .evaluating(|machine, work| machine.former_of(work, constructor.global()))
             .ok_or(Wrong::malformed())?;
-        Ok(self.known_name(former).map(|known| (known, number)))
+        Ok(self
+            .known_name(former)
+            .map(|known| (known, constructor.number())))
     }
 
     /// Whether a value is the empty list of the known `List`. O(1)

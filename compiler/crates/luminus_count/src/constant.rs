@@ -201,51 +201,48 @@ impl<'s> Counting<'s> {
                     let Some(arguments) = node.arguments() else {
                         continue;
                     };
-                    let (telescope, parameters) = match self
-                        .state()
-                        .declaration(self.work(), node.global())
-                    {
-                        Some(Declaration::Constructor { .. }) => {
-                            let type_ = self.evaluating(|machine, work| {
-                                machine.declared_type(work, node.mention())
-                            })?;
-                            let former = self
-                                .evaluating(|machine, work| machine.former_of(work, node.global()))
-                                .ok_or(Wrong::malformed())?;
-                            let parameters = match self.state().declaration(self.work(), former) {
-                                Some(Declaration::Former { parameters, .. }) => parameters,
-                                _ => return Err(Wrong::malformed().into()),
-                            };
-                            (Some(self.telescope(type_)?), parameters)
-                        }
-                        // A static address is the symbol of the value
-                        // its keys give: a value form where they are.
-                        Some(Declaration::External { .. })
-                            if self.known_name(node.global())
-                                == Some(luminus_terms::Known::StaticAddress) =>
-                        {
-                            (None, arguments.count())
-                        }
-                        // An address at a constant offset from one that is a
-                        // value form is one: its arguments in the program are.
-                        Some(Declaration::External { .. })
-                            if self.known_name(node.global()).is_some_and(|known| {
-                                matches!(known, Known::AtOffset | Known::Retype)
-                            }) =>
-                        {
-                            let type_ = self.evaluating(|machine, work| {
-                                machine.declared_type(work, node.mention())
-                            })?;
-                            (Some(self.telescope(type_)?), 0)
-                        }
-                        // A declared function that gives no type has no
-                        // equation there: what it gives is not known.
-                        Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
-                            return Ok(Some(StuckAt::Call(value)));
-                        }
-                        // A type is compared by its arguments.
-                        _ => (None, arguments.count()),
-                    };
+                    let constructed = value.constructor_applied(self.state().region());
+                    let (telescope, parameters) =
+                        match self.state().declaration(self.work(), node.global()) {
+                            // A constructor holds its fields; its parameters
+                            // are of its type.
+                            _ if let Some(constructed) = constructed => {
+                                let type_ = self.evaluating(|machine, work| {
+                                    machine.declared_type(work, node.mention())
+                                })?;
+                                (
+                                    Some(self.telescope(type_)?),
+                                    constructed.parameters().count(),
+                                )
+                            }
+                            // A static address is the symbol of the value
+                            // its keys give: a value form where they are.
+                            Some(Declaration::External { .. })
+                                if self.known_name(node.global())
+                                    == Some(luminus_terms::Known::StaticAddress) =>
+                            {
+                                (None, arguments.count())
+                            }
+                            // An address at a constant offset from one that is a
+                            // value form is one: its arguments in the program are.
+                            Some(Declaration::External { .. })
+                                if self.known_name(node.global()).is_some_and(|known| {
+                                    matches!(known, Known::AtOffset | Known::Retype)
+                                }) =>
+                            {
+                                let type_ = self.evaluating(|machine, work| {
+                                    machine.declared_type(work, node.mention())
+                                })?;
+                                (Some(self.telescope(type_)?), 0)
+                            }
+                            // A declared function that gives no type has no
+                            // equation there: what it gives is not known.
+                            Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
+                                return Ok(Some(StuckAt::Call(value)));
+                            }
+                            // A type is compared by its arguments.
+                            _ => (None, arguments.count()),
+                        };
                     self.held_parts(&mut work, arguments, telescope, parameters)?;
                 }
                 Value::Local(local) => match self.state_mut().opened_local(local) {

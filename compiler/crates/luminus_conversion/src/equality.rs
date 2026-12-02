@@ -113,11 +113,10 @@ type Answer<T> = Result<T, Wrong>;
 /// A side of an equality at a record, read by its fields.
 #[derive(Clone, Copy, Debug)]
 enum Side {
-    /// Written with the constructor: its arguments, the first so many
-    /// being the parameters of the type.
-    Written(Arguments, u32),
-    /// Read by its fields, from that one on.
-    Fields(Value, u32),
+    /// Written with the constructor: its fields.
+    Written(Arguments),
+    /// Read by its fields.
+    Fields(Value),
 }
 
 /// The head of a type that is no proposition.
@@ -366,7 +365,7 @@ impl<'s> Converting<'s> {
             }
             Value::TupleType(fields) => {
                 let count = self.telescope_of(fields)?.count();
-                let sides = [equality.left, equality.right].map(|side| Side::Fields(side, 0));
+                let sides = [equality.left, equality.right].map(Side::Fields);
                 let telescopes = |check: &mut Self| check.telescope_of(fields);
                 let tuple = ByConstructors::of_a_tuple();
                 self.fields_row(tuple, equality.former, telescopes, 0, count, sides)
@@ -933,7 +932,7 @@ impl<'s> Converting<'s> {
             let side = check.weak_head(side)?;
             Ok(check
                 .evaluating(|machine, work| machine.constructor_of(work, side))?
-                .map(|(node, number)| (number, node.arguments().unwrap_or(Arguments::NONE))))
+                .map(|node| (node.number(), node.fields())))
         };
         let (left, right) = (
             written(self, equality.left)?,
@@ -949,11 +948,11 @@ impl<'s> Converting<'s> {
                 let (Some((_, left)), Some((_, right))) = (left, right) else {
                     return Ok(None);
                 };
-                let value = |check: &Self, arguments: Arguments| {
+                let value = |check: &Self, fields: Arguments| {
                     check
                         .state()
                         .region()
-                        .argument(arguments, parameters)
+                        .argument(fields, 0)
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
@@ -982,8 +981,8 @@ impl<'s> Converting<'s> {
             }
         };
         let side = |written: Option<(ConstructorNumber, Arguments)>, value| match written {
-            Some((_, arguments)) => Side::Written(arguments, parameters),
-            None => Side::Fields(value, 0),
+            Some((_, fields)) => Side::Written(fields),
+            None => Side::Fields(value),
         };
         let sides = [side(left, equality.left), side(right, equality.right)];
         let Some(count) = self.fields_of(type_, constructor)?.0.map(|all| all.count()) else {
@@ -1056,13 +1055,13 @@ impl<'s> Converting<'s> {
 
     fn field_of_side(&mut self, side: Side, field: u32) -> Answer<Value> {
         match side {
-            Side::Written(arguments, skipped) => self
+            Side::Written(fields) => self
                 .state()
                 .region()
-                .argument(arguments, skipped + field)
+                .argument(fields, field)
                 .ok_or(Wrong::malformed()),
-            Side::Fields(value, skipped) => {
-                Ok(self.evaluating(|machine, work| machine.project(work, value, skipped + field))?)
+            Side::Fields(value) => {
+                Ok(self.evaluating(|machine, work| machine.project(work, value, field))?)
             }
         }
     }

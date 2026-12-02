@@ -202,7 +202,7 @@ impl<'s> Converting<'s> {
             Told::Value(Some(value)) => {
                 let weak = self.weak_head(value)?;
                 self.evaluating(|machine, work| machine.constructor_of(work, weak))?
-                    .map(|(_, number)| number)
+                    .map(|node| node.number())
             }
             Told::Value(None) => None,
             Told::Constructor(number) => Some(number),

@@ -102,10 +102,12 @@ one another.
   each one `match` that names every kind of value, so a kind added is
   read in each: the head of a type or a call of a member with no body
   (`Value::member_applied`); the constructor a value is written with as
-  it stands (`State::constructor_applied`), or with a number or a list
-  read as its constructor (`constructor_of`, `taken`); and every member
-  applied alike, for a reader that writes the value again or walks its
-  parts (`Value::application`).
+  it stands, its node (`Value::constructor_applied`), or with a number or
+  a list read as its constructor (`State::constructor_of`, and `taken`,
+  its number and its fields); and every member applied alike, for a
+  reader that writes the value again or walks its parts
+  (`Value::application`). A reader of a constructor reads its number,
+  its parameters and its fields off the node, and asks no declaration.
 - A constructor at its arguments has a node of its own
   (`ConstructedNode`): one run, the parameters of its type and then its
   fields, and where the fields begin, which its maker reads off the type.

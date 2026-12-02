@@ -2259,12 +2259,7 @@ impl<'s> Converting<'s> {
         // A value written with a constructor, of a closed ratio.
         let weak = self.weak_head(met)?;
 
-        if fraction.bottom_positive
-            && self
-                .state()
-                .constructor_applied(self.work(), weak)
-                .is_some()
-        {
+        if fraction.bottom_positive && weak.constructor_applied(self.state().region()).is_some() {
             let number = if fraction.signed {
                 Sort::Integer
             } else {
@@ -2362,8 +2357,7 @@ impl<'s> Converting<'s> {
         top: &Polynomial,
         bottom: &Polynomial,
     ) -> Result<Option<Polynomial>, Wrong> {
-        let Some((written, _)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(written) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
@@ -2372,9 +2366,9 @@ impl<'s> Converting<'s> {
         let (Some(mut telescope), _) = self.fields_of(former, written.mention())? else {
             return Ok(None);
         };
-        let given = written.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = written.fields();
         let (top, bottom) = (reader.form(top.clone()), reader.form(bottom.clone()));
-        for position in telescope.given()..given.count() {
+        for position in 0..given.count() {
             let field_type = self.parameter(&telescope)?;
             let field = self
                 .state()
@@ -3219,7 +3213,7 @@ impl<'s> Converting<'s> {
             // names.
             let inverted = self.member_called(global, &[value])?;
             let inverted = self.weak_head(inverted)?;
-            let Some((result, _)) = self.state().constructor_applied(self.work(), inverted) else {
+            let Some(result) = inverted.constructor_applied(self.state().region()) else {
                 return Ok(false);
             };
             if !self
@@ -3228,7 +3222,7 @@ impl<'s> Converting<'s> {
             {
                 return Ok(false);
             }
-            let given = result.arguments().unwrap_or(crate::value::Arguments::NONE);
+            let given = result.fields();
             if given.count() != 1 {
                 return Ok(false);
             }

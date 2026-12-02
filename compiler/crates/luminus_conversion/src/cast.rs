@@ -222,46 +222,28 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let (written, number) = match self
-            .evaluating(|machine, work| machine.constructor_of(work, value))?
-        {
-            Some(found) => found,
-            // A record is read by eta, its constructor at its fields, as
-            // a tuple is: observational type theory takes a record as
-            // negative.
-            // Between two types that convert the cast is its value
-            // (Cast-Reflexivity), which `cast_alone` reads after this.
-            None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
-            None => match self.record(from_type)? {
-                Some(record) if let Some(constructor) = record.constructor => {
-                    let (count, fields) = (record.parameters, record.fields());
-                    let given = constructor.arguments().unwrap_or(Arguments::NONE);
-                    let arguments = self.state_mut().values().reserve((count + fields) as usize);
-                    for parameter in 0..count {
-                        let at = self.state().region().argument(given, parameter);
-                        self.state_mut().values().give(
-                            arguments,
-                            parameter,
-                            at.ok_or(Wrong::malformed())?,
-                        );
+        let (written, number, given) =
+            match self.evaluating(|machine, work| machine.constructor_of(work, value))? {
+                Some(node) => (node.mention(), node.number(), node.fields()),
+                // A record is read by eta, its constructor at its fields, as
+                // a tuple is: observational type theory takes a record as
+                // negative.
+                // Between two types that convert the cast is its value
+                // (Cast-Reflexivity), which `cast_alone` reads after this.
+                None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
+                None => match self.record(from_type)? {
+                    Some(record) if let Some(constructor) = record.constructor => {
+                        let fields = self.state_mut().values().reserve(record.fields() as usize);
+                        for field in 0..record.fields() {
+                            let projected = self
+                                .evaluating(|machine, work| machine.project(work, value, field))?;
+                            self.state_mut().values().give(fields, field, projected);
+                        }
+                        (constructor.mention(), ConstructorNumber::ONLY, fields)
                     }
-                    for field in 0..fields {
-                        let projected =
-                            self.evaluating(|machine, work| machine.project(work, value, field))?;
-                        self.state_mut()
-                            .values()
-                            .give(arguments, count + field, projected);
-                    }
-                    let arguments = (count + fields > 0).then_some(arguments);
-                    (
-                        RigidNode::new(constructor.mention(), arguments),
-                        ConstructorNumber::ONLY,
-                    )
-                }
-                _ => return Ok(None),
-            },
-        };
-        let given = written.arguments().unwrap_or(Arguments::NONE);
+                    _ => return Ok(None),
+                },
+            };
         let seen_at = to.arguments().unwrap_or(Arguments::NONE);
         let (Some(at_from), Some(at_to)) = (
             self.state()
@@ -273,7 +255,10 @@ impl<'s> Converting<'s> {
         };
         let (source, _) = self.fields_of(from, at_from)?;
         let (target, _) = self.fields_of(to, at_to)?;
-        let arguments = self.state_mut().values().reserve(given.count() as usize);
+        let arguments = self
+            .state_mut()
+            .values()
+            .reserve((parameters + given.count()) as usize);
         for parameter in 0..parameters {
             let of_type = self.state().region().argument(seen_at, parameter);
             self.state_mut().values().give(
@@ -284,14 +269,16 @@ impl<'s> Converting<'s> {
         }
         let result = match (source, target) {
             (Some(mut source), Some(mut target)) => {
-                for field in parameters..given.count() {
+                for field in 0..given.count() {
                     let (before, after) = (self.parameter(&source)?, self.parameter(&target)?);
                     let held = self.state().region().argument(given, field);
                     let held = held.ok_or(Wrong::malformed())?;
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
-                    self.state_mut().values().give(arguments, field, seen);
+                    self.state_mut()
+                        .values()
+                        .give(arguments, parameters + field, seen);
                 }
                 Some(self.result(&target)?)
             }
@@ -303,9 +290,7 @@ impl<'s> Converting<'s> {
         if seen_at.count() > parameters {
             let gives = match result {
                 Some(result) => result,
-                None => {
-                    self.evaluating(|machine, work| machine.declared_type(work, written.mention()))?
-                }
+                None => self.evaluating(|machine, work| machine.declared_type(work, written))?,
             };
             if !self.converts_as_it_stands(gives, to_type)? {
                 return match result {
@@ -316,11 +301,8 @@ impl<'s> Converting<'s> {
                 };
             }
         }
-        // A constructor that takes nothing holds no arguments.
         Ok(Some(Constructed::Whole(self.evaluating(
-            |machine, work| {
-                machine.member_at(work, written.at((given.count() > 0).then_some(arguments)))
-            },
+            |machine, work| machine.member_at(work, RigidNode::new(written, Some(arguments))),
         ))))
     }
 

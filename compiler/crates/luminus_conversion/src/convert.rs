@@ -590,7 +590,6 @@ struct CastsRest<A> {
 
 struct EtaRest<A> {
     fields: Arguments,
-    skipped: u32,
     /// The fields compared before the last, which is a pair of the turn.
     cursor: Cursor,
     waiting: Value,
@@ -2240,7 +2239,7 @@ impl<'s> Converting<'s> {
                 keeps: true,
             });
         }
-        let (fields, skipped) = match other {
+        let fields = match other {
             Value::Function(function) => {
                 return self.compare_with_function(waiting, function, mode);
             }
@@ -2252,12 +2251,10 @@ impl<'s> Converting<'s> {
                 if record.constructor.is_some() || record.fields() != fields.count() {
                     return Ok(Step::Answer(self.different()));
                 }
-                (fields, 0)
+                fields
             }
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some(rigid) = other.application(self.state().region()) else {
-                    return Ok(Step::Answer(self.different()));
-                };
+            Value::Rigid(rigid) => {
+                let rigid = self.state().region()[rigid];
                 // An equality against a type that waits: what it stands
                 // for, where that is a type of its own.
                 if let Some(equality) = self.equality_of(rigid) {
@@ -2279,18 +2276,22 @@ impl<'s> Converting<'s> {
                         _ => Step::Answer(self.different()),
                     });
                 }
+                // A member applied that is no constructor is no record.
+                return Ok(Step::Answer(self.different()));
+            }
+            Value::Constructed(constructed) => {
+                let node = self.state().region()[constructed];
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let same = record.constructor.is_some_and(|constructor| {
                     self.state()
-                        .same_global(constructor.global(), rigid.global())
+                        .same_global(constructor.global(), node.global())
                 });
-                let fields = rigid.arguments().unwrap_or(Arguments::NONE);
-                if !same || fields.count() != record.parameters + record.fields() {
+                if !same || node.fields().count() != record.fields() {
                     return Ok(Step::Answer(self.different()));
                 }
-                (fields, record.parameters)
+                node.fields()
             }
             Value::Sort(..)
             | Value::FunctionType(_)
@@ -2304,13 +2305,12 @@ impl<'s> Converting<'s> {
         };
         // Each field against that field of the value that waits; the last
         // pair is the next pair of the turn.
-        let count = fields.count() - skipped;
+        let count = fields.count();
         let Some(before_last) = count.checked_sub(1) else {
             return Ok(Step::Answer(Conversion::Equal));
         };
         let rest = EtaRest {
             fields,
-            skipped,
             cursor: Cursor::new(before_last),
             waiting,
             mode,
@@ -2328,7 +2328,7 @@ impl<'s> Converting<'s> {
             let written = check
                 .state()
                 .region()
-                .argument(rest.fields, rest.skipped + field)
+                .argument(rest.fields, field)
                 .ok_or(Wrong::malformed())?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
@@ -3144,10 +3144,7 @@ impl<'s> Converting<'s> {
                     self.evaluating(|machine, work| machine.constructor_form(work, right))?,
                 )),
                 (Some(LiteralNode::List { .. }), None)
-                    if self
-                        .state()
-                        .constructor_applied(self.work(), right)
-                        .is_some() =>
+                    if right.constructor_applied(self.state().region()).is_some() =>
                 {
                     Some(pair(
                         self.evaluating(|machine, work| machine.constructor_form(work, left))?,
@@ -3155,10 +3152,7 @@ impl<'s> Converting<'s> {
                     ))
                 }
                 (None, Some(LiteralNode::List { .. }))
-                    if self
-                        .state()
-                        .constructor_applied(self.work(), left)
-                        .is_some() =>
+                    if left.constructor_applied(self.state().region()).is_some() =>
                 {
                     Some(pair(
                         left,

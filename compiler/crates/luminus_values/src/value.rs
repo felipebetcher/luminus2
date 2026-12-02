@@ -183,6 +183,29 @@ impl Value {
         }
     }
 
+    /// The constructor a value is written with as it stands: none for a
+    /// number or a list, which a reader that takes them for their
+    /// constructor asks of `State::constructor_of`, and none for any value
+    /// of no constructor. O(1).
+    #[must_use]
+    pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
+        match self {
+            Self::Constructed(constructed) => Some(region.constructeds[constructed.0]),
+            Self::Sort(..)
+            | Self::FunctionType(_)
+            | Self::Function(_)
+            | Self::Rigid(_)
+            | Self::TupleType(_)
+            | Self::Tuple(_)
+            | Self::Local(_)
+            | Self::Unknown(_)
+            | Self::Neutral(_)
+            | Self::Suspended(_)
+            | Self::Over(_)
+            | Self::Literal(_) => None,
+        }
+    }
+
     /// The member a value applies, with its arguments, of every kind of
     /// member: a former, a member declared with no body, or a
     /// constructor. None for any other value. For a reader that reads

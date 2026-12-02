@@ -860,30 +860,13 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
-                "luminus_values/src/evaluate.rs method taken",
-                "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
-            ),
-            (
                 "luminus_values/src/evaluate.rs method member_at",
                 "the one maker of a value a member heads: a constructor at its arguments, or of \
                  no binder alone, is its node, never a rigid value",
             ),
             (
-                "luminus_values/src/evaluate.rs method constructor_applied",
-                "the one answer: whether a value is written with a constructor as it stands, which \
-                 `constructor_of` asks after reading a number or a list as one",
-            ),
-            (
                 "luminus_values/src/evaluate.rs method former_of",
                 "the one answer: the former of a constructor, a member of its block",
-            ),
-            (
-                "luminus_conversion/src/unify.rs method unify_step",
-                "injectivity and conflict: the former of two constructors, whose parameters the equations skip",
-            ),
-            (
-                "luminus_values/src/numbers.rs method natural_constructor",
-                "a value of the Natural the rules know, by its former",
             ),
             (
                 "luminus_values/src/value.rs method former_mention",
@@ -892,14 +875,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_typing/src/call.rs method builds_a_value",
                 "what a name before a dot builds: a declaration, not a value",
-            ),
-            (
-                "luminus_count/src/constant.rs method stuck_in_checker",
-                "a normal form is a value form: a constructor at its head",
-            ),
-            (
-                "luminus_conversion/src/mentions.rs method mentions",
-                "what a member mentions, through its declaration",
             ),
             (
                 "luminus_rules/src/positive.rs method occurs",

@@ -784,12 +784,14 @@ impl<'s> Converting<'s> {
                 return Ok(None);
             }
             let head = check.weak_head(value)?;
-            let Some((rigid, _)) =
+            let Some(rigid) =
                 check.evaluating(|machine, work| machine.constructor_of(work, head))?
             else {
                 return Ok(None);
             };
-            let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+            // The parameters too: two values of one constructor at one
+            // type, compared argument by argument as the call is written.
+            let given = rigid.arguments();
             let mut fields = Vec::with_capacity(given.count() as usize);
             for position in 0..given.count() {
                 fields.push(
@@ -1226,7 +1228,7 @@ fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
 }
 
 /// A value written with a constructor, and its arguments.
-type Written = (crate::value::RigidNode, Vec<Value>);
+type Written = (crate::value::ConstructedNode, Vec<Value>);
 
 /// How an equation reads the number of the value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]

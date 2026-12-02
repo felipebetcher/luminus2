@@ -930,7 +930,7 @@ impl<'s> Check<'s> {
                     let fields = names - hypotheses;
                     match self.evaluating(|machine, work| machine.taken(work, taken))? {
                         Some((number, arguments)) if Some(number) == constructor => {
-                            let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+                            let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                             for field in 0..fields {
                                 let value = self
                                     .state()
@@ -970,7 +970,7 @@ impl<'s> Check<'s> {
                             let (environment, body) = self.evaluating(|machine, work| {
                                 let form = machine.branch_form(work, instance, arm);
                                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                                let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
+                                let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
                                 let body = form.body;
                                 Ok::<_, Wrong>((
                                     machine.under_names(work, instance, inside, of_fields, form)?,

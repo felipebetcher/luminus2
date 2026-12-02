@@ -26,7 +26,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{Declaration, Form, Inside, Term};
+use luminus_terms::{Form, Inside, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
@@ -323,30 +323,25 @@ impl<'s> Converting<'s> {
                 // under a constructor only where values are one by their
                 // constructors: a class of a quotient may be one with a
                 // class of another value (`values_of.rs`).
-                let (from, fields_from) =
-                    match check.state().declaration(check.work(), rigid.global()) {
-                        Some(Declaration::Constructor { .. }) => {
-                            let former = check
-                                .evaluating(|machine, work| machine.former_of(work, rigid.global()))
-                                .ok_or(Wrong::malformed())?;
-                            let parameters = check.state().parameters(check.work(), former)?;
-                            let fields_from = match check.values_of(former).by_constructors() {
-                                Some(_) => parameters,
-                                None => arguments.count(),
-                            };
-                            (if walk.values_only { parameters } else { 0 }, fields_from)
+                // What stands under no constructor, and the fields that
+                // stand under this one.
+                let (before_fields, fields) = match value
+                    .constructor_applied(check.state().region())
+                {
+                    Some(node) => {
+                        let former = check
+                            .evaluating(|machine, work| machine.former_of(work, node.global()))
+                            .ok_or(Wrong::malformed())?;
+                        let by_constructors = check.values_of(former).by_constructors().is_some();
+                        match (by_constructors, walk.values_only) {
+                            (true, true) => (Arguments::NONE, node.fields()),
+                            (true, false) => (node.parameters(), node.fields()),
+                            (false, true) => (node.fields(), Arguments::NONE),
+                            (false, false) => (node.arguments(), Arguments::NONE),
                         }
-                        _ => (0, arguments.count()),
-                    };
-                // The values before `from` are not read; those from
-                // `fields_from` on stand under constructors.
-                let before_fields = arguments
-                    .first(fields_from)
-                    .and_then(|run| run.skipping(from))
-                    .unwrap_or(Arguments::NONE);
-                let fields = arguments
-                    .skipping(fields_from.max(from))
-                    .unwrap_or(Arguments::NONE);
+                    }
+                    None => (arguments, Arguments::NONE),
+                };
                 Ok(check
                     .mentions_arguments(walk, before_fields, false)?
                     .and(check.mentions_arguments(walk, fields, under_constructors)?))

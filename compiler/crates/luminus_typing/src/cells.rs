@@ -827,7 +827,7 @@ impl<'s> Typing<'s> {
     /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
     /// `v`; nothing where it is no constructor.
     pub fn content_value(&mut self, content: Value) -> Result<Option<Option<Value>>, Wrong> {
-        let constructed = self.constructor_arguments(content)?;
+        let constructed = self.number_and_fields(content)?;
         Ok(
             match constructed.map(|(number, fields)| (ContentForm::of_number(number), fields)) {
                 Some((Some(ContentForm::Uninitialized), _)) => Some(None),
@@ -837,27 +837,25 @@ impl<'s> Typing<'s> {
         )
     }
 
-    /// The number of the constructor a value is of, and its arguments,
-    /// parameters first; none where it is no constructor.
-    fn constructor_arguments(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
+    /// The number of the constructor a value is of, and its fields; none
+    /// where it is no constructor.
+    fn number_and_fields(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((rigid, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
-        let mut fields = Vec::new();
-        if let Some(arguments) = rigid.arguments() {
-            for at in 0..arguments.count() {
-                fields.push(
-                    self.state()
-                        .region()
-                        .argument(arguments, at)
-                        .ok_or(Wrong::malformed())?,
-                );
-            }
+        let given = node.fields();
+        let mut fields = Vec::with_capacity(given.count() as usize);
+        for at in 0..given.count() {
+            fields.push(
+                self.state()
+                    .region()
+                    .argument(given, at)
+                    .ok_or(Wrong::malformed())?,
+            );
         }
-        Ok(Some((number, fields)))
+        Ok(Some((node.number(), fields)))
     }
 
     /// Whether a part of a token is the whole: the default the former of
@@ -1162,14 +1160,13 @@ impl<'s> Typing<'s> {
         let mut items = Vec::new();
         let mut at = list;
         loop {
-            let constructed = self.constructor_arguments(at)?;
+            let constructed = self.number_and_fields(at)?;
             match constructed.map(|(number, fields)| (ListForm::of_number(number), fields)) {
                 Some((Some(ListForm::Nil), _)) => return Ok(Some(items)),
                 Some((Some(ListForm::Prepend), fields)) if fields.len() >= 2 => {
                     let (item, rest) = (fields[fields.len() - 2], fields[fields.len() - 1]);
                     // A `Piece` is a type of one constructor (`roles.rs`).
-                    let Some((ConstructorNumber::ONLY, piece)) =
-                        self.constructor_arguments(item)?
+                    let Some((ConstructorNumber::ONLY, piece)) = self.number_and_fields(item)?
                     else {
                         return Ok(None);
                     };
@@ -1311,7 +1308,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Cut`, and the bound of the check.
     pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<ConstructorNumber>> {
-        let constructed = self.constructor_arguments(kept)?;
+        let constructed = self.number_and_fields(kept)?;
         match constructed.map(|(number, fields)| (OptionForm::of_number(number), fields)) {
             Some((Some(OptionForm::None), _)) => Ok(None),
             Some((Some(OptionForm::Some), fields)) => {

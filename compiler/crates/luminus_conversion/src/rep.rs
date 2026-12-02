@@ -232,7 +232,7 @@ impl<'s> Converting<'s> {
                 let fields = match self.record(type_)? {
                     Some(_) => Fields::Projected(value),
                     // The one constructor built of several.
-                    None => match self.constructed_fields(former, value)? {
+                    None => match self.constructed_fields(value)? {
                         Some((given, _)) => given,
                         None => return Ok(None),
                     },
@@ -256,7 +256,7 @@ impl<'s> Converting<'s> {
             LayoutNode::Tagged { constructors, .. }
             | LayoutNode::Untagged { constructors, .. }
             | LayoutNode::Niche { constructors, .. } => {
-                let Some((fields, constructor)) = self.constructed_fields(former, value)? else {
+                let Some((fields, constructor)) = self.constructed_fields(value)? else {
                     return Ok(None);
                 };
                 let count = self
@@ -274,28 +274,20 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// The fields of a value that is a constructor of `former`, with its
-    /// number; none where it is no constructor.
-    fn constructed_fields(
-        &mut self,
-        former: RigidNode,
-        value: Value,
-    ) -> Result<ConstructedFields, Wrong> {
+    /// The fields of a value that is a constructor, with its number;
+    /// none where it is no constructor.
+    fn constructed_fields(&mut self, value: Value) -> Result<ConstructedFields, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) =
-            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        let Some(node) = self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {
             return Ok(None);
         };
-        let parameters = self.state().parameters(self.work(), former.global())?;
-        let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(Some((
             Fields::Given {
                 constructor: node.mention(),
-                // Where it holds fewer than the parameters, no field.
-                fields: arguments.skipping(parameters).unwrap_or(Arguments::NONE),
+                fields: node.fields(),
             },
-            number,
+            node.number(),
         )))
     }
 

@@ -42,13 +42,12 @@ impl<'s> Converting<'s> {
                         .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
                     let argument = self.weak_head(argument)?;
-                    if let Some((written, number)) =
-                        self.state().constructor_applied(self.work(), argument)
+                    if let Some(written) = argument.constructor_applied(self.state().region())
                         && let Some(former) = self
                             .evaluating(|machine, work| machine.former_of(work, written.global()))
                         && self.state().same_global(former, of)
                     {
-                        numbers[position as usize] = Some(number);
+                        numbers[position as usize] = Some(written.number());
                     }
                 }
                 Numeric::Fixed {
@@ -73,7 +72,7 @@ impl<'s> Converting<'s> {
                 Numeric::Float {
                     double: self
                         .evaluating(|machine, work| machine.constructor_of(work, precision))?
-                        .and_then(|(_, number)| crate::enumerations::Precision::of_number(number))
+                        .and_then(|node| crate::enumerations::Precision::of_number(node.number()))
                         .map(|precision| precision == crate::enumerations::Precision::Double),
                 }
             }

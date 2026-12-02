@@ -2275,7 +2275,7 @@ impl<'s> Counting<'s> {
                     // a member with no body, as a `ghost` external, is none
                     // of these: what it gives names no value the program
                     // holds.
-                    let Some((node, _)) =
+                    let Some(node) =
                         self.evaluating(|machine, work| machine.constructor_of(work, value))?
                     else {
                         let former =
@@ -2299,8 +2299,7 @@ impl<'s> Counting<'s> {
                     let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
                         continue;
                     };
-                    let given = node.arguments().ok_or(Wrong::malformed())?;
-                    self.fields_in_hand(telescope, given, &mut work)?;
+                    self.fields_in_hand(telescope, node.fields(), &mut work)?;
                 }
                 Value::Neutral(neutral) => {
                     let node = self.state().region()[neutral];
@@ -2337,12 +2336,15 @@ impl<'s> Counting<'s> {
         work: &mut ValuesTyped,
     ) -> Result<(), Refusal> {
         let closure = self.closure_of(&telescope);
+        // The binders given before the first field, a constructor's
+        // parameters, are no field.
+        let first = telescope.given();
         while telescope.given() < telescope.count() {
             let position = telescope.given();
             let field = self
                 .state()
                 .region()
-                .argument(values, position)
+                .argument(values, position - first)
                 .ok_or(Wrong::malformed())?;
             let type_ = self.parameter(&telescope)?;
             let mark = self

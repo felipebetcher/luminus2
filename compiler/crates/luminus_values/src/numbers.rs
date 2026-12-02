@@ -82,7 +82,7 @@
 
 use crate::enumerations::{IntegerForm, ListForm, NaturalForm};
 use luminus_structures::natural;
-use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation, Read, Target};
+use luminus_terms::{ConstructorNumber, Known, NumberOf, Operation, Read, Target};
 
 use crate::evaluate::State;
 use crate::limits::Wrong;
@@ -400,22 +400,21 @@ impl<'s> State<'s> {
         }
     }
 
-    /// Which constructor of a `type` stated to be `Natural` a rigid
-    /// value is written with, and the type.
+    /// Which constructor of a `type` stated to be `Natural` a value is
+    /// written with, and the type.
     fn natural_constructor(
         &mut self,
         work: &TermBuilder<'s>,
-        rigid: RigidNode,
+        node: crate::value::ConstructedNode,
     ) -> Option<(NaturalForm, Rigid)> {
-        let Declaration::Constructor { number, .. } = self.declaration(work, rigid.global())?
-        else {
-            return None;
-        };
-        let former = self.former_mention(work, rigid.mention)?;
+        let former = self.former_mention(work, node.mention())?;
         if self.known(work, former.global()) != Some(Known::Natural) {
             return None;
         }
-        Some((NaturalForm::of_number(number)?, self.rigid_member(former)))
+        Some((
+            NaturalForm::of_number(node.number())?,
+            self.rigid_member(former),
+        ))
     }
 
     /// A value whose head is opened, read as a number one layer deep. A
@@ -441,10 +440,8 @@ impl<'s> State<'s> {
                 },
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => other,
             },
-            Value::Rigid(_) | Value::Constructed(_) => {
-                let Some((node, _)) = self.constructor_applied(work, value) else {
-                    return other;
-                };
+            Value::Constructed(constructed) => {
+                let node = self.region.constructeds[constructed.0];
                 match self.natural_constructor(work, node) {
                     Some((NaturalForm::Zero, of)) => Layer {
                         closed: Vec::new(),
@@ -452,10 +449,10 @@ impl<'s> State<'s> {
                         of: Some(of),
                     },
                     Some((NaturalForm::Successor, of)) => {
-                        let field = node
-                            .arguments
-                            .filter(|arguments| arguments.count == 1)
-                            .and_then(|arguments| self.region.value(arguments.start));
+                        let fields = node.fields();
+                        let field = (fields.count == 1)
+                            .then(|| self.region.argument(fields, 0))
+                            .flatten();
                         match field {
                             Some(rest) => Layer {
                                 closed: vec![1],
@@ -477,7 +474,8 @@ impl<'s> State<'s> {
             | Value::Unknown(_)
             | Value::Neutral(_)
             | Value::Suspended(_)
-            | Value::Over(_) => other,
+            | Value::Over(_)
+            | Value::Rigid(_) => other,
         }
     }
 

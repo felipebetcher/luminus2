@@ -1410,10 +1410,7 @@ impl<'s> Typing<'s> {
                             .state()
                             .branch_form(self.work(), closure.instance(), branch)
                             .fields();
-                        let fields = (given.count() as usize)
-                            .checked_sub(branch_fields)
-                            .ok_or(Wrong::malformed())?;
-                        let values: Vec<_> = (fields as u32..given.count())
+                        let values: Vec<_> = (0..branch_fields as u32)
                             .map(|at| self.state().region().argument(given, at))
                             .collect::<Option<_>>()
                             .ok_or(Wrong::malformed())?;
@@ -1421,10 +1418,10 @@ impl<'s> Typing<'s> {
                             self.case_branch(&arms, arm, &values)?.0,
                         )));
                     };
-                    let parameters = (given.count() as usize)
-                        .checked_sub(names.len() - hypotheses.len())
-                        .ok_or(Wrong::malformed())?;
-                    for field in parameters as u32..given.count() {
+                    if given.count() as usize != names.len() - hypotheses.len() {
+                        return Err(Wrong::malformed());
+                    }
+                    for field in 0..given.count() {
                         let field = self.state().region().argument(given, field);
                         self.give_value(&mut reader.sequence, field.ok_or(Wrong::malformed())?)?;
                     }

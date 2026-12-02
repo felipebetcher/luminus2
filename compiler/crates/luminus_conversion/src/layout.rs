@@ -804,13 +804,13 @@ impl<'s> Converting<'s> {
         let lanes = self.weak_argument(node, 2)?;
         let Some(sign) = self
             .evaluating(|machine, work| machine.constructor_of(work, sign))?
-            .and_then(|(_, number)| crate::enumerations::Sign::of_number(number))
+            .and_then(|node| crate::enumerations::Sign::of_number(node.number()))
         else {
             return Ok(Err(sign));
         };
         let Some(width) = self
             .evaluating(|machine, work| machine.constructor_of(work, width))?
-            .and_then(|(_, number)| crate::enumerations::Width::of_number(number))
+            .and_then(|node| crate::enumerations::Width::of_number(node.number()))
         else {
             return Ok(Err(width));
         };
@@ -952,8 +952,8 @@ impl<'s> Converting<'s> {
                         let precision = self.weak_head(argument(self, 0)?)?;
                         let read = self
                             .evaluating(|machine, work| machine.constructor_of(work, precision))?;
-                        let Some(precision) = read.and_then(|(_, number)| {
-                            crate::enumerations::Precision::of_number(number)
+                        let Some(precision) = read.and_then(|node| {
+                            crate::enumerations::Precision::of_number(node.number())
                         }) else {
                             return Ok(Self::stuck_on(laying, precision));
                         };
