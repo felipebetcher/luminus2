@@ -519,7 +519,7 @@ impl<'s> Writing<'s> {
         let comparison = luminus_conversion::undecided::Comparison::exact(self, found, expected);
         let waiting = match self.conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
-            answer => {
+            answer @ (Conversion::Equal | Conversion::Apart(_)) => {
                 let refused = self.levels_refused_since(levels);
                 self.fitted_after(comparison, answer, refused)?;
                 Vec::new()

@@ -172,7 +172,17 @@ impl<'s> Writing<'s> {
     pub fn proof_binder(&mut self, type_: Value) -> Local {
         match self.new_variable(type_) {
             Value::Local(local) => local,
-            _ => unreachable!("a new variable is a local"),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => unreachable!("a new variable is a local"),
         }
     }
 
@@ -281,9 +291,24 @@ impl<'s> Writing<'s> {
                 crate::value::Head::Definition(mention) => mention,
                 // A member with no body, at its arguments.
                 crate::value::Head::Member(rigid) => self.state().region()[rigid].mention(),
-                _ => return Ok(None),
+                crate::value::Head::Local(_)
+                | crate::value::Head::Unknown(_)
+                | crate::value::Head::Cast(_)
+                | crate::value::Head::Ap(_)
+                | crate::value::Head::Decided(_)
+                | crate::value::Head::Unopened(_)
+                | crate::value::Head::Join(..) => return Ok(None),
             },
-            _ => return Ok(None),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Ok(None),
         };
         Ok(Some(self.evaluating(|machine, work| {
             machine.declared_type(work, mention)
@@ -326,7 +351,9 @@ impl<'s> Writing<'s> {
                 self.rollback(trial);
                 return match escape {
                     Escape::Wrong(wrong) => Err(wrong.into()),
-                    other => Ok(Err(other)),
+                    other @ (Escape::OutOfScope | Escape::Occurs | Escape::Waits(_)) => {
+                        Ok(Err(other))
+                    }
                 };
             }
         };
