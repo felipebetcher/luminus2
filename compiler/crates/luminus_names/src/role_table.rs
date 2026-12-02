@@ -40,9 +40,10 @@
 //! when the run loads (`declared`): a second declaration is LUS1007 where
 //! it is read (`luminus_checker_state`, `attributes.rs`), and plays nothing.
 //!
-//! Time: O(1) for a lookup. `declared` is O(the attributes of a file),
-//! and `Roles::new` O(the roles declared), keeping the row each answers
-//! alone.
+//! Time: O(1) for a lookup by role, and O(the roles) for one by what a
+//! role is known as (`answering`, `of_judgment`). `declared` is O(the
+//! attributes of a file), and `Roles::new` O(the roles declared), keeping
+//! the row each answers alone.
 
 use luminus_reduced::{Expression, Statement, StatementForm};
 use luminus_rules::enumerations;
@@ -108,45 +109,6 @@ macro_rules! roles {
         }
 
         impl Role {
-    /// The role whose member answers a row alone (`known_alone`), where
-    /// one does. O(the roles read alone).
-    #[must_use]
-    pub fn answering(row: luminus_rules::StatedRow) -> Option<Self> {
-        const ALONE: [Role; 8] = [
-            Role::LayoutOf,
-            Role::Replicate,
-            Role::Content,
-            Role::List,
-            Role::Effects,
-            Role::Event,
-            Role::Exited,
-            Role::Result,
-        ];
-        ALONE.into_iter().find(|role| {
-            role.known_alone().and_then(crate::names::row_alone) == Some(row)
-        })
-    }
-
-    /// The known name of the member that plays this role, where it names
-    /// no other member and a rule asks for it by that name alone, with no
-    /// member beside: `layout`, `replicate`, `Content`, `List` and the
-    /// types the body of `main` is entered under and leaves.
-    #[must_use]
-    pub fn known_alone(self) -> Option<luminus_rules::terms::Known> {
-        use luminus_rules::terms::Known;
-        Some(match self {
-            Self::LayoutOf => Known::Layout,
-            Self::Replicate => Known::Replicate,
-            Self::Content => Known::Content,
-            Self::List => Known::List,
-            Self::Effects => Known::Effects,
-            Self::Event => Known::Event,
-            Self::Exited => Known::Exited,
-            Self::Result => Known::Result,
-            _ => return None,
-        })
-    }
-
             /// Every role, in the order of the table.
             pub const ALL: &[Role] = &[$(Self::$variant,)*];
 
@@ -778,6 +740,33 @@ pub enum ConstructorsRead {
 }
 
 impl Role {
+    /// What the rules know the member that plays the role as, where its
+    /// row names no other role beside it.
+    fn known_of_itself(self) -> Option<Known> {
+        self.known(|_| None)
+    }
+
+    /// The known name of the member that plays this role, where it names
+    /// no other member and a rule asks for it by that name alone, with no
+    /// member beside (`names.rs`, `row_alone`): `layout`, `replicate`,
+    /// `Content`, `List` and the types the body of `main` is entered
+    /// under and leaves.
+    #[must_use]
+    pub fn known_alone(self) -> Option<Known> {
+        self.known_of_itself()
+            .filter(|known| crate::names::row_alone(*known).is_some())
+    }
+
+    /// The role whose member answers a row alone (`known_alone`), where
+    /// one does. O(the roles).
+    #[must_use]
+    pub fn answering(row: luminus_rules::StatedRow) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|role| role.known_alone().and_then(crate::names::row_alone) == Some(row))
+    }
+
     /// The operator a call of the member that plays the role is written
     /// as in a message, where it is one: the function of each operation
     /// over any instance of its trait (`operations.rs`, `FUNCTIONS`), and
@@ -810,20 +799,14 @@ impl Role {
         }
     }
 
-    /// The role of the former of a judgment read off a type; none for
-    /// `Depth`, which is no goal.
+    /// The role of the former of a judgment read off a type: the one
+    /// whose row the rules know as that judgment; none for `Depth`, which
+    /// is no goal. O(the roles).
     #[must_use]
-    pub fn of_judgment(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
-        use luminus_rules::terms::Judgment;
-        Some(match judgment {
-            Judgment::Objective => Self::Objective,
-            Judgment::Splits => Self::Splits,
-            Judgment::Capturable => Self::Capturable,
-            Judgment::NoSize => Self::NoSize,
-            Judgment::Plain => Self::Plain,
-            Judgment::NoMask => Self::NoMask,
-            Judgment::OneValue => Self::OneValue,
-            Judgment::Depth => return None,
-        })
+    pub fn of_judgment(judgment: Judgment) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|role| role.known_of_itself() == Some(Known::Judged(judgment)))
     }
 }
