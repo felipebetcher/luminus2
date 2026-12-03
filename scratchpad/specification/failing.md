@@ -306,24 +306,85 @@ its price in levels are added (`traits/declared_ahead_errors.lus`,
 before a forward declaration faulted at its definition (LUS9003); it is
 said at the attribute now (`modules/instances`).
 
-## 16. The library and the examples, one error each
+## 16. The library and the examples, read to causes
 
-Each not read to a cause. A file named here passes once its error is
-closed, but where a group is named too.
+Read on `build/library-and-examples` from `61587cd97`, where the
+thirteen gave 37 errors: `arc_shared` 4, `binary_search` 1, `flag` 2,
+`halves` 2, `lend` 1, `table` 4, `tagged` 1, `widths` 1, `arc` 8,
+`array_list` 6, `chain` 1, `linked_list` 5, `logical` 1. Each cause
+below is one defect; "small" is the shortest program that shows it.
 
-| Program | Compiler |
-|---|---|
-| `examples/flag.lus` | LUS4019 at 161, `invariant.cancel(handle = fact)`: the whole `Stake` is asked and `_.0` holds a half; the other half went to the thread at 156 and is in what `threads.finish` gives back at 158, unnamed. It was behind groups 3 and 4 |
-| `examples/binary_search.lus` | LUS2002 at 160: `Less` standing unapplied in `Sorted(Less, [...])`, whose type nothing in the statement fixes. It was LUS3001 at 161 before. |
-| `examples/halves.lus` | LUS4020 at 104: two tokens answer in the branch `.Error(reason = (back, same))` |
-| `examples/lend.lus` | LUS4018 at 39, `trade.use()` |
-| `examples/widths.lus` | LUS4018 at 167, the last `puts` |
-| `examples/tagged.lus` | LUS4005 at 41: `held_bounded` on `at = cell.pointer`, read as no value in hand (`luminus_rules`, `in_hand_value`) |
-| `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
-| `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
-| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253; LUS2002 for `q` at 413, the search's (below) |
-| `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear`; LUS4005 at 160, LUS4018 at 430 and 597 (groups 9 to 11 above), and the fault at 797 |
-| `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
+**Closed.**
+
+- A. The search's index of what a path used (`luminus_checker_state`,
+  `path_index.rs`) read a use in a branch no value reaches as a use on
+  the path after the `match`, where the count joins no such branch.
+  `widths.lus` 167. Program: `tokens/used_where_no_value_reaches.lus`.
+- B. A request whose whole type is a binder the same call leaves open,
+  `give: Give` of `trade.use`, was searched by that variable as a head
+  (LUS4018). `lend.lus` 39; the file now says the four errors of
+  `array_list.lus` its `main` reaches. Program:
+  `tokens/open_arguments.lus`, `type_left_open`.
+
+**Open, each with its small program.**
+
+- C. `p as n` on a value used once: the `match` and the name count as
+  two uses, where syntax.md, `as`, says "Using the name is one use of
+  every field". The rows bind the name as the scrutinee mentioned again
+  (`luminus_checker`, `rows.rs`, `mentioned_again`); the name of a
+  constructor taken apart is that constructor over its fields.
+  `arc.lus` 757, 762. Small: `match purse { .Full as whole { whole } }`
+  on a `linear type` with a field.
+- D. The rule of a decided hole types its closed goal where no local is
+  in hand. A local with a value is written into the goal as its value
+  (`luminus_writer`, `writes.rs`, `closed_decided`), and the value of
+  `_` of `number + 1` holds the decided proof that the sum fits,
+  applied to `held_bounded(at)`. Inside the goal `at` is a binder, and
+  `held_in_hand` refuses it (NotInHand). memory.md, Arrays: "a local of
+  a hole, as it was at the site" is in hand. `tagged.lus` 41. Small:
+  `number = memory.address(at); untagged: natural_total_remainder(number,
+  2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
+  asked of the owner (below).
+- E. A call that gives an access back inside a `Result`, taken apart by
+  a `match` or a binding with `else`: the hole `long` of `sum_of` is
+  still open where the binding ends (`stages::decided_for_the_block`,
+  pressed). The same call bound by a plain pattern passes. `halves.lus`
+  81, 109. Not read to the code.
+- F. A name of an operation standing unapplied in a written type,
+  `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
+  Where a later call fixes `T` through an instance binder
+  (`order: constant Order(T) = _`, `sorted: Sorted(order.Less, items)`),
+  an unknown the unifier made solving a pair (`unify::solved_with`) is
+  left at the end of the definition. A later plain binding at `T = u64`
+  passes. `binary_search.lus` 160. Not read further.
+- G. A request at a call of a loop waits on the type of a binder of the
+  loop's signature (`loops.rs`, `signature`, `unknown_type`) and is
+  pressed where its paths meet (LUS2002). `chain.lus` 162. Not reduced.
+- H. `.Reflexivity` on `Equal(keys.at(key), at)` in a lambda whose
+  binder is `at`: the type expected still reads `at`. `logical.lus`
+  2162. Not reduced.
+- I. `table.lus` 38, and 43, 48, 60 resting on it: as "8, 12 and 13.
+  Closed" says, not read again.
+- J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
+  again.
+- K. `array_list.lus` 430, 597: waits on the decision of the text asked
+  of the session that settles them (memory.md, The mend).
+- Not read in this round beyond the leads: `array_list.lus` 484, 671,
+  797; `linked_list.lus` 236, 420, 492, 608, 691; `arc.lus` 413, 723,
+  948, 1103, 1126, 1253; `flag.lus` 161, 162. `arc_shared.lus` says
+  `arc.lus` 723, 948, 1253 and its own 41.
+
+**D, asked.** The binders of a closed goal stand for the locals at its
+site, but the rule types the goal before it knows the site. Options:
+
+1. The rule of a decided term notes the binders a `held` call in its
+   goal reads, and the rule of its call checks at the site, by
+   `in_hand_value`, that each argument there is in hand. The text as
+   written; a field on the rule and a check at the call.
+2. `closed_decided` writes a local whose value holds a `held` call as a
+   binder, given its value at the site, and not as its value. No change
+   to the rules; the goal reads less of the scope, so a decision that
+   needs the value of such a local fails.
 
 ## The faults of the compiler, LUS9003
 

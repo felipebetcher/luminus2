@@ -15,7 +15,21 @@
 //!   through that field since is a use of it, as the count sends it there;
 //! - the `match`es whose branches are open where the log ends, with the
 //!   event of each branch, and as they were where each part walked later
-//!   was marked (`later`), for a search answered there (`StandingAt`).
+//!   was marked (`later`), for a search answered there (`StandingAt`);
+//! - where control gets in each record, read as the replay reads it
+//!   (`luminus_count`, `replay.rs`, Where control never gets): the end of
+//!   a path no value reaches, and a call of a join point no path of whose
+//!   function ends. A branch of a `match` that ended whose path never
+//!   returned is a range of the events of its record, and a use inside
+//!   it, or in a record placed inside it, is no use on the path after
+//!   that `match` (`in_dead_branch`), as the count joins no such branch.
+//!   The log holds a part walked apart or later in a record of its own,
+//!   which the replay reads where the record is placed, so a range is of
+//!   one record and a use is read where its record stands in it. Not
+//!   read here: a path the replay ends where it binds a value of a type
+//!   no constructor of which can be built (rule 5), and an end that no
+//!   value reaches read in a record placed in the branch, not in the
+//!   branch's own: their uses still count after the `match`.
 //!
 //! A use stands where the count reads it: one of a part walked later, as
 //! the moves of a request that waited (`waiting.rs`), stands where that
@@ -67,11 +81,15 @@
 //! index is then an error of the compiler in a program that is right, never
 //! a wrong program accepted.
 //!
-//! Time: reading the log, O(1) for each event read; a cut, O(log of the
-//! events) to find it and O(1) for each event undone. A question, O(the
-//! uses of the local, each the fields read on the way, and the `match`es
-//! open). Space: an entry for each use and each field bound, and the
-//! `match`es open where each part walked later was marked.
+//! Time: reading the log, O(1) for each event read, and where a `match`
+//! ends O(the ranges of branches that never returned read inside it); a
+//! cut, O(log of the events) to find it and O(1) for each event undone.
+//! A question, O(the uses of the local, each the fields read on the way,
+//! the `match`es open, and for each record around it the log of its
+//! ranges). Space: an entry for each use and each field bound, the
+//! `match`es open where each part walked later was marked, and a range
+//! for each branch that never returned, of the `match`es that ended
+//! outside every other such.
 
 use luminus_rules::{Later, Local, LoggedEvent, Spot};
 use luminus_structures::Map;
@@ -104,11 +122,46 @@ pub(crate) struct Index {
     /// The `match`es open where each part walked later was marked, by
     /// the event that stands for it.
     open_at_later: Map<u32, Vec<Open>>,
+    /// Where control gets in each record, as the replay reads it
+    /// (`luminus_count`, `replay.rs`, Where control never gets).
+    reach: Map<u32, Reach>,
+    /// In each record, the branches of the `match`es that ended whose
+    /// path never returned, each from the event that began it to the one
+    /// that ended it, in order and apart: a use inside one, or in a
+    /// record placed inside one, is no use on the path after its `match`.
+    dead: Map<u32, Vec<(u32, u32)>>,
     /// What each event read added, in the order read.
     undo: Vec<(u32, Undo)>,
     /// Where the search in work stands, where it is answered later than
     /// where it was asked: the event that stands for the part it fills.
     standing_at: Option<u32>,
+}
+
+/// Where control gets, as the replay of the count reads it: whether it
+/// never gets past where the index has read to, and around that point
+/// the functions and the `match`es.
+#[derive(Default)]
+struct Reach {
+    never: bool,
+    /// For each function around, whether control never got to it.
+    functions: Vec<bool>,
+    matches: Vec<MatchReach>,
+    /// Whether no path of the function that ended last got to its end.
+    function_never_returned: bool,
+    /// The join points no path of whose function gets to its end.
+    never_ending: luminus_structures::Set<Local>,
+}
+
+/// A `match` whose branches are read.
+struct MatchReach {
+    /// Whether control never got to the `match`.
+    never: bool,
+    returning: u32,
+    /// The event that began its branches, and the branch in work.
+    branch_first: u32,
+    branch: u32,
+    /// The branches so far whose path never returned.
+    dead: Vec<(u32, u32)>,
 }
 
 /// What reading an event added to the index.
@@ -120,6 +173,37 @@ enum Undo {
     Branched,
     Ended(Open),
     Later(u32),
+    /// What reading an event of a record changed of where control gets.
+    Reach(u32, ReachUndo),
+}
+
+/// What reading an event changed of where control gets in its record.
+enum ReachUndo {
+    /// Control never got past the point, where before it did or not.
+    Never(bool),
+    NeverEnding(Local),
+    FunctionBegan,
+    FunctionEnded {
+        around: bool,
+        inside: bool,
+        last: bool,
+    },
+    Began,
+    Branched {
+        never: bool,
+        branch: u32,
+    },
+    BranchEnded {
+        returned: bool,
+    },
+    Ended {
+        ended: MatchReach,
+        never: bool,
+        /// How many ranges of the record stood before its first branch,
+        /// and those after them as they were.
+        kept: usize,
+        inside: Vec<(u32, u32)>,
+    },
 }
 
 impl Index {
@@ -174,12 +258,184 @@ impl Index {
             Undo::Later(at) => {
                 self.open_at_later.remove(&at);
             }
+            Undo::Reach(record, undo) => self.reach_undone(record, undo),
         }
+    }
+
+    /// Takes back what reading an event changed of where control gets.
+    fn reach_undone(&mut self, record: u32, undo: ReachUndo) {
+        let dead = self.dead.entry(record).or_default();
+        let Some(reach) = self.reach.get_mut(&record) else {
+            return;
+        };
+        match undo {
+            ReachUndo::Never(never) => reach.never = never,
+            ReachUndo::NeverEnding(local) => {
+                reach.never_ending.remove(&local);
+            }
+            ReachUndo::FunctionBegan => {
+                if let Some(never) = reach.functions.pop() {
+                    reach.never = never;
+                }
+            }
+            ReachUndo::FunctionEnded {
+                around,
+                inside,
+                last,
+            } => {
+                reach.functions.push(around);
+                reach.never = inside;
+                reach.function_never_returned = last;
+            }
+            ReachUndo::Began => {
+                reach.matches.pop();
+            }
+            ReachUndo::Branched { never, branch } => {
+                reach.never = never;
+                if let Some(open) = reach.matches.last_mut() {
+                    open.branch = branch;
+                }
+            }
+            ReachUndo::BranchEnded { returned } => {
+                if let Some(open) = reach.matches.last_mut() {
+                    match returned {
+                        true => open.returning -= 1,
+                        false => {
+                            open.dead.pop();
+                        }
+                    }
+                }
+            }
+            ReachUndo::Ended {
+                ended,
+                never,
+                kept,
+                inside,
+            } => {
+                dead.truncate(kept);
+                dead.extend(inside);
+                reach.matches.push(ended);
+                reach.never = never;
+            }
+        }
+    }
+
+    /// Reads where control gets at one event of its record, as the
+    /// replay does, and notes how to take it back.
+    fn reach(&mut self, (record, at): (u32, u32), event: LoggedEvent) {
+        let reach = self.reach.entry(record).or_default();
+        let undo = match event {
+            LoggedEvent::Unreached => ReachUndo::Never(std::mem::replace(&mut reach.never, true)),
+            LoggedEvent::JoinEnds { local } => {
+                if !reach.function_never_returned || !reach.never_ending.insert(local) {
+                    return;
+                }
+                ReachUndo::NeverEnding(local)
+            }
+            LoggedEvent::JoinCalled { local } => {
+                if !reach.never_ending.contains(&local) {
+                    return;
+                }
+                ReachUndo::Never(std::mem::replace(&mut reach.never, true))
+            }
+            LoggedEvent::Function => {
+                reach.functions.push(reach.never);
+                reach.never = false;
+                ReachUndo::FunctionBegan
+            }
+            LoggedEvent::FunctionEnd => {
+                let Some(around) = reach.functions.pop() else {
+                    return;
+                };
+                let inside = std::mem::replace(&mut reach.never, around);
+                let last = std::mem::replace(&mut reach.function_never_returned, inside);
+                ReachUndo::FunctionEnded {
+                    around,
+                    inside,
+                    last,
+                }
+            }
+            LoggedEvent::Branches => {
+                reach.matches.push(MatchReach {
+                    never: reach.never,
+                    returning: 0,
+                    branch_first: at,
+                    branch: at,
+                    dead: Vec::new(),
+                });
+                ReachUndo::Began
+            }
+            LoggedEvent::Branch => {
+                let Some(open) = reach.matches.last_mut() else {
+                    return;
+                };
+                let branch = std::mem::replace(&mut open.branch, at);
+                let never = std::mem::replace(&mut reach.never, open.never);
+                ReachUndo::Branched { never, branch }
+            }
+            LoggedEvent::BranchEnd => {
+                let returned = !reach.never;
+                let Some(open) = reach.matches.last_mut() else {
+                    return;
+                };
+                match returned {
+                    true => open.returning += 1,
+                    false => open.dead.push((open.branch, at)),
+                }
+                ReachUndo::BranchEnded { returned }
+            }
+            LoggedEvent::BranchesEnd => {
+                let Some(ended) = reach.matches.pop() else {
+                    return;
+                };
+                let never =
+                    std::mem::replace(&mut reach.never, ended.returning == 0 || ended.never);
+                let dead = self.dead.entry(record).or_default();
+                // The ranges read inside its branches stand after its
+                // first branch; those inside a branch that never returned
+                // are in that branch's range, and go.
+                let kept = dead.partition_point(|&(start, _)| start < ended.branch_first);
+                let inside = dead.split_off(kept);
+                let mut new = ended.dead.iter().copied().peekable();
+                for &range in &inside {
+                    // The new ranges that end before it begins come first.
+                    while let Some(&branch) = new.peek()
+                        && branch.1 < range.0
+                    {
+                        dead.push(branch);
+                        new.next();
+                    }
+                    if !new
+                        .peek()
+                        .is_some_and(|&branch| branch.0 <= range.0 && range.1 <= branch.1)
+                    {
+                        dead.push(range);
+                    }
+                }
+                dead.extend(new);
+                ReachUndo::Ended {
+                    ended,
+                    never,
+                    kept,
+                    inside,
+                }
+            }
+            LoggedEvent::Use { .. }
+            | LoggedEvent::Bound { .. }
+            | LoggedEvent::Front { .. }
+            | LoggedEvent::FrontEnd
+            | LoggedEvent::Projected { .. }
+            | LoggedEvent::Opened
+            | LoggedEvent::Other => return,
+        };
+        self.undo.push((at, Undo::Reach(record, undo)));
     }
 
     /// Takes in one event.
     fn take(&mut self, check: &Checker<'_>, at: u32) {
-        let undo = match check.logged(at) {
+        let event = check.logged(at);
+        self.reach((check.logged_in(at), at), event);
+        let undo = match event {
             LoggedEvent::Use { local, .. } => {
                 let stands = stands_for_later(check, at).unwrap_or(at);
                 self.uses.entry(local).or_default().push((at, stands));
@@ -221,6 +477,12 @@ impl Index {
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
             | LoggedEvent::Opened
+            | LoggedEvent::BranchEnd
+            | LoggedEvent::Unreached
+            | LoggedEvent::JoinEnds { .. }
+            | LoggedEvent::JoinCalled { .. }
+            | LoggedEvent::Function
+            | LoggedEvent::FunctionEnd
             | LoggedEvent::Other => return,
         };
         self.undo.push((at, undo));
@@ -243,9 +505,12 @@ impl Index {
     /// walked. A use of a part walked later stands where that part was
     /// marked, which may be before where the path ends though the use
     /// was logged after it, as the moves of a request that waited.
-    fn on_the_path(&self, (_, stands): (u32, u32)) -> bool {
+    fn on_the_path(&self, check: &Checker<'_>, (event, stands): (u32, u32)) -> bool {
         let (until, open) = self.path_read();
         if until.is_some_and(|until| stands >= until) {
+            return false;
+        }
+        if self.in_dead_branch(check, event, until) {
             return false;
         }
         !open.iter().any(|(_, branches)| {
@@ -255,12 +520,38 @@ impl Index {
         })
     }
 
+    /// Whether an event stands in a branch whose path never returned, of
+    /// a `match` that ended, and the path being read does not stand in
+    /// that branch: the count reads what such a branch used nowhere after
+    /// it. The event is read in its record, then where that record is
+    /// placed, outward. O(the records around it, each the log of its
+    /// ranges).
+    fn in_dead_branch(&self, check: &Checker<'_>, event: u32, until: Option<u32>) -> bool {
+        let mut at = Some((check.logged_in(event), event));
+        while let Some((record, position)) = at {
+            if let Some(&(start, end)) = self.dead.get(&record).and_then(|dead| {
+                let after = dead.partition_point(|&(start, _)| start <= position);
+                after.checked_sub(1).and_then(|at| dead.get(at))
+            }) && position <= end
+            {
+                let path_inside = until
+                    .and_then(|until| position_in(check, until, record))
+                    .is_some_and(|until| start <= until && until <= end);
+                return !path_inside;
+            }
+            at = check
+                .record_placed(record)
+                .map(|placed| (check.logged_in(placed), placed));
+        }
+        false
+    }
+
     fn opened_into_names(&self, check: &Checker<'_>, local: Local) -> bool {
         let Some(uses) = self.uses.get(&local) else {
             return false;
         };
         uses.iter().rev().any(|&used| {
-            self.on_the_path(used)
+            self.on_the_path(check, used)
                 && counted(check, used.0)
                 && stands_after(check, used.0)
                     .is_some_and(|before| matches!(check.logged(before), LoggedEvent::Opened))
@@ -308,7 +599,7 @@ impl Index {
             let order = (used.1, event);
             if after.is_some_and(|after| order <= after)
                 || before.is_some_and(|before| order >= before)
-                || !self.on_the_path(used)
+                || !self.on_the_path(check, used)
                 || !counted(check, event)
             {
                 continue;
@@ -329,7 +620,13 @@ impl Index {
                     | LoggedEvent::Bound { .. }
                     | LoggedEvent::Branches
                     | LoggedEvent::Branch
+                    | LoggedEvent::BranchEnd
                     | LoggedEvent::BranchesEnd
+                    | LoggedEvent::Unreached
+                    | LoggedEvent::JoinEnds { .. }
+                    | LoggedEvent::JoinCalled { .. }
+                    | LoggedEvent::Function
+                    | LoggedEvent::FunctionEnd
                     | LoggedEvent::Front { .. }
                     | LoggedEvent::FrontEnd
                     | LoggedEvent::Other => break,
@@ -360,6 +657,20 @@ fn stands_for_later(check: &Checker<'_>, at: u32) -> Option<u32> {
             return Some(part);
         }
         record = check.record_within(record)?;
+    }
+}
+
+/// Where an event stands in a record: itself, where it is of that
+/// record, or the event that places the record it is in, outward. None
+/// where it stands in no part of that record. O(the records around it).
+fn position_in(check: &Checker<'_>, event: u32, record: u32) -> Option<u32> {
+    let mut at = event;
+    loop {
+        let inside = check.logged_in(at);
+        if inside == record {
+            return Some(at);
+        }
+        at = check.record_placed(inside)?;
     }
 }
 
@@ -451,7 +762,7 @@ pub fn opened_into_names(check: &mut Checker<'_>, local: Local) -> bool {
 /// branch of a `match` whose branches are still walked. A claim on a
 /// token counts there (`luminus_checker_tokens`, `waiting.rs`).
 pub fn on_the_path(check: &mut Checker<'_>, at: u32) -> bool {
-    asked(check, |index, _| index.on_the_path((at, at)))
+    asked(check, |index, check| index.on_the_path(check, (at, at)))
 }
 
 /// Marks where a part stands that is walked later (`Check::later`), and

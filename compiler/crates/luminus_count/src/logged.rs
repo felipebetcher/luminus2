@@ -42,10 +42,26 @@ pub enum LoggedEvent {
         field: u32,
         of: Option<Local>,
     },
-    /// The branches of a `match` begin, one begins, and they end.
+    /// The branches of a `match` begin, one begins, one ends, and they
+    /// end.
     Branches,
     Branch,
+    BranchEnd,
     BranchesEnd,
+    /// Where control never gets past: the end of a path no value
+    /// reaches, and a call of a join point no path of whose function
+    /// ends, with the end of that function.
+    Unreached,
+    JoinEnds {
+        local: Local,
+    },
+    JoinCalled {
+        local: Local,
+    },
+    /// A function begins and ends: where control gets inside it is its
+    /// own.
+    Function,
+    FunctionEnd,
     /// A statement in front of the statement that began at the event
     /// `began` begins, and it ends.
     Front {
@@ -106,7 +122,13 @@ impl<'s> Counting<'s> {
             }
             Event::Branches => LoggedEvent::Branches,
             Event::Branch => LoggedEvent::Branch,
+            Event::EndBranch { .. } => LoggedEvent::BranchEnd,
             Event::EndBranches => LoggedEvent::BranchesEnd,
+            Event::Unreached => LoggedEvent::Unreached,
+            Event::JoinEnds { local } => LoggedEvent::JoinEnds { local },
+            Event::JoinCalled { local } => LoggedEvent::JoinCalled { local },
+            Event::Function { .. } => LoggedEvent::Function,
+            Event::EndFunction { .. } => LoggedEvent::FunctionEnd,
             Event::Front { began } => LoggedEvent::Front { began },
             Event::EndFront => LoggedEvent::FrontEnd,
             Event::EnterSubject {
@@ -135,14 +157,8 @@ impl<'s> Counting<'s> {
             | Event::Member(_)
             | Event::EndMember
             | Event::Leans { .. }
-            | Event::Function { .. }
-            | Event::EndFunction { .. }
-            | Event::Unreached
-            | Event::JoinEnds { .. }
-            | Event::JoinCalled { .. }
             | Event::GivenBack { .. }
             | Event::Refine { .. }
-            | Event::EndBranch { .. }
             | Event::Oblige(..)
             | Event::Part { .. } => LoggedEvent::Other,
         }

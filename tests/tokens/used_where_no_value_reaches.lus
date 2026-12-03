@@ -1,0 +1,28 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
+// tokens.md, Where the hypotheses contradict: the end of a path no value
+// reaches leaves no token and is asked none. A token that path used is
+// still in hand after the `match`, as every path a value reaches left it.
+(Effects, Event, puts) = std.effects;
+
+// The cell holds 7, so `.No` is a constructor that does not fit.
+does_not_fit = function (done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
+    word: u32 = 7;
+    match word == 7 {
+        .Yes { }
+        .No { puts(text = "wrong"); }
+    };
+    match word == 7 {
+        .Yes { }
+        .No { puts(text = "wrong"); }
+    };
+    puts(text = "done");
+};
+
+// `small` and `.Yes` contradict.
+contradicts = function (n: Natural, small: n < 3, done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
+    match decide(3 <= n) {
+        .Yes { puts(text = "wrong"); }
+        .No { }
+    };
+    puts(text = "done");
+};
