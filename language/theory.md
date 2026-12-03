@@ -372,8 +372,6 @@ properties are:
   ([Declared functions](compilation.md#declared-functions));
 - whether it has one value, `OneValue` of the prelude, or none (rule 5 of
   [Rules](#rules));
-- whether a former is positive in an argument
-  ([Inductive types](syntax.md#inductive-types));
 - the judgments [Depth](proofs.md#depth), [`Splits`](proofs.md#splits),
   [`Objective`](proofs.md#objective), `Capturable`
   ([`Objective`](proofs.md#objective)), [No size](proofs.md#no-size),
@@ -382,7 +380,11 @@ properties are:
   ([Masks](concurrency.md#invariants)).
 
 Each property is read by one walk, and gives only its leaves and how the
-answers of the parts combine.
+answers of the parts combine. Positivity
+([Inductive types](syntax.md#inductive-types)) is no property: it reads the
+parts of a type by the same polarities, but as written, opening one
+definition at a time, since it must tell a definition met inside its own
+opening, where the walk reads a type at its weak head.
 
 - **Parts.** The walk reads a type at its head: the fields of each
   constructor of a `type` at its parameters, the fields of a tuple type with
