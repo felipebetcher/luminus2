@@ -1,8 +1,7 @@
 //~ RULE theory.md#conversion-and-equality/rules-of-a-goal
 // theory.md, Rules of a goal: a function of no binders is a function, so a
 // lemma `function () -> Gives(G)` is a rule of `G`, and a hole of `G` is
-// proved by its call. The compiler writes the lemma unapplied there and
-// says LUS2001 (`failing.md`).
+// proved by its call.
 external Sorted: function (items: List(u64)) -> proposition Type;
 external nil_sorted: Sorted(.Nil);
 

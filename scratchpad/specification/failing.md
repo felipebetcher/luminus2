@@ -522,19 +522,14 @@ waiting for it. Not read to the function.
 |---|---|---|
 | `operators/beside_a_constant_of_no_type.lus` | LUS2016 at 18 | LUS2016 at 14 too |
 
-## 24. A disjunction with a case of no field
+## 24. Closed
 
-Kind: a rule built otherwise than the text. proofs.md, Decided holes,
-Disjunction: "A case whose fields the hypotheses prove is the goal, and
-so is a case of no field, which needs no proof." Decision 5.
-
-A hole of `Maybe(n)`, `Maybe = ghost type (n: Natural) { Nothing,
-Small(small: n < 3) }`, is LUS2002: the reading of a disjunction takes no
-constructor of no field for a case. Not read to the function.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `propositions/disjunction_of_any_case.lus` | accepted | LUS2002 at 7 |
+Decision 5 was made again: a constructor of no field is a value and no
+case, and a type with one is data, not a goal (proofs.md, Disjunction).
+Made the other way, every hole of an erased enumeration (`Width`,
+`Sign`, `Kind`) was decided by its first constructor, and 113 programs
+failed. `propositions/disjunction_of_any_case.lus` marks LUS2002 at the
+case of no field and passes.
 
 ## The faults of the compiler, LUS9003
 

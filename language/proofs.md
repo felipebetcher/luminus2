@@ -96,9 +96,12 @@ Inversion) is taken whatever splits it comes from, since one case of it lives. T
 ([Limits](errors.md#limits)).
 
 **Disjunction.** A goal that is an erased `type` of two constructors or
-more, each of whose fields is a proposition, is decided as their
-disjunction. A case whose fields the hypotheses prove is the goal, and so
-is a case of no field, which needs no proof. Otherwise
+more, each of which holds one field or more, each a proposition or such a
+disjunction, is decided as their disjunction. A constructor of no field is
+a value and no case: a type with one is data, as an enumeration of `ghost`
+constructors is, and a hole of it is decided only where its type has one
+value (**One value**). A case whose fields the hypotheses prove is the
+goal. Otherwise
 the hypotheses with every case negated are refuted together: the term is a
 `match` on the decision of the first case (`decide`,
 [Operators](values.md#operators)), whose `.Yes` is that case and whose `.No`

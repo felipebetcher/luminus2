@@ -1,10 +1,10 @@
 //~ RULE proofs.md#decided-holes/disjunction
-// proofs.md, Decided holes, Disjunction: a goal is an erased `type` each of
-// whose fields is a proposition, any proposition. A case of no field needs
-// no proof, so it is the goal. The compiler reads no case there
-// and says LUS2002 (`failing.md`).
+// proofs.md, Decided holes, Disjunction: a goal is an erased `type` each
+// of whose constructors holds fields, each a proposition, any proposition.
+// A constructor of no field is a value and no case: a type with one is
+// data, and a hole of it is not decided.
 Maybe = ghost type (n: Natural) { Nothing, Small(small: n < 3) };
-no_field = ghost function (n: Natural) -> Maybe(n) { _ };
+no_field = ghost function (n: Natural) -> Maybe(n) { _ }; //~ ERROR LUS2002
 
 // A field that is no form of a decided procedure: the other case is
 // proved.
