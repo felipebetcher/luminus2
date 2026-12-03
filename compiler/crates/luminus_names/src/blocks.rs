@@ -21,6 +21,23 @@
 //! statement that stands between a declaration and its definition and
 //! that the cycle does not mention back is a block of its own.
 //!
+//! **A stretch.** A declaration ahead whose attribute puts its definition
+//! in a table the checker reads where no name shows it, an instance or a
+//! role (`attribute_names.rs`, `read_through_a_table`), is read from its
+//! declaration on, by statements that mention nothing of it
+//! (`language/tokens.md`, From where an instance counts). So the
+//! statements from it to its definition, the first that defines its name,
+//! are its **stretch**: each mentions the declaration and is mentioned by
+//! it, two edges, and the parts found below make them one block with
+//! whatever else they reach. A stretch met inside another, nested or
+//! overlapping, joins it and carries it to the later of the two ends, so
+//! each statement gets its two edges once, to the first declaration of
+//! the stretch it stands in. A declaration that no definition follows
+//! opens none. As Agda's nice declarations infer a mutual block from a
+//! signature to its definition (`Agda.Syntax.Concrete.Definitions`,
+//! `inferMutualBlocks`), but only for a declaration a table reads: one
+//! that only names read keeps the finer blocks of the mentions.
+//!
 //! **The order.** A block ends at the last statement among its own and
 //! those of the blocks it mentions, and the blocks come in the order of
 //! their ends, a block after those it mentions. So a block stands after
@@ -43,8 +60,10 @@
 //! found as the checker finds it.
 //!
 //! Time: O(the nodes of the file + the mentions), each statement walked
-//! once with a stack of its own and none of the thread, and O(blocks log
-//! blocks) for the order. Space: the names of the file and the mentions.
+//! once with a stack of its own and none of the thread, O(the statements
+//! and their attributes) for the stretches, at most two edges a
+//! statement, and O(blocks log blocks) for the order. Space: the names of the file,
+//! the mentions and the edges of the stretches.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -53,6 +72,7 @@ use luminus_structures::strongly_connected;
 
 use luminus_structures::{Map, Set};
 
+use crate::attribute_names;
 use crate::names::At;
 use luminus_reduced::{
     BinderForm, Children, Declaring, Expression, FunctionWritten, Name, Node, OfPlace, Postfix,
@@ -709,6 +729,10 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
     let mut scope: Map<&str, usize> = Map::default();
     let mut declared: Map<&str, usize> = Map::default();
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let closes = stretches(statements);
+    // The stretch open where the walk stands: the declaration that opened
+    // it, and the last statement that closes a stretch met in it.
+    let mut open: Option<(usize, usize)> = None;
     for (index, statement) in statements.iter().enumerate() {
         if let Role::Defines(name) = role(*statement)
             && let Some(declaration) = declared.remove(name)
@@ -716,6 +740,17 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
             node[index] = declaration;
         }
         let from = node[index];
+        open = match (open, closes[index]) {
+            (None, close) => close.map(|close| (index, close)),
+            (Some((first, reach)), close) => {
+                if from != first {
+                    edges[from].push(first);
+                    edges[first].push(from);
+                }
+                let reach = close.map_or(reach, |close| reach.max(close));
+                (reach != index).then_some((first, reach))
+            }
+        };
         walk(
             *statement,
             &|name| scope.contains_key(name),
@@ -791,6 +826,32 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
         });
     }
     found
+}
+
+/// For each declaration ahead that a table reads, the statement of the
+/// definition that closes its stretch: the first after it that defines
+/// its name, as the walk of `blocks` pairs them. None for every other
+/// statement, and for a declaration that no definition follows.
+fn stretches(statements: &[Statement<'_>]) -> Vec<Option<usize>> {
+    let mut closes = vec![None; statements.len()];
+    let mut declared: Map<&str, usize> = Map::default();
+    for (index, statement) in statements.iter().enumerate() {
+        match role(*statement) {
+            Role::Defines(name) => {
+                if let Some(declaration) = declared.remove(name)
+                    && attribute_names::written(statements[declaration])
+                        .any(|(attribute, _)| attribute.read_through_a_table())
+                {
+                    closes[declaration] = Some(index);
+                }
+            }
+            Role::Declares(name) => {
+                declared.insert(name, index);
+            }
+            Role::Other => {}
+        }
+    }
+    closes
 }
 
 /// A path written in a file whose head is the name of a root: the

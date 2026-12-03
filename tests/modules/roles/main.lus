@@ -30,6 +30,10 @@ of_a_call = function (a: Count) -> Count {
     }
 };
 
+// The prelude reads the role `Equal` between its declaration ahead and
+// its definition.
+claimed = std.prelude.claim_of_unit;
+
 // `length` of this `std` is a helper, not the role.
 two: Count = length(2);
 

@@ -15,6 +15,10 @@ their methods, and a record a run passes along has its fields open.
 
 ## Modules
 
+- `attribute_names`: the attributes of the language by name, and what
+  the syntax alone says of each: whether it puts its definition in a
+  table read where no name shows it, which the finder of blocks and the
+  checker's table of attributes both read.
 - `blocks`: the statements of a file grouped into blocks, and the paths a
   file writes from a root.
 - `marks`: what the prefixes at the head of a node say, read in one

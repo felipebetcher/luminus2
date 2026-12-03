@@ -12,12 +12,54 @@ shown_of_fixed = Shown(Fixed).(show = function (item) { item.value });
 used = function (f: Fixed) -> u64 { display(item = f) };
 
 // A use before the body is written reads the instance from its
-// declaration: the two are one cycle.
+// declaration: the statements up to the definition are its stretch, one
+// block with it, though `used_early` names neither (tokens.md, A stretch).
 Other = free type { (count: u64) };
 #[instance]
-shown_of_other: Shown(Other);
+shown_of_other: Shown(Other); //~ RULE tokens.md#traits-and-instances/a-stretch
 used_early = function (o: Other) -> u64 { display(item = o) };
 shown_of_other = Shown(Other).(show = function (item) { item.count });
+
+first = function (a: u64, b: u64) -> u64 { a };
+
+// Two stretches that overlap are one: `both` reads the two instances,
+// and `second_early` stands in the second stretch alone.
+Left = free type { (l: u64) };
+Right = free type { (r: u64) };
+#[instance]
+shown_of_left: Shown(Left);
+#[instance]
+shown_of_right: Shown(Right);
+both = function (l: Left, r: Right) -> u64 { first(a = display(item = l), b = display(item = r)) };
+shown_of_left = Shown(Left).(show = function (item) { item.l });
+second_early = function (r: Right) -> u64 { display(item = r) };
+shown_of_right = Shown(Right).(show = function (item) { item.r });
+
+// A stretch inside another is one with it.
+Outer = free type { (o: u64) };
+Inner = free type { (i: u64) };
+#[instance]
+shown_of_outer: Shown(Outer);
+#[instance]
+shown_of_inner: Shown(Inner);
+shown_of_inner = Shown(Inner).(show = function (item) { item.i });
+outer_early = function (o: Outer, i: Inner) -> u64 { first(a = display(item = o), b = display(item = i)) };
+shown_of_outer = Shown(Outer).(show = function (item) { item.o });
+
+// A definition swept into a stretch that calls itself owes what it owed
+// alone: it goes down by its list, and the instance is no part of its
+// cycle of calls.
+Counted = free type { (n: Natural) };
+#[instance]
+shown_of_counted: Shown(Counted);
+measured = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { .Successor(self(m)) }
+    }
+};
+counted_early = function (c: Counted) -> u64 { display(item = c) };
+shown_of_counted = Shown(Counted).(show = function (item) { 1 });
 
 // One attribute written before the declaration and the definition is
 // written twice.
@@ -26,3 +68,10 @@ Third = free type { (n: u64) };
 shown_of_third: Shown(Third);
 #[instance] //~ ERROR LUS1015
 shown_of_third = Shown(Third).(show = function (item) { item.n });
+
+// A declaration that no definition follows opens no stretch: it is said
+// once, and what reads it after rests on it.
+Fourth = free type { (n: u64) };
+#[instance]
+shown_of_fourth: Shown(Fourth); //~ ERROR LUS1006
+used_late = function (f: Fourth) -> u64 { display(item = f) };

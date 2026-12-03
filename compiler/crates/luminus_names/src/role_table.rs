@@ -717,13 +717,11 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
     for (index, statement) in statements.iter().enumerate() {
         // An attribute before a forward declaration is one of the
         // definition it declares (`language/syntax.md`, Attributes).
-        let attributes = statement.attributes(statement.root());
-        for node in attributes.into_iter().flatten() {
-            let attribute = statement.attribute(node);
-            if statement.text(attribute.name) != "role" {
+        for (name, node) in crate::attribute_names::written(*statement) {
+            if name != crate::attribute_names::AttributeName::Role {
                 continue;
             }
-            let mut arguments = attribute.arguments;
+            let mut arguments = statement.attribute(node).arguments;
             let (Some(argument), None) = (arguments.next(), arguments.next()) else {
                 continue;
             };

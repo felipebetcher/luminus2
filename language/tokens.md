@@ -574,15 +574,28 @@ its place.
 **From where an instance counts.** An instance is in the table from its
 statement on, as a name is in scope from the statement after the one that
 writes it: a block reads the instances of the blocks that stand before it,
-and those its own statements declared before the one in work. An instance
-declared ahead, `#[instance] order_of_natural: Order(Natural);`, counts from
-its declaration, so a definition that reads it before its body is written is a
-cycle written as any cycle of definitions. Which instance a binder or an
-operator takes depends on the type of its operands, which is known only once
-the statement is elaborated; were the instances of a module in the table for
-the whole module, that would be a mention the syntax does not show, and the
-blocks of a file could not be found before their types. So a use of the
-operation before its instance calls the operation by its name.
+and those its own statements declared before the one in work. Which instance
+a binder or an operator takes depends on the type of its operands, which is
+known only once the statement is elaborated; were the instances of a module
+in the table for the whole module, that would be a mention the syntax does
+not show, and the blocks of a file could not be found before their types. So
+a use of the operation before its instance calls the operation by its name.
+
+**A stretch.** A declaration ahead that the checker reads through a table
+and not by a name, an instance, `#[instance] order_of_natural:
+Order(Natural);`, or a role ([Roles](library.md#roles)), counts from its
+declaration. The statements from it to its definition, the first that
+defines its name, are its **stretch**, and are one
+[block](theory.md#universes) with it: the syntax shows which of them read
+the table no more than it shows which instance a use takes, so each is
+taken to read it. A definition of the stretch that reads the declaration
+before its body is written is a cycle written as any cycle of definitions
+([Termination](syntax.md#termination)); one that does not owes nothing more.
+Stretches that share a statement, one inside the other or overlapping, are
+one. A declaration that no definition follows opens none. The statements of
+a stretch share the levels of their block, so `Z = Type; W: Z = Z;`, which
+passes as two blocks, is refused inside a stretch, where `W` reads `Z` at
+the level of the block.
 
 **Coherence.** Modules form no cycle
 ([Modules and visibility](syntax.md#modules-and-visibility)), and an `#[instance]` names

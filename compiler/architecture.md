@@ -1662,7 +1662,9 @@ mentions, frozen, and admitted on the thread that checked_block it, since
 the blocks after it read the levels it states. The admissions of the
 threads of a run admit into one set of blocks (`Admissions`). A frozen
 block is final in every part and a cycle of forward declarations is one
-block, so nothing that may still change is admitted. A refusal of the
+block, and so is the stretch from an instance or a role declared ahead to
+its definition (`luminus_names`, `blocks.rs`), so nothing that may still
+change is admitted. A refusal of the
 admission is LUS7001 at the member refused. A run reports what the files
 of its paths say, and of a file it reaches only through a root, the errors
 a definition of those files rests on, found by a walk through the blocks

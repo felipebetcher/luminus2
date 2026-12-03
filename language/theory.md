@@ -563,18 +563,25 @@ goes up a level into a level at most the lowest one closes a cycle.
 brought into scope a name it writes, a forward declaration and its
 definition being one. The statements that mention one another, directly or
 through others, are one **block**: a cycle of forward declarations with the
-statements it goes through. Any other top-level statement is a block of its
-own, one that stands between a declaration and its definition and that the
-cycle does not mention back included. A block **ends** at the last statement
+statements it goes through. A declaration ahead that the checker reads
+through a table and not by a name, an instance or a role, is read by
+statements that mention nothing of it, so the statements from it to its
+definition, its **stretch**, are one block with it
+([A stretch](tokens.md#traits-and-instances)). Any other declaration ahead
+keeps the blocks of the mentions: a top-level statement in no cycle and no
+stretch is a block of its own, one that stands between such a declaration
+and its definition and that the cycle does not mention back included. A block **ends** at the last statement
 among its own and those of the blocks it mentions, and the blocks stand in
 the order of their ends, a block after those it mentions: a block stands
 where it and all it reads are written. A block is polymorphic
 in its levels as one. A mention inside the block, `Self`, a recursive call,
-a member of the cycle or a local `type`, stands at the block's levels. Any
+a member of the block or a local `type`, stands at the block's levels. Any
 other mention, by the program or the checker, is an **instance**: new
 levels under the block's constraints. Levels are erased, so every instance
 runs as the one definition. So `Z = Type; W: Z = Z;` passes, and `List(u64)`
-and `List(Type)` share no level.
+and `List(Type)` share no level. Inside a stretch the two lines are of its
+block and share its levels: `W` reads `Z` at the level `Z` is a sort of,
+which goes up a level around a cycle (LUS2006).
 
 The **constraints of a block** are those its terms need, with the types the
 checker wrote. They go up a level around no cycle (LUS2006). A level that

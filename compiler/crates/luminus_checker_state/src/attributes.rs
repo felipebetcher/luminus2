@@ -1,7 +1,8 @@
 //! The attributes of a top-level statement (`language/syntax.md`,
 //! Attributes), read in one place against one table.
 //!
-//! Each attribute is a row of `TABLE`: its name, the shape of its
+//! Each attribute is a row of `TABLE`: its name (`luminus_names`,
+//! `attribute_names.rs`, which the finder of blocks reads too), the shape of its
 //! arguments, the place it stands and what reads it, as rustc holds its
 //! built-in attributes (`rustc_feature::builtin_attrs`, a template of the
 //! arguments of each, checked against the item it stands on by
@@ -73,12 +74,13 @@ use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarity, TagWidth};
 
 use crate::checker::{Checker, Stop, Stopping, name as at_name, node as at_node};
+use luminus_names::attribute_names::AttributeName;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
 /// One attribute of `language/syntax.md`, Attributes.
 struct Entry {
-    name: &'static str,
+    name: AttributeName,
     arguments: Shape,
     place: Place,
     /// What reads the attribute once its arguments and place fit.
@@ -156,83 +158,98 @@ enum Place {
 
 const TABLE: &[Entry] = &[
     Entry {
-        name: "inline",
+        name: AttributeName::Inline,
         arguments: Shape::OneOf(&["always", "never"]),
         place: Place::RunningFunction,
         reading: Reading::Code,
         says: "`inline(always)` and `inline(never)` stand before a definition of a `function` with a body that runs",
     },
     Entry {
-        name: "rarely_called",
+        name: AttributeName::RarelyCalled,
         arguments: Shape::None,
         place: Place::RunningFunctionOrExternal,
         reading: Reading::Code,
         says: "`rarely_called` takes no arguments and stands before a definition of a `function` with a body that runs, or an `external` of a function that runs",
     },
     Entry {
-        name: "tag",
+        name: AttributeName::Tag,
         arguments: Shape::OneOf(&["u8", "u16", "u32", "u64"]),
         place: Place::Type,
         reading: Reading::Tag,
         says: "`tag(W)` stands before a `type` that needs a tag and is not `ghost` or `tracked`, with `W` one of `u8`, `u16`, `u32` and `u64` that holds the number of its last constructor",
     },
     Entry {
-        name: "budget",
+        name: AttributeName::Budget,
         arguments: Shape::AboveZero,
         place: Place::Definition,
         reading: Reading::Budget,
         says: "`budget(n)`, `n` a number above zero, stands before a definition",
     },
     Entry {
-        name: "role",
+        name: AttributeName::Role,
         arguments: Shape::Name,
         place: Place::Library,
         reading: Reading::Role,
         says: "`role(name)` stands before a definition or an `external` in a file under the root `std`",
     },
     Entry {
-        name: "operation_on_values",
+        name: AttributeName::OperationOnValues,
         arguments: Shape::None,
         place: Place::LibraryExternal,
         reading: Reading::OnValues,
         says: "`operation_on_values` takes no arguments and stands before an `external` of a function that runs, in a file under the root `std`, whose type takes and gives no value used once: no token and no access",
     },
     Entry {
-        name: "instance",
+        name: AttributeName::Instance,
         arguments: Shape::None,
         place: Place::DefinitionOrExternal,
         reading: Reading::Instance,
         says: "`instance` takes no arguments and stands before a definition or an `external` of an instance",
     },
     Entry {
-        name: "unfolds_only_when_closed",
+        name: AttributeName::UnfoldsOnlyWhenClosed,
         arguments: Shape::None,
         place: Place::Function,
         reading: Reading::OnlyWhenClosed,
         says: "`unfolds_only_when_closed` takes no arguments and stands before a definition of a `function`",
     },
     Entry {
-        name: "polarity",
+        name: AttributeName::Polarity,
         arguments: Shape::ByName(&["contained", "positive", "negative", "unused"]),
         place: Place::Sort,
         reading: Reading::Polarity,
         says: "`polarity(T = p, ...)`, each `p` one of `contained`, `positive`, `negative` and `unused`, stands before an `external` that gives a sort, and names binders of it whose type is a sort",
     },
     Entry {
-        name: "depth",
+        name: AttributeName::Depth,
         arguments: Shape::Name,
         place: Place::Sort,
         reading: Reading::Depth,
         says: "`depth(binder)` stands before an `external` that gives a sort, and names a binder of it",
     },
     Entry {
-        name: "log",
+        name: AttributeName::Log,
         arguments: Shape::ByNameAny,
         place: Place::Former,
         reading: Reading::Log,
         says: "`log(binder = monoid, ...)` stands before a former: an `external` that gives a sort, or a `type`",
     },
 ];
+
+/// The row of an attribute: `TABLE` holds one for each, in the order
+/// of `AttributeName`, which the build checks.
+const fn row_of(name: AttributeName) -> usize {
+    name as usize
+}
+
+const _: () = {
+    assert!(TABLE.len() == AttributeName::ALL.len());
+    let mut row = 0;
+    while row < TABLE.len() {
+        assert!(row_of(TABLE[row].name) == row);
+        row += 1;
+    }
+};
 
 /// What a statement is, as far as its form shows.
 #[derive(Clone, Copy)]
@@ -363,11 +380,10 @@ pub fn read(
 ) -> Stopping<Attributes> {
     let statement = check.state.statement;
     let mut read = Attributes::default();
-    let mut seen: Vec<&'static str> = Vec::new();
+    let mut seen: Vec<AttributeName> = Vec::new();
     for node in attributes.into_iter().flatten() {
         let attribute = statement.attribute(node);
-        let name = statement.text(attribute.name);
-        let Some(row) = TABLE.iter().position(|entry| entry.name == name) else {
+        let Some(row) = AttributeName::named(statement.text(attribute.name)).map(row_of) else {
             return Err(unknown(check, attribute.name));
         };
         let entry = &TABLE[row];
@@ -639,18 +655,15 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 /// The row of the attribute at `node`.
 fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
     let statement = check.state.statement;
-    let name = statement.text(statement.attribute(node).name);
-    TABLE
-        .iter()
-        .find(|entry| entry.name == name)
-        .expect("an attribute read is in the table")
+    let name = AttributeName::named(statement.text(statement.attribute(node).name));
+    &TABLE[row_of(name.expect("an attribute read is in the table"))]
 }
 
 /// LUS1014 at the name of an attribute that is no row of the table.
 fn unknown(check: &mut Checker<'_>, name: Name) -> Stop {
     let names: Vec<String> = TABLE
         .iter()
-        .map(|entry| format!("`{}`", entry.name))
+        .map(|entry| format!("`{}`", entry.name.written()))
         .collect();
     check.state.error(
         Code::UnknownAttribute,

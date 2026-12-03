@@ -1,0 +1,16 @@
+// The statements of a stretch are one block, and share its levels
+// (tokens.md, A stretch): `W` reads `Z` at the level of the block, and
+// `Z` is a sort of that level, so the two make a cycle. After the
+// definition, each is a block of its own and `W` reads `Z` at levels of
+// its own (theory.md, Blocks).
+Shown = type (T: Type) { public (show: function (item: T) -> u64) };
+Other = free type { (count: u64) };
+
+#[instance]
+shown_of_other: Shown(Other); //~ RULE tokens.md#traits-and-instances/a-stretch
+Z = Type; //~ ERROR LUS2006
+W: Z = Z;
+shown_of_other = Shown(Other).(show = function (item) { item.count });
+
+Y = Type;
+V: Y = Y;

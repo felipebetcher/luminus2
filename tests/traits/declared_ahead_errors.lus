@@ -1,0 +1,24 @@
+// What a stretch refuses (tokens.md, A stretch).
+Shown = type (T: Type) { public (show: function (item: T) -> u64) };
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u64 { shown.show(item) };
+
+// An error in a statement of the stretch is that statement's: the
+// instance and the other statements of the block stand, and what reads
+// them after is checked.
+Other = free type { (count: u64) };
+#[instance]
+shown_of_other: Shown(Other);
+broken: u64 = Type; //~ ERROR LUS2001
+fine = function (n: u64) -> u64 { n };
+shown_of_other = Shown(Other).(show = function (item) { item.count });
+after = function (o: Other) -> u64 { display(item = o) };
+also = fine(n = 3);
+
+// A definition of the stretch that the instance calls, and that reads the
+// instance through the table, is a cycle as any cycle of definitions: the
+// instance is mentioned in it, and not called.
+Looped = free type { (count: u64) };
+#[instance]
+shown_of_looped: Shown(Looped);
+helper = function (o: Looped) -> u64 { display(item = o) }; //~ ERROR LUS5001
+shown_of_looped = Shown(Looped).(show = function (item) { helper(o = item) }); //~ ERROR LUS5001

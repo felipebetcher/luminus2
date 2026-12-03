@@ -8,8 +8,13 @@ public Nothing = proposition type { public () };
 #[role(Empty)]
 public Never = proposition type { };
 
+// A role declared ahead is played from its declaration: a statement
+// before the definition that reads the role without naming it is one
+// block with the two (tokens.md, From where an instance counts).
 #[role(Equal)]
-public Same = proposition type (T: Type = _, left: T, right: T) {
+public Same: function (T: Type = _, left: T, right: T) -> proposition Type;
+public claim_of_unit = function (u: Nothing) -> proposition Type { u == u };
+Same = proposition type (T: Type = _, left: T, right: T) {
     public Itself: Self(left, left),
 };
 

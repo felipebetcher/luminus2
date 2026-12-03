@@ -59,7 +59,9 @@ definition plays it.
   them that no declaration plays before it is LUS1004 there. Before a
   forward declaration the attribute is the definition's
   ([Definitions](syntax.md#definitions), Attributes): the declaration plays
-  the role from its statement on, and its type is checked there; what the
+  the role from its statement on, the statements up to its definition one
+  block with it ([A stretch](tokens.md#traits-and-instances)), and its type
+  is checked there; what the
   role reads of the constructors of a `type` and of the body of a
   definition is checked where the definition gives them, and a wrong shape
   is said at the same attribute.

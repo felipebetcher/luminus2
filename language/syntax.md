@@ -167,6 +167,8 @@ loop.
 
 For mutual recursion, a forward declaration `g: T;` precedes the definition
 of `g` in the same file, and within its cycle `g` is read as the self name.
+The statements between an instance or a role declared ahead and its
+definition are one block with it ([A stretch](tokens.md#traits-and-instances)).
 Two `type`s that name each other are written so, each declared by the type
 of its former ([A declared type](#inductive-types)). The definition may
 write its type, which must convert with `T` (LUS2001). A
@@ -257,7 +259,8 @@ entry says, with other arguments, or written twice, is LUS1015.
 An attribute before a forward declaration is one of the definition it
 declares, and stands where that definition may have it: `#[instance]
 order: Order(Natural);` puts the definition in the table from the
-declaration on ([Traits and instances](tokens.md#traits-and-instances)). One
+declaration on, and the statements up to the definition in one block with
+it ([A stretch](tokens.md#traits-and-instances)). One
 attribute written before both the declaration and the definition is written
 twice.
 
@@ -1458,7 +1461,8 @@ statement of its [block](theory.md#universes) written before the last of
 those bodies, a call of it is compared as it is written. A statement
 between a declaration and its definition that the cycle does not mention
 back is no part of the block: it stands after it, and the definition
-unfolds there. A call of a function whose list holds a
+unfolds there; in the stretch of a declaration a table reads
+([A stretch](tokens.md#traits-and-instances)) it is part of the block. A call of a function whose list holds a
 parameter does not unfold where the argument at such a parameter is a
 projection or an application of a variable, alone or under further ones:
 the call would go down without taking a constructor apart, and so would

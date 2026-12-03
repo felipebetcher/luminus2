@@ -1,4 +1,5 @@
-//! What a block is read from: the statements of a file grouped into
+//! What a block is read from: the attributes of the language by name
+//! (`attribute_names`), the statements of a file grouped into
 //! blocks and the paths a file writes from a root (`blocks`), the names
 //! of a file, the module a file is once checked and the modules of a run
 //! (`names`), what a block asks of what is outside it (`outside`), what
@@ -6,6 +7,7 @@
 //! compiler reads with the run's table of their declarations
 //! (`role_table`), and the operations of numbers (`operations`).
 
+pub mod attribute_names;
 pub mod blocks;
 pub mod marks;
 pub mod names;
