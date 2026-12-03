@@ -15,3 +15,32 @@ parameter = function (c: Coin) -> u8 {
     p = c.pointer;
     spend(coin = c)
 };
+// A field a pattern binds has a cell the same way.
+Pair = linear type { (first: Coin, second: Coin) };
+first_of = function (one: u8, two: u8) -> u8 { one };
+field = function (pair: Pair) -> u8 {
+    .(first, second) = pair;
+    p = first.pointer;
+    first_of(one = spend(coin = first), two = spend(coin = second))
+};
+// Read, then written again, then read: each value is moved out once.
+again = function () -> u8 {
+    c: Coin = .Heads;
+    p = c.pointer;
+    one = spend(coin = c);
+    mutable c = .Tails;
+    first_of(one, two = spend(coin = c))
+};
+// A second read finds the cell empty (memory.md, Access).
+twice = function () -> u8 {
+    c: Coin = .Heads;
+    p = c.pointer;
+    one = spend(coin = c);
+    first_of(one, two = spend(coin = c)) //~ ERROR LUS4005
+};
+// The cell ends holding a value used once (memory.md, Access).
+left = function () -> u8 { //~ ERROR LUS4006
+    c: Coin = .Heads;
+    p = c.pointer;
+    1
+};

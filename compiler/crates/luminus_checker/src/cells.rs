@@ -17,7 +17,8 @@
 //! Where it is bound the checker writes the value, with no name, then
 //! `cell(T)` of `memory.lus`, opened into the address, the whole access,
 //! empty, and the frame mark, each with no name, then the write of the
-//! value into the cell. The name of the local stands for the address, and
+//! value into the cell, whose operand the value is: the write uses it,
+//! once where it is used once. The name of the local stands for the address, and
 //! the checker keeps the cell beside it (`Logs::cells`): a read by name
 //! is a read of the cell (`places.rs`, `read_cell`) where code runs, and
 //! the value the access in scope at the address holds where nothing runs;
@@ -319,8 +320,10 @@ fn made<'s>(
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
         })?;
+        // The value is an operand of `write`, so what it uses is counted
+        // there: a value used once is used by the write.
         let given = luminus_rules::Typing::part_apart(check, |check| {
-            let given = check.written_typed(initial)?;
+            let given = check.written_operand(initial, None)?;
             if packed {
                 let expected = check.as_type(held)?;
                 return crate::some::packed(check, node, given, expected);
