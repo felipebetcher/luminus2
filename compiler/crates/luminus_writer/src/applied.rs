@@ -425,21 +425,13 @@ impl<'s> Writing<'s> {
             Value::Tuple(_) => {
                 return self.nested(|check| check.tuple_fitted(forced, binder, waits));
             }
+            // A type fits a binder of a sort, and only one: a binder whose
+            // type is not known yet waits on it.
             Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
-                return match self.weak_head(binder)? {
-                    Value::Sort(..) => Ok(()),
-                    other @ (Value::FunctionType(_)
-                    | Value::Function(_)
-                    | Value::Rigid(_)
-                    | Value::Constructed(_)
-                    | Value::TupleType(_)
-                    | Value::Tuple(_)
-                    | Value::Local(_)
-                    | Value::Unknown(_)
-                    | Value::Neutral(_)
-                    | Value::Suspended(_)
-                    | Value::Over(_)
-                    | Value::Literal(_)) => self.unfitted(forced, other),
+                let settled = self.settled_head(binder)?;
+                return match settled.sort_parts() {
+                    Some(_) => Ok(()),
+                    None => self.unfitted(forced, settled.value()),
                 };
             }
             Value::Sort(..)
