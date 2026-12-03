@@ -1,19 +1,21 @@
 //! The shape of a value as it stands: what it is written as, its head,
 //! the member a call or a constructor names and the shapes of its
-//! arguments, a number by its words, each node numbered once in a table
-//! (`Shapes`), so that two values of one shape are one number however
-//! many times evaluation made them. Equal by its shape is the same
-//! object: an answer found for a shape serves wherever the shape is met.
+//! arguments, a number by its words, an integer of a fixed type by its
+//! type, its sign and its words, a list by its type and its items, each
+//! node numbered once in a table (`Shapes`), so that two values of one
+//! shape are one number however many times evaluation made them. Equal by
+//! its shape is the same object: an answer found for a shape serves
+//! wherever the shape is met.
 //!
-//! A shape looks into a local, a number, a constructor or a member that
-//! never unfolds at its arguments, a call of a definition or of a member
-//! with no body at its arguments, and a field of one of those. Any other
-//! value is its own shape (`Itself`): a function, a suspension not
-//! forced yet, a tuple. A table for the atoms of the arithmetic
-//! (`Shapes::of_atoms`) reads two things more, as conversion compares
-//! them: a mention by its member alone, its reading, the levels it is
-//! read at, told apart by whoever finds a value by its shape, with a
-//! comparison as written; and a case that waits by its term and its
+//! A shape looks into a local, a number, a list, a constructor or a
+//! member that never unfolds at its arguments, a call of a definition or
+//! of a member with no body at its arguments, and a field of one of
+//! those. Any other value is its own shape (`Itself`): a function, a
+//! suspension not forced yet, a tuple. A table for the atoms of the
+//! arithmetic (`Shapes::of_atoms`) reads two things more, as conversion
+//! compares them: a mention by its member alone, its reading, the levels
+//! it is read at, told apart by whoever finds a value by its shape, with
+//! a comparison as written; and a case that waits by its term and its
 //! cursor, what it waits on and what its sequence reads of its
 //! environment from there, each value it reads whole or at the field it
 //! reads (`reads.rs`), which is when two such cases of one term are one
@@ -42,7 +44,9 @@ use luminus_structures::Map;
 
 use crate::evaluate::State;
 use crate::limits::Wrong;
-use crate::value::{Arguments, Elimination, Head, Instance, LiteralNode, Mention, Value};
+use crate::value::{
+    Arguments, Elimination, Head, Instance, ListItems, LiteralNode, Mention, Value,
+};
 use luminus_terms::{Member, Term, TermBuilder};
 
 /// The shapes a reading met, each numbered once.
@@ -83,6 +87,13 @@ enum Shape {
     Number(Vec<u32>),
     /// A closed number more than a value.
     Offset(Vec<u32>, u32),
+    /// An integer of a fixed type, by the shape of the type, its sign and
+    /// its words.
+    Word(u32, bool, Vec<u32>),
+    /// A list of a type, by the shape of the type and of each item.
+    List(u32, Vec<u32>),
+    /// A list of a type of one item a closed number of times.
+    Repeated(u32, u32, Vec<u32>),
     /// A member that never unfolds, bare or at its arguments.
     Rigid(MentionKey, Option<Vec<u32>>),
     /// A definition or a member with no body, mentioned.
@@ -216,9 +227,18 @@ impl<'s> State<'s> {
     ) -> Result<Vec<Value>, Wrong> {
         let region = &self.region;
         Ok(match value {
-            Value::Literal(literal) => match region.literals[literal.0].offset() {
-                Some((_, _, rest)) => vec![rest],
-                None => Vec::new(),
+            Value::Literal(literal) => match region.literals[literal.0] {
+                LiteralNode::Natural { .. } => Vec::new(),
+                LiteralNode::Offset { rest, .. } => vec![rest],
+                LiteralNode::Word { of, .. } => vec![of],
+                LiteralNode::List { of, items } => {
+                    let mut parts = vec![Value::Rigid(of)];
+                    match items {
+                        ListItems::Each(items) => parts.extend(self.run(items)?),
+                        ListItems::Repeated { item, .. } => parts.push(item),
+                    }
+                    parts
+                }
             },
             Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
                 Some(arguments) => self.run(arguments)?,
@@ -333,7 +353,30 @@ impl<'s> State<'s> {
                 LiteralNode::Offset { by, rest, .. } => {
                     Shape::Offset(region.words(by).to_vec(), of(shapes, rest))
                 }
-                LiteralNode::Word { .. } | LiteralNode::List { .. } => Shape::Itself(value),
+                LiteralNode::Word {
+                    of: type_,
+                    negative,
+                    magnitude,
+                } => Shape::Word(
+                    of(shapes, type_),
+                    negative,
+                    region.words(magnitude).to_vec(),
+                ),
+                LiteralNode::List { of: type_, items } => {
+                    let type_ = of(shapes, Value::Rigid(type_));
+                    match items {
+                        ListItems::Each(items) => Shape::List(
+                            type_,
+                            self.run(items)?
+                                .iter()
+                                .map(|&item| of(shapes, item))
+                                .collect(),
+                        ),
+                        ListItems::Repeated { item, count } => {
+                            Shape::Repeated(type_, of(shapes, item), region.words(count).to_vec())
+                        }
+                    }
+                }
             },
             Value::Neutral(neutral) => {
                 let node = region.neutrals[neutral.0];
