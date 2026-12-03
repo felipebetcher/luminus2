@@ -410,7 +410,9 @@ inside it. `self` names the innermost `function`, never a loop
   invariant need not hold at an exit, and what the body learned stays in it.
 - **Tokens.** The body reads the locals around it as they are, a loop being no
   value that holds them. A value used once from outside that the body uses and
-  does not write enters the loop, which **carries** it. At every call, and at
+  does not write enters the loop, which **carries** it. Whether a value is
+  used once is read from its type where the loop begins
+  ([Application](syntax.md#application), Unification). At every call, and at
   every exit that does not take it, it is in scope at its carried type
   (below), read over the current values of the written variables. After the
   loop it has that type with its opened parts as at the exit taken. So the
