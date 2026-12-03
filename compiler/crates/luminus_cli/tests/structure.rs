@@ -1213,7 +1213,9 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_tokens/src/checked.rs free viewed",
                 "the values of a view found from the type asked before the rule states it, a \
-                 fit whose refusal gives the part back to the mismatch it was",
+                 fit whose refusal gives the part back to the mismatch it was; then from the \
+                 values a full content of the access at the address packs, a fit whose refusal \
+                 leaves the view at the values the type fixed",
             ),
             (
                 "luminus_checker_tokens/src/stages.rs free token",

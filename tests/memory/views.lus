@@ -51,3 +51,32 @@ mismatched = function (at: Pointer(Buffer), held: Access(at, .Uninitialized), mo
     mutable at.data = more;
     (held = _) //~ ERROR LUS2001
 };
+
+// syntax.md, Some value of a type: where the access to the cell states
+// `.Initialized(value)`, the address is also a `Pointer` of the full type
+// at the parameters `value` packs, so a value the type asked leaves open
+// is that one.
+Boxed = type (value: u64) { (item: u64, same: item == value) };
+item_of = function (value: ghost u64 = _, at: Pointer(Boxed(value)), held: ghost Boxed(value) = _, access: Access(at, held) = _)
+    -> (got: u64, access = _) {
+    (got = at.item)
+};
+found = function (p: Pointer(Boxed), c: ghost Boxed(7), held: Access(p, c)) -> (got: u64, held = _) {
+    (got) = item_of(at = p);
+    (got = got)
+};
+// The cell of a local of a `type` applied is of the some-type.
+of_local = function (b: Boxed(7)) -> u64 {
+    (got) = item_of(at = b.pointer);
+    got
+};
+// An empty cell packs nothing, and a value the call fixes is that one: at
+// either, no access.
+not_packed = function (p: Pointer(Boxed), held: Access(p, .Uninitialized)) -> (got: u64, held = _) {
+    (got) = item_of(at = p); //~ ERROR LUS4018
+    (got = got)
+};
+fixed_other = function (p: Pointer(Boxed), c: ghost Boxed(7), held: Access(p, c)) -> (got: u64, held = _) {
+    (got) = item_of(value = 8, at = p); //~ ERROR LUS4018
+    (got = got)
+};

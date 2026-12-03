@@ -429,7 +429,8 @@ pub fn sized(
 /// An address of a cell of a some-type `S` found where an address of
 /// another type is expected: the address viewed at values of the
 /// binders `S` leaves out (`language/memory.md`, Views), each an unknown
-/// the type expected fixes. Where one is not fixed yet, the view waits on
+/// the type expected fixes, or else the content of the access at the
+/// address, where it is full. Where one is not fixed yet, the view waits on
 /// it (`waiting.rs`, `TokensStep::View`). An address grants nothing: a request at
 /// the view takes the access to the cell there (`viewed.rs`). The part given back where the address is
 /// of no some-type, or the type expected is no address, or one of a
@@ -477,6 +478,26 @@ pub(crate) fn viewed(
         .is_none()
     {
         return Ok(Err(walked));
+    }
+    // Where the access in scope at the address states `.Initialized(v)`,
+    // the address is also a `Pointer` of the full type at the values `v`
+    // packs (`language/syntax.md`, Some value of a type): each value is
+    // fitted to the one `v` packs at its place, which the move of a full
+    // cell to its view asks (`luminus_rules`, `cell_views.rs`). A value
+    // the type asked left open is solved so; one it fixed otherwise is
+    // refused, and the view stands at it, where no access is.
+    let address = check.value(&walked)?;
+    if let Some(content) = crate::address::held_at(check, node, address)?
+        && let Some(Some(packed)) = luminus_checker_asking::heads::content_value(
+            check,
+            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            content,
+        )?
+    {
+        for (position, &value) in values.iter().enumerate() {
+            let given = check.field_of(packed, position as u32)?;
+            luminus_checker_asking::unify::fit(check, given, value).refused_as_none()?;
+        }
     }
     view_at(check, node, walked, expected, values).map(Ok)
 }
