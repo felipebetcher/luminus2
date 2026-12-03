@@ -1,0 +1,18 @@
+//~ RULE values.md#constants-and-keys/what-runs
+// values.md, What runs: where a definition writes no type, the type of what
+// is computed is the one its value is found at, and whether a function
+// written inside it is code waits for that type. Here the value is a
+// `Fixed` and holds no function, so `meeting` is run by the checker and
+// its `+` is the instance's operation, erased, as where the type is
+// written (`operators/beside_a_constant.lus`). The compiler reads the body
+// before the type is found and says LUS2016 (`failing.md`).
+Fixed = free type { Of(raw: u32) };
+#[instance]
+addition_of_fixed: Addition(Fixed) = .(sum = function (a, b) { a });
+one: Fixed = .Of(raw = 1);
+
+found = { meeting = function () -> Fixed { one + one }; meeting() };
+
+// The value holds the function: its body is code, and the operator hides a
+// call.
+held = { meeting = function () -> Fixed { one + one }; meeting }; //~ ERROR LUS2016

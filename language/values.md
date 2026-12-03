@@ -804,6 +804,8 @@ checker computes that is not the whole of it is run by the checker as the
 value is computed, as a function of result `constant U` is, and its binders
 need no layout there. Where the type of what is computed holds a function, the
 value may hold this one: its body is then code, and owes what code owes.
+Where a definition writes no type, that type is the one its value is found
+at, and what in the function's body reads whether it is code waits for it.
 
 ```
 // `Tree` has no layout: its `Forest` holds itself.

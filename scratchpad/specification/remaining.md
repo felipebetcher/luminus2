@@ -25,6 +25,7 @@ round was given.
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | 26 | `==` in tracked code at a type with a `DecidableEquality` and no `Order`: LUS2001? | no: accepted. The operation is erased in tracked code, so the decision the table gives is computed in an erased position | values.md, Where an operator stands, "Erased, it is the call of the instance's operation in an erased position"; tokens.md, Operators, "computed where the operation is erased" | `operators/erased_in_tracked_code.lus`, `compared` | no: LUS4001 (`failing.md`, group 22) |
 | 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed` | no: LUS4001 (group 22) |
+| 28 | A top-level value whose type is found from itself, holding a lambda with an operator | a defect: whether the lambda is code is read from the type of what is computed, written or found, and waits for it | values.md, What runs, "Where a definition writes no type" | `operators/beside_a_constant_of_no_type.lus` | no: LUS2016 (`failing.md`, group 23) |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
 | Decisions open | 20, listed at `fbd24043f`; A and B are built |

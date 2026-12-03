@@ -420,6 +420,24 @@ the table gives. Not read to the function that writes the operator.
 |---|---|---|
 | `operators/erased_in_tracked_code.lus` | accepted | LUS4001 at 11, 26 (twice) |
 
+## 23. A function inside a value of no written type
+
+Kind: a rule built with a defect (a wait not kept). values.md, What runs:
+"Where a definition writes no type, that type is the one its value is
+found at, and what in the function's body reads whether it is code waits
+for it." Decision 28.
+
+`found = { meeting = function () -> Fixed { one + one }; meeting() };` is
+LUS2016 at the `+`, where `summed: Fixed = ...`, the same with its type
+written, is accepted (`operators/beside_a_constant.lus`). The operator
+asks whether the lambda's body is code while the type of `found` is an
+unknown, and reads the unknown as "it may hold a function" in place of
+waiting for it. Not read to the function.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `operators/beside_a_constant_of_no_type.lus` | LUS2016 at 18 | LUS2016 at 14 too |
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what
