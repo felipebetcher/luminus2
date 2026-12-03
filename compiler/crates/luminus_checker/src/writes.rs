@@ -544,31 +544,54 @@ pub(crate) fn under_binders<'s, T>(
     (rebinding, inside): (&Rebinding, WriterLevel),
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    let saved: Vec<(usize, Value)> = check
+    let ends: Vec<(usize, Value)> = check
         .frames
         .iter::<Ends>()
         .map(|(at, end)| (at, end.value))
         .collect();
-    let mut seen = Vec::with_capacity(saved.len());
-    for &(at, value) in &saved {
+    let mut seen = Vec::with_capacity(ends.len());
+    for (at, value) in ends {
         seen.push((at, rebinding.read(check, value, inside)?));
     }
-    let context = &mut check.frames;
-    for (at, value) in seen {
-        context.change::<Ends, ()>(at, |frame| {
-            let before = std::mem::replace(&mut frame.value, value);
-            ((), Box::new(move |frame| frame.value = before))
-        });
+    luminus_structures::setting::with(check, ValuesOfEnds(seen), walk)
+}
+
+/// The value each part in work gives where it ends, by the place of its
+/// frame, for the extent of a walk (`luminus_structures`, `setting.rs`):
+/// what each gave before is put back after. Each change is on the trail
+/// of the frames, so an attempt given up inside the walk takes it back
+/// too. O(the parts given).
+struct ValuesOfEnds(Vec<(usize, Value)>);
+
+impl<'s> luminus_structures::setting::Setting<Walking<'s>> for ValuesOfEnds {
+    /// What each part gave before, by the place of its frame.
+    type Before = Vec<(usize, Value)>;
+
+    fn put(self, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) -> Self::Before {
+        give_ends(check, self.0)
     }
-    let walked = walk(check);
-    let context = &mut check.frames;
-    for (at, value) in saved {
-        context.change::<Ends, ()>(at, |frame| {
-            let before = std::mem::replace(&mut frame.value, value);
-            ((), Box::new(move |frame| frame.value = before))
-        });
+
+    fn put_back(
+        before: Self::Before,
+        check: &mut Walking<'s>,
+        _: luminus_structures::setting::Bracket,
+    ) {
+        give_ends(check, before);
     }
-    walked
+}
+
+/// Gives each part in work the value at the place of its frame, and
+/// what each gave before.
+fn give_ends(check: &mut Walking<'_>, values: Vec<(usize, Value)>) -> Vec<(usize, Value)> {
+    let mut before = Vec::with_capacity(values.len());
+    for (at, value) in values {
+        let gave = check.frames.change::<Ends, Value>(at, |frame| {
+            let gave = std::mem::replace(&mut frame.value, value);
+            (gave, Box::new(move |frame| frame.value = gave))
+        });
+        before.push((at, gave));
+    }
+    before
 }
 
 /// The part in work `kept` stands for ends, the innermost: the nodes it
