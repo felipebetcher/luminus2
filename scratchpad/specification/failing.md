@@ -1,8 +1,8 @@
 # Failing programs
 
-What fails at `8053e4ee6`, by cause. Git keeps what was closed.
+What fails at `59f8ec609`, by cause. Git keeps what was closed.
 
-The net of programs says `731 programs, 47 failed`. Each of the 47 was run
+The net of programs says `734 programs, 44 failed`. Each of the 44 was run
 with `cargo test -p luminus_cli --test programs -- net=programs PATH`,
 which prints what its marks expect against what the compiler says, and
 with `compiler/target/debug/luminus check --root std=library PATH`. The
@@ -14,34 +14,6 @@ known.
 A group is what one session can fix whole. "Opens" counts the programs
 that pass once the group is fixed, with no other group. The order to
 build them is in `remaining.md`.
-
-## 1. An operator where nothing runs
-
-`luminus_checker/src/operators.rs`. Kind: a rule of the text not built.
-values.md, Where an operator stands: "Its operation is erased at `Natural`
-[...] and in erased or tracked code [...]. Where its operation is erased,
-an operator at a type to which the table gives no instance of its trait
-is LUS2001."
-
-- `arithmetic`, where nothing runs, refuses any operand type that is no
-  number (LUS2001, "takes two numbers") and does not ask the table, as it
-  does where code runs (read).
-- `compared` writes a comparison at a machine type as the decision that
-  runs, also in a `tracked` function, so the count asks a value of an
-  erased operand (LUS4001) (read).
-- `arithmetic` takes the default domain of the erased position, `Natural`,
-  while an operand's type is an unknown that a later entry fixes;
-  `compared` waits there (read). syntax.md, Application, Lambdas.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `traits/operators_through_an_instance_where_nothing_runs.lus` | accepted | LUS2001 at 13, 14, 16, 20, 25, 27 |
-| `usage/comparison_in_a_tracked_function.lus` | accepted | LUS4001 at 8, 18 |
-| `elaboration/lambda_waits_for_its_binder.lus` | accepted | LUS2024 at 9 (`.NonNegative` read at `Natural`) |
-
-Also part of: `library/arc.lus` 796 and 1094 (LUS4001, a comparison in a
-step), 1103 and 1126 (LUS4001 at a constructor, judged the same from the
-line, not reduced); `traits/operator_before_its_instance.lus` 11.
 
 ## 2. Captures
 
@@ -281,7 +253,7 @@ closed, but where a group is named too.
 | `examples/tagged.lus` | LUS4005 at 41: `held_bounded` on `at = cell.pointer`, read as no value in hand (`luminus_rules`, `in_hand_value`) |
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
 | `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` (and group 2) |
-| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS3001 at 1253 (and groups 1, 4, LUS9003) |
+| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and group 4, LUS9003) |
 | `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
 | `library/linked_list.lus` | LUS4023 at 236; LUS2002 at 340, 391; LUS4001 at 420; LUS4020 at 608 (and LUS9003) |
 
@@ -300,9 +272,9 @@ what else each says.
 | `tokens/opened_not_full.lus` | nothing; LUS4005 marked at 10 is the fault's place |
 | `memory/padding_read.lus` | LUS2001 at 11: the bytes of a `Packed` cell read back at its type are read as the record of `from_numbers` of its bytes, not `v` (proofs.md, The bytes of a value); not read further |
 | `termination/measure_with_a_part_left_out.lus` | LUS2016 at 7, on the walk again with a fuel, which names binders by place (`measure.rs`); it goes with that walk |
-| `traits/operator_before_its_instance.lus` | LUS2001 at 11, group 1 |
+| `traits/operator_before_its_instance.lus` | nothing; the LUS2001 marked at 7 is said |
 | `examples/table.lus` | LUS2029 at 43, LUS4005 at 48, 60, each resting on the fault at 38 (group 5) |
-| `library/arc.lus` | groups 1, 4 and 16 |
+| `library/arc.lus` | groups 4 and 16 |
 | `library/array_list.lus` | groups 10 and 16 |
 | `library/linked_list.lus` | group 16 |
 
@@ -322,8 +294,14 @@ names one. Not run here. Each cause is the one written in `KEPT_OUT`.
 | `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
 
-`rounding.lus` 3737 and 5057 are group 1 (the lambda read before its
-binder is fixed), and `system.lus` 1675 and 1713 group 6, as read before.
+`rounding.lus`, run once alone at `59f8ec609`, says LUS9002 at 2478 and a
+fault at 3742, LUS9003, "the checker wrote a decided hole whose
+certificate does not refute what it reads", the hole `clear:
+sign_bit(precision, b) == 0 = _` of `quotient_top_zero`: that definition
+stopped at 3737 before (LUS2024, the lambda read before its binder was
+fixed), so the fault is reached now and was not before; not read. 3737
+and 5057 say nothing. `system.lus` 1675 and 1713 are group 6, as read
+before.
 
 ## Refused where the text accepts, with no program yet
 

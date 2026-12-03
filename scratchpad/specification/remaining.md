@@ -1,11 +1,12 @@
 # What remains between the compiler and `language/`
 
-Checked at `8053e4ee6`. The programs that fail, each with its cause, are
+Checked at `8053e4ee6`; group 1 was closed at `59f8ec609`, where the net
+and the programs that fail were run again. The programs that fail, each with its cause, are
 in `failing.md`, by group. This file says the order to build the groups,
 what remains that no failing program shows, the decisions open, the
 waits of the meetings and the two lists of `coverage.rs`.
 
-What was run: the net over the 47 programs that fail
+What was run: the net over the programs that fail
 (`net=programs`), `luminus check` on each, the test `coverage`, and
 `luminus check` on the probes of `scratchpad/health/probes/` that the rows
 below name. The test of meetings was not run; its count is the one the
@@ -15,8 +16,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 731, 47 fail |
-| Groups of `failing.md` | 15 of one cause each, and one of single errors of the library and the examples |
+| Programs of the net | 734, 44 fail |
+| Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 13, with another session |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
 | Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
@@ -34,7 +35,6 @@ that group alone; "with" names the programs that pass once two are done.
 
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
-| 1 | An operator where nothing runs | 3 | `operator_before_its_instance` (and its fault) | one module, three places |
 | 2 | Captures | 3 | `logical.lus` (and 16 at 2162) | two crates, two causes |
 | 3 | A name standing unapplied | 1 | `flag.lus` (and 4), `arc_shared.lus` (and 9) | one function |
 | 4 | The environment of a lambda its result needs | 1 | `flag.lus` (and 3) | one module |
@@ -51,29 +51,14 @@ that group alone; "with" names the programs that pass once two are done.
 | 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 6 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
-So 27 of the 47 pass with groups 1 to 15 and decision A and B; 7 more with
+So 24 of the 44 pass with groups 2 to 15 and decision A and B; 7 more with
 group 16 (`logical.lus` with group 2); the 13 with faults need the other
-session too, and 5 of them a group here as well (`operator_before_its_instance`,
-`table`, `arc`, `array_list`, `linked_list`); `padding_read.lus` says one
-error of a cause of its own besides its fault.
+session too, and 4 of them a group here as well (`table`, `arc`,
+`array_list`, `linked_list`); `operator_before_its_instance` waits on its
+fault alone, and `padding_read.lus` says one error of a cause of its own
+besides its fault.
 
-### The first six, to start
-
-**1. An operator where nothing runs.** Programs:
-`traits/operators_through_an_instance_where_nothing_runs.lus`,
-`usage/comparison_in_a_tracked_function.lus`,
-`elaboration/lambda_waits_for_its_binder.lus`. File:
-`luminus_checker/src/operators.rs`, `arithmetic` and `compared`. Text:
-values.md, Where an operator stands, "Where its operation is erased, an
-operator at a type to which the table gives no instance of its trait is
-LUS2001"; syntax.md, Application, Lambdas. Where nothing runs, an operator
-at a type with an instance of its trait is that instance's operation, as
-the fix of LUS2016 writes it where code runs; a comparison in erased or
-tracked code is erased; an operand whose type waits makes the operator
-wait, as `compared` does. Must not: name `Addition` or any trait of the
-library (the operation's trait is read from `Operation`); read the
-operand's type before it is known and default it; check at run time what
-the type says.
+### The first five, to start
 
 **2. Captures.** Programs: `equality/congruence_at_a_type_variable.lus`,
 `judgments/objective_in_a_field.lus`, `examples/slots.lus`, and 16 errors
@@ -154,7 +139,7 @@ The rows of the earlier reading, run again at this commit.
 | 12.8 | the counterexample of a key by cases | stands: `natural(x) = 1`, `power_of_two(bits(w)) = 2` |
 | 13 | the backend: `compilation.md` | stands: no program runs |
 
-Rows 2.1, 2.2 are group 2; 3.1, 3.2 group 1; 6.1 the faults' session;
+Rows 2.1, 2.2 are group 2; 6.1 the faults' session;
 7.1 group 12; 8.1 group 11; 9.1, 9.2 group 6; 12.1 group 5; 12.7 group 13.
 Row 9 does not wait on decision 16: its loops run code.
 
