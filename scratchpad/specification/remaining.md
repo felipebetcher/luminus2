@@ -187,6 +187,17 @@ an instance or a role, opens a stretch to its definition, one block with
 it, and a statement of the stretch shares the block's levels (tokens.md,
 A stretch; theory.md, Blocks).
 
+### Made
+
+Each with the sentence that now says it, the program that states it, and
+whether the compiler agrees.
+
+| # | Question | Made | The text | Program | Compiler |
+|---|---|---|---|---|---|
+| 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | no: LUS4018 (`failing.md`, group 18) |
+
+### Open
+
 The twenty listed at `fbd24043f`, of which none was settled since: the
 text changed in four commits (`4309497cf`, `8ea3ae1be`, `18fe70873`,
 `561817852`), on the scrutinee of a `match`, the result of a constructor,

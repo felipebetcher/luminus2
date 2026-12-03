@@ -363,10 +363,14 @@ where it is in scope. There are two mends:
    content ([Application](syntax.md#application)). The mend is checked in one
    go.
 
-A known content asked says which mend is tried; otherwise the first is. A
-content `.Initialized(v)` with an unknown in `v` is not known. The erased
-fields a mend leaves open are found from what the statement asks of the
-record.
+Which mend is taken is read, not tried: the first where each field holds
+what the shell's content has and the content asked, where one is known,
+converts with the shell's; the second otherwise. So a write through a
+field, which leaves there a token the shell does not name, is mended by the
+second, at part 1, with that token in the field. A content `.Initialized(v)`
+with an unknown in `v` is not known: it chooses nothing, and the mend
+fixes `v`. The erased fields a mend leaves open are found from what the
+statement asks of the record.
 
 ## An index
 

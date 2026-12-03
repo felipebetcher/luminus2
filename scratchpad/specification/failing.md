@@ -198,11 +198,8 @@ What the files named there say now:
     to the `ArrayList` is asked back. Probed: a record of a buffer, its
     cells and the access to them, at a closed length, says the same
     after `mutable at.buffer[index] = 5;` and `(access = _)` asked at
-    `Access(at, _)`, so it is not the dependent field. memory.md, The
-    mend: "A known content asked says which mend is tried; otherwise
-    the first is", and the first fails, since the field `access` holds
-    another content; whether the second is then tried is not said
-    plainly. Not read further.
+    `Access(at, _)`, so it is not the dependent field. The text takes the
+    second mend there (decision 25): group 18.
   - Then LUS4018 at 484 and LUS2001 at 671, as before, and the fault
     LUS9003 at 797.
 
@@ -322,8 +319,31 @@ closed, but where a group is named too.
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
 | `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
 | `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253; LUS2002 for `q` at 413, the search's (below) |
-| `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear`; LUS4005 at 160, LUS4018 at 430 and 597 (groups 9 to 11 above), and the fault at 797 |
+| `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear`; LUS4005 at 160, LUS4018 at 430 and 597 (group 18), and the fault at 797 |
 | `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
+
+## 18. A write through a field, mended by the second mend
+
+Kind: a rule built with a defect. memory.md, The mend: "Which mend is
+taken is read, not tried: the first where each field holds what the
+shell's content has [...]; the second otherwise." Decision 25.
+
+A write through a field of a record, `mutable at.buffer[index] = 5;`,
+where the record holds the access to the buffer, leaves in the field
+`access` a new token, which the shell does not name. The mend at the end
+of the body, asked at `Access(at, after)` with `after` open, asks for the
+`tracked` piece only the token the shell names (`luminus_checker_tokens`,
+`mend.rs`, `mended_at`, the arm `Piece::Token`, `named_tokens`; read),
+finds none and says LUS4018. The second mend at part 1 takes the token of
+the field's type in scope, holding what it holds, and `cells` is fixed by
+it. A cell written, as `at.first = 1` in a record of two `u64`, is
+mended so already (`memory/mend_of_the_fields_as_they_are.lus`).
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `memory/mend_after_a_write_through_a_field.lus` | accepted | LUS4018 at 13 and 21 |
+
+`library/array_list.lus` 430 and 597 (`set`, `push`) are this cause.
 
 ## The faults of the compiler, LUS9003
 

@@ -1,0 +1,31 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: which mend is taken is read, not tried. A write
+// through a field leaves in the field `access` a token the shell does not
+// name, so the first mend does not answer, and the second gives the
+// record of the fields as they are, with `cells` fixed by the new token.
+// The content asked holds an unknown, so it does not choose. The
+// compiler asks the token the shell names (`failing.md`).
+(Pointer, Access) = std.memory;
+
+Held = type { (buffer: Pointer(Array(u64, 2)), cells: ghost Array(u64, 2), access: Access(buffer, cells)) };
+
+written = function (at: Pointer(Held), v: ghost Held, held: Access(at, v), index: u64, small: index < 2)
+    -> (after: ghost Held = _, held: Access(at, after) = _) {
+    mutable at.buffer[index] = 5;
+};
+
+// The buffer's length is a field before it, as in `ArrayList`.
+Sized = type { (capacity: u64, buffer: Pointer(Array(u64, capacity)), cells: ghost Array(u64, capacity), access: Access(buffer, cells)) };
+
+written_sized = function (at: Pointer(Sized), v: ghost Sized, held: Access(at, v), index: u64, small: index < v.capacity)
+    -> (after: ghost Sized = _, held: Access(at, after) = _) {
+    mutable at.buffer[index] = 5;
+};
+
+// Read only: every field holds what the shell's content has, and the
+// first mend gives it back at any part.
+read = function (at: Pointer(Held), v: ghost Held, held: Access(at, v, part = _), index: u64, small: index < 2,
+    full: Full(content_at(v.cells, natural(index))))
+    -> (got: u64, held: Access(at, v, part = _) = _) {
+    (got = at.buffer[index])
+};
