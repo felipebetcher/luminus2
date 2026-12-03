@@ -247,10 +247,14 @@ why nothing can.
   (`Value::as_it_stands`) reads an unknown at the head as "no". `if let`,
   `let ... else` and `matches!`, which the lints do not
   read, fail the structure test on those variants outside the module of
-  their enum (`QUESTIONS`), and on every variant of `Value`, read from
-  its enum, outside the crates that own values (`VALUE_OWNERS`); the driver of a finished term keeps the
-  patterns of forms that name every part
-  (`the_driver_names_every_part_of_a_form`). What a review still
+  their enum: every variant of `Value`, `Elimination`, `LiteralNode`,
+  `RowNode`, `EliminationShape`, `Form`, `SequenceStatement` and
+  `Declaration`, read from the enum's declaration, outside the file
+  that declares it and the places listed with it, as the crate of
+  values and the driver of a finished term, which keeps the patterns of
+  forms that name every part (`WHOLE_ENUMS`,
+  `the_driver_names_every_part_of_a_form`), and some variants of other
+  enums, each a line (`QUESTIONS`). What a review still
   refuses: such a test on another variant or another enum; a `match`
   over an `Option` or a `Result` of an enum, or over a tuple; and a
   variant whose fields an arm refutes, the rest of which a

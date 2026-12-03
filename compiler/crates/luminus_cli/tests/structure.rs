@@ -5724,19 +5724,16 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
 /// A test for one variant by `matches!`, `if let`, `while let` or
 /// `let ... else` says "no" in silence for a variant added later, and for
 /// a value not known yet. A test for a variant listed here fails outside
-/// the modules of its enum, with the question that answers it. Every
-/// variant is listed of `Elimination`, `LiteralNode`, `RowNode`,
-/// `EliminationShape`, `Form`, `SequenceStatement`, `Declaration` and the
-/// enums of the reduced form; of the `Head` of values, `Shape`,
-/// `HeadShape` and `LiteralShape` only some, and a test for another of
-/// their variants passes here. Every variant of `Value` is read from its
-/// enum (`VALUE_OWNERS`). The third column names
-/// those modules, and the crates where the name means another enum; the
-/// driver of a finished term reads a form by a pattern that names every
-/// part (`the_driver_names_every_part_of_a_form`). The
-/// question of a type whose head may be an unknown has three answers
-/// (`luminus_conversion`, `weak_head.rs`, `Settled`); the view of a value
-/// as it stands has two (`AsItStands`).
+/// the modules of its enum, with the question that answers it. The enums
+/// every variant of which is asked so are read from their declarations
+/// (`WHOLE_ENUMS`); listed here are every variant of the enums of the
+/// reduced form, and of the `Head` of values, `Shape`, `HeadShape` and
+/// `LiteralShape` only some, and a test for another of their variants
+/// passes here. The third column names those modules, and the crates
+/// where the name means another enum. The question of a type whose head
+/// may be an unknown has three answers (`luminus_conversion`,
+/// `weak_head.rs`, `Settled`); the view of a value as it stands has two
+/// (`AsItStands`).
 const QUESTIONS: &[(&str, &str, &[&str])] = &[
     (
         "Head::Local(",
@@ -5771,61 +5768,6 @@ const QUESTIONS: &[(&str, &str, &[&str])] = &[
     (
         "Head::Join(",
         "Head::join",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Elimination::Apply(",
-        "Elimination::arguments",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Elimination::Case(",
-        "Elimination::case",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Elimination::Project(",
-        "Elimination::projection",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Elimination::Address(",
-        "Elimination::address",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "LiteralNode::Natural {",
-        "LiteralNode::natural",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "LiteralNode::Offset {",
-        "LiteralNode::offset",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "LiteralNode::Word {",
-        "LiteralNode::word",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "LiteralNode::List {",
-        "LiteralNode::list",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "RowNode::Pointwise {",
-        "RowNode::pointwise",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "RowNode::Fields {",
-        "RowNode::fields",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "RowNode::Over {",
-        "RowNode::over",
         &["luminus_values/src/value.rs"],
     ),
     (
@@ -5912,174 +5854,9 @@ const QUESTIONS: &[(&str, &str, &[&str])] = &[
         &["luminus_typing/src/shape.rs"],
     ),
     (
-        "EliminationShape::Apply(",
-        "EliminationShape::arguments",
-        &["luminus_typing/src/shape.rs"],
-    ),
-    (
-        "EliminationShape::Case(",
-        "EliminationShape::case",
-        &["luminus_typing/src/shape.rs"],
-    ),
-    (
-        "EliminationShape::Project(",
-        "EliminationShape::projection",
-        &["luminus_typing/src/shape.rs"],
-    ),
-    (
-        "EliminationShape::Address(",
-        "EliminationShape::address",
-        &["luminus_typing/src/shape.rs"],
-    ),
-    (
         "LiteralShape::List {",
         "LiteralShape::list",
         &["luminus_typing/src/shape.rs"],
-    ),
-    (
-        "Form::Variable(",
-        "Form::variable",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Mention(",
-        "Form::mention",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Sort(",
-        "Form::sort",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::FunctionType {",
-        "Form::function_type",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Function {",
-        "Form::function",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Application {",
-        "Form::application",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Sequence {",
-        "Form::sequence",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Match(",
-        "Form::case",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::TupleType {",
-        "Form::tuple_type",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Tuple {",
-        "Form::tuple",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Projection {",
-        "Form::projection",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Primitive {",
-        "Form::primitive",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Cast {",
-        "Form::cast",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Decided {",
-        "Form::decided",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Ap {",
-        "Form::ap",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Number {",
-        "Form::number",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Offset {",
-        "Form::offset",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::List {",
-        "Form::list",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "Form::Unknown {",
-        "Form::unknown",
-        &["luminus_terms/src/form.rs", "luminus_typing/src/forms.rs"],
-    ),
-    (
-        "SequenceStatement::Bind {",
-        "SequenceStatement::bind",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "SequenceStatement::Open {",
-        "SequenceStatement::open",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "SequenceStatement::Case(",
-        "SequenceStatement::case",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "SequenceStatement::Join {",
-        "SequenceStatement::join",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::Declared {",
-        "Declaration::declared",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::Definition {",
-        "Declaration::definition",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::External {",
-        "Declaration::external",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::StaticCell {",
-        "Declaration::static_cell",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::Former {",
-        "Declaration::former",
-        &["luminus_terms/src/form.rs"],
-    ),
-    (
-        "Declaration::Constructor {",
-        "Declaration::constructor",
-        &["luminus_terms/src/form.rs"],
     ),
     (
         "Expression::",
@@ -6228,18 +6005,98 @@ fn tested_patterns(text: &str) -> Vec<(usize, &str)> {
     found
 }
 
-/// The crates that own values, where a variant of `Value` is tested for
-/// by its pattern: the values themselves, and the one maker of a
-/// `Settled`, which reads the head of a value to say whether it waits.
-const VALUE_OWNERS: &[&str] = &["luminus_values/", "luminus_conversion/src/weak_head.rs"];
+/// An enum read whole: the file that declares it, its name, the
+/// question to ask, and the other places that read its variants, each
+/// with why.
+type WholeEnum = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
 
-/// The variants of `Value`, read from its enum: a variant added is
-/// tested for where `QUESTIONS` tests the others.
-fn value_variants() -> Vec<String> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../luminus_values/src/value.rs");
-    let text = strip(&std::fs::read_to_string(file).expect("the values are read"));
-    let start =
-        text.find("pub enum Value {").expect("the enum of values") + "pub enum Value {".len();
+/// The enums every variant of which is asked by a question written once
+/// beside the enum: the file that declares it, the enum, the question to
+/// ask, and each other place that reads its variants by their patterns,
+/// with why. A test for one of their variants fails anywhere else. The
+/// variants are read from the declaration (`variants_of`), so a variant
+/// added is tested for as the others are.
+const WHOLE_ENUMS: &[WholeEnum] = &[
+    (
+        "luminus_values/src/value.rs",
+        "Value",
+        "a question of `Settled`, or of `AsItStands`",
+        &[
+            (
+                "luminus_values/",
+                "the crate of values, whose machine reads each kind of value it computes",
+            ),
+            (
+                "luminus_conversion/src/weak_head.rs",
+                "the one maker of a `Settled`, which reads the head of a value to say whether it waits",
+            ),
+        ],
+    ),
+    (
+        "luminus_values/src/value.rs",
+        "Elimination",
+        "a question of `Elimination`",
+        &[],
+    ),
+    (
+        "luminus_values/src/value.rs",
+        "LiteralNode",
+        "a question of `LiteralNode`",
+        &[],
+    ),
+    (
+        "luminus_values/src/value.rs",
+        "RowNode",
+        "a question of `RowNode`",
+        &[],
+    ),
+    (
+        "luminus_typing/src/shape.rs",
+        "EliminationShape",
+        "a question of `EliminationShape`",
+        &[],
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        "Form",
+        "a question of `Form`",
+        &[(
+            "luminus_typing/src/forms.rs",
+            "the driver of a finished term, which reads a form by a pattern that names every part (`the_driver_names_every_part_of_a_form`)",
+        )],
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        "SequenceStatement",
+        "a question of `SequenceStatement`",
+        &[],
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        "Declaration",
+        "a question of `Declaration`",
+        &[],
+    ),
+];
+
+/// The variants of the enum `name` declared in `file`, each as its path,
+/// `Enum::Variant`, read from the declaration.
+fn variants_of(file: &str, name: &str) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+    let text = strip(&std::fs::read_to_string(&path).expect("the file of an enum is read"));
+    let bytes = text.as_bytes();
+    let declared = format!("pub enum {name}");
+    let at = text
+        .match_indices(&declared)
+        .map(|(at, _)| at + declared.len())
+        .find(|&end| !is_word(bytes[end]))
+        .unwrap_or_else(|| panic!("`{name}` is declared in {file}"));
+    let start = at + text[at..].find('{').expect("the body of an enum") + 1;
     let mut depth = 1;
     let mut variants = Vec::new();
     let mut word = String::new();
@@ -6259,7 +6116,7 @@ fn value_variants() -> Vec<String> {
             word.push(character);
         } else if depth >= 1 && !word.is_empty() {
             if word.starts_with(char::is_uppercase) {
-                variants.push(std::mem::take(&mut word));
+                variants.push(format!("{name}::{word}"));
             }
             word.clear();
         }
@@ -6267,38 +6124,57 @@ fn value_variants() -> Vec<String> {
     variants
 }
 
+/// Whether a pattern names the path `variant` whole: a variant whose
+/// name begins another's, as `Form::Function` begins
+/// `Form::FunctionType`, is not named by the other.
+fn names(pattern: &str, variant: &str) -> bool {
+    let bytes = pattern.as_bytes();
+    pattern.match_indices(variant).any(|(at, _)| {
+        let end = at + variant.len();
+        (at == 0 || !is_word(bytes[at - 1])) && bytes.get(end).is_none_or(|&byte| !is_word(byte))
+    })
+}
+
 #[test]
 fn a_value_is_asked_by_its_questions() {
-    let values: Vec<(String, &str, &[&str])> = value_variants()
-        .into_iter()
-        .map(|variant| {
-            (
-                format!("Value::{variant}("),
-                "a question of `Settled`, or of `AsItStands`",
-                VALUE_OWNERS,
-            )
+    let whole: Vec<(String, &str, Vec<&str>)> = WHOLE_ENUMS
+        .iter()
+        .flat_map(|&(file, name, question, besides)| {
+            let variants = variants_of(file, name);
+            assert!(
+                variants.len() > 1,
+                "the variants of `{name}` are read: {variants:?}"
+            );
+            let allowed: Vec<&str> = std::iter::once(file)
+                .chain(besides.iter().map(|&(place, _)| place))
+                .collect();
+            variants
+                .into_iter()
+                .map(move |variant| (variant, question, allowed.clone()))
         })
         .collect();
-    assert!(
-        values.len() > 10,
-        "the variants of `Value` are read: {values:?}"
-    );
     let mut found = BTreeSet::new();
     for file in sources() {
         let name = name_of(&file);
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         for (at, pattern) in tested_patterns(&text) {
-            let questions =
-                QUESTIONS
-                    .iter()
-                    .map(|&(variant, question, allowed)| (variant, question, allowed))
-                    .chain(values.iter().map(|(variant, question, allowed)| {
-                        (variant.as_str(), *question, *allowed)
-                    }));
-            for (variant, question, allowed) in questions {
-                if !allowed.iter().any(|prefix| name.starts_with(prefix))
-                    && pattern.contains(variant)
-                {
+            // A line of `QUESTIONS` is a part of a pattern, as `Expression::`
+            // for every variant; an enum read whole names each variant.
+            let questions = QUESTIONS
+                .iter()
+                .map(|&(variant, question, allowed)| {
+                    (pattern.contains(variant), variant, question, allowed)
+                })
+                .chain(whole.iter().map(|(variant, question, allowed)| {
+                    (
+                        names(pattern, variant),
+                        variant.as_str(),
+                        *question,
+                        allowed.as_slice(),
+                    )
+                }));
+            for (named, variant, question, allowed) in questions {
+                if named && !allowed.iter().any(|prefix| name.starts_with(prefix)) {
                     let line = text[..at].matches('\n').count() + 1;
                     found.insert(format!("{name}:{line}: {variant} asked of {question}"));
                 }
