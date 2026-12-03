@@ -746,14 +746,23 @@ a parameter of one (LUS5004). The check is made after formers are unfolded,
 over every type of a cycle of forward declarations, the types that mention
 one another through the definitions they call being one cycle.
 
-No type of the cycle stands in an index, of the result of a constructor or of
-a type of the cycle in a field (LUS5004). An index is compared and never held,
+No type of the cycle stands in an index of the result of a constructor
+(LUS5004). An index is compared and never held,
 so positivity says nothing of it, and a function of the type there would tell
 which index a value is at by whether the type has a value: with `f` giving
 `.Yes` where its argument has one, `Make: Self(f(Self(.No)))` proves a
 contradiction.
 
-`Self` inside an argument of another former follows that former: a `type` by
+No type of the cycle stands in an argument of a type of the cycle in a field,
+at a parameter as at an index (LUS5004): the reading of a cycle
+in `model/` is one fixed point through the fields of its types, and none reads
+it through such an argument ([What is trusted](README.md#what-is-trusted)). A
+type held so is written as one more type of the cycle: in place of
+`Forest = type { Make(trees: Wrap(Forest)) }`, with `Wrap` of the cycle,
+`Trees = type { Leaf, Hold(held: Forest, rest: Self) }` and
+`Forest = type { Make(trees: Trees) }`.
+
+`Self` inside an argument of a former outside its cycle follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted. A `type` uses a parameter positively where it stands in its fields
 as `Self` may and in no index of the result of a constructor: the rule above

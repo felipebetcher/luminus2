@@ -34,6 +34,7 @@ round was given.
 | 6 | `cast` reflexivity "where `A` and `B` convert": before or after unknowns are solved? | after: the comparison solves no unknown, and the cast waits, as all that reads an unknown does and as Indexed types says of its indices; Agda and Lean postpone a problem blocked on a meta the same way | theory.md, Cast-Reflexivity, "The comparison solves no unknown" | `equality/casts.lus`, `on_reflexivity`; no source form gives a cast an unknown the comparison would solve, so no program refuses the other reading | yes |
 | 8 | Variance: do "the global of a `type` statement" and "a lemma is compared by its body" give verdicts? | no: each says how the rules above apply, the first to a `type`'s parameters, which the bullet of irrelevant levels already names, the second to a lemma, whose levels are read as any definition's. Both now say so | theory.md, Variance, "The parameters of a `type` are its former's binders"; "A lemma's levels are read by these as any definition's" | none: a sentence that gives no verdict has no program | yes, no code reads them |
 | 9 | Is positivity a property of the one walk of a type? | no: it reads the same parts by the same polarities, but as written, a definition at a time, which the walk at the weak head cannot | theory.md, What a type is made of, "Positivity is no property" | the programs of `inductive/` that refuse by positivity, unchanged | yes (`positive.rs`) |
+| 10 | `Self` in an argument of another type of its own cycle | refused, by the owner: the reading of a cycle in `model/` goes through fields alone, and Rocq and Lean refuse it too; the type is written as one more type of the cycle | syntax.md, Positivity, "No type of the cycle stands in an argument of a type of the cycle" | `inductive/nested_in_its_cycle.lus` | yes, LUS5004 |
 | 11 | A record that holds what may not end "may be a key", against the bullet after it? | the bullet: a key's argument is computed as a `constant` is, where such a record stands only under a former or a projection of a field that ends | syntax.md, Termination, In a record, "The argument of a key is computed as a `constant` is" | `termination/bound_then_given.lus`, `record_to_a_key` | yes, LUS5003 |
 | 12 | Is `natural(1)` (values.md, Integers) a program? | no: an example written short. The text writes `natural(width = .Bits8, 1)`, and says nothing fixes the width in `natural(1)` | values.md, Literals, Integers, "`natural(width = .Bits8, 1)`" | `literals/numbers.lus`, `one`; `literals/view_with_no_width.lus`, `no_width` (LUS2002) | yes |
 | 13 | A field mentions "after evaluation with definitions folded", or as written? | as written: the cells follow from the declaration alone, and a mention that computes away costs only a check at the mend | memory.md, The cells of the fields, "as the declaration writes it" | none: the two readings differ only on a field type written with a redex, which no program writes; `memory/some_type_cells.lus` and `memory/index_through_a_dependent_field.lus` show mentions as written | yes (`luminus_typing`, `cells.rs`) |
@@ -45,7 +46,7 @@ round was given.
 | 21 | Is a bell a form of the library, or an example of a wait? | an example: any form a program builds to wait for another agent is a wait; the library has none | concurrency.md, Waits, A wait, "as a bell one thread rings" | none: no form to write | yes |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
-| Decisions open | 1 (10), brought to the owner; 28 made (`remaining.md`, Decisions open) |
+| Decisions open | none: 29 made (`remaining.md`, Decisions open) |
 
 ## The groups in order
 
@@ -220,12 +221,6 @@ whether the compiler agrees.
 | 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | no: LUS2029 (`failing.md`, group 20) |
 | 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
 | 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | no: LUS2001, the writer reads no values as no call (`failing.md`, group 21) |
-
-### Brought to the owner
-
-| # | Question | The two answers | References | The compiler | Recommended |
-|---|---|---|---|---|---|
-| 10 | `Self` in an argument of another type of its own cycle, at a parameter that type uses only positively (`Forest = type { Make(trees: Wrap(Forest)) }` with `Wrap` of the cycle): followed through that type, or refused? | followed: accepts the nested mutual types Agda accepts; needs a lemma of `model/` that the reading of a cycle goes through a parameter of a type of the cycle, which `chain_fix_unfold` (`recursive.v`) does not state. Refused: what Rocq and Lean refuse, since a mutual block shares its parameters there; syntax.md, Positivity, then says "another former" is one outside the cycle | Agda's positivity graph accepts it (`TypeChecking/Positivity.hs`, recalled); Rocq (`kernel/indtypes.ml`) and Lean (`kernel/inductive.cpp`) nest only through a type outside the block | refused, LUS5004 (`luminus_rules`, `positive.rs`: a type of the block applied holds no occurrence in an argument) | refused, until `model/` reads the other |
 
 ## The waits of the meetings
 
