@@ -3330,7 +3330,7 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
     ),
     (
         "luminus_typing/src/declarations.rs method class_declared",
-        "the class a declared type writes: one that leaves its sort to find writes none, and the former, which alone reads it before, fills it with its own type (`stands_at_declared`)",
+        "the class a declared type writes: one that leaves its sort to find writes none, and the former fills it with its own type where it stands at it (`stands_at_declared`), which refuses a sort of another class",
     ),
     (
         "luminus_typing/src/declarations.rs method stands_at_declared",

@@ -238,12 +238,15 @@ impl<'s> Typing<'s> {
     /// binders: the class a `type` declared at that type has where it
     /// writes none (`language/syntax.md`, Inductive types). None where
     /// the sort writes none, or the type ends in no sort. The type is
-    /// read as it stands: one that leaves its sort to find, a hole, is
-    /// filled by the type of the former (`stands_at_declared`), so it
-    /// writes no class but the one the `type` has of itself, its mark or
-    /// its fields, as a `type` with no declared type. Nothing but the
-    /// former reads the declared type before that comparison, so no other
-    /// solution can come first. O(its binders).
+    /// read as it stands, through what is solved: one that leaves its
+    /// sort to find, a hole, writes no class, and the `type` has the one
+    /// it has of itself, its mark or its fields, as a `type` with no
+    /// declared type. The former then stands at the declared type
+    /// (`stands_at_declared`), which fills the hole with the former's own
+    /// type, of that class; a hole solved first, after this reading and
+    /// before that comparison, to a sort of another class is a sort apart
+    /// from the former's there, and refused. So the reading never gives a
+    /// `type` a class its declared type does not write. O(its binders).
     ///
     /// # Errors
     ///
