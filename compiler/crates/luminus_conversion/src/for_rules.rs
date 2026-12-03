@@ -45,6 +45,7 @@ use luminus_levels::{Keeping, LevelsKept};
 use luminus_terms::Binder;
 use luminus_terms::FractionLaw;
 use luminus_terms::Judgment;
+use luminus_terms::Kinded;
 use luminus_terms::Known;
 use luminus_terms::Operation;
 use luminus_terms::Site;
@@ -296,6 +297,9 @@ pub trait ConvertingForRules<'s> {
     }
     fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
         ConvertingForRules::converting_for_rules_mut(self).kind_standing(unknown)
+    }
+    fn kind_owed(&mut self, kind: Kinded<Unknown>) -> Rule<Kind> {
+        ConvertingForRules::converting_for_rules_mut(self).kind_owed(kind)
     }
 
     // known.rs

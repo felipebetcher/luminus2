@@ -56,6 +56,25 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// A kind as a term holds it, for a judgment owed of its class: one
+    /// that is the least so far, as it reads a `type` that lacks
+    /// constructors, is not final, so the judgment is owed to the end of
+    /// the block (`answered`); one not found waits.
+    pub(crate) fn kind_owed(&mut self, kind: Kinded<Unknown>) -> Rule<Kind> {
+        let unknown = match kind {
+            Kinded::Is(kind) => return Ok(kind),
+            Kinded::Waits(unknown) => unknown,
+        };
+        match self.kind_standing(unknown) {
+            Some((kind, true)) => Ok(kind),
+            Some((kind, false)) => {
+                self.walking.unwhole = true;
+                Ok(kind)
+            }
+            None => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
     /// The kind of the function type of a telescope, for a rule that
     /// branches on it.
     ///

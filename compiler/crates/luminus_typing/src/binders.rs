@@ -514,7 +514,12 @@ impl<'s> InAttempt<AskingResult> {
         // (`language/values.md`, What is chosen at compile time). A field
         // of a `type` may: a value of the `type` is then a key or held
         // `ghost`.
-        if of.builds.is_none() && kind == Kinded::Is(Kind::Runs) {
+        // A kind that waits is judged once it is found.
+        let may_run = match kind {
+            Kinded::Is(kind) => kind == Kind::Runs,
+            Kinded::Waits(_) => true,
+        };
+        if of.builds.is_none() && may_run {
             let parts = typed
                 .into_iter()
                 .enumerate()
@@ -522,7 +527,7 @@ impl<'s> InAttempt<AskingResult> {
                 .map(|(_, part)| part)
                 .chain([(None, result_value)]);
             for (mark, type_) in parts {
-                check.oblige(Obligation::Unchosen { mark, type_ })?;
+                check.oblige(Obligation::Unchosen { kind, mark, type_ })?;
             }
         }
         // A default asks whether the function runs, which its obligation

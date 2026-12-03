@@ -572,7 +572,10 @@ pub enum Obligation {
     /// A binder in the program of a function type that runs, or its
     /// result, holds no function type with what is chosen at compile
     /// time (`language/values.md`, What is chosen at compile time).
+    /// `kind` is the kind of the function type, which may wait on the
+    /// classes of its parts: what it owes is judged once it is known.
     Unchosen {
+        kind: Kinded<Unknown>,
         mark: Option<Class>,
         type_: Value,
     },
@@ -3884,7 +3887,7 @@ impl<'s> Counting<'s> {
                 mark,
                 type_,
                 given,
-            } => match self.kind_value(kind)? {
+            } => match self.kind_owed(kind)? {
                 Kind::Erased => None,
                 Kind::Runs | Kind::Tracked | Kind::Checked => {
                     self.default_refused(mark, type_, given)?
@@ -3907,7 +3910,8 @@ impl<'s> Counting<'s> {
             }
             // The walk first: the class of a function type costs its
             // nesting, and is asked only of a type that holds one.
-            Obligation::Unchosen { mark, type_ } => (self.holds_chosen(type_)?
+            Obligation::Unchosen { kind, mark, type_ } => (self.kind_owed(kind)? == Kind::Runs
+                && self.holds_chosen(type_)?
                 && self.held(mark, type_, Held::Linear)? != Held::Ghost)
                 .then_some(FaultKind::ChosenInProgram),
             Obligation::NoOpened { mark, type_ } => (self.holds_opened(type_)?
