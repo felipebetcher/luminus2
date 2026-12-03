@@ -330,7 +330,7 @@ pub(crate) fn function(
             crate::layer::SelfLabel(label.map(|label| (label, member))),
             crate::layer::SelfValueClosed(Some(closed)),
         );
-        luminus_checker_state::setting::with(check, names, |check| {
+        luminus_structures::setting::with(check, names, |check| {
             function_member(check, member, node, prefix, signature)
         })
     });
@@ -521,7 +521,7 @@ fn former_over_locals(
     // walk stood, as the member is written elsewhere (`over_locals`).
     over_locals(check, (name, node, true), |check, prefix| {
         let closed = crate::layer::SelfClosed(Some(prefix.clone()));
-        luminus_checker_state::setting::with(check, closed, |check| {
+        luminus_structures::setting::with(check, closed, |check| {
             crate::definition::type_in_block(check, (at, class, node), (&prefix, name.is_none()))
         })
     })
@@ -551,14 +551,14 @@ fn over_locals<'s>(
         .collect();
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
-    let top = Surroundings {
-        standing: luminus_checker_state::checker::Standing {
+    let top = Surroundings::new(
+        luminus_checker_state::checker::Standing {
             scope: None,
             environment: luminus_rules::Environment::EMPTY,
             surrounding: check.below.state.surrounding_with_no_self_value(),
         },
-        parts: Parts::Apart,
-    };
+        Parts::Apart,
+    );
     // The labels of the `type`s around name them inside it too, though
     // it is written apart from the parts in work: each at the binders of
     // this member that stand for the locals its `type` closes over. A
@@ -599,7 +599,7 @@ fn over_locals<'s>(
     // The writer stands at the top, under no refinement, as the rules
     // put it (`Check::at_top`).
     let written = luminus_rules::Typing::at_top(check, |check| {
-        luminus_checker_state::setting::with(check, top, |check| {
+        luminus_structures::setting::with(check, top, |check| {
             let kept: Vec<PushedFrame<TypeLabel<'s>>> = labels
                 .into_iter()
                 .rev()

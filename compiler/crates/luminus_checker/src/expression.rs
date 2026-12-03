@@ -1191,7 +1191,7 @@ pub(crate) fn lifted_member<'s>(
 ) -> Stopping<Member> {
     let member = crate::definition::reserve(check, at_node(node));
     let unnamed = luminus_checker_state::checker::SelfValue(None);
-    let walked = luminus_checker_state::setting::with(check, unnamed, |check| {
+    let walked = luminus_structures::setting::with(check, unnamed, |check| {
         luminus_rules::Typing::member_inside(check, member, walk)
     });
     let writer = &mut check.below.rules;

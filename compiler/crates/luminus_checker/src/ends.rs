@@ -451,7 +451,7 @@ pub(crate) fn finish(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // A declared type finishes before its body is walked: the body is
     // not at its end once this is done.
     let finishing = luminus_checker_state::checker::Finishing(true);
-    luminus_checker_state::setting::with(check, finishing, |check| {
+    luminus_structures::setting::with(check, finishing, |check| {
         at_an_end(check, |check| finished(check, first))
     })
 }

@@ -389,7 +389,7 @@ the names bound to modules and what `self` and `Self` name, is a
 version of its own for each change, and an unknown holds where it was
 made by that version (`luminus_checker_state`, `checker.rs`,
 `Surrounding`); a walk that names another for its own extent puts back
-the version that stood (`setting.rs`).
+the version that stood (`luminus_structures`, `setting.rs`).
 
 What a crate offers only the crates above it is public in it, and
 `luminus_checker` shows the command what it calls and no more

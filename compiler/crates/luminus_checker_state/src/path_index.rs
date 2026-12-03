@@ -56,7 +56,7 @@
 //! wrote, below.
 //!
 //! The one thing set around a question is where the search stands
-//! (`StandingAt`, a setting, `setting.rs`): no account, but the point it is asked at, the mark of a
+//! (`StandingAt`, a setting, `luminus_structures`, `setting.rs`): no account, but the point it is asked at, the mark of a
 //! part walked later, for the one search answered there (`luminus_checker_tokens`, `stages.rs`,
 //! `token`).
 //!
@@ -468,10 +468,10 @@ pub fn later(check: &mut Checker<'_>) -> Later {
     later
 }
 
-crate::field_setting!(
+luminus_structures::field_setting!(
     /// The search stands at the event where a `Later` marked the part it
     /// fills (`Later::stands_at`), or, with none, where the walk stands,
-    /// for the extent of a walk (`setting.rs`); where it stood is put back
+    /// for the extent of a walk (`luminus_structures`, `setting.rs`); where it stood is put back
     /// after.
     pub StandingAt(Option<u32>) for ['s, L: crate::layer::CheckerLayer<'s>] L,
     |check| &mut check.checker().state.index.standing_at

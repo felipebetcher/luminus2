@@ -279,7 +279,7 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         // as a lambda's environment, answers it (`luminus_checker`, `environment.rs`), and
         // what is left is said where the definition ends.
         let standing = luminus_checker_state::path_index::StandingAt(later.stands_at());
-        let settled = luminus_checker_state::setting::with(check, standing, |check| {
+        let settled = luminus_structures::setting::with(check, standing, |check| {
             match ending {
                 Ending::Statement => crate::answer_at_end(check, node, type_),
                 Ending::Scope

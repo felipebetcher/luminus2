@@ -63,9 +63,9 @@ luminus_checker_state::logs! {
     hole_fails: TrailedMap<Unknown, crate::deciders::Failing>,
 }
 
-luminus_checker_state::field_setting!(
+luminus_structures::field_setting!(
     /// The closure of decided equality asks the arithmetic, for the
-    /// extent of a walk (`luminus_checker_state`, `setting.rs`).
+    /// extent of a walk (`luminus_structures`, `setting.rs`).
     pub(crate) Closing(bool) for ['s] Searching<'s>,
     |check| &mut check.closing
 );

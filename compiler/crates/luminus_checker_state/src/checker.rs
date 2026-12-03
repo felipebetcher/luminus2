@@ -67,7 +67,7 @@
 //! say it.
 //!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back,
-//! a setting (`Surroundings`, `setting.rs`): it enters the other scope and
+//! a setting (`Surroundings`, `luminus_structures`, `setting.rs`): it enters the other scope and
 //! the parts in work there, and comes back whatever the walk answers,
 //! inside the bracket of the rules that moves
 //! the writer and the refinement there and back: where an entry stands
@@ -86,11 +86,11 @@ use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
-use crate::setting::{Bracket, Setting};
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_names::names::{
     At, Constructor, Failure, Module, Names, Place, Program, Stands, WrittenAt,
 };
+use luminus_structures::setting::{Bracket, Setting};
 
 /// The checker at work over one block: the rules' check of the
 /// block in work and the checker's own state, side by side, which
@@ -343,15 +343,28 @@ pub fn position_of<T>(scope: &[T], level: luminus_rules::terms::BinderLevel) -> 
 /// stood, and whether the parts in work around it (the frames of
 /// each layer, `context.rs`) are its own or set aside. A walk taken up
 /// elsewhere and a member written at the top of a block go there by
-/// this setting alone (`setting.rs`), which brings all of it back. It
+/// this setting alone (`luminus_structures`, `setting.rs`), which brings all of it back. It
 /// moves what the checker holds of where it stands; the writer and the
 /// refinement in force are the rules' to move, inside one of their
 /// brackets around it: where an entry stands (`Check::in_scope_of`) or
 /// at the top (`Check::at_top`). O(the binders between the two scopes)
-/// to put and to put back.
-pub struct Surroundings {
-    pub standing: Standing,
-    pub parts: Parts,
+/// to put and to put back. It is of the source `'s` of the layer it is
+/// put in, since what it sets aside is that layer's (`CheckerLayer::Aside`).
+pub struct Surroundings<'s> {
+    standing: Standing,
+    parts: Parts,
+    source: std::marker::PhantomData<&'s ()>,
+}
+
+impl Surroundings<'_> {
+    /// Where the walk goes, and whether its parts in work go with it.
+    pub fn new(standing: Standing, parts: Parts) -> Self {
+        Self {
+            standing,
+            parts,
+            source: std::marker::PhantomData,
+        }
+    }
 }
 
 /// Whether the parts in work stand where a walk goes elsewhere.
@@ -363,7 +376,7 @@ pub enum Parts {
     Apart,
 }
 
-impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for Surroundings {
+impl<'s, L: CheckerLayer<'s>> Setting<L> for Surroundings<'s> {
     /// Where the walk stood, and its parts in work as they were.
     type Before = (Standing, L::Aside);
 
@@ -395,7 +408,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 ) -> Result<T, Wrong> {
     let standing = standing_of(check.checker(), unknown);
     luminus_rules::Typing::in_scope_of(check, unknown, |check| {
-        crate::setting::with(check, Surroundings { standing, parts }, walk)
+        luminus_structures::setting::with(check, Surroundings::new(standing, parts), walk)
     })
 }
 
@@ -1494,12 +1507,12 @@ impl<'s> CheckerState<'s> {
     }
 }
 
-/// `self` names the member for the extent of a walk (`setting.rs`):
+/// `self` names the member for the extent of a walk (`luminus_structures`, `setting.rs`):
 /// what the walk stands under is the version of it that names the
 /// member, and the version that stood before is put back after.
 pub struct SelfValue(pub Option<Member>);
 
-impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for SelfValue {
+impl<'s, L: CheckerLayer<'s>> Setting<L> for SelfValue {
     /// The version that stood.
     type Before = u32;
 
@@ -1516,11 +1529,11 @@ impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for SelfValue {
 }
 
 /// The names a block binds to modules, bound from their statements to
-/// the end of the block (`setting.rs`): the version of what the walk
+/// the end of the block (`luminus_structures`, `setting.rs`): the version of what the walk
 /// stands under that stood as the block began is put back after it.
 pub struct NamesOfBlock;
 
-impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for NamesOfBlock {
+impl<'s, L: CheckerLayer<'s>> Setting<L> for NamesOfBlock {
     /// The version that stood.
     type Before = u32;
 
@@ -1534,7 +1547,7 @@ impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for NamesOfBlock {
 }
 
 /// A walk in `statement`, a statement apart from the one in work, with
-/// nothing of it in work (`setting.rs`): what the state reads of the
+/// nothing of it in work (`luminus_structures`, `setting.rs`): what the state reads of the
 /// statement is new, `self` and `Self` name nothing, and the parts in
 /// work are set aside. The statement in work, what the state read of
 /// it, what the walk stood under and its parts are put back after: a
@@ -1542,7 +1555,7 @@ impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for NamesOfBlock {
 /// (`luminus_checker`, `expected_types.rs`).
 pub struct StatementApart<'s>(pub Statement<'s>);
 
-impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for StatementApart<'s> {
+impl<'s, L: CheckerLayer<'s>> Setting<L> for StatementApart<'s> {
     type Before = (L::Aside, Statement<'s>, StatementFacts<'s>, u32);
 
     fn put(self, check: &mut L, _: Bracket) -> Self::Before {
@@ -1566,9 +1579,9 @@ impl<'s, L: CheckerLayer<'s>> Setting<'s, L> for StatementApart<'s> {
     }
 }
 
-crate::field_setting!(
+luminus_structures::field_setting!(
     /// The definition in work ends (`luminus_checker`, `ends.rs`,
-    /// `finish`), for the extent of a walk (`setting.rs`): what is still
+    /// `finish`), for the extent of a walk (`luminus_structures`, `setting.rs`): what is still
     /// open there is open for good, so a rule that refuses for an unknown
     /// says it cannot be inferred (`luminus_checker_report`, `blame.rs`),
     /// and not past it.
