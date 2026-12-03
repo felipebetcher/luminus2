@@ -2,12 +2,32 @@
 // memory.md, Paths: a field or index step goes through any number of
 // `Pointer`s, so `at.buffer[index]` reads the field `buffer` and names its
 // element `index`. The field's type names the field before it, as the
-// buffer of `ArrayList` names its capacity.
+// buffer of `ArrayList` names its capacity, so its cell is of a some-type
+// (The cells of the fields), and the path goes through to its value.
 (Pointer, Access) = std.memory;
 
 Holder = type { (capacity: u64, buffer: Pointer(Array(u64, capacity)), cells: ghost Array(u64, capacity), access: Access(buffer, cells)) };
 
-get = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64, inside: index < held.capacity = _)
+// memory.md, Access: "Reading a content that is not full is LUS4005", so
+// the element read is asked full.
+get = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64, inside: index < held.capacity = _,
+    full: Full(content_at(held.cells, index)) = _)
     -> (got: u64, read = _) {
     (got = at.buffer[index])
+};
+// The address of the element, through the same field.
+element = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64, inside: index < held.capacity = _)
+    -> (cell: Pointer(u64), read = _) {
+    (cell = at.buffer[index].pointer)
+};
+// Nothing says the element is full.
+not_full = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64, inside: index < held.capacity = _)
+    -> (got: u64, read = _) {
+    (got = at.buffer[index]) //~ ERROR LUS4005
+};
+// Outside the bound the element has no address.
+outside = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64,
+    full: Full(content_at(held.cells, index)) = _)
+    -> (got: u64, read = _) {
+    (got = at.buffer[index]) //~ ERROR LUS3001
 };

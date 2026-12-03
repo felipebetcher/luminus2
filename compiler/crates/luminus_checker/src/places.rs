@@ -32,7 +32,12 @@
 //! Each step decides by its kind and the type it stands at, never by what
 //! follows it. A field or an index at a `Pointer` goes through it: at a
 //! value the address is the value, at a cell the address held there is
-//! read first, bound in front. So `vector.buffer[i]` reads the field
+//! read first, bound in front; a cell of a some-type, as that of a field
+//! whose type names a field before it, holds its value packed, and the
+//! step reads through to the value (`read_cell`). This is how rustc's
+//! `PlaceTy::projection_ty` (`rustc_middle`, `mir/tcx.rs`) carries the
+//! type along a place: each step is typed from the type the step before
+//! it reached, never from the declaration alone. So `vector.buffer[i]` reads the field
 //! `buffer` and stands at its element `i`, and `p.dereference.x` is
 //! `p.x`. An index of an array in no place binds it to a cell for its
 //! statement (`cells::bind_for_statement`). A step after an element
@@ -548,7 +553,12 @@ fn taken(
                 let Some(held) = check.pointed(address.type_())? else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
-                if check.pointed(held)?.is_some() {
+                // A cell of a some-type holds its value packed, and a path
+                // goes through to the value (`language/syntax.md`, Some
+                // value of a type): the cell of a field whose type names a
+                // field before it, as `buffer` of an `ArrayList`.
+                let value = check.some_value(held)?.unwrap_or(held);
+                if check.pointed(value)?.is_some() {
                     // The cell holds an address: it is read, and the
                     // step goes through what it holds.
                     if erased {
