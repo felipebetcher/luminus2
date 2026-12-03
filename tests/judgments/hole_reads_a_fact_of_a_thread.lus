@@ -2,7 +2,8 @@
 // syntax.md, What no lambda captures: a mention of a fact of one thread,
 // "in the body or in what the checker solved there", is LUS4028. A hole
 // inside a lambda that the checker solves with a hypothesis `In` captures
-// it, as the same binding written does. A hole solved by a hypothesis
+// it, as the same binding written does, and so does a binder left out
+// that the checker fills with one. A hole solved by a hypothesis
 // that is objective captures it freely, and so does one in an erased
 // lambda whose result is objective (Capture by the result); a hole in a
 // type position captures nothing.
@@ -14,6 +15,10 @@ written = function (v: ghost View, seen: In(v)) -> u64 {
 };
 solved = function (v: ghost View, seen: In(v)) -> u64 {
     read(f = function (n) { held: In(v) = _; n }) //~ ERROR LUS4028
+};
+external kept: function (v: ghost View = _, seen: In(v) = _) -> u64;
+left_out = function (v: ghost View, seen: In(v)) -> u64 {
+    read(f = function (n) { kept() }) //~ ERROR LUS4028
 };
 
 external P: proposition Type;
