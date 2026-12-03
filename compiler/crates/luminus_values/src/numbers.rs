@@ -580,9 +580,7 @@ impl<'s> State<'s> {
         };
         // The arguments of a constructor begin with the parameters of
         // its type.
-        let parameters = self.region.rigids[of.0]
-            .arguments
-            .unwrap_or(Arguments::NONE);
+        let parameters = self.region.rigids[of.0].given();
         let arguments = if parameters.count == 0 {
             fields
         } else if fields.count == 0 {

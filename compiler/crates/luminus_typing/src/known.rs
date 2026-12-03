@@ -26,7 +26,7 @@ impl<'s> Typing<'s> {
         if self.known_name(node.global()) != Some(Known::Divisible) {
             return Ok(None);
         }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }
@@ -49,7 +49,7 @@ impl<'s> Typing<'s> {
         if self.known_name(node.global()) != Some(Known::Shelled) {
             return Ok(None);
         }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }

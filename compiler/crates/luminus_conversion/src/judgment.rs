@@ -1188,7 +1188,7 @@ impl<'s> Judging<'_, '_> {
         else {
             return Ok(enters);
         };
-        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        let arguments = node.given();
         let values: Vec<Value> = (0..arguments.count())
             .map(|position| check.state().region().argument(arguments, position))
             .collect::<Option<_>>()

@@ -106,8 +106,8 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral,
-    RigidNode, Value,
+    ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral, RigidNode,
+    Value,
 };
 use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::Map;
@@ -250,7 +250,7 @@ impl<'s> Check<'s> {
             else {
                 return Err(Wrong::ConstructorResult.into());
             };
-            let given = result.arguments().unwrap_or(Arguments::NONE);
+            let given = result.given();
             for index in parameters..given.count() {
                 let index = self.state().region().argument(given, index);
                 if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {
@@ -377,7 +377,7 @@ impl<'s> Check<'s> {
         whole: Value,
         node: RigidNode,
     ) -> Rule<bool> {
-        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let given = node.given();
         let argument = |check: &Self, position: u32| {
             check
                 .state()

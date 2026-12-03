@@ -176,7 +176,7 @@ pub enum Kept {
 /// or a case, by its sequence and its cursor.
 #[derive(Clone, Copy, Debug)]
 pub enum Inside {
-    Former(Global, Option<Arguments>, usize),
+    Former(Global, Arguments, usize),
     Case(ClosureNode, u32),
 }
 
@@ -499,7 +499,7 @@ impl<'s> Converting<'s> {
                 Ok(false)
             }
             Shape::Declared(node, polarities) => {
-                let given = node.arguments().unwrap_or(Arguments::NONE);
+                let given = node.given();
                 if given.count() == 0 {
                     return Ok(false);
                 }
@@ -734,7 +734,7 @@ impl<'s> Converting<'s> {
         let made = self.walking.made.len();
         self.walking
             .inside
-            .push((asked, Inside::Former(node.global(), node.arguments(), made)));
+            .push((asked, Inside::Former(node.global(), node.given(), made)));
         let fields = self.walk_parts(property, Shape::Former(node));
         self.walking.inside.truncate(depth);
         if self.walking.leaned >= depth {
@@ -992,7 +992,7 @@ impl<'s> Converting<'s> {
     fn walked_again<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        before: Option<Arguments>,
+        before: Arguments,
         made: usize,
         node: RigidNode,
     ) -> Rule<bool> {
@@ -1000,10 +1000,7 @@ impl<'s> Converting<'s> {
             return Ok(true);
         }
         let parameters = self.state().parameters(self.work(), node.global())?;
-        let (before, now) = (
-            before.unwrap_or(Arguments::NONE),
-            node.arguments().unwrap_or(Arguments::NONE),
-        );
+        let now = node.given();
         let count = before.count().min(parameters);
         if count != now.count().min(parameters) {
             return Ok(false);
@@ -1059,14 +1056,9 @@ impl<'s> Converting<'s> {
     /// statement over a field, read once (`language/proofs.md`, Depth:
     /// "where its parameters differ only in which binders inside the type
     /// they name"). O(the variables made since, and the arguments).
-    fn renamed_alike(
-        &mut self,
-        before: Option<Arguments>,
-        node: RigidNode,
-        opened: usize,
-    ) -> Rule<bool> {
+    fn renamed_alike(&mut self, before: Arguments, node: RigidNode, opened: usize) -> Rule<bool> {
         let parameters = self.state().parameters(self.work(), node.global())?;
-        let now = node.arguments().unwrap_or(Arguments::NONE);
+        let now = node.given();
         let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
         for position in 0..now.count().min(parameters) {
             let argument = self.state().region().argument(now, position);
@@ -1127,7 +1119,7 @@ impl<'s> Converting<'s> {
                     return Ok(false);
                 }
             }
-            check.same_arguments(before, node.arguments(), parameters)
+            check.same_arguments(before, node.given(), parameters)
         });
         Ok(alike?)
     }
@@ -1174,7 +1166,7 @@ impl<'s> Converting<'s> {
             }
             let at = self.weak_head(at)?;
             if let Some(node) = at.as_it_stands().application(self.state().region()) {
-                let given = node.arguments().unwrap_or(Arguments::NONE);
+                let given = node.given();
                 for position in 0..given.count() {
                     let argument = self.state().region().argument(given, position);
                     work.push(argument.ok_or(Wrong::malformed())?);

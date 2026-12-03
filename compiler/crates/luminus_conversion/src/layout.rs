@@ -368,7 +368,7 @@ impl<'s> Converting<'s> {
             .as_it_stands()
             .member_applied(self.state().region())
         {
-            let given = node.arguments().unwrap_or(Arguments::NONE);
+            let given = node.given();
             let table = match self.known_name(node.global()) {
                 Some(Known::Former { table, .. }) => table,
                 _ => None,
@@ -762,14 +762,14 @@ impl<'s> Converting<'s> {
             Some(Known::Former {
                 table: Some(Table::Vector { count }),
                 ..
-            }) if node.arguments().is_some_and(|given| given.count() == 3) => Some((node, count)),
+            }) if node.given().count() == 3 => Some((node, count)),
             _ => None,
         })
     }
 
     /// The argument of a former at a place, at its weak head.
     fn weak_argument(&mut self, node: RigidNode, at: usize) -> Result<Value, Wrong> {
-        let value = self.argument_at(node.arguments().unwrap_or(Arguments::NONE), at as u32)?;
+        let value = self.argument_at(node.given(), at as u32)?;
         self.weak_head(value)
     }
 
@@ -861,7 +861,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Laid>, Wrong> {
         let node = self.state().region()[rigid];
         let global = node.global();
-        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let given = node.given();
         let argument = |check: &Self, at: u32| {
             check
                 .state()
@@ -1290,7 +1290,7 @@ impl<'s> Converting<'s> {
                     ) {
                         continue;
                     }
-                    let given = node.arguments().unwrap_or(Arguments::NONE);
+                    let given = node.given();
                     for position in 0..given.count() {
                         work.push(
                             self.state()

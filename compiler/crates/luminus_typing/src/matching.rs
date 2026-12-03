@@ -112,7 +112,7 @@ use crate::forms::StatementAt;
 use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::typed::{Expected, Typed};
-use crate::value::{Arguments, Environment, Frame, Local, Mention, Refinement, RigidNode, Value};
+use crate::value::{Environment, Frame, Local, Mention, Refinement, RigidNode, Value};
 use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Next;
@@ -868,7 +868,7 @@ impl<'s> Typing<'s> {
         let parameters = self
             .state()
             .parameters(self.work(), exclusion.former.global())?;
-        let given = exclusion.former.arguments().unwrap_or(Arguments::NONE);
+        let given = exclusion.former.given();
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             let argument = self.state().region().argument(given, position);
@@ -956,7 +956,7 @@ impl<'s> Typing<'s> {
         else {
             return Err(Wrong::malformed().into());
         };
-        let given = rigid.arguments().unwrap_or(Arguments::NONE);
+        let given = rigid.given();
         (parameters..given.count())
             .map(|position| {
                 self.state()
@@ -1040,7 +1040,7 @@ impl<'s> Typing<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let given = former.arguments().map_or(0, |given| given.count());
+        let given = former.given().count();
         // A record is read by its fields. A class of a quotient is no
         // record: a `match` alone reads its value.
         let quotient = self.values_of(former.global()).by_constructors().is_none();
@@ -1129,7 +1129,7 @@ impl<'s> Typing<'s> {
         if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
         }
-        let indexed = former.arguments().map_or(0, |given| given.count()) != parameters;
+        let indexed = former.given().count() != parameters;
         let count = self
             .state()
             .constructors(self.work(), former.global())
@@ -1420,7 +1420,7 @@ impl<'s> Typing<'s> {
         (scrutinee, scrutinee_type): (Value, Value),
     ) -> Result<Vec<Exclusion>, Wrong> {
         let parameters = self.state().parameters(self.work(), former.global())?;
-        if numbers.is_empty() || former.arguments().map_or(0, |given| given.count()) < parameters {
+        if numbers.is_empty() || former.given().count() < parameters {
             return Ok(Vec::new());
         }
         numbers
@@ -2145,7 +2145,7 @@ impl<'s> Respecting {
             return Err(Wrong::malformed().into());
         };
         let first = split.written.first().map(|(_, branch)| *branch);
-        let given = split.former.arguments().unwrap_or(Arguments::NONE);
+        let given = split.former.given();
         let argument = |check: &Typing<'s>, position| {
             check
                 .state()

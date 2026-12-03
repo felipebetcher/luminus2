@@ -127,7 +127,7 @@ impl<'s> Converting<'s> {
             | Value::Literal(_) => return Err(Wrong::malformed().into()),
         };
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         // The instance of `Splits` is of `Fractional`, over the former's
         // binders but its part (`is_instance`).
         let part = match judgment {
@@ -422,7 +422,7 @@ impl<'s> Converting<'s> {
         let Some(known) = self.known_name(rigid.global()) else {
             return Ok(None);
         };
-        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = rigid.given();
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(

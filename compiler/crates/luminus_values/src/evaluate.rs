@@ -3296,7 +3296,7 @@ impl<'s> State<'s> {
         fields: &[Value],
     ) -> Result<Value, Wrong> {
         let parameters = self.parameters(work, former.global())?;
-        let given = former.arguments.unwrap_or(Arguments::NONE);
+        let given = former.given();
         let of_type = given.first(parameters).ok_or(Wrong::malformed())?;
         let mut values = Vec::with_capacity(parameters as usize + fields.len());
         for value in self.region.arguments(of_type) {

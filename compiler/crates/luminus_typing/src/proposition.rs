@@ -121,7 +121,7 @@ impl<'s> Typing<'s> {
             .settled_head(result)?
             .member_applied(self.state().region())
         {
-            Some(rigid) => rigid.arguments().unwrap_or(Arguments::NONE),
+            Some(rigid) => rigid.given(),
             None => Arguments::NONE,
         };
         for &(field, type_) in &binders[parameters as usize..] {
