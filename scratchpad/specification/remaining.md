@@ -196,6 +196,7 @@ whether the compiler agrees.
 |---|---|---|---|---|---|
 | 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | no: LUS4018 (`failing.md`, group 18) |
 | 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | the 23 yes; the 7 no (group 19) |
+| 22, 7 | Which code, where a failing goal belongs to two procedures | LUS3001, the counterexample of decided arithmetic | proofs.md, Decided equality, Two procedures, "A goal both read"; Decided holes, Failure | `equality/decided_errors.lus` 33, `propositions/proof_at_the_top_level.lus` 7 | yes |
 
 ### Open
 

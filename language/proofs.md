@@ -122,7 +122,9 @@ The measure a recursion is still searching holds no hole back
 the end of that `type`.
 
 **Failure.** A goal no procedure answers is the error of the procedure or the
-judgment it asks, given in its section.
+judgment it asks, given in its section; which of two procedures that read
+one goal gives it is said in [Decided equality](#decided-equality), Two
+procedures.
 
 **The term.** In the core a decided hole is a `decided` term of its goal,
 which the rules check. So a wider search adds no trust. Two proofs of
@@ -358,7 +360,9 @@ make two calls one, and that neither proves equal, are split on by cases: the
 side among the hypotheses ([Decided holes](#decided-holes), Cases). Two values
 of a type with a view are split on the equation of their numbers.
 Within the budget of the splits this decides every goal the two theories
-together decide.
+together decide. A goal both read, `Equal` at a number system, that they do
+not prove is the error of [Decided arithmetic](#decided-arithmetic): its
+counterexample, values that break it, says more than two normal forms.
 
 **Constructors.** These hold of every `type` that is no proposition, one with
 an index too: they are how `Equal` computes
