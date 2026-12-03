@@ -890,7 +890,8 @@ once = function (Kept: tracked Type = _, kept: Kept = _, step: function (kept: K
 Where a call leaves `Kept` out, `Kept` is the tuple of the tokens of the scope
 that the lambda's body uses, in the order it first uses them, and `kept` is
 found by the search ([The search for tokens](tokens.md#the-search-for-tokens)).
-The lambda reads them through that binder and captures no token.
+The body's result is part of the body: a field the result leaves out, found by
+the search, uses its token as a statement of the body does. The lambda reads them through that binder and captures no token.
 
 **What no lambda captures.** A lambda captures no variable whose type
 `Objective` refutes or does not decide ([`Objective`](proofs.md#objective)): an

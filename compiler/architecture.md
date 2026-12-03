@@ -1456,8 +1456,9 @@ of such a type there is the lambda's **environment** (`luminus_checker`,
 `luminus_checker`, `environment.rs`; `language/syntax.md`, A lambda's environment): the body
 reads each token of the scope around through it, a name reserved in front
 of the statement where the token is first used whose part is the field
-of the binder, a step that waits on the type. Where the body ends the type
-is solved to the tuple of those tokens, and the callee's `kept` is built
+of the binder, a step that waits on the type. Once the walk of the body is
+done, its result whole, the type is solved to the tuple of those tokens
+(an end of that type waits on it), and the callee's `kept` is built
 field by field where it stood. No name is read: a callee declares
 `Kept: tracked Type = _`, `kept: Kept = _` and a function binder that
 takes a `Kept`, as `make`, `create` and `spawn` do. Inside a lambda no

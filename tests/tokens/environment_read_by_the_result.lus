@@ -1,0 +1,30 @@
+//~ RULE syntax.md#functions/a-lambdas-environment
+// syntax.md, A lambda's environment: where a call leaves `Kept` out, it is
+// the tuple of the tokens of the scope that the lambda's body uses, in the
+// order it first uses them. The body's result is part of the body: a field
+// it leaves out is found by the search, which reaches a token of the scope
+// around through the environment as a statement of the body does.
+external Token: tracked Type;
+external Other: tracked Type;
+external touch: function (t: Token = _) -> (t: Token);
+external spend: function (t: Token = _);
+both = function (Kept: tracked Type = _, kept: Kept = _, step: function (kept: Kept = _) -> (t: Token = _, o: Other = _)) -> (t: Token, o: Other) {
+    step()
+};
+
+// `t` is used by the body and `o` first by the result: `Kept` is the tuple
+// of the two, in that order.
+used_then_found = function (t: Token, o: Other) -> (t: Token, o: Other) {
+    both(step = function () { touch(); });
+};
+
+// The result alone reads the scope around.
+found_only = function (t: Token, o: Other) -> (t: Token, o: Other) {
+    both(step = function () { });
+};
+
+// A token the body spent is reached by the result no more.
+spent = function (t: Token, o: Other) -> (t: Token, o: Other) {
+    both(step = function () { spend(); }); //~ ERROR LUS4018
+    _
+};

@@ -145,6 +145,10 @@ pub(crate) enum Step<'s> {
         entries: Children<'s>,
         expected: Expected,
     },
+    /// An end of a block with no value, of the type of the environment
+    /// of its lambda, which waits for that environment to close
+    /// (`statements.rs`, `block_value`; `environment.rs`).
+    End { node: Node, expected: Expected },
     /// An operator of two operands walked, one of a type that waits
     /// (`operators.rs`, `waits`).
     Operate {
@@ -181,7 +185,7 @@ pub(crate) fn postpone<'s>(
             Some(*node),
         )),
         Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
-        Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } => None,
+        Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } | Step::End { .. } => None,
     };
     let (typed, postponed) =
         luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
@@ -583,6 +587,14 @@ impl<'s> Step<'s> {
                 entries,
                 expected,
             ),
+            // The parts reserved for the tokens the environment holds
+            // woke with the end: they are walked first, so the search of
+            // the end reads each token where its part stands, whatever
+            // the order what woke is taken up in.
+            Self::End { node, expected } => {
+                drain(check)?;
+                crate::statements::block_value(check, node, None, Some(expected))
+            }
             Self::Operate {
                 node,
                 spelling,
@@ -605,7 +617,8 @@ impl<'s> Taken<'s> {
             Self::Walk(
                 Step::Turn { expected, .. }
                 | Step::Meet { expected, .. }
-                | Step::Jump { expected, .. },
+                | Step::Jump { expected, .. }
+                | Step::End { expected, .. },
             ) => Some(*expected),
             Self::Walk(_) | Self::Tokens(_) => None,
         }
@@ -686,6 +699,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         Step::Operate { .. } => Choice::Operate,
         Step::Project { .. }
         | Step::Type { .. }
+        | Step::End { .. }
         | Step::Jump { .. }
         | Step::Call { .. }
         | Step::Match { .. }

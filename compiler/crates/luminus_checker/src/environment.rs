@@ -15,10 +15,17 @@
 //! name in front of the statement in work (`in_front::reserved`), and the
 //! part of that name is the field of the environment binder that holds
 //! the token, a step that waits on the type of the environment
-//! (`luminus_checker_tokens`, `waiting.rs`, `TokensStep::Kept`). Where the body ends, before its end meets
-//! the result, the type is solved to the tuple of those tokens, in the
-//! order of their first use, each field found where it is left out
-//! (`= _`); that wakes each reserved part, walked where it stood. The
+//! (`luminus_checker_tokens`, `waiting.rs`, `TokensStep::Kept`). The
+//! result is part of the body: a field it leaves out, found by the search,
+//! reaches a token of the scope around as the body does. So the type is
+//! solved once the walk of the body is done, its result whole, to the
+//! tuple of those tokens, in the order of their first use, each field
+//! found where it is left out (`= _`); that wakes each reserved part,
+//! walked where it stood. An end with no value whose type holds the
+//! environment's own, a result that gives the environment back, whole or
+//! as a field, cannot be built before that type is known: it waits on it (`steps.rs`,
+//! `Step::End`) and is taken up where it stood once the type is solved,
+//! so its fields are found among the tokens the body holds. The
 //! callee's `kept = _` waits on the same type and is found by the search,
 //! field by field. So the lambda reads the tokens through its binder and
 //! captures none, and the rules judge the term as any other: the count
@@ -112,8 +119,20 @@ pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Ty
     }
 }
 
-/// Closes the environment in force where the body of its lambda ends,
-/// before the end meets the result: its type is solved to the tuple of
+/// The unknown of the environment in force, where a type holds it: an
+/// end of that type gives the environment back, whole or as a field, and
+/// waits for it to close. O(the type), where an environment is in force.
+pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Unknown>> {
+    let Some(at) = in_force(check) else {
+        return Ok(None);
+    };
+    let kept = check.token_frames().get::<EnvironmentInWork>(at).kept;
+    let held = check.unknowns_held(type_)?;
+    Ok(held.contains(&kept).then_some(kept))
+}
+
+/// Closes the environment in force once the walk of the body of its
+/// lambda is done, its result whole: its type is solved to the tuple of
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
 pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {

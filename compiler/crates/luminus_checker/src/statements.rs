@@ -344,11 +344,12 @@ pub(crate) fn block_value(
         (Some(value), None) => infer(check, value),
         (None, None) => unit(check, node),
         (None, Some(expected)) => {
-            // The body of a lambda with an environment closes it before
-            // its end meets the result, which may be of its type
+            // An end of the type of the environment in force waits for
+            // the environment to close, once the body is whole
             // (`environment.rs`).
-            if check.statement_walk.body() == Some(node) {
-                crate::environment::closes(check)?;
+            if let Some(on) = crate::environment::awaited(check, expected.type_())? {
+                let step = crate::steps::Step::End { node, expected };
+                return crate::steps::postpone(check, step, Some(expected), on, at_node(node));
             }
             let weak = check.weak_head(expected.type_())?;
             match check.shape(weak)? {
