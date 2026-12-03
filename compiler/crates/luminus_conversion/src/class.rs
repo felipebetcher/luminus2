@@ -572,6 +572,35 @@ impl<'s> Converting<'s> {
     ///
     /// What `class_of` refuses.
     pub fn held(&mut self, mark: Option<Class>, type_: Value, inside: Held) -> Rule<Held> {
+        self.held_by(mark, type_, inside, |_, mark| mark)
+    }
+
+    /// How an argument given to a binder of a callee is held, as `held`,
+    /// where a `linear` mark on a type known out of the program, which the
+    /// call refuses at this instance (`InProgram`, LUS2019), holds
+    /// nothing: the argument is held as its type holds it, since a binder
+    /// whose type reads a binder that failed is not checked
+    /// (`language/errors.md`, What a run reports). A mark a declaration
+    /// was refused stays: its declared type is kept, and calls are
+    /// checked against it.
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` refuses.
+    pub fn held_given(&mut self, mark: Option<Class>, type_: Value, inside: Held) -> Rule<Held> {
+        self.held_by(mark, type_, inside, |class, mark| {
+            mark.filter(|&mark| !(mark == Class::Linear && class.in_program == Answer::No))
+        })
+    }
+
+    /// `held`, the mark read against the class by `read`.
+    fn held_by(
+        &mut self,
+        mark: Option<Class>,
+        type_: Value,
+        inside: Held,
+        read: impl FnOnce(TypeClass, Option<Class>) -> Option<Class>,
+    ) -> Rule<Held> {
         if mark == Some(Class::Ghost) || inside == Held::Ghost {
             return Ok(Held::Ghost);
         }
@@ -580,7 +609,7 @@ impl<'s> Converting<'s> {
         } else {
             self.class_of(type_)?
         };
-        Ok(inside.holds(Held::of(mark, class)))
+        Ok(inside.holds(Held::of(read(class, mark), class)))
     }
 
     /// How a local is held where it is bound: by the mark of its binder,

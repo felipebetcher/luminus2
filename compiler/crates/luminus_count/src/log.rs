@@ -2716,7 +2716,9 @@ impl<'s> Counting<'s> {
     /// position it enters and how a value given there is held. A part of
     /// a value that is not held is not held either, and is counted: a
     /// call there runs. The walk asks it as a rule enters the position,
-    /// and the replay again where every class is known (`replay.rs`).
+    /// and the replay again where every class is known (`replay.rs`). An
+    /// argument is held as `held_given` says, which reads a `linear` mark
+    /// the call refuses at this instance as none.
     ///
     /// # Errors
     ///
@@ -2730,7 +2732,10 @@ impl<'s> Counting<'s> {
         to: Given,
     ) -> Rule<Option<(Standing, Held)>> {
         let inside = to.held_inside(in_tracked, enclosing);
-        let held = self.held(mark, type_, inside)?;
+        let held = match to.is_argument() {
+            true => self.held_given(mark, type_, inside)?,
+            false => self.held(mark, type_, inside)?,
+        };
         let unheld = to.builds() && enclosing == Held::Ghost;
         if held == Held::Ghost && to.erases_ghost(mark) && !unheld {
             return Ok(None);
