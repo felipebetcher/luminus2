@@ -272,3 +272,226 @@ syntax.md#blocks LUS2001; syntax.md#where-paths-meet LUS4001;
 syntax.md#tuple-types LUS2059; theory.md#where-marks-are-written LUS2001,
 LUS2019, LUS4001; tokens.md#the-search-for-tokens LUS2002;
 values.md#literals LUS4001; values.md#loop LUS2001, LUS2012, LUS4001.
+
+## Whether the fixes are at the root
+
+Measured at `844cc36cd`. What was run: `luminus check` on the 31
+programs that fail, and on 35 small programs written for this, one form
+each. What was read: the 23 commits of `8053e4ee6..844cc36cd` that change
+the compiler, `steps.rs`, the probes before each `postpone`, `blame.rs`,
+`WAITS` of `structure.rs`, and the four references below. Counts of call
+sites are scans, not readings.
+
+**The answer.** The tail is mostly one by one: of the 56 errors that
+still differ from the marks, the 27 read to a cause are 10 rules not
+built, 11 single defects, 3 of pattern 2, 1 of pattern 1 and 2 decisions
+open. Pattern 1 is the exception: the text has one rule for it
+(syntax.md, Application: "What reads an unknown not fixed yet waits for
+it") and the compiler has one probe for each form, so a form with no
+probe faults. Small programs found 7 such forms in half an hour, and no
+failing program shows them yet. Pattern 2 is not one root: its 11 fixes
+sit in 10 different proposers.
+
+### The fixes since `8053e4ee6`
+
+Class: P1, a wait with no keeper (or a wait read as "no"); P2, a second
+reader of what a rule reads; N, a rule of the text not built; D, a
+defect of one function; O, other. Programs are those of the 47 that
+pass because of the commit; errors are from the commit messages and
+`failing.md`, "lib" for the library and the examples.
+
+| Commit | Cause | Class | Programs | Errors |
+|---|---|---|---|---|
+| `59f8ec609` | an operator where nothing runs is the instance's operation; `Compare` becomes `Operate` | N (and P1 for one program) | 3 | 9, and 4 lib |
+| `55831b053` | an operator beside a constant the checker runs | N | 0 | found by the meetings |
+| `45ed64e2a` | a type whose own type waits (`Step::Type`) | P1 | 0 | new programs |
+| `c2d34010b` | a call of a loop before its exit (`Step::Jump`) | P1 | 0 | 1 fault |
+| `22663dda9` | the congruence the search writes captures what the rule of capture refuses | P2 | 2 | 1, and 31 lib |
+| `6c4707962` | the decider of `Filled` reads an array its own way | P2 | 0 | 2 faults become LUS4005 |
+| `bcf5d4b8f` | the search cuts and mends what the rules refuse | P2 | 3 | 4 |
+| `e555d232b` | the rows offer a proof the rule of `match` does not read as `Equal` | P2 | 1 | 1 |
+| `fde874d3e` | a shortcut reads a type again and drops a capture | P2 | 0 | new program |
+| `3fa309250` | the analysis of code reads one event, the replay two | P2 | 1 | 1 |
+| `bbdea1e1f` | a `match` waits on an index its fit reads (`fits_wait`) | P1 | 0 | 1 lib fault becomes LUS2002 |
+| `3d83c708b` | a kind that waits is read as "owes nothing" | P1 | 0 | not stated |
+| `a7d497b3a` | a capture keeps its path; no answer changes | O | 0 | 0 |
+| `38a7891ca` | a hole's value read aside drops the captures it notes | P2 | 0 | not stated |
+| `a530db3ce` | a reading that cannot wait refuses where it would | O | 0 | 0 |
+| `13919b868` | the walk with a fuel names binders by the source, the signature otherwise | P2 | 1 | 2 |
+| `5aee05e6b` | positivity reads a stuck `match` otherwise than conversion | P2 | 1 | 2 |
+| `8fa219119` | where the error of a loop's type stands | D | 1 | 1 |
+| `582c1ee5f` | the stage of hypotheses answers all or none | D | 0 | 4 lib |
+| `e7c4b366e` | a name unapplied gives binders otherwise than a call | P2 | 1 | 2, and 2 lib |
+| `436770761` | the environment closes before the result (`Step::End`) | P1 | 1 | 1, and 2 lib |
+| `9fc365c27` | the decider of `Valid` reads bytes as they stand, the rule at their head | P2 | 1 | 2 |
+| `b7cc432e7` | the rows mention again a scrutinee that is a local, not a path | D | 0 | the 1 it had opened |
+
+| Class | Commits | Programs |
+|---|---|---|
+| P1 | 5, and part of `59f8ec609` | 2 |
+| P2 | 11 | 11 |
+| N | 2 | 2 |
+| D | 3 | 1 |
+| O | 2 | 0 |
+
+Where one fix took many errors: `22663dda9` (32 errors, 31 of them in
+the library and the examples), `59f8ec609` (3 programs, 13 errors) and
+`bcf5d4b8f` (3 programs). Every other fix took one program or none.
+
+### The 31 that fail
+
+56 errors differ from the marks (`failing.md`'s reading of each).
+
+| Class | Errors | Where |
+|---|---|---|
+| P1 | 1 | `arc.lus` 414, a binding by a pattern |
+| P2 | 3 | `decided_errors` `told_apart`; `table` 38; `array_list` LUS9003 |
+| N | 10 | group 5 (7, 3 of them in `table`), groups 2, 6 (`server_after_calls`), 11 |
+| D | 11 | groups 9, 10, 14; `trace_at_an_exit`; `tagged` |
+| Decision open | 2 | A and B |
+| Not read to a cause | 29 | groups 7, 8, 12, `held_apart`, `trace_after_a_call`, and 21 of group 16 |
+
+Group 7 (3 errors, "a constant stuck at `_`") may be P1; groups 8 and 12
+(3) may be P2. Neither was read.
+
+### Pattern 1, as a question of structure
+
+A rule meets an unknown anywhere inside it: about 440 call sites in the
+four crates of the walk reach a function of the rules that may refuse
+with `Refusal::Stuck` (a scan of 90 such functions; 780 if the short
+names are counted). A wait passes up by `?`. Only 16 places keep one,
+each a `postpone` after a probe written for its form, which asks before
+the rule begins what the rule will read (`waits_on`, `sort_waits`,
+`verdict_waits`, `fits_wait`, `open_binder`, `code_waits`). A wait the
+probe did not foresee reaches the end of the statement (`blame_ended`,
+LUS9003). So each probe is a second reader of its rule: pattern 2 inside
+pattern 1.
+
+Each form was run with a local whose type the next statement fixes
+(`y = make(); <form reading y>; z: T = y;`):
+
+| Form | Outcome |
+|---|---|
+| a lambda, constructor, tuple, list, number or name unapplied against an unknown type; a field; a call; a `match` on constructors or on an index; arithmetic; a comparison; a type written; a jump; an end where paths meet; the end of a lambda | kept, a `Step` each |
+| a `match` with a default branch alone | forced at the end of its statement (`Boundary`), LUS2002 |
+| a binding by a pattern; with `else`; `y[i]`; `mutable y[i] = v`; `mutable y.f = v`; `y.pointer`; `l.break(y)` | falls: LUS9003 |
+| a call of a loop that comes back (read, not run) | falls |
+| `y.dereference`; `decide(y)` | read as "no": LUS2011, LUS2001 |
+| a binding `x = y`, a write to a local, a block, a tuple type or function type over `y`, a loop that does not carry `y`, `y` as an entry | no head read; accepted |
+
+No keeper sits above a form. Only the door of a loop's head reads again
+(`heads.rs`, `where_it_stands`), and only `pressed` forces at a boundary.
+
+A `Step` variant is a hand copy of the arguments of the function that was
+running: all ten are (`go_on` calls `call`, `project`, `match_on`, ...).
+A new one touches the enum, `postpone`, `go_on` and `decided`, which
+must name every variant, and `ends_its_path` and the two `matches!` of
+`take_up_alone`, which do not. It also needs a probe, a function to take
+it up, a `postpone` site and a line of `WAITS`. That is nine or ten
+places. Three of them the compiler would not catch if they were missed.
+
+The references:
+
+- Agda keeps a problem and a meta for its term
+  (`TypeChecking/MetaVars.hs`, `postponeTypeCheckingProblem`). Its
+  problems are six kinds (`Monad/Base.hs`, `TypeCheckingProblem`), two
+  holding a continuation (`CheckArgs`, `DisambiguateConstructor`). Each
+  rule asks `ifBlocked` at its head and postpones `CheckExpr`, which
+  checks the expression again from its head (`Rules/Term.hs`). A blocked
+  reading deeper is a `patternViolation`, which only `catchConstraint`
+  turns into a constraint (`Monad/Constraints.hs`). Read. That an
+  uncaught one is an internal error is recalled, not read. This is the
+  structure here: one variant per form, and a wait that meets no catcher
+  is a fault.
+- Lean 4 catches `Exception.postpone` where any term is elaborated.
+  There it restores the whole state and keeps the syntax, which it
+  elaborates again from its start (`Term/TermElabM.lean`,
+  `elabUsingElabFnsAux`, `s.restore`, then `postponeElabTermCore`;
+  `SyntheticMVars.lean`, `resumePostponed`). Read. No form can lack a
+  keeper. The price is the redo, against "wait in place of doing again".
+  Here a whole-part attempt also clashes with two rules: a walk woken
+  inside an attempt is not taken up (`Floor`), and every part's end
+  drains what woke (`part_ends`).
+- Idris 2 delays an elaborator as a closure under a new hole
+  (`TTImp/Elab/Delayed.idr`, `delayElab`), taken up by priority. Read.
+  A closure needs no variant per form, but each caller still chooses to
+  delay.
+- rustc keeps pending obligations as data, each stalled on its inference
+  variables, and processes them in rounds
+  (`rustc_trait_selection/src/traits/fulfill.rs`, `process_obligation`,
+  `stalled_on`). Read. A head read in type checking does not wait.
+  `structurally_resolve_type` makes what progress it can, then refuses
+  (`rustc-dev-guide`, `normalization.md`). Read in the guide. Nothing
+  there is a walk kept.
+
+None of these makes a reader with no keeper impossible to write.
+Lean's door comes closest, at the cost of redoing work. The smaller
+structure that would serve here:
+
+1. One keeper for a rule over parts already walked. The form hands its
+   walked parts and the rest of its rule as one closure. The keeper
+   runs that rule in an attempt and, where it waits, takes it back and
+   keeps the closure on the unknown. That one keeper replaces both the
+   probe and the variant. It fits a rule that walks no part before it
+   reads: a field, an index, a write through a path, `.pointer`,
+   `.dereference`, `decide`, an operator, a type written, the fit of a
+   `match` and the verdict of a call. What is done twice is the rule's
+   own reading up to the unknown, never a part. Its cost is a
+   checkpoint per such rule, to be counted in instructions first.
+   It would have covered three of this week's fixes of pattern 1
+   (`Type`, the fit of `Match`, `Operate`) and 5 of the 7 forms found.
+2. One keeper for a statement that binds names for the rest of its
+   block: the rest of the block kept from that statement, taken up as a
+   sequence of its own. It would serve the binding by a pattern, its
+   `else` and a call of a loop that comes back. It is one variant for
+   every such statement, not one per form.
+
+Making every rule unable to wait once it writes would make a missing
+keeper impossible to write. It would split each rule into a reading and a
+writing, over 52 public functions of `luminus_typing` that return `Rule`
+and their insides. That is not worth it while 1 and 2 cover the forms
+found.
+
+### Pattern 2, as a question of structure
+
+The proposers: the deciders (arithmetic, decided equality and
+congruence, judgments, contents, `Valid`, disjunction, cases,
+conditional rules, contradiction), the search for tokens (address,
+cut, mend, moves, pieces, relation), the stages (one value, the table,
+hypotheses), the rows, the meetings, the walk with a fuel, the lambda of
+a name unapplied, the environment, casts, the heads of loops, traces
+taken off a log. About 25 modules. Beside them stand the second readers
+in the rules themselves: positivity beside conversion, and the analyses
+of the replay.
+
+Where proposer and rule read through different functions, a defect was
+shown: 15 places, the 11 fixed and the 4 open. They sit in 13 modules.
+Only decided equality, contents and the search for tokens showed it
+twice. Whether the other proposers read through their rule's reader was
+not read, so their count is not known.
+
+No one door serves them all. Each rule reads something else (a path, an
+`Equal` at its head, bytes at their head, the binders of a signature).
+What serves is the form the fixes already took: the rule's reading is one
+function, and it returns a value the proposal is built from (`Settled`,
+`ByConstructors`, `equal_sides`, `of_signature`, `binder_names`,
+`path_of`). It is worth applying to a proposer when a group touches it,
+first to the three that showed the defect twice. The earlier judgment
+holds: there is no single structural fix.
+
+### In order
+
+1. A program per form, as above: each reads a local whose type the next
+   statement fixes, accepted by syntax.md, Application. It lists the
+   forms with no keeper now, not when a program of the library meets
+   one. It is an hour's work, and it found 9 forms here.
+2. The keeper of a rule over parts already walked (1 above). Count its
+   checkpoint before building it.
+3. The keeper of the rest of a block (2 above), which `arc.lus` 414
+   waits on.
+4. The groups of `failing.md` one by one: their causes are distinct.
+5. Pattern 2 per proposer, when a group touches it.
+
+Not worth doing: a whole-part attempt at the door of every part (it
+redoes parts and clashes with `Floor` and `part_ends`); splitting every
+rule into reading and writing; one door for every proposer.
