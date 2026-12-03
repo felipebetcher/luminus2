@@ -18,8 +18,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 759, 21 fail since groups 6, 7 and 14 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
-| Groups of `failing.md` | 7 of one cause each (2, 5, 6, 8, 12, 13, 15), and one of single errors of the library and the examples |
+| Programs of the net | 762, 17 fail since groups 6, 7, 8, 12, 13 and 14 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Groups of `failing.md` | 4 of one cause each (2, 5, 6, 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -39,15 +39,14 @@ that group alone; "with" names the programs that pass once two are done.
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
 | 6 | A log whose join takes apart what was added, at a loop's exit | 1 | | a question of values: what a stuck `match` takes apart |
-| 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
-| 12 | A rule of a goal with conditions | 1 | | not read to its site |
-| 13 | Decided equality at a proposition | 1 | | two deciders |
 | 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
 Groups 9, 10 and 11 are closed on `build/memory-forms`, and so is the
-view `arc_shared.lus` 40 needed; what that example and `array_list.lus`
-say after them, and what each still needs, is in `failing.md`.
+view `arc_shared.lus` 40 needed; groups 8, 12 and 13 on
+`build/decided-holes`. What `arc_shared.lus`, `array_list.lus` and
+`table.lus` say after them, and what each still needs, is in
+`failing.md`.
 
 So 22 of the 44 counted at `59f8ec609` pass with groups 2, 5 to 15 and
 decision B, beside the 2 groups 3 and 4 and the 3 of group 5 opened; 8 more with group 16
@@ -168,8 +167,8 @@ The rows of the earlier reading, run again at this commit.
 | 13 | the backend: `compilation.md` | stands: no program runs |
 
 Rows 2.1, 2.2 are group 2; 6.1 the faults' session;
-7.1 group 12; 8.1 group 11, closed; 9.1, 9.2 the old group 6, not run
-again since it closed; 12.1 group 5; 12.7 group 13.
+7.1 group 12, closed; 8.1 group 11, closed; 9.1, 9.2 the old group 6,
+not run again since it closed; 12.1 group 5; 12.7 group 13, closed.
 Row 9 does not wait on decision 16: its loops run code.
 
 Not checked again here: the workarounds of `mutex.lus`, the roles the

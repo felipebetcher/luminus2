@@ -152,19 +152,6 @@ copy demanded, the cycles of instance binders and the walk of a copy ask.
 `constants/key_copy_of_a_library_call.lus` and `examples/heap.lus` pass;
 `arc_shared.lus` 61 is gone.
 
-## 8. A fact of a branch in a lambda's hole
-
-`luminus_checker_asking/src/unify.rs`, the hypotheses entered for a hole
-(`enter_hypotheses`, `hypotheses_in_scope`). Kind: a rule built with a
-defect. proofs.md, Hypotheses. A field a pattern of the branch around
-binds, `past`, is not among the hypotheses of a hole inside a lambda; a
-binder is (`by_binder` passes). Where it is dropped is not read.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `arithmetic/branch_fact_in_a_lambda.lus` | accepted | LUS3001 at 8 |
-| `library/memory.lus` | accepted | LUS3001 at 2341 |
-
 ## 9, 10 and 11. Closed
 
 Closed on `build/memory-forms`, each by its own commit:
@@ -204,9 +191,8 @@ What the files named there say now:
     `length(items) == 2`, and `Full(content_at(append(contents(items),
     [.Uninitialized; 2]), natural(index)))` under the same is LUS4005,
     with `natural(index) < length(contents(items))` in scope too.
-    proofs.md, Contents, accepts it. Not read to its site
-    (`luminus_checker_search`, `contents.rs`, `conditional.rs`); maybe
-    group 12's.
+    proofs.md, Contents, accepts it. Not group 12's: read in "8, 12 and
+    13. Closed" below.
   - 431 and 599, the write `mutable vector.buffer[i] = value;` passes;
     each body then says LUS4018 at its end (430, 597), where the access
     to the `ArrayList` is asked back. Probed: a record of a buffer, its
@@ -220,37 +206,77 @@ What the files named there say now:
   - Then LUS4018 at 484 and LUS2001 at 671, as before, and the fault
     LUS9003 at 797.
 
-## 12. A rule of a goal with conditions
+## 8, 12 and 13. Closed
 
-`luminus_checker_search/src/conditional.rs`, `by_rules`, `applied`,
-`decided`. Kind: a rule built with a defect. theory.md, Rules of a goal.
-The driver asks the rules at any head now (`deciders.rs`, `asked`).
-Probed: the rule with no condition proves the goal, and a hypothesis
-`Sorted(x)` proves `Sorted(x)`; the rule with the conditions `sa`, `sb`,
-each a hypothesis in scope, leaves the hole open (LUS2002). Not read
-further.
+Closed on `build/decided-holes`, each by its own commit:
 
-| Program | Marks | Compiler |
-|---|---|---|
-| `computation/rules_of_a_goal.lus` | LUS2051 at 21, 26 | LUS2002 at 16 too |
+- 8, a fact of a branch in a lambda's hole: not the lambda. The proof
+  `.Yes` gives of `i <= j` is typed `order_of_natural.LessOrEqual(i,
+  j)`, and a step of that call read the cell of its function, the
+  field, which holds its weak head: the body of `NaturalLessOrEqual`, a
+  `match` stuck on `i`. So the reading by the head never met the call
+  of the member stated `LessOrEqual`, and decided arithmetic read no
+  fact from it, in a lambda or not. A call whose function is taken out
+  of a value now steps that function one step and calls it
+  (`luminus_conversion`, `convert.rs`, `called_with_its_function_stepped`),
+  as Lean's `unfoldProjInst?` leaves the constant a projection gives
+  unopened.
+- 12, a rule of a goal with conditions: a condition is a part of the
+  goal, asked of the driver, and the driver took no hypothesis whose
+  type is the goal where the head has no decider; a hole of the
+  statement had it from the stage of a proposition left out. A goal no
+  procedure takes, looked for in scope, is now a hypothesis of its type
+  where one is (`deciders.rs`, `asked`), through the one function the
+  deciders of `Filled`, `FilledCells` and `Bounded` asked first, each
+  its own copy (`Goal::hypothesis_of`). Not before the procedures:
+  arithmetic and the closure read every hypothesis themselves, and the
+  step asked of every goal compared `power_of_two(64 + x) == k` with
+  `1 <= k` by conversion, which read the numbers of the row 2^64 deep
+  (`arithmetic/shared_terms.lus`, LUS9002). And the rules' tree read a
+  goal not forced yet, as a binding's type, as no call
+  (`luminus_conversion`, `computation.rs`, `conditional_matches`).
+- 13, decided equality at a proposition: the closure's reading gave a
+  constructor of a proposition its type and number, so the closure took
+  two of them apart and told two apart, and wrote `match same { }` and
+  `same.n`, which the rows of `Equal` refuse: there `Equal` is `Unit`.
+  The rules now say how two values of a type are one as the rows read
+  it, all one at a proposition (`luminus_conversion`, `values_of.rs`,
+  `values_at`), and the reading builds a constructor of the closure from
+  that answer alone, the quotient's among them; a goal whose sides are
+  two proofs of one proposition is `.Reflexivity`. proofs.md,
+  Contradiction and Constructors, now say "of a type that is no
+  proposition".
+  `equality/decided_errors.lus` 33 marks LUS3001: its goal `Equal(a, b)`
+  is at `Natural`, a goal of decided arithmetic, whose error is the
+  counterexample (proofs.md, Decided arithmetic, Goals and Outcomes),
+  as `propositions/proof_at_the_top_level.lus` 7 marks it.
 
-## 13. Decided equality at a proposition
+What the files named there say now:
 
-Kind: a rule built with a defect. proofs.md, Decided equality; theory.md,
-Equality: `Equal` at a proposition is `Unit`. The reading now takes a
-constructor of a proposition as a member, not as data
-(`luminus_checker_search/src/equality.rs`, `Calls`), yet the codes stand.
-`told_apart`: the contradiction (`deciders.rs`, `refuted`, then
-`equality.rs`, `refuted_by_scope`) proposes `match same { }`, which the
-rule of a `match` refuses since `.Reflexivity` fits. `held_apart`: LUS2008,
-not read.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `equality/decided_errors.lus` | LUS3002 at 33, LUS3001 at 37 | LUS2008 at 33, LUS2014 at 37 |
-
-`propositions/two_constructors.lus` marks today's LUS2014 at `told_apart`;
-the session that closes this changes that mark too.
+- `library/memory.lus`: passes (group 8).
+- `library/array_list.lus` 160: LUS4005 still, a cause of its own, not
+  group 12's. Probed: under `length(items) == 2` and `i < 2`, the goal
+  `Equal(content_at(append(contents(items), [.Uninitialized; 2]), i),
+  content_at(contents(items), i))` is decided (the closure applies
+  `append_keeps_left_contents`), and `Full` of the same content is
+  LUS4005. `Full`'s decider reads its content as written
+  (`contents.rs`, `full`, `initialized_value`) and asks no rule with a
+  condition; proofs.md, Contents: "the checker brings each cell read off
+  a list of contents ... to a constructor where it can", those with a
+  condition among them. Needed: the content of a `Full` goal not written
+  `.Initialized` asked of the closure, which holds the rules with a
+  condition, for a constructor in its class. Not built.
+- `examples/table.lus` 38: LUS4005 still, a cause of its own, not
+  group 12's. Probed: `FilledCells(update(update(items, i,
+  .Uninitialized), i, .Initialized(bit)))` under `all: Filled(items)` is
+  decided; with the first index `truncated_difference(i + 0, 0)`, as the
+  cut of the cell writes it, it is LUS4005.
+  `update_of_update_at_one_index_computes` has no condition, so only
+  conversion applies it, and the two indices are one by arithmetic
+  alone: conversion reads `truncated_difference(i + 0, 0)` as an atom.
+  Needed: the index the cut writes as the number it is, or the rule
+  matched modulo what the arithmetic proves, as the rules with a
+  condition are. Not built.
 
 ## 14. Closed
 
@@ -303,7 +329,7 @@ Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
+| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here: read in "8, 12 and 13. Closed" above. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | group 16 (its line of group 4, 667, is closed). No fault now. At 414 a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further. A binding reads what its split reads where its statement ends (syntax.md, Unification), so it says LUS2002 for `q` at 413: the wrong message for a program the text accepts, since the search should fix `q` from the token it finds; it stands for this defect of the search |
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | group 16; no fault now |
@@ -337,6 +363,14 @@ before.
 
 Run as written here, each at `8053e4ee6`.
 
+- A rule of a goal with no binder, `nil_rule = function () ->
+  Gives(Sorted(nil)) { nil_sorted };`: a hole of `Sorted(nil)` is LUS2001.
+  theory.md, Rules of a goal: "a definition whose type is a function to
+  `Gives(G)`". The rule is matched and its lemma applied to no value,
+  which the writer reads as the lemma unapplied (`luminus_writer`,
+  `applied.rs`, `applied_waiting`: no values is no call), so the proof is
+  the function and not its result. Found on `build/decided-holes`; not
+  built.
 - `decide(_)` whose `_` a later statement fixes, or the type expected
   of it (`c: Decision(Natural.Zero == .Zero) = decide(_);`): LUS2002 at
   the `_`, where syntax.md, Unification, accepts it. `P` is read where a
