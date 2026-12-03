@@ -603,8 +603,8 @@ mention of the block itself not counting:
   an `external` is irrelevant;
 - *binder*: only in the types of the leading binders of the function a
   definition's body is, or of its declared type. It is irrelevant in a call
-  that gives every argument, and invariant elsewhere. The global of a `type` statement is its former
-  applied to its parameters, whose binders are read nowhere;
+  that gives every argument, and invariant elsewhere. The parameters of a
+  `type` are its former's binders, and their levels are irrelevant (above);
 - *covariant*: only as a sort at a covariant place: the body of a
   definition, the type of a field, the result of a function type at such a
   place, or a covariant level of another mention;
@@ -615,8 +615,8 @@ levels that are not irrelevant are equal, binder levels aside where both
 are calls; those equalities join the constraints. Only otherwise do they
 unfold. Two mentions of a `type`, its former or a constructor are one where
 their arguments and their invariant and covariant levels are one, and one
-fits another where its covariant levels are at most the other's. A lemma is
-compared by its body, though no call of it unfolds.
+fits another where its covariant levels are at most the other's. A lemma's
+levels are read by these as any definition's, though no call of it unfolds.
 
 A function type or a tuple type stands at the `max` of the levels of its parts,
 as Lean's `max u v`: the least level that far above each, and the lowest level
