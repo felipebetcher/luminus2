@@ -398,6 +398,28 @@ the function and not its result. Found on `build/decided-holes`.
 |---|---|---|
 | `computation/rule_of_no_binders.lus` | accepted | LUS2001 at 11 |
 
+## 22. An operator in tracked code
+
+Kind: a rule built otherwise than the text. values.md, Where an operator
+stands: "Erased, it is the call of the instance's operation in an erased
+position, whose operands are erased there". Decisions 26 and 27.
+
+In a tracked function, `x = a + 0` with `a: ghost u64`, and `a == b` at a
+type whose table gives a `DecidableEquality` and no `Order`, say LUS4001
+at each operand: "`a` is erased, and is used here where a value must
+exist". The operator is written as the call of the instance's operation
+and counted where it stands, as a call in tracked code, whose binders
+held `free` are positions that run (theory.md, Counting), not as a call
+in an erased position. Where the type has an `Order`, a comparison takes
+its `ghost` decision, which reads no value of the operands, and passes
+(`traits/comparisons_through_an_instance_where_nothing_runs.lus`); that
+choice hides the cause and is not the text's, which takes the decision
+the table gives. Not read to the function that writes the operator.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `operators/erased_in_tracked_code.lus` | accepted | LUS4001 at 11, 26 (twice) |
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what

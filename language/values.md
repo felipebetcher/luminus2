@@ -168,7 +168,10 @@ operator is, where it may stand, and what no instance says.
 erased or is one instruction ([Declared functions](compilation.md#declared-functions)). Its operation
 is erased at `Natural`, `Integer`, `Part` and `Rational`, and in erased or
 tracked code ([Rules](theory.md#rules), 6), in what the checker computes, the
-top level among it, and in a function the checker runs. It is one
+top level among it, and in a function the checker runs. Erased, it is the
+call of the instance's operation in an erased position, whose operands are
+erased there: so in tracked code `a + 0` of `a: ghost u64` is a value held
+`ghost`, and a comparison is the decision the table gives, computed. It is one
 instruction at the eight integer types and the two float types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
 fix writes the call: `addition.sum(a = a, b = b)`. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes

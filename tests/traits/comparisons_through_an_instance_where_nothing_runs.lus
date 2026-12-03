@@ -3,10 +3,9 @@
 // nothing runs, a comparison at a type to which the table gives an
 // instance of its trait is that instance's. A proposition is `Less` of its
 // `Order`; a decision is the field of its `DecidableEquality`, and with no
-// `DecidableOrder`, the `ghost` decision of its `Order`. A tracked
-// function holds every `free` value `ghost`, so a decision there is the
-// `ghost` one of the `Order`, which takes no value of its operands, though
-// one that runs is in the table.
+// `DecidableOrder`, the `ghost` decision of its `Order`. In a tracked
+// function the operation is erased: a decision is computed in an erased
+// position, and takes no value of its operands.
 external Token: tracked Type;
 Level = free type { Low, High };
 external LevelLess: function (a: Level, b: Level) -> proposition Type;

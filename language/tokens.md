@@ -613,7 +613,8 @@ instance of `Addition`, `Subtraction`, `Multiplication`, `Division` and
 member its field calls, applied to the operands. Where no sort is expected, a
 comparison is the instance's decision: `less`, `less_or_equal`, `decide`
 and `differ` of the `DecidableOrder` and the `DecidableEquality` the table
-gives the type, and where it gives none, where the operation is erased
+gives the type, computed where the operation is erased; and where it gives
+none, where the operation is erased
 ([Where an operator stands](values.md#operators)), `decide_less`,
 `decide_less_or_equal` and `decide_equal` of its `Order`. A field written
 `function` holds a function that runs at every instance
