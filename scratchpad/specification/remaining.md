@@ -18,15 +18,14 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 762, 17 fail since groups 6, 7, 8, 12, 13 and 14 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
-| Groups of `failing.md` | 4 of one cause each (2, 5, 6, 15), and one of single errors of the library and the examples |
+| Programs of the net | 764, 16 fail since groups 6, 7, 8, 12, 13, 14 and 15 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
-| Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 30 pairs |
-| Decisions open | 21: B, which was decision 15, and the other 20 listed at `fbd24043f`; A is built |
+| Decisions open | 20, listed at `fbd24043f`; A and B are built |
 
 ## The groups in order
 
@@ -39,7 +38,6 @@ that group alone; "with" names the programs that pass once two are done.
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
 | 6 | A log whose join takes apart what was added, at a loop's exit | 1 | | a question of values: what a stuck `match` takes apart |
-| 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
 Groups 9, 10 and 11 are closed on `build/memory-forms`, and so is the
@@ -184,20 +182,16 @@ since.
 
 Each is answered by one line. The current answer of the compiler is said.
 
-- **B.** A block between the declaration of an instance and its
-  definition that reads the table without naming either. tokens.md, From
-  where an instance counts: "a block reads the instances of the blocks
-  that stand before it" against "An instance declared ahead [...] counts
-  from its declaration, so a definition that reads it before its body is
-  written is a cycle". The compiler takes the first (LUS2002,
-  `traits/declared_ahead.lus`, `used_early`); the second needs the order
-  of blocks to put the instance's block at its declaration.
+Decision B is made and built: a declaration ahead that a table reads,
+an instance or a role, opens a stretch to its definition, one block with
+it, and a statement of the stretch shares the block's levels (tokens.md,
+A stretch; theory.md, Blocks).
 
 The twenty listed at `fbd24043f`, of which none was settled since: the
 text changed in four commits (`4309497cf`, `8ea3ae1be`, `18fe70873`,
 `561817852`), on the scrutinee of a `match`, the result of a constructor,
 a role before a forward declaration and `Plain`, which touch none. Decision
-15 is B above. Probes run again answer as recorded for 1 (LUS4023 and
+15 was B, made and built above. Probes run again answer as recorded for 1 (LUS4023 and
 LUS4001 by the case), 2, 3, 4 (`x = -1`), 10, 11 and 12; the others were
 not probed again.
 

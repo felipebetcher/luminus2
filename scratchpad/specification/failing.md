@@ -291,15 +291,20 @@ decision: `Bad` puts `Self` in the scrutinee, which Under a `match` that
 does not reduce refuses (LUS5004), and decision 10 is about an argument of
 a former of the cycle.
 
-## 15. An instance declared ahead, read before its definition
+## 15. Closed
 
-Waits on decision B of `remaining.md`. The compiler takes the first
-reading: `used_early` is a block of its own, checked before the block of
-the instance, which is not in the table yet (LUS2002).
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `traits/declared_ahead.lus` | LUS1015 at 27 | LUS2002 at 19 too |
+Closed on `build/instance-declared-ahead`, by decision B. The blocks of a
+file were found by the names a statement mentions alone, and an
+instance enters the table of the file once its whole block is added, so
+`used_early`, which names neither the instance nor its declaration, was
+a block of its own checked before it (LUS2002). A declaration ahead that
+a table reads, an instance or a role, now opens a stretch to its
+definition, one block with it (`luminus_names`, `blocks.rs`; tokens.md,
+A stretch). `traits/declared_ahead.lus` passes; the cases of the rule and
+its price in levels are added (`traits/declared_ahead_errors.lus`,
+`levels/stretch.lus`, `modules/roles`). An `#[instance]` that did not fit
+before a forward declaration faulted at its definition (LUS9003); it is
+said at the attribute now (`modules/instances`).
 
 ## 16. The library and the examples, one error each
 
