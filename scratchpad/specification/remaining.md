@@ -17,15 +17,15 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 744, 31 fail |
+| Programs of the net | 749, 31 fail: 28 after group 5, and the 3 of `*_fixed_later` another session fixes |
 | Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 2 of the 13 still fault (`library/arc.lus`, `library/array_list.lus`); 11 no longer fault, 9 of them pass |
-| Programs whose decision is made and not built | 2: `traits/declared_ahead.lus` (decision B, group 15), `usage/class_errors.lus` (decision A, group 5) |
+| Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | `rules_have_programs` | 5 rules |
-| `sections_have_refusals` | 30 pairs |
-| Decisions open | 22: A, new; B, which was decision 15; and the other 20 listed at `fbd24043f` |
+| `sections_have_refusals` | 31 pairs: `theory.md#rules` LUS4001 came only from `class_errors.lus` 52, which rests on LUS2019 now |
+| Decisions open | 21: B, which was decision 15, and the other 20 listed at `fbd24043f`; A is built |
 
 ## The groups in order
 
@@ -36,7 +36,7 @@ that group alone; "with" names the programs that pass once two are done.
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
-| 5 | What a run reports | 2 | `class_errors.lus` (and decision A), `table.lus` (and its fault) | structural: the check of a definition goes on past an error |
+| 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | a failed definition told from a declaration, or a question at each error (`failing.md`) |
 | 6 | Traces taken off a log | 3 | `system.lus` (kept out) | the door of a step that cannot wait; a law in a server turn |
 | 7 | The copy of `array_list.new` at its keys | 2 | | not read |
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
@@ -50,7 +50,7 @@ that group alone; "with" names the programs that pass once two are done.
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
 So 22 of the 44 counted at `59f8ec609` pass with groups 2, 5 to 15 and
-decision A and B, beside the 2 groups 3 and 4 opened; 8 more with group 16
+decision B, beside the 2 groups 3 and 4 and the 3 of group 5 opened; 8 more with group 16
 (`logical.lus` with group 2); the 13 with faults need the other session
 too, and 4 of them a group here as well (`table`, `arc`, `array_list`,
 `linked_list`); `operator_before_its_instance` waits on its fault alone,
@@ -89,17 +89,8 @@ capture finds among the lambda's own statements and nowhere else; or a
 premise the checker fills, as a key premise the table fills is written
 where the statement stands.
 
-**5. What a run reports.** Programs: `elaboration/errors_apart.lus`,
-`actions/local_with_an_address.lus`; with decision A,
-`usage/class_errors.lus`. File: `luminus_checker/src/definition.rs`, and
-the end of a statement (`statement_fails`). Text: errors.md, What a run
-reports. A statement that fails stands for what follows as the value of
-the type it declares, so the next statement is checked; the faults the
-count logged in a statement are said before an error that rests on them;
-a binder whose type reads a binder that failed, and what reads a failed
-definition's value, are not checked. Must not: check the definition again
-from the start after an error (a second pass); hide an error by a list of
-codes; let a block with an error be admitted.
+**5. What a run reports.** Built on `build/what-a-run-reports` but what
+reads a failed definition's value (`failing.md`, group 5).
 
 **6. Traces taken off a log.** Programs: `loops/trace_at_an_exit.lus`,
 `loops/trace_after_a_call.lus`, `loops/server_after_calls.lus`. Files:
@@ -173,14 +164,6 @@ since.
 
 Each is answered by one line. The current answer of the compiler is said.
 
-- **A.** For a name declared ahead, `kept_ahead: Resource;` then
-  `kept_ahead = make(...)`, where is LUS2031 said? syntax.md, The top
-  level: "No top-level name, defined or declared, holds a value of class
-  `linear` or `tracked` by its type as applied (LUS2031)"; errors.md: "an
-  error in a forward declaration and one in its definition, which are two
-  places". The compiler says it at the declaration, which writes the type;
-  `class_errors.lus` marks the definition. Recommended: the declaration,
-  and the mark moves.
 - **B.** A block between the declaration of an instance and its
   definition that reads the table without naming either. tokens.md, From
   where an instance counts: "a block reads the instances of the blocks

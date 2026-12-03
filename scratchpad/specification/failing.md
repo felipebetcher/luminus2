@@ -57,27 +57,35 @@ token of a type not known: what the net says is the build's.
 
 ## 5. What a run reports
 
-`luminus_checker/src/definition.rs` ("a definition that fails gives one
-error"). Kind: a rule not built. errors.md, What a run reports: "Every
-error that rests on no other error is reported [...]; an error that rests
-on another is not".
+Closed on `build/what-a-run-reports`: a statement whose value fails
+stands for what follows as a value of the type it declares
+(`luminus_checker/src/statements.rs`, `failed`; `luminus_checker_state`,
+`failing`), what rests on a part that failed is not said
+(`unknowns.rs`, `a_part_failed`), the faults the count logged in a
+statement are said where it fails, and a `linear` mark refused at an
+argument holds it as its type does. `errors_apart.lus`,
+`local_with_an_address.lus` and, with decision A, `class_errors.lus`
+pass.
 
-- A definition stops at its first type error (read).
-- A fault the count logged in a statement is not said before an error that
-  rests on it (`in_a_type`: LUS3001 where LUS4021).
-- A binder whose type reads a binder that failed is checked (LUS4001 at
-  52 of `class_errors.lus`), and so is what reads a failed definition's
-  value (`table.lus` 43, 48, 60 after the fault at 38).
+One cause remains. Kind: a rule not built. errors.md, What a run reports:
+"What needs more of a part that failed than the type it declares, its
+value [...], rests on it and is not checked." What reads the value of a
+definition that failed is checked: a failed definition is written as an
+`external` (`luminus_terms/src/builder.rs`, `assume`), which nothing tells
+from a declaration, so a comparison that reads its call answers apart
+(read). `examples/table.lus` 43, 48 and 60 say LUS2029 and LUS4005 after
+the fault at 38; a program `uses: Equal(bad(w = w), 1) = .Reflexivity`
+over a `bad` that failed says LUS2001 (probed). Two ways: a declaration
+of its own for a definition that failed, which conversion reads as a part
+that waits, so what reads its value rests as what reads a failed
+statement does (every reader of `Declaration`); or the question rustc and
+Lean ask at each error that prints values (`references_error`,
+`hasSyntheticSorry`), whether the values mention a member that failed,
+where a mismatch, a decider's failure and a constant stuck are said.
 
-| Program | Marks | Compiler |
-|---|---|---|
-| `elaboration/errors_apart.lus` | LUS2001 at 10, 11, 26, 27; LUS1004 at 18 | 11 and 27 missing |
-| `actions/local_with_an_address.lus` | LUS2001 at 12, LUS4021 at 16 | LUS3001 at 16 |
-| `usage/class_errors.lus` | LUS2017, LUS2018, LUS2019, LUS2031, LUS4001, LUS4002 | LUS4001 at 52 too; LUS2031 at 63, not 64 |
-
-`class_errors.lus` also waits on a decision (`remaining.md`, decision A):
-the compiler says LUS2031 at the forward declaration `kept_ahead:
-Resource;`, the program marks the definition.
+The rule of searches is coarse: it does not read paths. In
+`loops/address_and_part.lus` the LUS4008 of the search at 61, on the path
+after the one that failed at 60, is not said, where the text says it.
 
 ## 6. Traces taken off a log
 
@@ -249,7 +257,7 @@ Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
+| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5, the cause that remains) |
 | `library/arc.lus` | group 16 (its line of group 4, 667, is closed). The fault at 414 is a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further |
 | `library/array_list.lus` | groups 10 and 16 |
 | `library/linked_list.lus` | group 16; no fault now. A binding by a pattern whose scrutinee's type holds, in an index, an unknown not fixed yet has no step to wait in, since the rest of its block is walked by the loop of the block (`statements.rs`), not by its rows: keeping it is a step that holds the rest of a block from that statement, its value an unknown, taken up into a sequence of its own once the unknown is solved. No failing program shows it now but `arc.lus` 414, where the unknown is `q` of `weigh`, which a token fixes |
