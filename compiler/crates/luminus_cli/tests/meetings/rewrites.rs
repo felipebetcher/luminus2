@@ -1657,14 +1657,15 @@ fn rows_behind_name(tree: &SyntaxTree) -> Vec<Site> {
 /// parameters, or none and written bare, which is some value of the type
 /// there or the type at the defaults of its parameters, and the former
 /// itself where no type is expected; and the statement of a rule of
-/// computation, which is one by its `Computes`.
+/// computation or of a goal, which is one by its `Computes` or its
+/// `Gives` as written (`luminus_work`, `rules_in_force.rs`, `stated`).
 fn reads_what_is_expected(
     tree: &SyntaxTree,
     statement: Statement<'_>,
     stated: luminus_syntax::Node,
 ) -> bool {
     let bytes = statement.node_bytes(stated);
-    if mentions(statement, &bytes, "Computes") {
+    if states_a_rule(statement, &bytes) {
         return true;
     }
     let parameters = |name: &str| {
@@ -2126,14 +2127,21 @@ fn has_attribute(statement: Statement<'_>, name: &str) -> bool {
         .any(|attribute| statement.token_text(statement.attribute(attribute).name) == name)
 }
 
+/// Whether the bytes of a statement write a rule of computation or of a
+/// goal: `Computes` or `Gives`, which a lemma states a rule by as its
+/// type is written.
+fn states_a_rule(statement: Statement<'_>, bytes: &Range<u32>) -> bool {
+    mentions(statement, bytes, "Computes") || mentions(statement, bytes, "Gives")
+}
+
 fn another_module(tree: &SyntaxTree) -> Vec<Site> {
     let statements: Vec<_> = tree.statements().collect();
-    // A rule of computation is stated in the module of its head, and an
-    // instance in the module of its trait or of its former: moved to
-    // another module, either is refused there.
+    // A rule of computation or of a goal is stated in the module of its
+    // head, and an instance in the module of its trait or of its former:
+    // moved to another module, either is refused there.
     let plain = statements.iter().all(|statement| {
         name_of(*statement).is_some()
-            && !mentions(*statement, &(0..u32::MAX), "Computes")
+            && !states_a_rule(*statement, &(0..u32::MAX))
             && !has_attribute(*statement, "instance")
     });
     if !plain || statements.len() < 2 {
