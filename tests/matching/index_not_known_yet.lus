@@ -1,0 +1,14 @@
+// syntax.md, `match`, Unification: the indices of the scrutinee's type give
+// the equations each constructor is fitted by. An index not known yet is
+// read once it is fixed, and where nothing fixes it, it is LUS2002 for it,
+// as syntax.md, Application, Unification, says of what still waits when
+// the definition ends.
+external pick: ghost function (n: Natural = _) -> (same: n == Natural.Zero);
+fixed = ghost function () -> Natural { //~ RULE syntax.md#match/unification
+    (same = known) = pick(n = .Zero);
+    match known { .Reflexivity { .Zero } }
+};
+nothing_fixes_it = ghost function () -> Natural {
+    (same = never) = pick(); //~ ERROR LUS2002
+    match never { .Reflexivity { .Zero } }
+};

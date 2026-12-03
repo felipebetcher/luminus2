@@ -2876,6 +2876,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
         "Refusal::Stuck",
         &[
             (
+                "luminus_checker/src/rows.rs free fits_wait",
+                "the unknown a probe of a constructor meets is the answer of the question the walk asks before the rule of a `match`, which then waits on it",
+            ),
+            (
                 "luminus_checker_search/src/judgment.rs free bound_at",
                 "a bound read as it stands bounds nothing where it waits: the decider asks the next fact",
             ),

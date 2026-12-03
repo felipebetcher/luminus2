@@ -2516,7 +2516,10 @@ pub(crate) fn match_on<'s>(
         true => match check.waits_on(scrutinee_type)? {
             Some(on) => Some(on),
             None if crate::rows::opened_by_fields(check, scrutinee_type)? => None,
-            None => check.waits_on(scrutinee_value)?,
+            None => match check.waits_on(scrutinee_value)? {
+                Some(on) => Some(on),
+                None => crate::rows::fits_wait(check, scrutinee_type, scrutinee_value, &rows)?,
+            },
         },
     };
     if let Some(on) = waits {

@@ -2369,6 +2369,69 @@ pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
     false
 }
 
+/// The unknown the rule of a `match` meets as it fits the constructors
+/// it fits to the value, where one stops it: the rule unifies the indices
+/// of each and the value with it (`luminus_rules`, `matching.rs`,
+/// `enter_constructor`), which reads past the heads `match_on` asks, so
+/// the walk asks the same before the rule begins, by the probe whoever
+/// writes a split asks (`Check::probe`), and the `match` waits on what
+/// it meets. The constructors the rule fits are those the rows name, and
+/// every one where no row tests nothing at the scrutinee. O(those
+/// constructors), each one unification.
+pub(crate) fn fits_wait(
+    check: &mut Walking<'_>,
+    type_: Value,
+    value: Value,
+    branches: &[luminus_reduced::Branch],
+) -> Stopping<Option<luminus_rules::terms::Unknown>> {
+    let stands = luminus_checker_asking::shapes::Stands::AsItStands;
+    let Some((asked, _)) = luminus_checker_asking::shapes::called(check, stands, type_)? else {
+        return Ok(None);
+    };
+    let Some(constructors) = check.state.constructors(asked.block, asked.member) else {
+        return Ok(None);
+    };
+    let names: Vec<Option<String>> = constructors
+        .iter()
+        .map(|constructor| constructor.name.clone())
+        .collect();
+    let statement = check.state.statement();
+    let mut every = branches.is_empty();
+    let mut named = Vec::new();
+    for branch in branches {
+        match statement.pattern(branch.pattern) {
+            Pattern::Apart {
+                head: Head::Constructor(Some(name)),
+                ..
+            } => {
+                let name = statement.text(name);
+                if let Some(at) = names.iter().position(|of| of.as_deref() == Some(name)) {
+                    named.push(at);
+                }
+            }
+            // A row that tests nothing here leaves every other
+            // constructor to its default branch, which the rule fits.
+            Pattern::Binder { .. } => every = true,
+            Pattern::Apart { .. } | Pattern::Alternatives { .. } | Pattern::Error => {}
+        }
+    }
+    let environment = check.writer().environment_now();
+    for (at, number) in ConstructorNumber::each(names.len()).enumerate() {
+        if !every && !named.contains(&at) {
+            continue;
+        }
+        let asked = (type_, value, number, environment);
+        match luminus_rules::Typing::probing(check, asked, |_, _| ()) {
+            // This question names the wait, which is its answer.
+            Err(luminus_rules::Refusal::Stuck(on)) => return Ok(Some(on)),
+            // What the rule refuses it says itself, where it fits.
+            Ok(_) | Err(luminus_rules::Refusal::Wrong(_) | luminus_rules::Refusal::Differs(..)) => {
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Whether a split of a value of this type opens it by its fields,
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).

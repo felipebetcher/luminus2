@@ -281,7 +281,7 @@ Here what else each says.
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | groups 4 and 16 |
 | `library/array_list.lus` | groups 10 and 16 |
-| `library/linked_list.lus` | group 16 |
+| `library/linked_list.lus` | group 16. The `match none { }` at 498 no longer faults: it waits on `A` of `chain_without_first_is_empty()`, which the stages leave open, and the end of the definition says LUS2002 for it at 497. The binding `.Reflexivity = none` at 643 still faults: a binding by a pattern whose scrutinee's type holds, in an index, an unknown the stages left open (`items` of `chain_without_last_is_empty()`) has no step to wait in, since the rest of its block is walked by the loop of the block (`statements.rs`), not by its rows; keeping it is a step that holds the rest of a block from that statement, its value an unknown, taken up into a sequence of its own once the unknown is solved |
 
 ## Kept out of every run
 
