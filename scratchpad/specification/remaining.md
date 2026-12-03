@@ -45,7 +45,7 @@ round was given.
 | 21 | Is a bell a form of the library, or an example of a wait? | an example: any form a program builds to wait for another agent is a wait; the library has none | concurrency.md, Waits, A wait, "as a bell one thread rings" | none: no form to write | yes |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
-| Decisions open | 20, listed at `fbd24043f`; A and B are built |
+| Decisions open | 1 (10), brought to the owner; 28 made (`remaining.md`, Decisions open) |
 
 ## The groups in order
 
@@ -221,38 +221,11 @@ whether the compiler agrees.
 | 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
 | 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | no: LUS2001, the writer reads no values as no call (`failing.md`, group 21) |
 
-### Open
+### Brought to the owner
 
-The twenty listed at `fbd24043f`, of which none was settled since: the
-text changed in four commits (`4309497cf`, `8ea3ae1be`, `18fe70873`,
-`561817852`), on the scrutinee of a `match`, the result of a constructor,
-a role before a forward declaration and `Plain`, which touch none. Decision
-15 was B, made and built above. Probes run again answer as recorded for 1 (LUS4023 and
-LUS4001 by the case), 2, 3, 4 (`x = -1`), 10, 11 and 12; the others were
-not probed again.
-
-| # | Question | The compiler |
-|---|---|---|
-| 1 | A token used by one branch and not another: LUS4001 (theory.md, Classes) or LUS4023 (syntax.md, Where paths meet)? | LUS4023 for a token, LUS4001 for a `linear` value |
-| 2 | `Splits` of a `tracked` former: an instance and the arguments the walk enters, or the instance alone? | the instance alone |
-| 3 | `Equal` of two function types of one kind that differ in a mark: the equality of their parts, or `Empty` ("mark for mark")? | `Empty` |
-| 4 | The counterexample at the integer sort: "a natural number" for each atom, though an `Integer` may be negative? | `-1` |
-| 5 | A disjunction goal: is a constructor of no field a case, and may a field be any proposition? | no; yes |
-| 6 | `cast` reflexivity "where `A` and `B` convert": before or after unknowns are solved? | before: the cast waits |
-| 7 | A failing `Equal` at a number type: LUS3001 or LUS3002? | LUS3001 |
-| 8 | theory.md, Variance: do "the global of a `type` statement" and "a lemma is compared by its body" give verdicts? | no code reads them |
-| 9 | Is positivity a property of the one walk of a type? | no: a walk of its own, as written |
-| 10 | `Self` in an argument of a former of the cycle: followed through its body, or refused? | refused, LUS5004 |
-| 11 | A record that holds what may not end "may be a key", against the bullet after it? | the bullet: LUS5003 |
-| 12 | Is `natural(1)` (values.md, Integers) a program? | LUS2002 as written |
-| 13 | A field mentions "after evaluation with definitions folded", or as written? | as written |
-| 14 | Is a cell of no size apart from every allocation? | apart whatever its size |
-| 16 | A server loop where nothing runs: accepted, or checked that only a function that runs makes an `Observable` event? | accepted, nothing checks it |
-| 17 | Are the names library.md lists as roles (`Below`, `make_signal`, `set_signal`, ...) roles with `#[role]`? | the table has none; `#[role(Below)]` is LUS1015 |
-| 18 | Capture by the result, "decided under its binders": with the facts of the environment? | with them |
-| 19 | Where `layout` is stuck: the text's list, or a size of `2^64` bytes too? | that size too |
-| 20 | Which section a diagnostic names: the one that states the code, or the rule the check was asked by? | the one that states the code (29 pairs below) |
-| 21 | Is a bell a form of the library, or an example of a wait? | the library has none |
+| # | Question | The two answers | References | The compiler | Recommended |
+|---|---|---|---|---|---|
+| 10 | `Self` in an argument of another type of its own cycle, at a parameter that type uses only positively (`Forest = type { Make(trees: Wrap(Forest)) }` with `Wrap` of the cycle): followed through that type, or refused? | followed: accepts the nested mutual types Agda accepts; needs a lemma of `model/` that the reading of a cycle goes through a parameter of a type of the cycle, which `chain_fix_unfold` (`recursive.v`) does not state. Refused: what Rocq and Lean refuse, since a mutual block shares its parameters there; syntax.md, Positivity, then says "another former" is one outside the cycle | Agda's positivity graph accepts it (`TypeChecking/Positivity.hs`, recalled); Rocq (`kernel/indtypes.ml`) and Lean (`kernel/inductive.cpp`) nest only through a type outside the block | refused, LUS5004 (`luminus_rules`, `positive.rs`: a type of the block applied holds no occurrence in an argument) | refused, until `model/` reads the other |
 
 ## The waits of the meetings
 
