@@ -3077,6 +3077,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "the local a bare name in a field holds, forced: a value that is no local, an unknown among them, holds none",
     ),
     (
+        "luminus_checker/src/environment.rs free binder",
+        "the sort the callee declares the type of a lambda's environment at (`Kept: tracked Type = _`), as written: a sort not known is no such declaration, and the binder is walked as any other",
+    ),
+    (
         "luminus_checker/src/ends.rs free finished",
         "the words of an error where a statement ends: a type expected that is an unknown at its head gives none",
     ),
@@ -3122,6 +3126,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
     ),
     (
         "luminus_checker/src/rows.rs method stood_for",
+        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
+    ),
+    (
+        "luminus_checker/src/rows.rs method bind_place",
         "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
     ),
     (

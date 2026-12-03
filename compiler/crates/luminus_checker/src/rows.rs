@@ -553,10 +553,10 @@ impl Rows {
         // walk counts where the name holds it, as code.
         let walked =
             matches!(at, Stands::Root) && self.root.is_some() && self.root_is == Root::Walked;
-        let mark = match value {
+        let mark = match value.as_it_stands().local() {
             _ if walked => None,
-            Value::Local(_) if check.waits_on(type_)?.is_some() => None,
-            Value::Local(local) => {
+            Some(_) if check.waits_on(type_)?.is_some() => None,
+            Some(local) => {
                 let held = check.held_local(local)?;
                 let alone = check.held(None, type_, luminus_rules::Held::Linear)?;
                 match held {
@@ -572,18 +572,7 @@ impl Rows {
                     | luminus_rules::Held::Ghost => None,
                 }
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            None => None,
         };
         // Where the value is written: the scrutinee, or the statement of
         // the rows, for a field a split bound.

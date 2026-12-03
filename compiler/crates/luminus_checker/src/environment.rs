@@ -64,21 +64,11 @@ pub(crate) fn binder(
     let Some(sort) = check.entry_type(unknown) else {
         return Ok(None);
     };
-    Ok(match check.weak_head(sort)? {
-        Value::Sort(Some(Class::Tracked), _) => Some((position, unknown)),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => None,
+    // The sort the callee declares the type at (`Kept: tracked Type =
+    // _`), as written: a sort not known is no such declaration.
+    Ok(match check.weak_head(sort)?.as_it_stands().sort_parts() {
+        Some((Some(Class::Tracked), _)) => Some((position, unknown)),
+        Some(_) | None => None,
     })
 }
 
