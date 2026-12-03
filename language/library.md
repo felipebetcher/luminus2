@@ -100,8 +100,7 @@ file binds that name to. The roles are:
   `Width` and `Precision` of the integers and the floats;
 - `Computes`, `Quotient` and `Equivalent`
   ([Conversion and equality](theory.md#conversion-and-equality));
-- `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`
-  ([Equal types](proofs.md#equal-types));
+- `Accessible` and the fuel ([How it ends](values.md#loop));
 - the operations of each number system, `Natural`, `Integer`, `Part` and
   `Rational`, that conversion and decided arithmetic read, with the lemmas
   of the library that prove their laws, and the views into the numbers,
@@ -117,10 +116,8 @@ file binds that name to. The roles are:
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
 - the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,
-  `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, `Unaligned`,
-  `pack` and `unpack`, and the laws
-  `layout_apart`, `held`, `held_bounded` and `value_piece`
-  ([`Valid`](proofs.md#valid));
+  `address_as`, `Unaligned`, `pack` and `unpack`, and the laws `held` and
+  `held_bounded` ([`Valid`](proofs.md#valid));
 - the vectors: `Vector`, the `count` of its lanes, `lane`, and `splat` and
   `insert`, which a vector literal is written with ([Vectors](memory.md#vectors));
 - the addresses a value form names, `constant_address`, `text_address`,
@@ -128,15 +125,13 @@ file binds that name to. The roles are:
   and `outer` ([The record of a field](memory.md#the-record-of-a-field));
 - the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
   `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
-- `Invariant`, its `Kind`, whose constructors are `.Atomic`, `.Local` and
-  `.Sequential` in that order, `Opened`,
-  `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
+- the `Kind` of an invariant, whose constructors are `.Atomic`, `.Local` and
+  `.Sequential` in that order, `Opened`, `Mask`, the instructions of `atomic.lus`,
   atomic and sequential, and `resolve` of `prophecy.lus`, the resolution of a
   prophecy an atomic region admits ([Invariants](concurrency.md#invariants)).
   An operation on values that region admits plays no role: its declaration
   says what it is ([Attributes](syntax.md#definitions));
-- `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
-  `join`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
+- `Obligations`, `Signal`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
   token `Observed` it gives and the wait `waited`
   ([Waits](concurrency.md#waits));
 - what the body of `main` is entered under: `Mask`, with the names it reads,
@@ -147,6 +142,12 @@ file binds that name to. The roles are:
   name ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
+
+A definition the chapters name that no form reads, as `Invariant`, `create`,
+`make`, `Trade`, the prelude's `cast`, `from_bytes`, `with_address`,
+`freeze_bytes`, `layout_apart`, `value_piece`, `Below`, `make_signal`,
+`set_signal`, `spawn` and `join`, is read by its type alone and plays no
+role, as rustc's lang items are only the items the compiler reads.
 
 What a program declares of its own types, instances and properties, any
 module may write ([Traits and instances](tokens.md#traits-and-instances),
