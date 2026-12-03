@@ -17,10 +17,10 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 744, 33 fail on `build/function-values` |
+| Programs of the net | 744, 32 fail |
 | Groups of `failing.md` | 13 of one cause each (2, 5 to 15, 17), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 2 of the 13, with another session; 11 no longer fault, 8 of them pass |
-| Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
+| Programs that are faults (LUS9003) | 2 of the 13 still fault (`library/arc.lus`, `library/array_list.lus`); 11 no longer fault, 9 of them pass |
+| Programs whose decision is made and not built | 2: `traits/declared_ahead.lus` (decision B, group 15), `usage/class_errors.lus` (decision A, group 5) |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 30 |
 | `rules_have_programs` | 5 rules |
@@ -125,6 +125,18 @@ each definition of a block that calls itself the fuel binder from the start,
 as a loop and a local function have, its calls passing it on unchanged where
 a list goes down. That changes the type of every recursive definition, the
 library's too: a change of design, not now.
+
+**A call of a loop that comes back, walked before an exit makes the
+loop's type** (`language/values.md`, `loop`, In erased or tracked code).
+The text says it waits for the type. The compiler reads the type at the
+call, where the rule of the call reads the class of the loop's result
+(`luminus_checker`, `loops.rs`, `comes_back`). Unlike a jump, the call binds
+the written variables for what follows it, so it cannot be kept as a step
+that ends its path: keeping it needs the type of its result, the join
+point's result at its arguments, opened in front before the call is made,
+and `call_join` builds those arguments only as it calls. It would take the
+arguments built apart from the call, and a step that reserves a place and
+opens the placeholder at that type.
 
 The rows of the earlier reading, run again at this commit.
 
