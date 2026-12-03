@@ -45,8 +45,8 @@ waited on them say now, checked as the net checks them:
 
 - `examples/flag.lus`: 74 and 156 are gone; LUS4019 at 161, which they
   hid (group 16).
-- `examples/arc_shared.lus`: 79 is gone. LUS4018 at 40 (group 9);
-  LUS2029 at 61, `arc.new(T = u64, value = 7)`, a constant stuck in the
+- `examples/arc_shared.lus`: 79 is gone. 40 passes (groups 9 to 11
+  below); LUS2029 at 61, `arc.new(T = u64, value = 7)`, a constant stuck in the
   copy at its keys, as group 7 says of `array_list.new`; and `arc.lus` 948,
   which it rests on.
 - `library/arc.lus`: 667 is gone; the rest as group 16 says.
@@ -86,7 +86,9 @@ failed in another block has none, so each check would make one entry for
 each failed member it reads, never solved, and the reading of a neutral
 headed by it would count it as met, so that `different_after` answers
 blocked; the evidence would be made by the rules' `ErrorsSaid` where an
-error was noted. Not built: more than a day.
+error was noted. Not built: more than a day. The owner decided it is
+not built now: no failing program rests on it alone, and this write-up
+stays as the starting point.
 
 **A search on another path than the part that failed.** Kind: a rule
 built coarse. The question of what rests on a failure
@@ -149,44 +151,61 @@ binder is (`by_binder` passes). Where it is dropped is not read.
 | `arithmetic/branch_fact_in_a_lambda.lus` | accepted | LUS3001 at 8 |
 | `library/memory.lus` | accepted | LUS3001 at 2341 |
 
-## 9. A local with an address of a type not `free`
+## 9, 10 and 11. Closed
 
-`luminus_checker/src/cells.rs` (`read`, and the write where the local is
-bound). Kind: a rule built with a defect. memory.md, A local with an
-address: the value is written into the cell where it is bound, and a read
-by name is `move_out`. The write is not counted (LUS4001 at the binding).
+Closed on `build/memory-forms`, each by its own commit:
 
-| Program | Marks | Compiler |
-|---|---|---|
-| `memory/linear_local_with_an_address.lus` | accepted | LUS4001 at 10, 14 |
+- 9, a local with an address of a type not `free`: the write of the
+  value into the cell wrote it back by a reader that counts nothing
+  (`cells.rs`, `made`), so a value used once was never used (LUS4001).
+  It is now an operand of `write`, counted there.
+- 10, an index through a field whose type names a field before it: a
+  step at a cell asked whether the cell holds an address of the cell's
+  type, a some-type, and not of the value it packs (`places.rs`,
+  `taken`).
+- 11, `[.Uninitialized; n]` where code runs: written into a cell, or
+  bound to a local, it is a start with nothing to store: the cell asked
+  whole and emptied and left so, the count read as where nothing runs
+  (`starts.rs`, `emptied`; `arrays.rs`, `repeated_cells`).
 
-Also part of, at a read: `examples/arc_shared.lus` 40 (LUS4018: the access
-at `handle` holds `(7, handle✝)`).
+`examples/arc_shared.lus` 40 was a cause of its own, not group 9: an
+address of a some-type passed where `Pointer(Arc(value))` is asked,
+`value` left open, which only the content of the access fixes
+(syntax.md, Some value of a type: "the address is also a `Pointer` of
+the full type at the parameters `value` packs"). Closed in its own
+commit (`luminus_checker_tokens`, `checked.rs`, `packed_values`).
 
-## 10. An index through a field whose type names a field before it
+What the files named there say now:
 
-`luminus_checker/src/places.rs`, the walk of a path to `no_array`. Kind: a
-rule built with a defect. memory.md, Paths. The type of `buffer` is not
-read under the fields of the record in the cell, so the index meets no
-array (LUS2011). The site was not narrowed.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `memory/index_through_a_dependent_field.lus` | accepted | LUS2011 at 12 |
-
-Also part of: `library/array_list.lus` 160, 431, 599.
-
-## 11. `[.Uninitialized; n]` where code runs
-
-`luminus_checker/src/arrays.rs`, `repeated` (read). Kind: a rule not built.
-memory.md, A cell and its content: "`.Uninitialized` stands in types, in
-`[.Uninitialized; n]` [...]". Where code runs the item is checked at `T`
-(LUS2024); an item of `Content(T)` must take the path of `sized`, as where
-nothing runs.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `memory/uninitialized_as_a_value.lus` | LUS2024 at 11 | LUS2024 at 5 too |
+- `examples/arc_shared.lus`: 40 passes. LUS4001 at 41,
+  `arc.drop(arc = handle)`: "`_.state` is used once, and a path ends
+  without using it", which the error at 40 hid; not read. Then 61
+  (group 7), and `arc.lus` 723 and 1253, reached from it
+  (group 16).
+- `library/array_list.lus`: 160, 431 and 599 no longer say LUS2011.
+  - 160, `get`: LUS4005. The cell read is in `append(contents(items),
+    [.Uninitialized; ...])` below the length of `items`, and the rule
+    `append_keeps_left_contents`, whose condition is `i <
+    length(left)`, is not applied. Probed: `Full(content_at(contents(items),
+    natural(index)))` is decided under `natural(index) < 2` and
+    `length(items) == 2`, and `Full(content_at(append(contents(items),
+    [.Uninitialized; 2]), natural(index)))` under the same is LUS4005,
+    with `natural(index) < length(contents(items))` in scope too.
+    proofs.md, Contents, accepts it. Not read to its site
+    (`luminus_checker_search`, `contents.rs`, `conditional.rs`); maybe
+    group 12's.
+  - 431 and 599, the write `mutable vector.buffer[i] = value;` passes;
+    each body then says LUS4018 at its end (430, 597), where the access
+    to the `ArrayList` is asked back. Probed: a record of a buffer, its
+    cells and the access to them, at a closed length, says the same
+    after `mutable at.buffer[index] = 5;` and `(access = _)` asked at
+    `Access(at, _)`, so it is not the dependent field. memory.md, The
+    mend: "A known content asked says which mend is tried; otherwise
+    the first is", and the first fails, since the field `access` holds
+    another content; whether the second is then tried is not said
+    plainly. Not read further.
+  - Then LUS4018 at 484 and LUS2001 at 671, as before, and the fault
+    LUS9003 at 797.
 
 ## 12. A rule of a goal with conditions
 
@@ -258,7 +277,7 @@ closed, but where a group is named too.
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
 | `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
 | `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253; LUS2002 for `q` at 413, the search's (below) |
-| `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
+| `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear`; LUS4005 at 160, LUS4018 at 430 and 597 (groups 9 to 11 above), and the fault at 797 |
 | `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
 
 ## The faults of the compiler, LUS9003
@@ -272,7 +291,7 @@ Here what else each says.
 |---|---|
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | group 16 (its line of group 4, 667, is closed). No fault now. At 414 a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further. A binding reads what its split reads where its statement ends (syntax.md, Unification), so it says LUS2002 for `q` at 413: the wrong message for a program the text accepts, since the search should fix `q` from the token it finds; it stands for this defect of the search |
-| `library/array_list.lus` | groups 10 and 16 |
+| `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | group 16; no fault now |
 
 ## Kept out of every run

@@ -17,8 +17,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 752, 29 fail: `loops/address_and_part.lus` marks the search group 5 reads no path for |
-| Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
+| Programs of the net | 752, 26 fail since groups 9, 10 and 11 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Groups of `failing.md` | 9 of one cause each (2, 5 to 8, 12 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -36,18 +36,19 @@ that group alone; "with" names the programs that pass once two are done.
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
-| 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | a failed definition told from a declaration, or a question at each error (`failing.md`) |
+| 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
 | 6 | Traces taken off a log | 3 | `system.lus` (kept out) | the door of a step that cannot wait; a law in a server turn |
 | 7 | The copy of `array_list.new` at its keys | 2 | | not read |
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
-| 9 | A local with an address of a type not `free` | 1 | `arc_shared.lus` (and 7, and `arc.lus` 948 of 16) | one module |
-| 10 | An index through a field whose type names a field before it | 1 | `array_list.lus` (and 16, its fault) | one module |
-| 11 | `[.Uninitialized; n]` where code runs | 1 | | one function |
 | 12 | A rule of a goal with conditions | 1 | | not read to its site |
 | 13 | Decided equality at a proposition | 1 | | two deciders |
 | 14 | A `match` where a type is written | 1 | | one walk |
 | 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
+
+Groups 9, 10 and 11 are closed on `build/memory-forms`, and so is the
+view `arc_shared.lus` 40 needed; what that example and `array_list.lus`
+say after them, and what each still needs, is in `failing.md`.
 
 So 22 of the 44 counted at `59f8ec609` pass with groups 2, 5 to 15 and
 decision B, beside the 2 groups 3 and 4 and the 3 of group 5 opened; 8 more with group 16
@@ -90,7 +91,9 @@ premise the checker fills, as a key premise the table fills is written
 where the statement stands.
 
 **5. What a run reports.** Built on `build/what-a-run-reports` but what
-reads a failed definition's value (`failing.md`, group 5).
+reads a failed definition's value (`failing.md`, group 5), which the
+owner decided is not built now: no failing program rests on it alone,
+and its write-up stays as the starting point.
 
 **6. Traces taken off a log.** Programs: `loops/trace_at_an_exit.lus`,
 `loops/trace_after_a_call.lus`, `loops/server_after_calls.lus`. Files:
@@ -168,7 +171,7 @@ The rows of the earlier reading, run again at this commit.
 | 13 | the backend: `compilation.md` | stands: no program runs |
 
 Rows 2.1, 2.2 are group 2; 6.1 the faults' session;
-7.1 group 12; 8.1 group 11; 9.1, 9.2 group 6; 12.1 group 5; 12.7 group 13.
+7.1 group 12; 8.1 group 11, closed; 9.1, 9.2 group 6; 12.1 group 5; 12.7 group 13.
 Row 9 does not wait on decision 16: its loops run code.
 
 Not checked again here: the workarounds of `mutex.lus`, the roles the
