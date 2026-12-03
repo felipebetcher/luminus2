@@ -366,15 +366,36 @@ below is one defect; "small" is the shortest program that shows it.
   `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
   Where a later call fixes `T` through an instance binder
   (`order: constant Order(T) = _`, `sorted: Sorted(order.Less, items)`),
-  an unknown the unifier made solving a pair (`unify::solved_with`) is
-  left at the end of the definition. A later plain binding at `T = u64`
-  passes. `binary_search.lus` 160. Not read further.
-- G. A request at a call of a loop waits on the type of a binder of the
-  loop's signature (`loops.rs`, `signature`, `unknown_type`) and is
-  pressed where its paths meet (LUS2002). `chain.lus` 162. Not reduced.
-- H. `.Reflexivity` on `Equal(keys.at(key), at)` in a lambda whose
-  binder is `at`: the type expected still reads `at`. `logical.lus`
-  2162. Not reduced.
+  an unknown is left at the end of the definition: one the writer made
+  while it wrote a solution (`unify::solved_with`, `solve_to`), with the
+  role `Made`, which stands for `order` there and is met as
+  `?.0 := ghost function (u64, u64) { _ < _ }`, the field `Less` of it
+  against the function the step of `Less` wrote. No stage takes a `Made`
+  unknown, where the table would answer the instance binder. A later
+  plain binding at `T = u64` passes. `binary_search.lus` 160. Small:
+  `in_order: Sorted(Less, [3]) = .One; xs: List(u64) = [3];
+  take(items = xs, sorted = in_order)` with `take` as above. Which pair
+  made the unknown is not read.
+- G. A request at a call of a loop waits on `gate`, the type of the
+  binder of the loop's opened parts (`loops.rs`, `signature`), which
+  only the decision over every path of the body fixes; the call presses
+  it where its path meets (`loop_heads.rs`, `path`, `meetings::pressed`),
+  LUS2002. In `drain`, the request is `nodes: Holds(A, instance, head,
+  .Prepend(_, rest))` of the `Stack` built for `pop`, a claim whose
+  candidate `whole` is compared with it by an argument that reads a
+  part of the head, a field of the opened binder, whose type is `gate`.
+  `chain.lus` 162. A mechanism of the head: what a part reads before the
+  paths are decided. Not built.
+- H. `.Reflexivity` on `Equal(keys.at(key), at)`, of `equal_positive`, in
+  the lambda given to `maps_with_same_entries_are_equal`, whose binder is
+  `at`: the term's type reads `keys.at(key)` and the type expected still
+  reads `at` (`map_find` is `find`, so nothing else differs), as if the
+  refinement of the branch were not in force where the two are
+  compared. `logical.lus` 2162. Not reduced: the same refinement passes
+  in small programs of each part (a variable against a call through a
+  field of a record, `equal_positive` as the decision, a lambda whose
+  type expected holds the callee's binders left out), so what differs
+  is in the term `transitivity(...)` or its lemmas; 37 s a run.
 - I. `table.lus` 38, and 43, 48, 60 resting on it: as "8, 12 and 13.
   Closed" says, not read again.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
