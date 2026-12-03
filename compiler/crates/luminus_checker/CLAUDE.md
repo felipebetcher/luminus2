@@ -204,13 +204,14 @@ puts back the version that stood as the block began), a statement read
 apart (`statement_apart`), where the walk stands (`Surroundings`), where the
 search stands (`path_index.rs`, `StandingAt`), the end of a statement
 and of a definition (`unknowns.rs`, `StatementEnding`; `Finishing`), a
-sequence lent to a block (`statements.rs`, `Lent`) and the closure
-asking the arithmetic (`luminus_checker_search`, `layer.rs`,
-`Closing`). Settings set together are a tuple, put in order and put
-back the last first. One field is saved and put back by hand, not by a
-setting: the budget of the question in work, which the outermost goal
-makes and puts back to none after it (`luminus_checker_search`,
-`deciders.rs`, `searching`). A part in work is a frame pushed and
+sequence lent to a block (`statements.rs`, `Lent`), the value each part
+in work gives while a body is read under the binders of a join point
+(`writes.rs`, `ValuesOfEnds`), the closure asking the arithmetic
+(`luminus_checker_search`, `layer.rs`, `Closing`) and the budget of the
+question in work, which only the outermost goal puts
+(`BudgetOfTheQuestion`; `deciders.rs`, `searching`). Settings set
+together are a tuple, put in order and put back the last first; the
+rules set theirs by the same bracket. A part in work is a frame pushed and
 popped by one closure (`luminus_checker_state`, `context.rs`, `framed`;
 `layer::framed` of each layer, `in_front::in_sequence`,
 `environment::within`, `asking::call_in_work`), and the sequence in

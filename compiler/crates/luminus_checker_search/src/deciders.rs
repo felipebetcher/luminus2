@@ -1278,17 +1278,15 @@ fn searching<'s, L: crate::layer::ReachesSearching<'s>, T>(
     check: &mut L,
     ask: impl FnOnce(&mut L) -> T,
 ) -> T {
-    let outer = check.searching().question_budget;
-    if outer.is_none() {
-        let limits = check.searching().limits();
-        check.searching().question_budget = Some(crate::layer::QuestionBudget {
+    let searching = check.searching();
+    let budget = searching.question_budget.is_none().then(|| {
+        let limits = searching.limits();
+        crate::layer::BudgetOfTheQuestion(Some(crate::layer::QuestionBudget {
             splits: limits.splits,
             operations: limits.operations,
-        });
-    }
-    let asked = ask(check);
-    check.searching().question_budget = outer;
-    asked
+        }))
+    });
+    luminus_structures::setting::with(check, budget, ask)
 }
 
 /// `run`, within the budget of cases it set.

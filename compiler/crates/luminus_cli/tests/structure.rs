@@ -1413,6 +1413,10 @@ const DECIDERS: &[Decider] = &[
                 "the budget as it stood where an attempt began, which an attempt given up comes back to",
             ),
             (
+                "luminus_checker_search/src/layer.rs the module",
+                "the setting of the budget, which only searching puts (BudgetOfTheQuestion)",
+            ),
+            (
                 "luminus_checker_search/src/deciders.rs free searching",
                 "the one maker of the budget of the question in work",
             ),

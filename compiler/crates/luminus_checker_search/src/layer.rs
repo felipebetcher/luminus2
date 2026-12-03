@@ -70,6 +70,15 @@ luminus_structures::field_setting!(
     |check| &mut check.closing
 );
 
+luminus_structures::field_setting!(
+    /// The budget of the question in work, which the outermost goal
+    /// makes for the extent of its asking (`luminus_structures`,
+    /// `setting.rs`; `deciders.rs`, `searching`): a goal asked while it
+    /// is spends from it, and none stands after.
+    pub(crate) BudgetOfTheQuestion(Option<QuestionBudget>) for ['s, L: ReachesSearching<'s>] L,
+    |check| &mut check.searching().question_budget
+);
+
 /// The budgets of one question of the driver of deciders, spent by the
 /// goal asked and by every goal asked while it is: the questions proof
 /// by cases asks (`Limits::splits`, `cases.rs`) and the operations of
