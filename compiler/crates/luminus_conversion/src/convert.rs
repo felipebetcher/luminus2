@@ -4026,6 +4026,9 @@ impl<'s> Converting<'s> {
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
             return Ok(Some(read));
         }
+        if let Some(called) = self.called_with_its_function_stepped(neutral)? {
+            return Ok(Some(called));
+        }
         if let Some(opened) = self.evaluating(|machine, work| machine.stepped(work, neutral))? {
             return Ok(Some(opened));
         }
@@ -4034,6 +4037,46 @@ impl<'s> Converting<'s> {
             self.waits_whole(neutral, start);
         }
         Ok(opened)
+    }
+
+    /// A call whose function is taken out of another value, as the field
+    /// of an instance, `order_of_natural.LessOrEqual(i, j)`, opened one
+    /// step: its function opened one step, then called. The function's
+    /// cell may hold its weak head (`NeutralNode::whole`), which opens
+    /// the definition the field holds too, so a step through that cell
+    /// would pass over the call of that definition, `NaturalLessOrEqual(i,
+    /// j)`, which a reader by the head and a rule of computation read.
+    /// This is Lean's step through an instance (`Meta/WHNF.lean`,
+    /// `unfoldProjInst?`, then `whnfCore`): the projection is reduced
+    /// and the constant it gives is left unopened. None for any other
+    /// neutral, and where the function does not open.
+    ///
+    /// Time: one step of the function, each time it is asked, and one
+    /// call.
+    fn called_with_its_function_stepped(
+        &mut self,
+        neutral: Neutral,
+    ) -> Result<Option<Value>, Wrong> {
+        let node = self.state().region()[neutral];
+        let (Some(of), Some(arguments)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+        ) else {
+            return Ok(None);
+        };
+        // A definition alone, or a local or an unknown alone, is the
+        // call's own head: its step is the call's.
+        let function = self.state().region()[of];
+        if function.elimination().is_none() {
+            return Ok(None);
+        }
+        let Some(stepped) = self.evaluating(|machine, work| machine.stepped(work, of))? else {
+            return Ok(None);
+        };
+        let called = self.evaluating(|machine, work| {
+            machine.eliminate_value(work, stepped, Elimination::Apply(arguments))
+        })?;
+        Ok(Some(called))
     }
 
     /// A value that waits, opened one step: a binding as its value, and a

@@ -1,0 +1,25 @@
+//~ RULE proofs.md#decided-arithmetic/hypotheses
+// proofs.md, Hypotheses: a field a pattern binds is a hypothesis. The
+// proof a decision gives in `.Yes` is typed by the field of the instance
+// that decides it, `order_of_natural.LessOrEqual(i, j)`, and is read as
+// the order it states (Terms: each operation of a number system is read
+// as that operation, whatever the body of the definition that plays it).
+at_most = function (i: Natural, j: Natural, meet: j < i) -> Option(Empty) {
+    match i <= j {
+        .Yes(proof = past) { .Some(value = absurd()) }
+        .No { .None }
+    }
+};
+below = function (i: Natural, j: Natural, meet: j <= i) -> Option(Empty) {
+    match i < j {
+        .Yes(proof = under) { .Some(value = absurd()) }
+        .No { .None }
+    }
+};
+// The other branch holds the refutation, which `meet` does not contradict.
+refuted = function (i: Natural, j: Natural, meet: j < i) -> Option(Empty) {
+    match i <= j {
+        .Yes { .None }
+        .No(refutation = not_past) { .Some(value = absurd()) } //~ ERROR LUS3001
+    }
+};
