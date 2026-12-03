@@ -2,7 +2,7 @@
 // type names nothing bound inside the loop makes it. A call of the loop
 // walked before that exit reads the type, so it waits for the exit, and
 // is taken up once the exit is walked.
-//~ RULE syntax.md#tuple-types/a-loops-type
+//~ RULE syntax.md#tuple-types/one-field
 steps_to_zero = function (start: Natural) -> Natural {
     n = start;
     steps: Natural = .Zero;
