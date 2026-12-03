@@ -34,7 +34,10 @@
 //! whose type is not known where the call is read, as `inside: P` with
 //! `P` fixed by a later argument, is given last too, and searched for
 //! where the other arguments ended if its type is then a token's
-//! (`requests`).
+//! (`requests`). One whose type is headed by a binder the same call gives
+//! last, as `give: Give` beside `trade: Trade(Give, Get)`, is not known
+//! there either: it waits for the end of its statement, where the token
+//! that fixes the binder is written.
 //!
 //! **Candidates** are the tokens of the scope whose type has that head,
 //! each a local or a field at any depth of one held `tracked`
@@ -483,7 +486,12 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
             .held(mark, type_, luminus_rules::Held::Linear)
             .decided()
         {
-            Ok(Ok(luminus_rules::Held::Tracked)) => asked.push((position, type_, false)),
+            // One whose head is a binder the call leaves open waits for
+            // the token that fixes it.
+            Ok(Ok(luminus_rules::Held::Tracked)) => {
+                let open = luminus_checker_asking::token_requests::head_given_last(check, type_)?;
+                asked.push((position, type_, open));
+            }
             Err(Stop::Waits(_)) => asked.push((position, type_, true)),
             Err(stop @ Stop::Reported) => return Err(stop),
             _ if is_fact(check, type_)? => asked.push((position, type_, false)),

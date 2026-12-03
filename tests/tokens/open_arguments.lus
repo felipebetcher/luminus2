@@ -55,3 +55,13 @@ external take_guarded: function (P: tracked Type = _, n: Natural = _, h: At(Guar
 type_in_type = function (P: tracked Type, h: At(Guarded(P, 1), 0)) -> (h: At(Guarded(P, 1), 0)) {
     take_guarded()
 };
+
+// `Give` is left out, and it is the whole type of `give`: that binder is a
+// request only once the token that fixes `Give` is found, and the trade
+// is the one candidate of its own request.
+external Swap: function (Give: tracked Type, Get: tracked Type) -> tracked Type;
+external Note: tracked Type;
+external swap: tracked function (Give: tracked Type = _, Get: tracked Type = _, trade: Swap(Give, Get) = _, give: Give = _) -> (get: Get);
+type_left_open = tracked function (trade: Swap(Note, Tok), note: Note) -> (get: Tok) { //~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+    swap()
+};

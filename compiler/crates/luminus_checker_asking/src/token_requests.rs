@@ -623,6 +623,26 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
     Ok(())
 }
 
+/// Whether the head of a token type is a binder the innermost call in
+/// work gives last, or a spine from one, as `give: Give` with `Give` left out of the
+/// same call: the type is not known where the search runs, and is a
+/// request only once the token that fixes the binder is written
+/// (`language/tokens.md`, Where the search runs). O(the head, and the
+/// binders given last).
+pub fn head_given_last(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
+    let Some(Head::Spine {
+        root: Rooted::Local(root),
+        ..
+    }) = token_head(check, type_)?
+    else {
+        return Ok(false);
+    };
+    Ok(check
+        .innermost_given_last()
+        .iter()
+        .any(|&(_, standing)| standing == root))
+}
+
 /// The head of a token type, as the search reads it.
 pub fn token_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
