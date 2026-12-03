@@ -21,6 +21,7 @@ use crate::log::Entry;
 use crate::log::Holds;
 use crate::log::Instructed;
 use crate::log::Logged;
+use crate::log::LoggedSoFar;
 use crate::log::Obligation;
 use crate::log::Opened;
 use crate::log::Owing;
@@ -294,6 +295,12 @@ pub trait CountingForRules<'s> {
     }
     fn lambda_result(&mut self, result: Value) {
         CountingForRules::counting_for_rules_mut(self).lambda_result(result)
+    }
+    fn may_capture_here(&self) -> bool {
+        CountingForRules::counting_for_rules(self).may_capture_here()
+    }
+    fn logged_so_far(&self) -> LoggedSoFar {
+        CountingForRules::counting_for_rules(self).logged_so_far()
     }
     fn enter_held(&mut self, type_: Value, mark: Option<Class>, to: Given) -> Result<(), Wrong> {
         CountingForRules::counting_for_rules_mut(self).enter_held(type_, mark, to)

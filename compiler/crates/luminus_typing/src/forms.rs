@@ -1913,10 +1913,14 @@ impl<'s> Typing<'s> {
             },
         );
         // A term that is counted is walked where it stands: the type
-        // found for it elsewhere says nothing of its uses here.
+        // found for it elsewhere says nothing of its uses here. Nor where
+        // a mention of a local it names would be a capture of a lambda
+        // around, which is logged erased or not (`language/syntax.md`,
+        // What no lambda captures).
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
             && self.position_here().erased()
+            && (closed || !self.may_capture_here())
             && self.limits().tuning.shortcuts.types
             && let Some(kept) = {
                 let (memos, work) = self.memos_and_writer();
@@ -1930,6 +1934,7 @@ impl<'s> Typing<'s> {
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.reading_starts();
+        let logged = self.logged_so_far();
         let typed = match signature {
             Some(signature) => self.nested(|check| {
                 check
@@ -1939,8 +1944,10 @@ impl<'s> Typing<'s> {
             None => self.nested(|check| check.infer_form(term, environment))?,
         };
         // A part that holds what may not end says so where it is taken,
-        // which a type found elsewhere would not.
-        if typed.holding().is_none() {
+        // which a type found elsewhere would not; and a walk that logged
+        // something, a capture of a lambda inside it or the tokens of a
+        // tracked function's body, logs it again wherever it stands.
+        if typed.holding().is_none() && self.logged_so_far() == logged {
             let reads = self.reads_since(start);
             self.keep_type(key, typed.type_(), reads);
         }

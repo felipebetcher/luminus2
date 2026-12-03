@@ -1264,6 +1264,18 @@ pub struct Capture {
     pub result: Option<Value>,
 }
 
+/// How much the log holds: its events, the lambdas begun and the
+/// captures noted. A walk after which it is as it was logged nothing a
+/// reader of the log reads: in an erased position, where no use is
+/// counted, a capture and the tokens of a tracked function's body are
+/// still logged (`captured`, `function_begins`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LoggedSoFar {
+    events: usize,
+    lambdas: usize,
+    captures: usize,
+}
+
 /// What `Count::mark` keeps of the count, to come back to.
 pub struct CountMark {
     events: usize,
@@ -2479,6 +2491,24 @@ impl<'s> Counting<'s> {
         self.count
             .innermost_lambda()
             .is_some_and(|lambda| !local.made_since(lambda.locals))
+    }
+
+    /// Whether a mention of a local where the walk stands may be a
+    /// capture (`captured`): a lambda is open around the walk and no type
+    /// stands around. O(1).
+    pub(crate) fn may_capture_here(&self) -> bool {
+        self.count.innermost_lambda().is_some() && !self.position_here().in_type()
+    }
+
+    /// How much the log holds: what a reader of a walk compares before
+    /// and after it, to tell that the walk logged nothing (`LoggedSoFar`).
+    /// O(1).
+    pub(crate) fn logged_so_far(&self) -> LoggedSoFar {
+        LoggedSoFar {
+            events: self.count.events.len(),
+            lambdas: self.count.lambdas.len(),
+            captures: self.count.captures.len(),
+        }
     }
 
     /// How many lambdas are open around the walk: a lambda's own body is

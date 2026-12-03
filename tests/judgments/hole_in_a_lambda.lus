@@ -1,0 +1,18 @@
+//~ RULE syntax.md#functions/what-no-lambda-captures
+// syntax.md, What no lambda captures: a mention "in what the checker
+// solved there" is a capture, and a hole decided inside a lambda mentions
+// only what its goal and its hypotheses mention. The proof of a
+// congruence of two calls passes the arguments that do not differ to its
+// function and adds nothing: at a type variable a fact `Capturable` in
+// scope answers for them, and with none they are refused (LUS4028), with
+// every shortcut taken or none.
+external pick: function (F: ghost Type = _, a: F, b: F) -> F;
+read = function (f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+
+with_a_fact = function (F: ghost Type = _, capturable: Capturable(F), a1: F, a2: F, b: F, same: a1 == a2)
+    -> u64 {
+    read(f = function (n) { proof: pick(a1, b) == pick(a2, b) = _; n })
+};
+with_none = function (F: ghost Type = _, a1: F, a2: F, b: F, same: a1 == a2) -> u64 {
+    read(f = function (n) { proof: pick(a1, b) == pick(a2, b) = _; n }) //~ ERROR LUS4028
+};
