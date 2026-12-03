@@ -18,7 +18,7 @@ round was given.
 |---|---|
 | Programs of the net | 739, 38 fail on `build/captures` |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 5 of the 13, with another session; 8 no longer fault, 5 of them pass |
+| Programs that are faults (LUS9003) | 4 of the 13, with another session; 9 no longer fault, 6 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
 | Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -134,6 +134,16 @@ rules check.
 
 ## What remains that no failing program shows
 
+**One walk of a definition that calls itself.** A definition of a cycle is
+walked once with no fuel, and walked again from its source with a fuel
+binder where its lists do not go down (`luminus_checker`, `measure.rs`,
+`again_part`): whether the cycle needs a fuel is known only once its bodies
+are walked, and the first walk keeps no binder for it. One walk would give
+each definition of a block that calls itself the fuel binder from the start,
+as a loop and a local function have, its calls passing it on unchanged where
+a list goes down. That changes the type of every recursive definition, the
+library's too: a change of design, not now.
+
 The rows of the earlier reading, run again at this commit.
 
 | Row | Case | Now |
@@ -141,7 +151,7 @@ The rows of the earlier reading, run again at this commit.
 | 1.1 | `.Some(value = 1).value` | built: LUS2025 |
 | 1.2, 12.2 | `#[log]` before a forward declaration (`probes/syntax-definitions-attributes.lus`) | stands: LUS9004, then LUS1007 resting on it |
 | 1.3, 1.4, 1.5 | a step after `Self(...)`, `!=` deciding two numbers, `no_statement_takes` | no program reaches them; not tried again |
-| 4.1 | a top-level instance whose type the checker finds (`probes/tokens-traits-and-instances-fault.lus`) | stands, LUS9003 (`compiled.rs:218`): the faults' session |
+| 4.1 | a top-level instance whose type the checker finds (`probes/tokens-traits-and-instances-fault.lus`) | built: accepted, since the replay reads a constant standing entered as a subject (`compiled.rs`) |
 | 5.1 | a call that is no term read by a hole with the branch's hypothesis (`probes/syntax-match-refinement-a-call-that-is-no-term.lus`, `by_call`) | stands, and changed: LUS9002, the budget `stack` passed at 16, where it was LUS3001 |
 | 5.2 | a run with no `Equal` role (`probes/no-roles/main.lus`) | stands: LUS1004 |
 | 10.1 | the outcome at the rational sort (`probes/proofs-decided-arithmetic-outcomes.lus`) | stands: LUS3008 with tops and bottoms of 0; with no program, `two_parts` over `Part` is LUS3001 with `part_top(a) = 0` |

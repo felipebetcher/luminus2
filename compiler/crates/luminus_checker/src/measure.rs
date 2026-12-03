@@ -1570,7 +1570,7 @@ fn walk_part<'s>(
         let statement = in_statement(check, statements, source.statement);
         let function =
             own_function(statement, source.value).ok_or(luminus_rules::Wrong::malformed())?;
-        let names = binder_names(statement, function);
+        let names = binder_names(check, statement, function);
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definition::reserve(check, At::Node(function));
@@ -1658,20 +1658,32 @@ fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
     Ok(check.evaluate(type_, luminus_rules::Environment::EMPTY)?)
 }
 
-/// The names of the binders a function writes.
+/// The names of the binders of a function, by their places in its
+/// type: each binder it writes by its name, and each `_` in the place of
+/// an argument in the type of one, a binder of its own before it, by
+/// none, as the walk of its signature reads them
+/// (`luminus_checker_asking`, `function_drivers.rs`, `of_signature`).
 fn binder_names<'s>(
+    check: &Walking<'s>,
     statement: luminus_reduced::Statement<'s>,
     function: luminus_reduced::Node,
 ) -> Vec<Option<&'s str>> {
     match statement.expression(function).function() {
-        Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => binders
-            .map(|binder| {
-                statement
-                    .binder(binder)
-                    .bound()
-                    .map(|(name, _)| statement.text(name))
-            })
-            .collect(),
+        Some(luminus_reduced::FunctionWritten::Function { binders, .. }) => {
+            let binders: Vec<luminus_reduced::Node> = binders.collect();
+            luminus_checker_asking::function_drivers::of_signature(check, &binders)
+                .into_iter()
+                .map(|item| match item {
+                    luminus_checker_asking::function_drivers::Item::Binder(binder) => statement
+                        .binder(binder)
+                        .bound()
+                        .map(|(name, _)| statement.text(name)),
+                    luminus_checker_asking::function_drivers::Item::Hole(_)
+                    | luminus_checker_asking::function_drivers::Item::Closed(..)
+                    | luminus_checker_asking::function_drivers::Item::Stated(..) => None,
+                })
+                .collect()
+        }
         Some(luminus_reduced::FunctionWritten::Lambda { parameters, .. }) => parameters
             .map(|parameter| {
                 statement
