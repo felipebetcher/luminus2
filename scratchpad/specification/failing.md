@@ -345,6 +345,27 @@ mended so already (`memory/mend_of_the_fields_as_they_are.lus`).
 
 `library/array_list.lus` 430 and 597 (`set`, `push`) are this cause.
 
+## 19. The section a diagnostic names
+
+Kind: a rule built with a defect. errors.md: "A section writes a code
+only where its own rule asks the check that fails with it [...] a
+comparison names the rule that asked it." Decision 20. Seven pairs of
+`sections_have_refusals` are such a rule: each program below is refused
+with the code its marks say, so the net passes it, but its diagnostic
+names another section than the rule that asked the check.
+
+| Pair | Program | Names now |
+|---|---|---|
+| syntax.md#definitions LUS2001 | `elaboration/declared_type_converts.lus`, `elaboration/forward_typed.lus` | theory.md#conversion-and-equality |
+| syntax.md#blocks LUS2001 | `elaboration/rebound_local.lus` | theory.md#conversion-and-equality |
+| theory.md#where-marks-are-written LUS2001 | `usage/kind_marks.lus` | theory.md#conversion-and-equality: the kind asked is compared as a mismatch, and `Wrong::Kind` (`blame.rs`), which names the section, is not reached |
+| values.md#loop LUS2001 | `loops/type_changes.lus`, `loops/kept_where_read.lus` | proofs.md#equal-types |
+| values.md#loop LUS2012 | `loops/break_with_no_value.lus` | syntax.md#blocks (`called.rs`, 697), where LUS2027 at a loop names values.md#loop (`paths.rs`, 449) |
+| syntax.md#inductive-types LUS2018 | `inductive/free_type_used_once.lus` | theory.md#where-marks-are-written: the fault `MarkDoesNotFit` of a `free type` (`usage.rs`, `section`) |
+| tokens.md#the-search-for-tokens LUS2002 | `tokens/answered_where_the_statement_ends.lus`, `two` | LUS9002 (`stack`, then `steps`) and LUS4019: the search joins the two allocations and answers the request with their sum, where the text answers by a token as it stands. The maker that names the section is built (`stages.rs`, `unanswered`) and no program reaches it |
+
+The program `two` is the one that fails in the net.
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what

@@ -184,7 +184,8 @@ whatever its type may come to. So the requests at one token are answered in
 the order they are written. Where paths meet, what each path leaves is read
 there, so a request on it that waits is pressed the same way, and where the
 unknown is still not fixed the error is LUS2002 for that unknown, where it
-was left out, as where the definition ends; where it is fixed and the part
+was left out, as where the definition ends
+([Unification](syntax.md#unification)); where it is fixed and the part
 asked is more than is held, LUS4019 at the request.
 
 ```
@@ -349,7 +350,8 @@ not, as `content_at(cells, i)` after a cut, the checker **opens** it: it
 decides `Full` of it ([Decided arithmetic](proofs.md#decided-arithmetic)), from
 a fact in scope, from `Filled` of the value the steps reach, or as a cell of an
 array in hand, and casts the access to `.Initialized` of a value with no name.
-A content that is not known to be full is LUS4005.
+A content that is not known to be full is not opened: its goal `Full` fails
+([Contents](proofs.md#contents)).
 
 A former whose cut by field has no shell, as `Device`, is cut through its
 instance of `Divisible` into the tokens of its fields in the program and
@@ -480,8 +482,8 @@ a string literal and of `.pointer` of a constant is
 
 What the checker knows of bytes is their content, and it says nothing more:
 a byte of padding, of an empty cell or of a field no layout places is
-`.Uninitialized`, so reading it, among the bytes of a cell, is LUS4005, as
-reading any empty cell is; and bytes that are no value of `T`, padding read
+`.Uninitialized`, so reading it, among the bytes of a cell, is reading an
+empty cell ([`Access`](memory.md#access)); and bytes that are no value of `T`, padding read
 where a field of `T` lies or the pieces of no one address among them, fail
 `Valid` where the cell of `T` is asked, LUS3005, naming the byte no rule
 reads ([`Valid`](proofs.md#valid)).

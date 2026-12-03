@@ -24,7 +24,7 @@ round was given.
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | `rules_have_programs` | 5 rules |
-| `sections_have_refusals` | 30 pairs |
+| `sections_have_refusals` | 7 pairs |
 | Decisions open | 20, listed at `fbd24043f`; A and B are built |
 
 ## The groups in order
@@ -195,6 +195,7 @@ whether the compiler agrees.
 | # | Question | Made | The text | Program | Compiler |
 |---|---|---|---|---|---|
 | 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | no: LUS4018 (`failing.md`, group 18) |
+| 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | the 23 yes; the 7 no (group 19) |
 
 ### Open
 
@@ -262,24 +263,12 @@ other.
 | `compilation.md#compilation`, `#values`, `#symbols`, `#atomics` | the backend: a program that runs |
 | `theory.md#where-marks-are-written/three-kinds-of-function` | a program to fix: its one program, `elaboration/function_fields.lus`, marks it on the whole file, and `6550f1e16` added an error at line 59, so the file accepts no rule; the mark moves to an accepted statement |
 
-`sections_have_refusals`, 30 pairs: `tokens.md#the-search-for-tokens`
-LUS4005 is `tokens/opened_not_full.lus`, which passes now: its LUS4005
-is the hole of `Full` the opening of a content asks (tokens.md, Cutting
-and mending), said by the decider of `Full`, which names
-`proofs.md#contents`.
-The other 29 are refused by a program whose diagnostic names another
-section, decision 20: concurrency.md#atomics LUS3001; library.md#main
-LUS4001; library.md#the-stack LUS4006, LUS4019;
-memory.md#a-cell-and-its-content LUS2024; memory.md#a-variant-in-a-cell
-LUS3002; memory.md#arrays LUS6002; memory.md#the-length-of-a-content
-LUS3001; memory.md#floats LUS2029; proofs.md#decided-holes LUS4001;
-proofs.md#valid LUS3002; proofs.md#the-classical-module LUS2029, LUS4003;
-syntax.md#definitions LUS2001; syntax.md#inductive-types LUS2018;
-syntax.md#functions LUS2014, LUS4001; syntax.md#match LUS4001;
-syntax.md#blocks LUS2001; syntax.md#where-paths-meet LUS4001;
-syntax.md#tuple-types LUS2059; theory.md#where-marks-are-written LUS2001,
-LUS2019, LUS4001; tokens.md#the-search-for-tokens LUS2002;
-values.md#literals LUS4001; values.md#loop LUS2001, LUS2012, LUS4001.
+`sections_have_refusals`, 7 pairs, each a rule of its own whose program
+is refused with the code, the diagnostic naming another section
+(decision 20; `failing.md`, group 19): syntax.md#definitions LUS2001;
+syntax.md#inductive-types LUS2018; syntax.md#blocks LUS2001;
+theory.md#where-marks-are-written LUS2001;
+tokens.md#the-search-for-tokens LUS2002; values.md#loop LUS2001, LUS2012.
 
 ## Whether the fixes are at the root
 

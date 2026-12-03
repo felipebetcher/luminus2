@@ -851,7 +851,7 @@ show = function (at: Pointer(u64), value: ghost u64 = _, read: Access(at, value,
 ```
 
 A token taken and not named in the result does not come back: the body uses
-it, or it is LUS4001. A token that comes back changed is a field with its new
+it ([Classes](theory.md#classes)). A token that comes back changed is a field with its new
 type. The body gives the fields it writes, and the others, declared `= _`, are
 found where it ends: here `same` and `read`. Where the result is a tuple type
 of class `tracked`, the body has no value and the result is found at each
@@ -879,8 +879,8 @@ Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An
 implicit binder it needs is named at its place. A pattern is a binding by a pattern at
-the head of the body ([Blocks](#blocks)): one that a value of the binder's type
-may not fit is LUS2014. A call through a function value writes the names of
+the head of the body ([Blocks](#blocks)), refused there where a value of the
+binder's type may not fit it. A call through a function value writes the names of
 its type there.
 
 A lambda or a local function that runs captures erased variables only: a
@@ -1130,9 +1130,9 @@ it asks that no token answers is owed to no one, and the values used once,
 tokens and cells of locals in scope there are excused. The end of a path is
 the last expression of a block, of a branch, of a branch after `else`, and an
 exit of a loop ([`loop`](values.md#loop)). Elsewhere such a value is held at
-its class: `exit(status = 1);` drops a value used once (LUS4001), and a
-record bound by a pattern that holds such a field is LUS4001 where the block
-ends with a field used once left unused. A `match` none of whose branches
+its class ([Classes](theory.md#classes)): `exit(status = 1);` drops a value
+used once, which is refused, and so is a record bound by a pattern that holds
+such a field where the block ends with that field unused. A `match` none of whose branches
 returns, after it, excuses what is left of it, as of any other value.
 
 **A `match` on an address.** `match p { ... }` with `p: Pointer(T)` takes
@@ -1396,7 +1396,8 @@ the cell of each local with an address bound there ended
 value is given. A path that leaves a statement before the statement ends
 closes what the statement holds as its end would, so what a statement thawed
 is frozen again on every path out of it. A value used once with nowhere to go
-is LUS4001: an `Allocation` left there is a leak.
+is never used ([Classes](theory.md#classes)): an `Allocation` left there is a
+leak.
 
 ## Termination
 
@@ -1655,7 +1656,8 @@ part = part))`. A bare entry stands only in a result
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
 - **Values and patterns** take their entries as a call does, in the order of
   the fields, under their names where the tuple type is not `ghost`
-  (LUS2059 for an entry with no name, [Application](#application)), and a pattern takes the fields as
+  ([Application](#application), which refuses an entry with no name), and a
+  pattern takes the fields as
   [`match`](#match) says; `_` ignores a field. A tuple value takes its type
   from the expected type where there is one, and a block with no value where
   a tuple type is expected is that tuple with every field found

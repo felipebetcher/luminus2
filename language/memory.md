@@ -79,7 +79,8 @@ public Content = ghost type (T: Type) { public Uninitialized, public Initialized
 A `T` where a `Content(T)` is expected is its `.Initialized`, and so is a
 constructor of `T` or a call whose type only that place fixes, taken at `T`.
 `.Uninitialized` stands in types, in `[.Uninitialized; n]` and for a field
-written into a cell (below), never as a value in the program (LUS2024). A
+written into a cell (below), never as a value in the program, where it is no
+constructor of the type expected ([Application](syntax.md#application)). A
 content is **full** when it is `.Initialized(v)` and
 no array in `v`, at any depth, has a cell that is not full; `Full` of the
 prelude says so and the checker decides it
@@ -411,7 +412,9 @@ of one constructor, at the offsets of [Layout](compilation.md#layout).
   `match` on `p`, after a write of `.C(...)`, or by the hypothesis of the
   branch along which the access is cast), the cell is the record of `.C`,
   cut and mended as a record with a shell that keeps the tag and the erased
-  fields of `.C`. The mend gives `.C` and no other (LUS3002), or at part 1
+  fields of `.C`. The mend gives `.C` and no other: a content asked at
+  another constructor fails as any argument a request fixes does
+  ([The search for tokens](tokens.md#the-search-for-tokens)), or at part 1
   `.Uninitialized` where every field in the program is.
 - `p.f.pointer` names field `f` of `.C` whatever the cell holds. Where no
   token at `p` states a constructor, `p.f` is at the constructor of the
@@ -461,7 +464,7 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 It has the class of `T`, and `Array(T, 0)` is `free`. As a local, a field or a
 tuple entry, `n` is known when the program is built: a closed term or a key
-([Layout](compilation.md#layout), LUS6002 otherwise), but in the cell a call of
+(otherwise it has no [Layout](compilation.md#layout)), but in the cell a call of
 `alloca` makes, whose length is known when the program runs
 ([The stack](library.md#the-stack)). Behind a `Pointer` it may be anything. Its values are `[e; n]` and `[a, b, c]`
 ([Literals](values.md#literals)).
@@ -509,7 +512,7 @@ none. Otherwise the length is a goal of
 [Decided arithmetic](proofs.md#decided-arithmetic), stepped by the rules the
 library states over the functions of lists
 ([Decided arithmetic](proofs.md#decided-arithmetic), Contents). A list no rule
-steps is an atom, whose length a fact in scope gives (LUS3001 where none does).
+steps is an atom, whose length a fact in scope gives, or the goal fails.
 In a type, the facts in scope are the binders before it.
 
 ## At an index
@@ -741,7 +744,8 @@ rounded to the nearest, ties to even, with the signs of zero as IEEE-754
 gives them; the payload and the sign of a NaN are not said. On literals each
 test and comparison computes to `.Yes` or `.No` with its proof, and an
 operation with outcome `.Bits(n)` computes to the literal of `n`; one with
-outcome `.Nan` is stuck in a `constant` (LUS2029). The checker reads these
+outcome `.Nan` is stuck, which a `constant` refuses
+([Constants and keys](values.md#constants-and-keys)). The checker reads these
 from `floats.lus`. A comparison with a NaN is
 [Operators](values.md#operators). What each operation states, and the
 definitions over bits it is stated with, are in `floats.lus`.

@@ -115,7 +115,8 @@ expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 `e`, the array of them, or the vector of them, by the expected type:
 `zero: Vector(u32, 4) = [0; 4]` is the vector `[0, 0, 0, 0]`. `e` is of class
 `free`, or `.Uninitialized` ([A cell and its content](memory.md#a-cell-and-its-content)). One of class
-`linear` is used `n` times (LUS4001).
+`linear` is used `n` times, which [Classes](theory.md#classes) refuses where `n`
+is not 1.
 
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
 is `.Successor(.Successor(.Successor(.Zero)))`. Where both sides of an order
@@ -372,8 +373,8 @@ inside it. `self` names the innermost `function`, never a loop
   not fit. Each ends its path: it is the last expression, or the last
   statement, of its block. A block or a branch that ends in one agrees with
   any type, as a `match` with no branch does ([`match`](syntax.md#match)). A
-  value used once in scope there goes to the turn or the exit it jumps to
-  (LUS4001).
+  value used once in scope there goes to the turn or the exit it jumps to,
+  and is counted there ([Classes](theory.md#classes)).
 - **Where a call stands.** A path from the body down to a call goes only
   through blocks, branches and the bodies of inner loops. A `match`, block or
   loop that holds a call and is no end of the body is bound in front of its
@@ -416,7 +417,8 @@ inside it. `self` names the innermost `function`, never a loop
   every exit that does not take it, it is in scope at its carried type
   (below), read over the current values of the written variables. After the
   loop it has that type with its opened parts as at the exit taken. So the
-  body takes it only on a path that leaves (LUS4001 otherwise). A token of an
+  body takes it only on a path that leaves, and the count refuses it elsewhere
+  ([Classes](theory.md#classes)). A token of an
   invariant leaves at an exit in the value, or as a token of the scope after
   the loop with the type the first exit gives it, as a token leaves a `match`
   ([`match`](syntax.md#match)). Where the value takes a token as a `tracked`

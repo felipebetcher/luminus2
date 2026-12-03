@@ -53,7 +53,8 @@ as the lambda `function (h) { _ }`, of the kind of that type. `Not(P)` is
 such a type. A lambda for a tracked function type uses each token it takes
 exactly once ([Functions](syntax.md#functions)), and a goal uses none: so a
 hole of a tracked function type that takes a token, as `tracked function
-(token: Access(at, value)) -> Unit`, is LUS4001, and no token is lost
+(token: Access(at, value)) -> Unit`, is refused by the count of uses
+([Classes](theory.md#classes)), and no token is lost
 through a proof made from nothing.
 
 **Contradiction.** Any contradiction in scope decides a hole of any kind. The
@@ -633,7 +634,7 @@ no number, `same` holds only where the type leaves no byte free.
 **An empty cell over bytes.** `as_uninitialized` owes `Equal(whole(layout(T)),
 .Yes)` and no `Valid`: bytes keep no erased field. At `(a: Atom, y: u8)` with
 `Atom` of class `ghost` the layout is not whole, and the one byte stays an
-empty `u8` (LUS3002).
+empty `u8`: the goal fails ([Decided equality](#decided-equality)).
 
 **The number of a piece.** For `k` below 8, `natural(bytes.value(bytes.piece(of,
 k)))` is `natural_total_remainder(natural_total_quotient(natural(address(of)),
@@ -859,8 +860,9 @@ public excluded_middle = function (P: proposition Type) -> Or(P, Not(P)) { ... }
   two calls at one `T` are one value
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - `choice` is erased: what it gives stands in erased positions only, a `match`
-  on it in code that runs is LUS4003, and having no equation it is stuck under
-  `constant` (LUS2029).
+  on it in code that runs has nothing to look at (rule 4 of
+  [Rules](theory.md#rules)), and having no equation it is stuck, which a
+  `constant` refuses ([Constants and keys](values.md#constants-and-keys)).
 - `excluded_middle` is proved from `choice` alone, by Diaconescu's argument. It
   gives a proof and decides no data.
 

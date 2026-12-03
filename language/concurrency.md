@@ -180,8 +180,8 @@ monotone is an assumption of the library, proved in `model/` beside that
 `atomic.lus` that the key admits that order, which computes on the key. A call
 at an order its instruction does not admit fails that hole: the proposition
 computes to `Empty` at that key, a goal of
-[Decided arithmetic](proofs.md#decided-arithmetic), so the error is LUS3001,
-which says the call and its order asked it. Which orders each
+[Decided arithmetic](proofs.md#decided-arithmetic), whose counterexample is the
+error, and which says the call and its order asked it. Which orders each
 instruction admits is in `atomic.lus`.
 
 ## References

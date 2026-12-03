@@ -188,7 +188,7 @@ memory, the `Device`s, the `Mask` at `.Top`, and the `Obligations` owing
 anything, as `exit` may be called owing anything. A cell of static memory
 holds there `.Uninitialized` or a content of class `free` (LUS4006); a content
 not known to be `.Uninitialized` counts as full. Any other token left there is
-LUS4001.
+a value used once that is never used ([Classes](theory.md#classes)).
 
 ## The trace
 
@@ -229,7 +229,8 @@ is what the call gives, the address, the whole access, empty, and the frame
 mark, as a local of a type known where the program is built gets them; only
 its length is known when the program runs. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
-loop body, as the cell of a local does (LUS4019, LUS4006). The block restores
+loop body, as the cell of a local does
+([A local with an address](memory.md#a-local-with-an-address)). The block restores
 the stack pointer at its `}`, so the frame does not grow from turn to turn
 ([Values](compilation.md#values)).
 

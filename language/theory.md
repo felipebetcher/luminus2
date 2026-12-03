@@ -84,7 +84,8 @@ the binder holds the value:
   not known.
 - `linear`: the binder uses a copyable value once. On a type whose class is
   not known, `x: linear T`, the type must be `free` or `linear` at each
-  instance, or the call is LUS2019.
+  instance, as for an argument of a binder of sort `linear Type`, checked at
+  each call ([The class](#the-class)).
 
 On a type whose class is not known, a mark is read at each instance, and the
 generic body counts the type as `linear` ([The class](#the-class)). At an
@@ -117,8 +118,8 @@ the result stands, and what the result holds is the caller's
 So a field in the program counts 1 there, whatever its class: `function (v:
 linear u64) -> (out: u64) { (out = v) }` uses `v` once. Any other value built
 in the body holds its fields at their classes, inside the result too:
-`-> Option(u64) { .Some(value = v) }` copies `v` into a `free` field, which is
-LUS4001.
+`-> Option(u64) { .Some(value = v) }` copies `v` into a `free` field, which
+[Classes](#classes) refuses.
 
 A mark before `Type` selects a set of types ([The class](#the-class)), before
 `type` states its class ([Inductive types](syntax.md#inductive-types)), and

@@ -4,7 +4,13 @@ Every error and every warning has a code that never changes, and a code is a
 warning in every case or in none. `luminus codes` lists every code, with what
 it names and every section that writes it. A diagnostic names the one section
 whose rule the program broke at its place: the code of a type mismatch is
-written by ten sections, and an error names the one it was found by. The
+written by ten sections, and an error names the one it was found by. A
+section writes a code only where its own rule asks the check that fails with
+it; where it says what another section's rule makes of its form, it links to
+that section and does not write the code. So a value used once that a form
+uses twice or never names [Classes](theory.md#classes), a hole that fails
+names the procedure that failed, whatever asked for it, and a comparison
+names the rule that asked it. The
 first digit is the phase: 0 syntax, 1
 names and modules, 2 types, 3 holes, 4 usage, 5 recursion, 6 layout, 7 the
 admission of a block. A code that starts with 7 or 9 says nothing about the
