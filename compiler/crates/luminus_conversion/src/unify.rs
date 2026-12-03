@@ -179,21 +179,13 @@ impl<'s> Converting<'s> {
             Conversion::Blocked(blocked) => return Err(self.refusal_of(blocked)),
             Conversion::Apart(_) => {}
         }
-        let variable = |check: &Self, value| match value {
-            Value::Local(local) if check.state().region()[local].value().is_none() => Some(local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+        // A variable with no value, of the sides read above, which no
+        // unknown stands at.
+        let variable = |check: &Self, value: Value| {
+            value
+                .as_it_stands()
+                .local()
+                .filter(|&local| check.state().region()[local].value().is_none())
         };
         // Of two variables the one bound later is defined: a variable is
         // made after those its type mentions.

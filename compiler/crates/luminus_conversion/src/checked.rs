@@ -102,25 +102,15 @@ impl<'s> Converting<'s> {
                 )
             })?);
         }
-        Ok(match value {
-            Value::Tuple(tuple) => {
+        // A member applied is read above; any other value but a tuple
+        // stays as it is.
+        Ok(match value.as_it_stands().tuple() {
+            Some(tuple) => {
                 let fields = self.state().region()[tuple].fields();
                 let fields = parts(self, fields)?;
                 self.state_mut().values().tuple(fields)
             }
-            // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => value,
+            None => value,
         })
     }
 

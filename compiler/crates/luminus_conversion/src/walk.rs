@@ -820,22 +820,11 @@ impl<'s> Converting<'s> {
                 None => Ok(property.assumed()),
             };
         };
-        let variable = match self.force(scrutinee)? {
-            Value::Local(local) if self.local_value(local).is_none() => Some(local),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
-        };
+        let variable = self
+            .force(scrutinee)?
+            .as_it_stands()
+            .local()
+            .filter(|&local| self.local_value(local).is_none());
         // A scrutinee made of a field the walk bound is a value whoever
         // builds the type chooses: the case is each arm, as the
         // constructors of a `type` are.
@@ -1149,28 +1138,13 @@ impl<'s> Converting<'s> {
                 }
                 continue;
             }
-            match at {
-                Value::TupleType(closure) => {
-                    let mut telescope = self.telescope_of(closure)?;
-                    work.extend(
-                        self.open_binders(&mut telescope)?
-                            .into_iter()
-                            .map(|(type_, _)| type_),
-                    );
-                }
-                // A member applied is read above.
-                Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => {}
+            if let Some(closure) = at.as_it_stands().tuple_type() {
+                let mut telescope = self.telescope_of(closure)?;
+                work.extend(
+                    self.open_binders(&mut telescope)?
+                        .into_iter()
+                        .map(|(type_, _)| type_),
+                );
             }
         }
         Ok(false)
