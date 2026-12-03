@@ -937,7 +937,8 @@ So a function value is objective, and goes to another thread as it is.
 
 **Capture by the result.** An erased lambda, of class `ghost`
 ([Where marks are written](theory.md#where-marks-are-written)), whose result is
-objective, decided under its binders, may capture anything of its scope: it
+objective, decided under its binders with the facts in scope there, as any
+judgment is ([`Objective`](proofs.md#objective)), may capture anything of its scope: it
 holds at every view, since its argument and its captures hold at the join of
 the view it is used at and the view it was made at, and what it gives holds at
 every view ([Atomics](concurrency.md#atomics)). So a refutation, `Not(P)`,

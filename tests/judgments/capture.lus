@@ -53,6 +53,12 @@ external P: proposition Type;
 refutes = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) { //~ RULE syntax.md#functions/capture-by-the-result
     function (p) { held: In(v) = seen; no(p) }
 };
+// The result is objective by a fact of the scope, as any judgment is
+// decided with the facts in scope.
+by_a_fact = function (T: Type, objective: Objective(T), v: ghost View, seen: In(v), make: ghost function (s: In(v)) -> T) //~ RULE syntax.md#functions/capture-by-the-result
+    -> (f: ghost function (u: Unit) -> T) {
+    (f = function (u) { make(seen) })
+};
 
 // An instance whose premise is no judgment is answered by a fact of that
 // premise among what the lambda captures with.
