@@ -139,7 +139,6 @@
 //! part. Space: the `type`s and `match`es being read and read to their
 //! end, and what was read.
 
-use crate::weak_head::SettledHead;
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
@@ -1002,18 +1001,9 @@ impl<'s> Judging<'_, '_> {
         }
         let sort = check.type_of_waiting(type_)?;
         let class = match sort {
-            Some(sort) => match check.settled_head(sort)?.head() {
-                SettledHead::Sort(class, _) => class,
-                SettledHead::FunctionType(_)
-                | SettledHead::Function(_)
-                | SettledHead::Rigid(_)
-                | SettledHead::Constructed(_)
-                | SettledHead::TupleType(_)
-                | SettledHead::Tuple(_)
-                | SettledHead::Local(_)
-                | SettledHead::Neutral(_)
-                | SettledHead::Over(_)
-                | SettledHead::Literal(_) => return Err(Wrong::NotAType.into()),
+            Some(sort) => match check.settled_head(sort)?.sort_parts() {
+                Some((class, _)) => class,
+                None => return Err(Wrong::NotAType.into()),
             },
             None => {
                 // A type that waits on an unknown waits on it here too.

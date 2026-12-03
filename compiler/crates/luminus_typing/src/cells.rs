@@ -46,7 +46,6 @@
 //! list or an array, in a loop.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{
@@ -2213,19 +2212,10 @@ impl<'s> Typing<'s> {
         let type_ = self.asked_at(expected)?;
         let settled = self.settled_head(type_)?;
         let head = settled.value();
-        let rigid = match settled.head() {
-            SettledHead::Rigid(rigid) => self.state().region()[rigid],
-            SettledHead::Sort(..)
-            | SettledHead::Constructed(_)
-            | SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => return Err(Wrong::ListUnexpected.into()),
+        let Some(rigid) = settled.rigid() else {
+            return Err(Wrong::ListUnexpected.into());
         };
+        let rigid = self.state().region()[rigid];
         let (Some(Known::List), Some(parameters)) =
             (self.known_name(rigid.global()), rigid.arguments())
         else {

@@ -101,7 +101,6 @@
 //! for a branch. Space: the fields of each branch.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variable};
@@ -1017,19 +1016,10 @@ impl<'s> Typing<'s> {
         &mut self,
         type_: Value,
     ) -> Result<(RigidNode, Vec<Mention>), E> {
-        let former = match self.settled_head(type_).map_err(E::from)?.head() {
-            SettledHead::Rigid(rigid) => self.state().region()[rigid],
-            SettledHead::Sort(..)
-            | SettledHead::Constructed(_)
-            | SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => return Err(Refusal::from(Wrong::NotAnInductive).into()),
+        let Some(former) = self.settled_head(type_).map_err(E::from)?.rigid() else {
+            return Err(Refusal::from(Wrong::NotAnInductive).into());
         };
+        let former = self.state().region()[former];
         let Some((_, parameters, _)) = self
             .state()
             .declaration(self.work(), former.global())

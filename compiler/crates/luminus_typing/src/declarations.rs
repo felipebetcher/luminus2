@@ -24,7 +24,7 @@ use crate::waiting::{Compared, Fitted};
 use luminus_conversion::class::{Answer, Held};
 use luminus_conversion::layer::Aside;
 use luminus_conversion::undecided::{Blocked, Comparison};
-use luminus_conversion::weak_head::{Settled, SettledHead};
+use luminus_conversion::weak_head::Settled;
 use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
 use luminus_work::run::{Refusal, Rule, Wrong};
@@ -517,44 +517,27 @@ impl<'s> Typing<'s> {
     /// which the first `parameters` are its parameters.
     fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
-        let result = match self.settled_head(type_)?.head() {
-            SettledHead::FunctionType(_) => {
-                let mut telescope = self.telescope(type_)?;
-                if telescope.count() < parameters {
-                    return Err(Wrong::FormerType.into());
-                }
-                self.open_binders(&mut telescope)?;
-                self.result(&telescope)?
+        let settled = self.settled_head(type_)?;
+        let result = if settled.function_type().is_some() {
+            let mut telescope = self.telescope(type_)?;
+            if telescope.count() < parameters {
+                return Err(Wrong::FormerType.into());
             }
-            other if parameters == 0 => Value::from(other),
-            SettledHead::Sort(..)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => return Err(Wrong::FormerType.into()),
+            self.open_binders(&mut telescope)?;
+            self.result(&telescope)?
+        } else if parameters == 0 {
+            settled.value()
+        } else {
+            return Err(Wrong::FormerType.into());
         };
-        match self.settled_head(result)?.head() {
-            SettledHead::Sort(_, level) => {
+        match self.settled_head(result)?.sort_parts() {
+            Some((_, level)) => {
                 if let Some(level) = self.one_level(level) {
                     self.sort_definable(level);
                 }
                 Ok(())
             }
-            SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => Err(Wrong::FormerType.into()),
+            None => Err(Wrong::FormerType.into()),
         }
     }
 
@@ -586,40 +569,32 @@ impl<'s> Typing<'s> {
             None => None,
         };
         let mut takes = 0;
-        let result = match self.settled_head(type_)?.head() {
-            SettledHead::FunctionType(_) => {
-                let mut own = self.telescope(type_)?;
-                takes = own.count();
-                if own.count() < stated {
-                    return Err(Wrong::malformed().into());
-                }
-                for _ in 0..stated {
-                    let of_former = of_former.as_mut().ok_or(Wrong::malformed())?;
-                    let expected = self.parameter(of_former)?;
-                    let found = self.parameter(&own)?;
-                    // Of the same type, at the same levels: a field that
-                    // reads a parameter stands at the level the former's
-                    // parameter has, so the `type` is at least there.
-                    self.fits_alone(found, expected)?;
-                    self.fits_alone(expected, found)?;
-                    let variable = self.bind(&mut own)?;
-                    self.give(of_former, variable)?;
-                    parameters.push(Value::from(variable));
-                }
-                self.open_binders(&mut own)?;
-                self.result(&own)?
+        let settled = self.settled_head(type_)?;
+        let result = if settled.function_type().is_some() {
+            let mut own = self.telescope(type_)?;
+            takes = own.count();
+            if own.count() < stated {
+                return Err(Wrong::malformed().into());
             }
-            other if stated == 0 => Value::from(other),
-            SettledHead::Sort(..)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => return Err(Wrong::malformed().into()),
+            for _ in 0..stated {
+                let of_former = of_former.as_mut().ok_or(Wrong::malformed())?;
+                let expected = self.parameter(of_former)?;
+                let found = self.parameter(&own)?;
+                // Of the same type, at the same levels: a field that
+                // reads a parameter stands at the level the former's
+                // parameter has, so the `type` is at least there.
+                self.fits_alone(found, expected)?;
+                self.fits_alone(expected, found)?;
+                let variable = self.bind(&mut own)?;
+                self.give(of_former, variable)?;
+                parameters.push(Value::from(variable));
+            }
+            self.open_binders(&mut own)?;
+            self.result(&own)?
+        } else if stated == 0 {
+            settled.value()
+        } else {
+            return Err(Wrong::malformed().into());
         };
         let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
         if !self.is_former_at(result, former, &parameters, binders)? {

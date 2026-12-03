@@ -88,7 +88,6 @@
 //! time. A mention at other arguments costs the classes of those
 //! arguments, each kept. Space: one answer for each type value asked.
 
-use crate::weak_head::SettledHead;
 use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
@@ -478,18 +477,9 @@ impl<'s> Converting<'s> {
             self.settled_head(type_)?;
             return Err(Wrong::NotAType.into());
         };
-        match self.settled_head(sort)?.head() {
-            SettledHead::Sort(class, _) => Ok(TypeClass::selected(class)),
-            SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
+        match self.settled_head(sort)?.sort_parts() {
+            Some((class, _)) => Ok(TypeClass::selected(class)),
+            None => Err(Wrong::NotAType.into()),
         }
     }
 
@@ -509,18 +499,9 @@ impl<'s> Converting<'s> {
                 self.result(&telescope)?
             }
         };
-        match self.settled_head(result)?.head() {
-            SettledHead::Sort(class, _) => Ok(class),
-            SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
+        match self.settled_head(result)?.sort_parts() {
+            Some((class, _)) => Ok(class),
+            None => Err(Wrong::NotAType.into()),
         }
     }
 

@@ -42,7 +42,6 @@ pub(crate) type StatedReads = luminus_structures::Map<
 >;
 use crate::value::{Arguments, Global, RigidNode, Value};
 use luminus_conversion::layer::Aside;
-use luminus_conversion::weak_head::SettledHead;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -56,22 +55,13 @@ impl<'s> Check<'s> {
     ///
     /// The unknown the type waits on, and the bound of the check.
     pub fn is_the_unit(&mut self, type_: Value) -> Result<bool, Refusal> {
-        match self.settled_head(type_)?.head() {
-            SettledHead::Rigid(rigid) => {
+        Ok(match self.settled_head(type_)?.rigid() {
+            Some(rigid) => {
                 let node = self.state().region()[rigid];
-                Ok(self.known_name(node.global()) == Some(Known::Unit))
+                self.known_name(node.global()) == Some(Known::Unit)
             }
-            SettledHead::Sort(..)
-            | SettledHead::Constructed(_)
-            | SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => Ok(false),
-        }
+            None => false,
+        })
     }
 
     /// Whether a member is an instance of `judgment` at `former`

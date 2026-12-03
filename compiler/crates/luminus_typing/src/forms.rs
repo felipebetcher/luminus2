@@ -1028,18 +1028,9 @@ impl<'s> Typing<'s> {
     ///
     /// `NotAType`, and the unknown the type waits on.
     pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
-        match self.settled_head(type_)?.head() {
-            SettledHead::Sort(_, level) => Ok(level),
-            SettledHead::FunctionType(_)
-            | SettledHead::Function(_)
-            | SettledHead::Rigid(_)
-            | SettledHead::Constructed(_)
-            | SettledHead::TupleType(_)
-            | SettledHead::Tuple(_)
-            | SettledHead::Local(_)
-            | SettledHead::Neutral(_)
-            | SettledHead::Over(_)
-            | SettledHead::Literal(_) => Err(Wrong::NotAType.into()),
+        match self.settled_head(type_)?.sort_parts() {
+            Some((_, level)) => Ok(level),
+            None => Err(Wrong::NotAType.into()),
         }
     }
 
