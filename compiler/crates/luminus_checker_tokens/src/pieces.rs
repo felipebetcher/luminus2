@@ -67,7 +67,7 @@ fn library_at(check: &mut Tokens<'_>, name: Role, arguments: &[Value]) -> Stoppi
 
 /// The constructor `number` of a `type` of the library, at its
 /// arguments, parameters first.
-fn constructor_at(
+pub(crate) fn constructor_at(
     check: &mut Tokens<'_>,
     name: Role,
     number: luminus_rules::terms::ConstructorNumber,

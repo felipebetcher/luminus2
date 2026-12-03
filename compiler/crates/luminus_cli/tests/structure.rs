@@ -341,9 +341,10 @@ const DECIDERS: &[Decider] = &[
                 "a cell written `.Uninitialized`, its tag read",
             ),
             (
-                "luminus_checker_tokens/src/mend.rs free mended_at",
+                "luminus_checker_tokens/src/mend.rs free no_record",
                 "a record mended whole where a field in the program holds no value: emptied since \
-                 the cut, or not given where the shell's content is `.Uninitialized`",
+                 the cut, not given where the shell's content is `.Uninitialized`, or empty where \
+                 the content asked holds a value in it",
             ),
             (
                 "luminus_checker_report/src/usage.rs free code",
@@ -1035,6 +1036,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_tokens/src/divided.rs free mended_through",
                 "the mend of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
+            ),
+            (
+                "luminus_checker_tokens/src/address.rs free opened",
+                "a content that is no constructor opened before its access is cut by field: what \
+                 the proof that it is full gives bound in front, as a binding of the source is",
             ),
             (
                 "luminus_checker_tokens/src/pieces.rs free cut_of",
@@ -4135,6 +4141,11 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     (
         "Content",
         "what a cell holds, which a request asks of an access",
+    ),
+    (
+        "FullContentIsInitialized",
+        "a content shown full opened to `.Initialized` of its value before its access is cut \
+         by field (`address.rs`, `opened`)",
     ),
     ("PartBottom", "the arithmetic of parts"),
     ("PartFraction", "the arithmetic of parts"),

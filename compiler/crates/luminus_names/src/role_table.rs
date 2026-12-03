@@ -435,6 +435,10 @@ roles! {
     Outer = "outer" known(Known::Outer),
     Retype = "retype" known(Known::Retype),
     Full = "Full": "ghost function (T: Type = _, content: Content(T)) -> ghost Type",
+    // A content shown full opened to `.Initialized` of its value, which
+    // the cut of an access by field asks (`language/tokens.md`, Cutting
+    // and mending).
+    FullContentIsInitialized = "full_content_is_initialized_filled_value": "function (T: Type = _, content: Content(T) = _, full: Full(content)) -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value))",
     Filled = "Filled": "function (T: Type = _, value: T) -> ghost Type",
     DecideNot = "decide_not": "function (P: ghost Type, decided: Decision(P), objective: Objective(P)) -> Decision(Not(P))",
     Accessible = "Accessible": "ghost function (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) -> ghost Type",

@@ -151,6 +151,23 @@ pub(super) fn mended_at(
         .collect();
     // The content: the one asked, or the shell's where nothing changed,
     // or the record of what the pieces hold.
+    // A content asked that is no constructor of `Content` is the one the
+    // cut opened (`address.rs`, `opened`): the shell's content, which the
+    // token mended is cast to the content asked from, along the `same`
+    // the opening left in scope.
+    let asked = match asked {
+        Some(content)
+            if luminus_checker_asking::heads::content_value(
+                check,
+                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+                content,
+            )?
+            .is_none() =>
+        {
+            None
+        }
+        asked => asked,
+    };
     let content = match asked {
         Some(content) => content,
         None if same_content => held_content,
@@ -186,14 +203,7 @@ pub(super) fn mended_at(
                 }
             };
             let Some(record) = record else {
-                return Err(check.state.error_found_by(
-                    Code::ReadOfCellNotFull,
-                    "memory.md",
-                    at_node(node),
-                    Message::new(
-                        "a record is asked whole, and a field of it in the program holds no value",
-                    ),
-                ));
+                return Err(no_record(check, node));
             };
             // The fields fix the index they fix: where it does not convert
             // with the cell's, the equation is owed and the record is cast
@@ -238,6 +248,14 @@ pub(super) fn mended_at(
                 luminus_rules::Piece::Cell { value: None, .. } => {
                     emptied(check, node, held, family)
                 }
+                // A field the content asked holds a value, and its cell
+                // holds none: the record is not whole
+                // (`language/memory.md`, The mend).
+                luminus_rules::Piece::Cell { value: Some(_), .. }
+                    if holds_no_value(check, &held, family)? =>
+                {
+                    Err(no_record(check, node))
+                }
                 luminus_rules::Piece::Cell { .. } | luminus_rules::Piece::Token { .. } => Ok(held),
             };
         }
@@ -247,6 +265,32 @@ pub(super) fn mended_at(
         }
     })?;
     Ok(Some(mended))
+}
+
+/// LUS4005: a record asked whole, a field of it in the program holding
+/// no value (`language/memory.md`, The mend).
+fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
+    check.state.error_found_by(
+        Code::ReadOfCellNotFull,
+        "memory.md",
+        at_node(node),
+        Message::new("a record is asked whole, and a field of it in the program holds no value"),
+    )
+}
+
+/// Whether a token of `family` is of an empty cell, as it stands.
+fn holds_no_value(check: &mut Tokens<'_>, held: &Held, family: Value) -> Stopping<bool> {
+    let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    Ok(matches!(
+        luminus_checker_asking::heads::content_value(
+            check,
+            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            content
+        )?,
+        Some(None)
+    ))
 }
 
 /// A token of `family` emptied where it holds a value: forgotten

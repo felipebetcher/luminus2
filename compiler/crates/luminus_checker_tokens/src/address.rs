@@ -1,6 +1,14 @@
 //! A request answered by its address: the candidates at the address, a
 //! token above it cut down to it, and a token cast to it along a proof.
 //!
+//! An access is cut down to a field at the constructor its content holds
+//! (`language/tokens.md`, Cutting and mending; `language/memory.md`, A
+//! variant in a cell): a content of another constructor gives no access to
+//! the field, LUS4018, and one that is no constructor of `Content` is
+//! opened first, `Full` of it a hole the stages decide and the access cast
+//! to `.Initialized` of its value, LUS4005 where it is not known full
+//! (`opened`).
+//!
 //! Time: for a request by its address, O(the tokens of its former in
 //! scope) comparisons of two addresses, each a decided goal only where
 //! conversion does not answer; a cut down or a cast O(the steps between
@@ -608,6 +616,17 @@ pub(super) fn cut_down(
                 continue;
             }
         };
+        // An access is cut at the constructor its content holds: a
+        // content that is no constructor of `Content` is opened first,
+        // and one of another constructor than the field's gives no access
+        // to it (`language/tokens.md`, Cutting and mending;
+        // `language/memory.md`, A variant in a cell).
+        if is_access(check, &held)? {
+            held = match at_its_constructor(check, node, held, asked)? {
+                Some(held) => held,
+                None => return Err(missing(check, node, None, None)),
+            };
+        }
         // An access is cut with its shell; a token of another former with
         // its shell through its instance of `Shelled`, or with none
         // through its instance of `Divisible`.
@@ -637,6 +656,134 @@ pub(super) fn cut_down(
         held = piece;
     }
     Ok(held)
+}
+
+/// An access to be cut at the field `asked`, as its content allows: as
+/// it is where the content is `.Uninitialized` or holds the field's
+/// constructor; none where it holds another; opened where it is no
+/// constructor of `Content` (`opened`). O(1) beside the opening.
+fn at_its_constructor(
+    check: &mut Tokens<'_>,
+    node: Node,
+    held: Held,
+    asked: luminus_rules::FieldAt,
+) -> Stopping<Option<Held>> {
+    let Some([of, _, content, _]) = check.access_parts(held.type_)? else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let stands = luminus_checker_asking::shapes::Stands::WhereTheStepStands;
+    match luminus_checker_asking::heads::content_value(check, stands, content)? {
+        Some(None) => Ok(Some(held)),
+        Some(Some(_)) => {
+            match luminus_checker_asking::heads::content_constructor(check, of, content)? {
+                Some(constructor) if constructor != asked.constructor() => Ok(None),
+                Some(_) | None => Ok(Some(held)),
+            }
+        }
+        None => opened(check, node, held).map(Some),
+    }
+}
+
+/// An access whose content is no constructor of `Content`, opened
+/// (`language/tokens.md`, Cutting and mending): `Full` of the content a
+/// hole, which the stages decide where the statement ends from a fact,
+/// from `Filled` of its value or as a cell of an array in hand, and
+/// LUS4005 where none answers; what its proof gives bound in front, its
+/// value, `Filled` of it and `same: content == .Initialized(value)`
+/// (`full_content_is_initialized_filled_value`), so that the content
+/// asked back is met along `same` in scope; and the access cast along
+/// `same`, bound in front with no name. O(1) beside the cast.
+fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
+    let Some([of, _, content, _]) = check.access_parts(held.type_)? else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let why = "a content that is no constructor, opened where it is full";
+    let Some((block, member)) = check.state.role(Role::FullContentIsInitialized) else {
+        return Err(luminus_checker_asking::library::missing(
+            check,
+            node,
+            Role::FullContentIsInitialized,
+            why,
+        ));
+    };
+    let at = at_node(node);
+    // The type of what it gives, at the cell type and the content: its
+    // result, which reads no proof.
+    let target = check.rules.import(block, member);
+    let (_, lemma_type) =
+        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
+    let mut telescope = check.telescope(lemma_type)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut telescope, of)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut telescope, content)?;
+    check.bind(&mut telescope)?;
+    let gives = check.result(&telescope)?;
+    // Bound in front held as its type holds it, erased, as a binding of
+    // the source is: the cell type and the content as they stand, and the
+    // proof that it is full a hole at the binder's type, `Full(content)`.
+    let Some(statement) = crate::in_front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        let typed = luminus_rules::Typing::part_apart(check, |check| {
+            luminus_rules::Typing::given_to_name(check, gives, |check| {
+                let head = luminus_checker_state::resolve::member(check, block, member)?;
+                let subject = check.subject();
+                crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
+                    .position
+                {
+                    0 => Ok::<_, Stop>(check.written_typed(of)?),
+                    1 => Ok(check.written_typed(content)?),
+                    _ => Ok(luminus_checker_asking::unify::unknown_at(
+                        check,
+                        parameter.expected,
+                        at,
+                        luminus_checker_state::unknowns::Purpose::Hole,
+                    )?
+                    .1),
+                })
+            })
+            .map_err(Stop::from)
+            .and_then(|typed| typed)
+        })?;
+        crate::in_front::opened(check, node, began, typed, 3)
+    })?;
+    let Some(&[value, _, same]) = made.as_deref() else {
+        return Err(no_room(check, node));
+    };
+    let initialized = crate::pieces::constructor_at(
+        check,
+        Role::Content,
+        luminus_rules::enumerations::ContentForm::Initialized.number(),
+        &[of, Value::Local(value)],
+    )?;
+    let Some(content_type) =
+        luminus_checker_asking::library::library_value(check, Role::Content, &[of])?
+    else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    // The content is the third argument of `Access(T, at, content, part)`.
+    let path = vec![
+        luminus_rules::Step::Unfold,
+        luminus_rules::Step::Argument(2),
+    ];
+    let expected = check.replaced(held.type_, &path, initialized)?;
+    let step = luminus_checker_asking::heads::Along {
+        path,
+        of: content_type,
+        to: initialized,
+        proof: Value::Local(same),
+    };
+    let local = cast_in_front(
+        check,
+        node,
+        &move |check| {
+            let token = written(check, &held)?;
+            crate::proof_casts::cast_along(check, node, token, std::slice::from_ref(&step))
+        },
+        expected,
+    )?;
+    held_local(check, local)
 }
 
 /// A token cast to the arguments a request fixes at `positions`, along

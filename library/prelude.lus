@@ -2901,6 +2901,7 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 // and that the content is `.Initialized` of it. The checker opens the content of a
 // cell with it where a step inside the cell asks `.Initialized` of a value
 // (lang.md 4.6).
+#[role(full_content_is_initialized_filled_value)]
 public full_content_is_initialized_filled_value = function (T: Type = _, content: Content(T) = _, full: Full(content))
     -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
     match full {
