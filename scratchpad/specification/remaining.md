@@ -27,6 +27,8 @@ round was given.
 | 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed` | no: LUS4001 (group 22) |
 | 28 | A top-level value whose type is found from itself, holding a lambda with an operator | a defect: whether the lambda is code is read from the type of what is computed, written or found, and waits for it | values.md, What runs, "Where a definition writes no type" | `operators/beside_a_constant_of_no_type.lus` | no: LUS2016 (`failing.md`, group 23) |
 | 1 | A token used by one branch and not another: LUS4001 or LUS4023? | LUS4023: a token is the exception to the count's "used by one branch and not another"; the meeting compares what the paths leave. A `linear` value is LUS4001 | theory.md, Classes, Counting, "A token is the exception of the last" | `usage/used_by_one_branch.lus` | yes |
+| 2 | `Splits` of a `tracked` former: the instance and the arguments, or the instance alone? | the instance alone, whose premises hold at the arguments: it stands in the place of the walk, as for every judgment of such a former; Iris states `Fractional` per predicate as an instance | proofs.md, `Splits`, "whose premises hold at its arguments" | `judgments/splits.lus`, `wrapped`, `access` | yes |
+| 3 | `Equal` of two function types of one kind that differ in a mark | `Empty`, as two kinds: they are two types mark for mark, and a cast between them would copy a `linear` binder | theory.md, Equality, the row of two function types of one kind | `equality/marks.lus`, `apart_functions` | yes |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
 | Decisions open | 20, listed at `fbd24043f`; A and B are built |

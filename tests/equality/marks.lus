@@ -6,6 +6,9 @@ names: Same((a: u64, b: u64), (x: u64, y: u64)) = .Shown(.Reflexivity);
 marks: Same((a: u64, b: u64), (a: u64, b: ghost u64)) = .Shown(.Reflexivity); //~ ERROR LUS2001
 no_change: Same((a: u64, b: u64), (a: u64, b: free u64)) = .Shown(.Reflexivity);
 apart = function (p: Equal((a: u64), (a: ghost u64))) -> Empty { p };
+// theory.md, Equality: two function types of one kind whose binder has two
+// marks are `Empty`, as two kinds are.
+apart_functions = function (p: Equal(function (a: u64) -> u64, function (a: ghost u64) -> u64)) -> Empty { p };
 
 as_free: function (a: free u64) -> u64 = function (a: u64) -> u64 { 0 };
 as_ghost: function (a: u64) -> u64 = function (a: ghost u64) -> u64 { 0 }; //~ ERROR LUS2001

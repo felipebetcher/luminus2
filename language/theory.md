@@ -709,7 +709,7 @@ of every level into one, as an injective `type` would (below).
 | a `type` of one constructor, `a` or `b` not written with it | the same, that side read by **Eta**, whatever indices the constructor refines |
 | a `type`, `a` and `b` written with two constructors | `Empty` |
 | `Quotient(r, T = U, objective = o)`, `a` and `b` written `.Class(u)` and `.Class(v)` | `Equivalent(r, u, v, T = U, objective = o)` |
-| `Type`: two function types of one kind | the equality of the parameter types, and under it of the result types; `Empty` for different counts of parameters |
+| `Type`: two function types of one kind | the equality of the parameter types, and under it of the result types; `Empty` for different counts of parameters, or where a binder or the result has two marks ([Classes](#classes): two function types are one mark for mark) |
 | `Type`: two tuple types, a some-type among them ([Tuple types](syntax.md#tuple-types)) | the equality of each field type, under the earlier fields cast; `Empty` for different lengths |
 | `Type`: two function types of two kinds | `Empty` |
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
