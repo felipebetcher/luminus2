@@ -20,8 +20,10 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
+use crate::waiting::{Compared, Fitted};
 use luminus_conversion::class::{Answer, Held};
 use luminus_conversion::layer::Aside;
+use luminus_conversion::undecided::{Blocked, Comparison};
 use luminus_conversion::weak_head::{Settled, SettledHead};
 use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
@@ -235,13 +237,26 @@ impl<'s> Typing<'s> {
     /// The class the sort a declared type ends in writes, under its
     /// binders: the class a `type` declared at that type has where it
     /// writes none (`language/syntax.md`, Inductive types). None where
-    /// the sort writes none, or the type ends in no sort. O(its binders).
+    /// the sort writes none, or the type ends in no sort. The type is
+    /// read as it stands: one that leaves its sort to find, a hole, is
+    /// filled by the type of the former (`stands_at_declared`), so it
+    /// writes no class but the one the `type` has of itself, its mark or
+    /// its fields, as a `type` with no declared type. Nothing but the
+    /// former reads the declared type before that comparison, so no other
+    /// solution can come first. O(its binders).
     ///
     /// # Errors
     ///
     /// What reading the type refuses.
     pub fn class_declared(&mut self, type_: Value) -> Result<Option<Class>, Refusal> {
-        Ok(match self.under_binders(type_)?.0.sort_parts() {
+        let mut result = self.weak_head(type_)?;
+        if result.as_it_stands().function_type().is_some() {
+            let mut binders = self.telescope(result)?;
+            self.open_binders(&mut binders)?;
+            let under = self.result(&binders)?;
+            result = self.weak_head(under)?;
+        }
+        Ok(match result.as_it_stands().sort_parts() {
             Some((class, _)) => class,
             None => None,
         })
@@ -349,7 +364,11 @@ impl<'s> Typing<'s> {
     /// its constructors (`Forming::declare_constructor`), then its end
     /// (`Forming::ends`): until then its class is not final, which the
     /// rules read (`state.forming`), and the statement does not end while
-    /// it is.
+    /// it is. The answer holds each comparison with the declared type
+    /// that waits on an unknown, which the driver solves from and the
+    /// rules ask again (`Fitted::answered`): a hole in the declared type
+    /// is filled by the type of the former, as a hole in the type of a
+    /// definition is by its body.
     ///
     /// # Errors
     ///
@@ -362,7 +381,7 @@ impl<'s> Typing<'s> {
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
-    ) -> Result<InAttempt<Forming>, Refusal> {
+    ) -> Result<Fitted<InAttempt<Forming>>, Refusal> {
         let declared = match self.work().declaration(member) {
             None => None,
             Some(Declaration::Declared { type_ }) => Some(type_),
@@ -375,12 +394,16 @@ impl<'s> Typing<'s> {
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
-        if let Some(declared) = declared {
-            let type_ = self.evaluate(type_.term, Environment::EMPTY)?;
-            self.stands_at_declared(member, type_, declared)?;
-        }
+        let waiting = match declared {
+            Some(declared) => {
+                let type_ = self.evaluate(type_.term, Environment::EMPTY)?;
+                self.stands_at_declared(member, type_, declared)?
+            }
+            None => Vec::new(),
+        };
         self.state_mut().forming(Some(member));
-        Ok(InAttempt::made(self, Forming { former: member }))
+        let forming = InAttempt::made(self, Forming { former: member });
+        Ok(Fitted::new(forming, waiting, false))
     }
 
     /// The rule of a former with a declared type (`language/syntax.md`,
@@ -390,16 +413,19 @@ impl<'s> Typing<'s> {
     /// of one type at the same levels, as the parameters of a constructor
     /// are; under them the former at its binders belongs to the sort
     /// declared, at a level as low or lower and by its class
-    /// (`has_type_or_waits`). A type that does not fit is refused with the
-    /// two whole. Asked while the statement declares, so what the class
-    /// owes is asked once the `type` has its last constructor. O(its
-    /// binders) beside conversion.
+    /// (`has_type_or_waits`). Where the declared type is not a function
+    /// type as it stands, an unknown among them, the two are compared
+    /// whole, as any type found with a type expected. A type that does not
+    /// fit is refused with the two whole. Each comparison that waits on
+    /// an unknown is the answer, for the driver to solve from. Asked while
+    /// the statement declares, so what the class owes is asked once the
+    /// `type` has its last constructor. O(its binders) beside conversion.
     fn stands_at_declared(
         &mut self,
         former: Member,
         type_: Value,
         declared: Value,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Vec<(Blocked, Comparison)>, Refusal> {
         let differ = || {
             Refusal::Differs(
                 Wrong::Mismatch,
@@ -417,14 +443,18 @@ impl<'s> Typing<'s> {
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let mention = self.state_mut().by_rule(global)?;
+        let mut waiting = Vec::new();
         let (found, expected) = (self.weak_head(type_)?, self.weak_head(declared)?);
-        let (found, expected, arguments) = match (found, expected) {
-            (Value::FunctionType(_), Value::FunctionType(_)) => {
+        let functions = (
+            found.as_it_stands().function_type(),
+            expected.as_it_stands().function_type(),
+        );
+        let mut telescopes = None;
+        let (found, expected, arguments) = match functions {
+            (Some(_), Some(_)) => {
                 let mut own = self.telescope(found)?;
                 let mut asked = self.telescope(expected)?;
-                if own.count() != asked.count()
-                    || self.telescope_kind(&own)? != self.telescope_kind(&asked)?
-                {
+                if own.count() != asked.count() {
                     return Err(differ());
                 }
                 for _ in 0..own.count() {
@@ -433,16 +463,23 @@ impl<'s> Typing<'s> {
                         return Err(differ());
                     }
                     let (mine, theirs) = (self.parameter(&own)?, self.parameter(&asked)?);
-                    self.fits_alone(mine, theirs).map_err(whole)?;
-                    self.fits_alone(theirs, mine).map_err(whole)?;
+                    for (found, expected) in [(mine, theirs), (theirs, mine)] {
+                        match self.fit_or_waits(found, expected).map_err(whole)? {
+                            Compared::Holds => {}
+                            Compared::Waits(blocked, comparison) => {
+                                waiting.push((blocked, comparison));
+                            }
+                        }
+                    }
                     let variable = self.bind(&mut own)?;
                     self.give(&mut asked, variable)?;
                 }
                 let given = self.given(&own);
-                (self.result(&own)?, self.result(&asked)?, Some(given))
+                let results = (self.result(&own)?, self.result(&asked)?);
+                telescopes = Some((own, asked));
+                (results.0, results.1, Some(given))
             }
-            (Value::FunctionType(_), _) | (_, Value::FunctionType(_)) => return Err(differ()),
-            (found, expected) => (found, expected, None),
+            (Some(_), None) | (None, Some(_) | None) => (found, expected, None),
         };
         let value = self.evaluating(|machine, work| {
             machine.member_at(work, crate::value::RigidNode::new(mention, arguments))
@@ -451,9 +488,29 @@ impl<'s> Typing<'s> {
             .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
             .map_err(whole)?
         {
-            crate::waiting::Compared::Holds => Ok(()),
-            crate::waiting::Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),
+            // The kinds, once the results are known: a kind the declared
+            // type does not write is read from its result.
+            Compared::Holds => {
+                if let Some((own, asked)) = telescopes
+                    && self.telescope_kind(&own)? != self.telescope_kind(&asked)?
+                {
+                    return Err(differ());
+                }
+            }
+            // A result that waits: the two function types are compared
+            // whole, which compares their kinds once their parts are one.
+            Compared::Waits(blocked, comparison) => {
+                let compared = match telescopes {
+                    None => Compared::Waits(blocked, comparison),
+                    Some(_) => self.fit_or_waits(type_, declared).map_err(whole)?,
+                };
+                match compared {
+                    Compared::Holds => {}
+                    Compared::Waits(blocked, comparison) => waiting.push((blocked, comparison)),
+                }
+            }
         }
+        Ok(waiting)
     }
 
     /// The rule of a former: its type ends in a sort, under binders of

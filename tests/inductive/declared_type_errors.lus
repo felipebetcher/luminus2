@@ -38,3 +38,17 @@ Plain = linear type { (bits: u64) }; //~ ERROR LUS2019
 Written: free Type;
 Written: ghost Type = type { Up, Down }; //~ ERROR LUS2001
 Missing: Type; //~ ERROR LUS1006
+
+// A hole in the declared type, which the former fills with its own type:
+// what is written beside the hole still has to fit, the class is the one
+// the `type` has of itself, and a hole in a forward declaration is filled
+// by nothing in its statement.
+FilledFewer: function (A: Type, B: Type) -> _ = type (A: Type) { (first: A) }; //~ ERROR LUS2001
+FilledValued: function (T: _) -> u64 = type (T: Type) { (value: T) }; //~ ERROR LUS2001
+FilledNarrower: function (T: free _) -> Type = type (T: Type) { (value: T) }; //~ ERROR LUS2001
+FilledOnce: _ = linear type { (bits: u64) };
+filled_twice = function (once: FilledOnce) -> (first: FilledOnce, second: FilledOnce) {
+    (first = once, second = once) //~ ERROR LUS4001
+};
+FilledHolding: function (T: _) -> lowest ghost Type = type (T: Type) { (held: Type) }; //~ ERROR LUS2006
+Unfilled: _; //~ ERROR LUS2002

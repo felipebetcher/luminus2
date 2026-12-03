@@ -3309,6 +3309,14 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "read where the open entries of the statement are filled (`take_mentions`), where the reading cannot wait",
     ),
     (
+        "luminus_typing/src/declarations.rs method class_declared",
+        "the class a declared type writes: one that leaves its sort to find writes none, and the former, which alone reads it before, fills it with its own type (`stands_at_declared`)",
+    ),
+    (
+        "luminus_typing/src/declarations.rs method stands_at_declared",
+        "a former at its declared type: two function types are compared binder for binder; any other pair, an unknown among them, is compared whole, which waits on it (`has_type_or_waits`)",
+    ),
+    (
         "luminus_typing/src/cells.rs method mentioned_before",
         "a binder of a frame holds the variable the frame made for it, or a value its caller gave or a field of the value it is read at, which names a field before it only where it is a variable",
     ),

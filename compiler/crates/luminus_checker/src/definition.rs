@@ -1010,7 +1010,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 // definition writes converts with.
                 let outcome = match declared_type {
                     Some(written_type) => {
-                        declaration_converts(check, member, written_type, TypeEnds::Alone(first))
+                        declaration_converts(check, member, written_type, TypeEnds::BeforeItsValue)
                     }
                     None => Ok(()),
                 }
@@ -1050,7 +1050,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 // declared ahead is.
                 let declared = declared_type
                     .map(|node| {
-                        let (typed, type_) = declared(check, node, TypeEnds::Alone(first), None)?;
+                        let (typed, type_) = declared(check, node, TypeEnds::BeforeItsValue, None)?;
                         let member = reserve(check, at_name(name));
                         check.rules.declare(member, &typed)?;
                         Ok::<_, Stop>((member, (type_, at_node(node))))
@@ -1588,14 +1588,14 @@ pub(crate) fn body_driven<'s>(
 /// LUS2002 where nothing does).
 #[derive(Clone, Copy)]
 enum TypeEnds {
-    /// No value follows the type, or the type is read whole before its
-    /// value, as the class of a `type`: the type ends as a definition
-    /// does, from the first unknown of the statement, and what is left
-    /// open there cannot be inferred.
+    /// No value follows the type: the type ends as a definition does,
+    /// from the first unknown of the statement, and what is left open
+    /// there cannot be inferred.
     Alone(usize),
-    /// A value follows, walked at the type: the type ends as a statement
-    /// does, as the written type of a binding, and what is left open is
-    /// for the value to fill, until the definition ends with it.
+    /// A value follows, walked at the type, or a `type` the former of
+    /// which stands at it: the type ends as a statement does, as the
+    /// written type of a binding, and what is left open is for the value
+    /// to fill, until the definition ends with it.
     BeforeItsValue,
 }
 
@@ -2053,6 +2053,9 @@ fn type_labelled<'s>(
         .ok_or(Wrong::malformed())?;
     // The class of the type is known with its last constructor.
     check.declares_types();
+    // The unknowns its own type makes, after those of a type declared for
+    // it.
+    let own = luminus_checker_state::checker::unknowns(check).made();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Walking<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
@@ -2063,7 +2066,10 @@ fn type_labelled<'s>(
     } else {
         binders_to(check, None, (None, None), &binders_of, sort)?.0
     };
-    finish(check, first)?;
+    // The type of the former is whole before the former is declared at
+    // it; what its declared type leaves open is filled where the former
+    // stands at that type, below.
+    finish(check, own)?;
     let written_stated = stated_parameters(check, label, &all, &declared);
     let parameters = &all[..written_stated];
     // The locals it closes over are parameters before those it writes.
@@ -2079,11 +2085,17 @@ fn type_labelled<'s>(
     if declared_at.is_some() {
         luminus_checker_tokens::checked::stand_at(check, at);
     }
-    let forming = check.declare_former(former, &former_type, stated as u32, tag);
+    // The former stands at its declared type: what one of the two leaves
+    // to find, the other fills, as a body fills the type of a definition.
+    let forming = match check.declare_former(former, &former_type, stated as u32, tag) {
+        Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
+        Err(refusal) => Err(refusal.into()),
+    };
     if declared_at.is_some() {
         check.rules.at(standing);
     }
-    let forming = forming.map_err(|refusal| blame(check, refusal.into(), at))?;
+    let forming = forming.map_err(|stop| blame(check, stop, at))?;
+    finish(check, first)?;
     check.below.state.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::local::TypeLabel {

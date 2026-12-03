@@ -78,3 +78,29 @@ size = function (forest: Forest) -> Natural {
         .More(rest) { .Successor(self(rest)) }
     }
 };
+
+// A hole in the declared type is filled by the type of the former, as a
+// hole in the type of a definition is by its value: the whole type, its
+// result, a binder, or what a forward declaration gives. A sort left to
+// find gives no class: the `type` has the one it states or its fields
+// give.
+Filled: _ = type { Up, Down }; //~ RULE syntax.md#application/holes
+filled: Filled = .Up;
+FilledBox: _ = type (T: Type) { (value: T) }; //~ RULE syntax.md#application/holes
+filled_box: FilledBox(u64) = .(value = 1);
+FilledResult: function (T: Type) -> _ = type (T: Type) { (value: T) }; //~ RULE syntax.md#application/holes
+FilledVector: function (T: Type, length: Natural) -> _ = type (T: Type, length: Natural) {
+    Nil: Self(T, 0),
+    Cons(rest_length: Natural = _, head: T, rest: Self(T, rest_length)): Self(T, .Successor(rest_length)),
+};
+filled_one: FilledVector(u64, 1) = .Cons(head = 7, rest = .Nil);
+FilledBinder: function (T: _) -> free Type = type (T: Type) { (bits: u64) }; //~ RULE syntax.md#application/holes
+copy_filled = function (filled: FilledBinder(u64)) -> (first: FilledBinder(u64), second: FilledBinder(u64)) {
+    (first = filled, second = filled)
+};
+FilledCopied: _ = free type { (bits: u64) };
+copy_copied = function (copied: FilledCopied) -> (first: FilledCopied, second: FilledCopied) {
+    (first = copied, second = copied)
+};
+FilledAhead: Type;
+FilledAhead: _ = type { (bits: u64) }; //~ RULE syntax.md#application/holes
