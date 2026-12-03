@@ -829,7 +829,10 @@ constraint ([Universes](#universes)). Only the checker writes it, for the casts
 it writes.
 
 **Cast-Reflexivity.** Where `A` and `B` convert, `cast(A, B, e, x)` converts
-with `x`, whatever `e` is.
+with `x`, whatever `e` is. The comparison solves no unknown: where `A` or `B`
+holds one, the cast waits for it, as all that reads an unknown does
+([Application](syntax.md#application), Unification), and is read once it
+is solved.
 
 **Indexed types.** A constructor whose result fixes an index holds the equality
 of that index with the index of the value. Where the program builds it, that
