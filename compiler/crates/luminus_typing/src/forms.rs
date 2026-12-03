@@ -1208,7 +1208,7 @@ impl<'s> Typing<'s> {
         // projection of one, by its term: a value that only comes to a
         // path, `{ q = pair; q }`, took the local whole.
         if self.written_path(value.term().term()) {
-            self.capture_narrowed(subject.raised(), type_);
+            self.capture_narrowed(subject.raised(), field);
         }
         self.take_subject(
             subject,
