@@ -75,9 +75,12 @@ and a call keeps its result type. What needs more of a part that failed
 than the type it declares, its value or the type of one that declares
 none, rests on it and is not checked. So two
 calls that are no term in one type are two errors, and so are an error in a
-forward declaration and one in its definition, which are two places; the
-binders of a call are checked in the order of the declaration, and one
-whose type reads a binder that failed is not. A definition that failed
+forward declaration and one in its definition, which are two places. An
+error of the type a forward declaration writes, as a value of the top
+level that nothing can give ([Definitions](syntax.md#definitions), The
+top level), is said there and not again at its definition, which holds a
+value of that type. The binders of a call are checked in the order of the
+declaration, and one whose type reads a binder that failed is not. A definition that failed
 keeps its declared type, so what mentions it is still checked, and a `type`
 that failed after its parameters keeps the type they give, with no
 constructor; one that failed with no type binds its name to nothing.

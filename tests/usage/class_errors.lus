@@ -59,6 +59,7 @@ external loose: Token; //~ ERROR LUS2031
 external make: function (word: Word) -> Resource;
 external word: function () -> Word;
 kept: Resource = make(word = word()); //~ ERROR LUS2031
-// The same of a name declared ahead, said at its definition.
-kept_ahead: Resource;
-kept_ahead = make(word = word()); //~ ERROR LUS2031
+// The same of a name declared ahead, said at its declaration, which
+// writes the type (syntax.md, The top level).
+kept_ahead: Resource; //~ ERROR LUS2031
+kept_ahead = make(word = word());

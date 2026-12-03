@@ -299,7 +299,8 @@ not, with its type written ([Literals](values.md#literals)). So a call that is
 no term stands nowhere in it (rule 6 of [Rules](theory.md#rules)). No
 top-level name, defined or declared, holds a value of class `linear` or
 `tracked` by its type as applied (LUS2031): a module hands out a resource
-through a function.
+through a function. Of a name declared ahead it is said at the forward
+declaration, which writes the type.
 
 ## Application
 
