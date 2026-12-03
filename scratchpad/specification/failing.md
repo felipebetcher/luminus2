@@ -325,6 +325,14 @@ below is one defect; "small" is the shortest program that shows it.
   was taken up after its last round, so what it made was never asked.
   `halves.lus` 81, 109. Program:
   `matching/binding_reads_a_proof_its_statement_answers.lus`.
+- K. Which mend is taken was tried, the first, and a `tracked` field
+  was answered only by the token the shell names: after a write
+  through a field, LUS4018. It is now read, as memory.md, The mend, says
+  since decision 25: a field holds what the shell's content has where
+  its token is the named one or, of a type of one value, of the type it
+  had; otherwise the second mend takes the token in scope of the field's
+  type, which fixes the erased fields before it. `array_list.lus` 430,
+  597 say K2 now. Program: `memory/mend_after_a_write_through_a_field.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -371,7 +379,16 @@ below is one defect; "small" is the shortest program that shows it.
   Closed" says, not read again.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
   again.
-- K. `array_list.lus` 430, 597: group 18 below, decided (decision 25).
+- K2. `array_list.lus` 430, 597, which K hid: the cell holds a
+  some-type, `ArrayList` with its `items` packed, and the second mend
+  takes the packed `items` from the shell's content
+  (`luminus_checker_tokens`, `pieces.rs`, `record_of_cell`), so the
+  token found in the field `access` is compared with the old content:
+  LUS3002 at 430, LUS2001 at 597. memory.md, The mend: "The erased
+  fields a mend leaves open are found from what the statement asks of
+  the record", here `ArrayList(set_nth(held.items, index, value))`, and
+  then the token is the field by decided equality, with
+  `update_inside_items_sets_element` in scope. Not built.
 - Not read in this round beyond the leads: `array_list.lus` 484, 671,
   797; `linked_list.lus` 236, 420, 492, 608, 691; `arc.lus` 413, 723,
   948, 1103, 1126, 1253; `flag.lus` 161, 162. `arc_shared.lus` says
@@ -389,28 +406,13 @@ site, but the rule types the goal before it knows the site. Options:
    to the rules; the goal reads less of the scope, so a decision that
    needs the value of such a local fails.
 
-## 18. A write through a field, mended by the second mend
+## 18. Closed
 
-Kind: a rule built with a defect. memory.md, The mend: "Which mend is
-taken is read, not tried: the first where each field holds what the
-shell's content has [...]; the second otherwise." Decision 25.
-
-A write through a field of a record, `mutable at.buffer[index] = 5;`,
-where the record holds the access to the buffer, leaves in the field
-`access` a new token, which the shell does not name. The mend at the end
-of the body, asked at `Access(at, after)` with `after` open, asks for the
-`tracked` piece only the token the shell names (`luminus_checker_tokens`,
-`mend.rs`, `mended_at`, the arm `Piece::Token`, `named_tokens`; read),
-finds none and says LUS4018. The second mend at part 1 takes the token of
-the field's type in scope, holding what it holds, and `cells` is fixed by
-it. A cell written, as `at.first = 1` in a record of two `u64`, is
-mended so already (`memory/mend_of_the_fields_as_they_are.lus`).
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `memory/mend_after_a_write_through_a_field.lus` | accepted | LUS4018 at 13 and 21 |
-
-`library/array_list.lus` 430 and 597 (`set`, `push`) are this cause.
+Closed on `build/library-and-examples` as group 16's K: the mend reads
+which of the two it is, by the fields against the shell's content, and
+a `tracked` field whose token is not the one the shell had there holds
+the token in scope of its type. `memory/mend_after_a_write_through_a_field.lus`
+passes.
 
 ## The faults of the compiler, LUS9003
 

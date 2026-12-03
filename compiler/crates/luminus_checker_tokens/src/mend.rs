@@ -4,6 +4,18 @@
 //! the shell's family is the token it gives, and each piece of a cell is
 //! a token of that family at its field.
 //!
+//! Which mend is taken is read, not tried (`language/memory.md`, The
+//! mend): a field holds what the shell's content has where its cell does,
+//! and, of a `tracked` field, where the token in scope is the one the
+//! shell names or, of a type of one value, is of the type it had. Where
+//! every field does, the first mend gives the shell's content; otherwise
+//! the second gives the content asked, or the record of the fields as
+//! they are, a `tracked` field holding the token in scope of its type at
+//! the fields before it, which fixes the erased fields before it, as a
+//! write through the field leaves. The rule reads the content the mend
+//! states, so whichever is read is the one the rule takes
+//! (`luminus_rules`, `cells.rs`, `mend_stands`).
+//!
 //! Time: O(the pieces of the cut) at each level of shells mended, each
 //! piece found at its own address as a request is; the levels are the
 //! nesting of the cell type as written. Space: the pieces found.
@@ -61,6 +73,9 @@ pub(super) fn mended_at(
     let mut found: Vec<(u32, Held)> = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
     let mut changed = Vec::new();
+    // The `tracked` fields whose token the shell names is gone: each holds
+    // the token in scope that answers its type in the record mended.
+    let mut in_field: Vec<u32> = Vec::new();
     let mut same_content = true;
     // Whether a cell that held a value of the shell's content is empty
     // now: no record of the fields as they are is then whole.
@@ -128,10 +143,19 @@ pub(super) fn mended_at(
                 } else {
                     named.next().flatten()
                 };
-                let Some(token) = token else {
-                    return Err(missing(check, node, None, None));
-                };
-                found.push((field, token));
+                match token {
+                    Some(token) => found.push((field, token)),
+                    // No token holds what the shell's content has there:
+                    // the one the shell names is gone, or none of a type
+                    // of one value is of the type it had, as a write
+                    // through the field leaves. The field holds another,
+                    // and the record of the fields as they are is mended
+                    // at part 1 (`language/memory.md`, The mend).
+                    None => {
+                        same_content = false;
+                        in_field.push(field);
+                    }
+                }
             }
         }
     }
@@ -198,13 +222,18 @@ pub(super) fn mended_at(
             };
             let record = match emptied_since {
                 true => None,
-                false => {
-                    crate::pieces::record_of(check, node, of, (before, constructor), &changed)?
-                }
+                false => crate::pieces::record_of(
+                    check,
+                    node,
+                    of,
+                    (before, constructor),
+                    (&changed, &in_field),
+                )?,
             };
-            let Some(record) = record else {
+            let Some((record, tokens)) = record else {
                 return Err(no_record(check, node));
             };
+            found.extend(tokens);
             // The fields fix the index they fix: where it does not convert
             // with the cell's, the equation is owed and the record is cast
             // along it, as any part that meets its type
@@ -261,6 +290,27 @@ pub(super) fn mended_at(
         }
         match (piece, given.iter().find(|&&(of, _)| of == field)) {
             (luminus_rules::Piece::Token { .. }, Some(&(_, local))) => held_local(check, local),
+            // A field whose named token is gone holds the token in scope
+            // of its type in the content asked, which, of a type whose
+            // values differ, is that content's field.
+            (
+                luminus_rules::Piece::Token {
+                    type_,
+                    value,
+                    single,
+                    ..
+                },
+                None,
+            ) if in_field.contains(&field) => {
+                let Found::Token(held) = crate::find(check, node, type_, false)? else {
+                    return Err(missing(check, node, None, None));
+                };
+                let holds = held_value(check, &held)?;
+                match single || check.converts_where_it_stands(holds, value)? {
+                    true => Ok(held),
+                    false => Err(missing(check, node, None, None)),
+                }
+            }
             _ => Err(missing(check, node, None, None)),
         }
     })?;
@@ -276,6 +326,15 @@ fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
         at_node(node),
         Message::new("a record is asked whole, and a field of it in the program holds no value"),
     )
+}
+
+/// The value of a token in hand: its local, read through its fields.
+pub(super) fn held_value(check: &mut Tokens<'_>, held: &Held) -> Stopping<Value> {
+    let mut value = Value::Local(held.local);
+    for &step in &held.path {
+        value = check.field_of(value, step)?;
+    }
+    Ok(value)
 }
 
 /// Whether a token of `family` is of an empty cell, as it stands.

@@ -194,7 +194,7 @@ whether the compiler agrees.
 
 | # | Question | Made | The text | Program | Compiler |
 |---|---|---|---|---|---|
-| 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | no: LUS4018 (`failing.md`, group 18) |
+| 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | yes, on `build/library-and-examples` |
 
 ### Open
 

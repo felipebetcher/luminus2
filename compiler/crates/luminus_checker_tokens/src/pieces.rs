@@ -622,15 +622,23 @@ pub fn unwritten(
     Ok(Unwritten::Decided)
 }
 
+/// A record mended of its fields as they are, and the token found for
+/// each field whose named token was gone, by field.
+pub(crate) type Mended = (Value, Vec<(u32, Held)>);
+
 /// The value of a record of the cell type `of` whose fields are the
 /// values given, what the second mend gives where no content is asked
 /// (`language/memory.md`, The mend). The parameters a some-type leaves
 /// out, the fields not given and the `tracked` ones are those of
 /// `before`, the content the shell holds; an erased field whose type is
-/// what it was is the shell's too, and any other is decided at the new
-/// fields, where it is a proposition. Where the shell holds no value,
-/// every field in the program must be given, and each erased one is
-/// decided.
+/// what it was is the shell's too where nothing else fixes it, and any
+/// other is decided at the new fields, where it is a proposition. A
+/// `tracked` field of `in_field`, whose token the shell names is gone, is
+/// the token in scope that answers its type at the fields before it, as
+/// a request does, each erased field before it then open until that
+/// token fixes it: the record and those tokens. Where the shell holds no
+/// value, every field in the program must be given, and each erased one
+/// is decided.
 pub(crate) fn record_of(
     check: &mut Tokens<'_>,
     node: Node,
@@ -639,12 +647,12 @@ pub(crate) fn record_of(
         Option<Value>,
         Option<luminus_rules::terms::ConstructorNumber>,
     ),
-    fields: &[(u32, Value)],
-) -> Stopping<Option<Value>> {
+    (fields, in_field): (&[(u32, Value)], &[u32]),
+) -> Stopping<Option<Mended>> {
     // A packed record is the record read through `unpack`, its fields
     // too, and the record built is packed again.
     let Some(inner) = check.unaligned_of(of)? else {
-        return record_of_cell(check, node, of, (before, kept), fields);
+        return record_of_cell(check, node, of, (before, kept), (fields, in_field));
     };
     let unpack = |check: &mut Tokens<'_>, type_, item| -> Stopping<Value> {
         check
@@ -673,8 +681,10 @@ pub(crate) fn record_of(
         };
         unpacked.push((field, unpack(check, type_, value)?));
     }
-    match record_of_cell(check, node, inner, (before, kept), &unpacked)? {
-        Some(built) => Ok(check.packed_value(of, true, inner, built)?),
+    match record_of_cell(check, node, inner, (before, kept), (&unpacked, in_field))? {
+        Some((built, tokens)) => Ok(check
+            .packed_value(of, true, inner, built)?
+            .map(|packed| (packed, tokens))),
         None => Ok(None),
     }
 }
@@ -712,8 +722,8 @@ fn record_of_cell(
         Option<Value>,
         Option<luminus_rules::terms::ConstructorNumber>,
     ),
-    fields: &[(u32, Value)],
-) -> Stopping<Option<Value>> {
+    (fields, in_field): (&[(u32, Value)], &[u32]),
+) -> Stopping<Option<Mended>> {
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters `before` packs.
     let outer = crate::pieces::fields(check, of)?;
@@ -767,10 +777,25 @@ fn record_of_cell(
     // The constructor takes the parameters of its type, never an index.
     let parameters = telescope.given() as usize;
     let mut values = Vec::with_capacity(record_fields.count);
+    let mut tokens = Vec::with_capacity(in_field.len());
+    // The erased fields left open for a token found after them to fix,
+    // each with what the shell's content has there.
+    let mut open = Vec::new();
     for field in 0..record_fields.count as u32 {
         let type_ = check.parameter(&telescope)?;
         let value = match fields.iter().find(|(at, _)| *at == field) {
             Some(&(_, value)) => value,
+            // The token in scope that answers the field's type, at the
+            // fields before it: what it holds fixes the erased fields
+            // left open before it.
+            None if in_field.contains(&field) => {
+                let crate::Found::Token(held) = crate::find(check, node, type_, false)? else {
+                    return Err(crate::errors::missing(check, node, None, None));
+                };
+                let value = crate::mend::held_value(check, &held)?;
+                tokens.push((field, held));
+                value
+            }
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 let was = old_types.get(field as usize).copied();
@@ -790,6 +815,25 @@ fn record_of_cell(
                             ),
                         ),
                     )?,
+                    // Open where a token found after it may fix it.
+                    (Unwritten::AsItWas, Some(inner_before))
+                        if was.is_some()
+                            && mark == Some(luminus_rules::terms::Class::Ghost)
+                            && in_field.iter().any(|&at| at > field) =>
+                    {
+                        let shell = check.field_of(inner_before, field)?;
+                        let expected = check.as_type(type_)?;
+                        let (_, hole) = luminus_checker_asking::unify::unknown_at(
+                            check,
+                            expected,
+                            luminus_checker_state::checker::node(node),
+                            luminus_checker_state::unknowns::Purpose::Made,
+                        )?;
+                        let value = check.value(&hole)?;
+                        check.given_up(hole);
+                        open.push((value, shell));
+                        value
+                    }
                     (Unwritten::AsItWas, Some(inner_before)) if was.is_some() => {
                         check.field_of(inner_before, field)?
                     }
@@ -815,6 +859,12 @@ fn record_of_cell(
             Err(refusal) => return Err(refusal.into()),
         }
         values.push(value);
+    }
+    // What no token fixed is the shell's (`language/memory.md`, The mend).
+    for (value, shell) in open {
+        if check.waits_on(value)?.is_some() {
+            luminus_checker_asking::unify::converted(check, value, shell)?;
+        }
     }
     let built = match check.weak_head(record)? {
         Value::TupleType(_) => luminus_checker_asking::unify::tuple_at(check, record, &values)?,
@@ -865,20 +915,23 @@ fn record_of_cell(
             .0
         }
     };
-    Ok(Some(match (outer, before) {
-        (Some(count), Some(before)) => {
-            let mut packed = Vec::with_capacity(count);
-            for field in 0..count as u32 - 1 {
-                packed.push(check.field_of(before, field)?);
+    Ok(Some((
+        match (outer, before) {
+            (Some(count), Some(before)) => {
+                let mut packed = Vec::with_capacity(count);
+                for field in 0..count as u32 - 1 {
+                    packed.push(check.field_of(before, field)?);
+                }
+                packed.push(built);
+                let before_type = check
+                    .type_of_value(before)?
+                    .ok_or(luminus_rules::Wrong::malformed())?;
+                luminus_checker_asking::unify::tuple_at(check, before_type, &packed)?
             }
-            packed.push(built);
-            let before_type = check
-                .type_of_value(before)?
-                .ok_or(luminus_rules::Wrong::malformed())?;
-            luminus_checker_asking::unify::tuple_at(check, before_type, &packed)?
-        }
-        _ => built,
-    }))
+            _ => built,
+        },
+        tokens,
+    )))
 }
 
 /// The cell type of a field of the record of the frame of the cell type
