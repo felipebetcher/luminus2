@@ -1,0 +1,35 @@
+//~ RULE syntax.md#application/unification
+// What a statement decides for the rest of its block is read where the
+// statement ends: a binding by a pattern takes its value apart there, and
+// the rest of the block is read under what it binds. An unknown its own
+// statement fixes is read fixed; one only a later statement would fix is
+// LUS2002 for the oldest unknown left.
+Pair = type { (left: Natural, right: Natural) };
+external make: ghost function (T: Type = _) -> T;
+external make_as: ghost function (T: Type = _, same: T == Pair = _) -> T;
+
+// The hypothesis `same` answers the proposition `make_as` leaves out where
+// the statement of the value ends, and fixes `T` before the rows read it.
+fixed_in_its_statement = ghost function (same: Pair == Pair) -> Natural {
+    .(left = a, right = b) = make_as();
+    a
+};
+fixed_by_its_type = ghost function () -> Natural {
+    y: Pair = make();
+    .(left = a, right = b) = y;
+    a
+};
+fixed_later = ghost function () -> Natural {
+    y = make(); //~ ERROR LUS2002
+    .(left = a, right = b) = y;
+    z: Pair = y;
+    a
+};
+
+// The same with `else`, whose hypotheses the rest of the block reads.
+with_else_fixed_later = ghost function () -> Natural {
+    y = make(); //~ ERROR LUS2002
+    .Successor(predecessor = p) = y else { .Zero { .Zero } };
+    z: Natural = y;
+    p
+};
