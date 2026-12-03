@@ -190,7 +190,10 @@ pattern binds, and a written variable of a loop. A local of a statement whose
 type is written and whose value starts a constructor
 (`m: Message = .Page(bytes = .Uninitialized);`, [A variant in a
 cell](#a-variant-in-a-cell)) has one too, since a value with an empty field is
-no value. Nothing else gives a binder a cell.
+no value. Nothing else gives a binder a cell. Whether a path takes an address
+of the binder's own, through no `Pointer`, is read from the binder's type
+where the statement that binds it ends
+([Application](syntax.md#application), Unification).
 
 - Where it is bound, the cell is made and written, and its whole access comes
   into scope with no name. The cell of a start is made empty and started.

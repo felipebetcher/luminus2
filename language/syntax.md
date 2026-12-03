@@ -469,7 +469,9 @@ signature of a function written with its body, are each a statement of their
 own that ends before the value or the body is read, as when the function is
 declared ahead: what they leave out is found from them and from the type
 expected of the function, and only a `_` no stage fills is left for what
-follows. A recursive call takes defaults as any call does
+follows, which reads it as **Unification** says: what the binding itself
+decides for the rest of its block reads it where the binding ends. A
+recursive call takes defaults as any call does
 ([Termination](#termination)). The same holds for constructor fields, tuple
 fields, lambda binders and the invariants of a loop.
 
@@ -575,7 +577,20 @@ constructor, takes that branch ([Decided equality](proofs.md#decided-equality)).
 still waiting when the definition ends is LUS2002 for the oldest unknown
 left. What reads an unknown not fixed yet waits for it, and is read once it
 is fixed, as where it stands; what still waits on it when the definition
-ends says nothing of its own.
+ends says nothing of its own. What a statement decides for the rest of its
+block is the exception, since that rest is read under it: whether a local,
+or a value indexed in no place, has a cell ([A local with an
+address](memory.md#a-local-with-an-address), [Paths](memory.md#paths)),
+how a binding by a pattern takes its value apart ([`match`](#match), The
+scrutinee), and where a write through a path of a local reaches
+([Blocks](#blocks), Writes) are read where the statement ends, once what
+the statement itself fixes is fixed: its parts, its expected type and the
+stages at its end. What a loop carries of the locals around it is read so
+where the loop begins, since its body is read under it
+([`loop`](values.md#loop), Tokens). An unknown such a reading meets still
+open there is LUS2002 for the oldest unknown left. So an unknown the same
+statement fixes is read fixed, and one only a later statement would fix is
+an error, which the type written at the binding mends.
 
 **Holes.** `_` in place of an expression is a hole, found as a binder left out
 is, and LUS2002 where nothing fills it. It stands only where the value given
@@ -1025,7 +1040,9 @@ binding by a pattern is ([Blocks](#blocks)): what its statement fixes where it
 ends is fixed before the rows take it apart, the requests that wait for that
 end ([The search for tokens](tokens.md#the-search-for-tokens)), the defaults
 of the binders it leaves out, and the environment of a lambda in it
-([Lambdas](#lambdas)).
+([Lambdas](#lambdas)). A binding by a pattern reads the type of its value there, and an unknown
+still open in what it reads is an error ([Application](#application),
+Unification).
 
 **The motive.** The result type is the expected type. With none, it is an
 unknown made outside the `match`, which a branch solves when the type of its
@@ -1244,7 +1261,8 @@ e;` (below).
 local with an address, it writes a cell and asks its whole access
 ([A local with an address](memory.md#a-local-with-an-address)). On any other local it rebinds the name for the
 rest of the block, to a value of the type of the local it hides (LUS2001
-otherwise). Inside a `loop` or a part that writes, that type reads the
+otherwise). Which of these a path reaches is read from the type of the local where
+the write's statement ends ([Application](#application), Unification). Inside a `loop` or a part that writes, that type reads the
 current value of each other name the loop or the part writes, so the names
 written form a telescope ([`loop`](values.md#loop), Written variables). A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
