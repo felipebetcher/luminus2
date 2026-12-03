@@ -1,7 +1,8 @@
 # What remains between the compiler and `language/`
 
 Checked at `8053e4ee6`; group 1 was closed at `59f8ec609`, where the net
-and the programs that fail were run again. The programs that fail, each with its cause, are
+and the programs that fail were run again, and groups 3 and 4 on
+`build/function-values`, where the net was run again. The programs that fail, each with its cause, are
 in `failing.md`, by group. This file says the order to build the groups,
 what remains that no failing program shows, the decisions open, the
 waits of the meetings and the two lists of `coverage.rs`.
@@ -16,13 +17,12 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 739, 38 fail on `build/captures` |
-| Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
+| Programs of the net | 744, 33 fail on `build/function-values` |
+| Groups of `failing.md` | 13 of one cause each (2, 5 to 15, 17), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 2 of the 13, with another session; 11 no longer fault, 8 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
-| Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
 | Kept out (`KEPT_OUT`) | 7 |
-| Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
+| Waits of the meetings (`tests/meetings/waits.txt`) | 30 |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 30 pairs |
 | Decisions open | 22: A, new; B, which was decision 15; and the other 20 listed at `fbd24043f` |
@@ -36,29 +36,29 @@ that group alone; "with" names the programs that pass once two are done.
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
-| 3 | A name standing unapplied | 1 | `flag.lus` (and 4), `arc_shared.lus` (and 9) | one function |
-| 4 | The environment of a lambda its result needs | 1 | `flag.lus` (and 3) | one module |
 | 5 | What a run reports | 2 | `class_errors.lus` (and decision A), `table.lus` (and its fault) | structural: the check of a definition goes on past an error |
 | 6 | Traces taken off a log | 3 | `system.lus` (kept out) | the door of a step that cannot wait; a law in a server turn |
 | 7 | The copy of `array_list.new` at its keys | 2 | | not read |
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
-| 9 | A local with an address of a type not `free` | 1 | `arc_shared.lus` (and 3) | one module |
+| 9 | A local with an address of a type not `free` | 1 | `arc_shared.lus` (and 7, and `arc.lus` 948 of 16) | one module |
 | 10 | An index through a field whose type names a field before it | 1 | `array_list.lus` (and 16, its fault) | one module |
 | 11 | `[.Uninitialized; n]` where code runs | 1 | | one function |
 | 12 | A rule of a goal with conditions | 1 | | not read to its site |
 | 13 | Decided equality at a proposition | 1 | | two deciders |
 | 14 | A `match` where a type is written | 1 | | one walk |
 | 15 | An instance declared ahead | 1 | | after decision B |
-| 16 | The library's single errors | 6 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
+| 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
+| 17 | A default branch that names a field of a call's result | 1 | | what the core hands back, counted (`failing.md`) |
 
-So 24 of the 44 pass with groups 2 to 15 and decision A and B; 7 more with
-group 16 (`logical.lus` with group 2); the 13 with faults need the other
-session too, and 4 of them a group here as well (`table`, `arc`,
-`array_list`, `linked_list`); `operator_before_its_instance` waits on its
-fault alone, and `padding_read.lus` says one error of a cause of its own
-besides its fault.
+So 22 of the 44 counted at `59f8ec609` pass with groups 2, 5 to 15 and
+decision A and B, beside the 2 groups 3 and 4 opened; 8 more with group 16
+(`logical.lus` with group 2); the 13 with faults need the other session
+too, and 4 of them a group here as well (`table`, `arc`, `array_list`,
+`linked_list`); `operator_before_its_instance` waits on its fault alone,
+and `padding_read.lus` says one error of a cause of its own besides its
+fault.
 
-### The first five, to start
+### The first three, to start
 
 **2. Captures.** The congruence of a call, the shortcut `types` that
 dropped a capture in an erased position, and what the checker solved
@@ -89,24 +89,6 @@ binding the proof of `Capturable(P)` by its path, which the rule of
 capture finds among the lambda's own statements and nowhere else; or a
 premise the checker fills, as a key premise the table fills is written
 where the statement stands.
-
-**3. A name standing unapplied.** Program:
-`operators/unapplied_with_a_linear_state.lus`, after its line 33 is
-written against `spawn` as it is. File: `luminus_checker/src/expression.rs`,
-`unapplied`. Text: values.md, A name standing unapplied: the lambda over
-the binders of the type expected "calls it with every argument". The
-lambda's call names each argument by its binder, every binder of the type
-expected, not only those that write no default, and not by place. Must
-not: match the names of `start`, `spawn` or `run`.
-
-**4. The environment of a lambda its result needs.** Program:
-`concurrency/content_found_by_fill.lus`; with 3, `examples/flag.lus`.
-File: `luminus_checker/src/environment.rs`, `within`. Text: syntax.md, A
-lambda's environment. A field the lambda's result leaves out is found by
-the search with the tokens of the scope around reachable through the
-environment, so the type of `Kept` is solved once the result is whole,
-not before the end meets the result. Must not: walk the body a second
-time; name `fill`, `create` or `Ticket`.
 
 **5. What a run reports.** Programs: `elaboration/errors_apart.lus`,
 `actions/local_with_an_address.lus`; with decision A,
@@ -234,8 +216,8 @@ A line of `tests/meetings/waits.txt` is a failure known and owed: the code
 reported, or no longer reported, in one statement of one program under
 one rewrite or pair of rewrites, against the program as written, with the
 phase that fixes it. A line that no longer fails is a failure. There are
-29, and none waits on a group of `failing.md`: none of their programs
-fails as written.
+30. One waits on a group of `failing.md`, 17, whose program fails as
+written; the programs of the others pass as written.
 
 | Lines | Program, rewrite | What |
 |---|---|---|
@@ -246,6 +228,7 @@ fails as written.
 | 1 | `constants/checker_function_local.lus`, `declared-ahead`, LUS2029 | a lifted local function closes its cycle late |
 | 1 | `concurrency/region_resolution.lus`, `through-loop`, LUS2001 | the `id` `sequential_load` leaves out is the last `Name` in scope after an `open` in a loop |
 | 1 | `matching/two_stopped_sequences.lus`, `reduce-binding-else`, LUS2001 | a message spells a stopped value by the term it stopped in; a binding with `else` and its `match` are two terms of it |
+| 1 | `operators/unapplied_with_a_linear_state.lus`, `rows-behind-name` and each pair it is in, LUS4001 | group 17 |
 
 The 16 lines of `an_address_fixed_later` and `erased_writes` are one
 matter, the places of the search under branches and loops

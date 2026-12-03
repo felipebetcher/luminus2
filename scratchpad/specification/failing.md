@@ -1,6 +1,7 @@
 # Failing programs
 
-What fails at `59f8ec609`, by cause. Git keeps what was closed.
+What fails at `59f8ec609`, by cause, with groups 3 and 4 closed since.
+Git keeps what was closed.
 
 The net of programs says `734 programs, 44 failed`. Each of the 44 was run
 with `cargo test -p luminus_cli --test programs -- net=programs PATH`,
@@ -32,37 +33,25 @@ decided for it is in `remaining.md`.
 |---|---|---|
 | `judgments/objective_in_a_field.lus` | accepted | LUS4028 at 16 |
 
-## 3. A name standing unapplied
+## 3 and 4. Closed
 
-`luminus_checker/src/expression.rs`, `unapplied` (read). Kind: a rule
-built with a defect. values.md, A name standing unapplied: the lambda
-"calls it with every argument". The lambda passes only the binders of the
-type expected that write no default, and by position, so `run_it` gets
-`end` for `thread`.
+Groups 3, a name standing unapplied, and 4, the environment of a lambda
+its result needs, are closed on `build/function-values`:
+`operators/unapplied_with_a_linear_state.lus` and
+`concurrency/content_found_by_fill.lus` pass. What the three files that
+waited on them say now, checked as the net checks them:
 
-| Program | Marks | Compiler |
-|---|---|---|
-| `operators/unapplied_with_a_linear_state.lus` | accepted | LUS2001 at 24; LUS2009 at 33 |
+- `examples/flag.lus`: 74 and 156 are gone; LUS4019 at 161, which they
+  hid (group 16).
+- `examples/arc_shared.lus`: 79 is gone. LUS4018 at 40 (group 9);
+  LUS2029 at 61, `arc.new(T = u64, value = 7)`, a constant stuck in the
+  copy at its keys, as group 7 says of `array_list.new`; and `arc.lus` 948,
+  which it rests on.
+- `library/arc.lus`: 667 is gone; the rest as group 16 says.
 
-Line 33 is the program's own error: `spawn` gives `.Error((back, same))`,
-so `(coin = .Of(n)) = reason` names no field; write `.Error(reason =
-(back = (coin = .Of(n)), same))`. Also part of: `examples/flag.lus` 156 and
-`examples/arc_shared.lus` 79 (LUS2001, `Mask(_, .Top)`).
-
-## 4. The environment of a lambda its result needs
-
-`luminus_checker/src/environment.rs`, `within` (read). Kind: a rule built
-with a defect. syntax.md, A lambda's environment: `Kept` is the tokens
-the body uses, and the body's result is part of it. The type is solved to
-the tuple of the tokens used "where the body ends, before its end meets
-the result", so a field the result leaves out, found by the search after,
-cannot reach a token of the scope around (LUS4018).
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `concurrency/content_found_by_fill.lus` | accepted | LUS4018 at 24 |
-
-Also part of: `examples/flag.lus` 74, `library/arc.lus` 667.
+`luminus check` checks no file as a build, so there `main` is given no
+`Mask`, and `flag.lus` 155 and `arc_shared.lus` 61 say LUS4018 for a
+token of a type not known: what the net says is the build's.
 
 ## 5. What a run reports
 
@@ -237,6 +226,7 @@ closed, but where a group is named too.
 
 | Program | Compiler |
 |---|---|
+| `examples/flag.lus` | LUS4019 at 161, `invariant.cancel(handle = fact)`: the whole `Stake` is asked and `_.0` holds a half; the other half went to the thread at 156 and is in what `threads.finish` gives back at 158, unnamed. It was behind groups 3 and 4 |
 | `examples/binary_search.lus` | LUS2002 at 160: `Less` standing unapplied in `Sorted(Less, [...])`, whose type nothing in the statement fixes. It was LUS3001 at 161 before. |
 | `examples/halves.lus` | LUS4020 at 104: two tokens answer in the branch `.Error(reason = (back, same))` |
 | `examples/lend.lus` | LUS4018 at 39, `trade.use()` |
@@ -244,9 +234,31 @@ closed, but where a group is named too.
 | `examples/tagged.lus` | LUS4005 at 41: `held_bounded` on `at = cell.pointer`, read as no value in hand (`luminus_rules`, `in_hand_value`) |
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
 | `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
-| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and group 4, LUS9003) |
+| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and LUS9003 at 414) |
 | `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
 | `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
+
+## 17. A default branch that names a field of a call's result
+
+`luminus_checker/src/rows.rs` (read in part, probed). Kind: a rule built
+with a defect. syntax.md, `match`, Refinement: "Any other expression `e`
+is first a binding with no name". `match make().made { .Ok(value = v) { }
+other { eat(r = other); } }` binds `make()` in front and takes its field
+`made`, a part that is no local. The default branch's name takes what the
+`match` of the core hands back (`branch`, `Stands::Root`), and the field
+counts as not used on that path (LUS4001, `make().made.made`); a local, or
+a call bound whole, is mentioned again where the name stands and passes.
+Binding such a scrutinee first wherever a row names it (`alias_bound_first`
+for every row, not the first alone) passes this program but breaks the
+refinement of `matching/refined_call.lus` under `rows-behind-name` with
+`order-as-function` (LUS2008 at a hole), so the fix is in what is handed
+back, or in the count of it, not in where it is bound. Found by the
+meetings of `operators/unapplied_with_a_linear_state.lus`, whose
+`rows-behind-name` waits on it (`tests/meetings/waits.txt`).
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `matching/default_names_a_field_of_a_call.lus` | LUS4001 at 33 | LUS4001 at 10, 18, 31 too |
 
 ## The faults of the compiler, LUS9003
 
@@ -259,7 +271,7 @@ Here what else each says.
 |---|---|
 | `memory/padding_read.lus` | no fault now: LUS4005 at 14 as marked. It still fails for LUS2001 at 11, a cause of its own and no group here: in `whole`, the access given back after the bytes of a `Packed` cell are read and the cell read again at its type holds `.Initialized(.(from_numbers(..), from_numbers(..)))`, the record of the numbers of its bytes, where `Access(at, v)` is asked. proofs.md, The bytes of a value: "at the type of `item` its bytes are read back as `item`"; tokens.md, Bytes: from bytes to a value "the content is the value the bytes hold". The move back from the bytes writes the value decoded byte by byte (`luminus_checker_tokens`, `reinterpreted.rs`), and nothing reads it back as `v`; not read further |
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
-| `library/arc.lus` | groups 4 and 16 |
+| `library/arc.lus` | group 16 |
 | `library/array_list.lus` | groups 10 and 16 |
 | `library/linked_list.lus` | group 16; no fault now. A binding by a pattern whose scrutinee's type holds, in an index, an unknown not fixed yet has no step to wait in, since the rest of its block is walked by the loop of the block (`statements.rs`), not by its rows: keeping it is a step that holds the rest of a block from that statement, its value an unknown, taken up into a sequence of its own once the unknown is solved. No failing program shows it now but `arc.lus` 414, where the unknown is `q` of `weigh`, which a token fixes |
 
