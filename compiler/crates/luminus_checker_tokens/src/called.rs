@@ -72,9 +72,8 @@ pub(crate) fn no_entry<L>(_: &mut L, _: Node, _: Node, _: Parameter, _: &Sign) -
 
 /// The rule of a call of a function of the library, over operands the
 /// checker gives: each fills the binder of its name where it has one
-/// and the function a binder so named, the name of a role's binder being
-/// the one its expected text writes, and the next binder that writes no
-/// default otherwise. A binder none fills is left out, as in a call
+/// and the function a binder so named (`binder_names`), and the next
+/// binder that writes no default otherwise. A binder none fills is left out, as in a call
 /// of the source. An operand that is a part of the source is walked by
 /// `entry`.
 pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
@@ -86,28 +85,11 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
 ) -> Stopping<Typed> {
     let telescope = check.tokens().telescope(function.type_())?;
     let signs = check.tokens().signature(&telescope)?;
-    // A role's binders are named as its text names them, which the
-    // declaration fits by place (`luminus_checker`, `expected_types.rs`, `fits_expected`); any other
-    // function's as it declares them.
-    let callee = check.tokens().value(&function)?;
-    let texts = match check.tokens().member_alone(callee)? {
-        Some(mentioned) => check
-            .checker()
-            .state
-            .played_by(mentioned.block, mentioned.member)
-            .and_then(luminus_checker_state::roles::binder_names)
-            .filter(|names| names.len() == signs.len()),
-        None => None,
-    };
+    let names = binder_names(check, &function, &signs)?;
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     let mut by_position = Vec::new();
     for (name, operand) in operands {
-        let named = name.and_then(|name| match &texts {
-            Some(texts) => texts.iter().position(|text| *text == Some(name)),
-            None => signs
-                .iter()
-                .position(|sign| sign.name.as_deref() == Some(name)),
-        });
+        let named = name.and_then(|name| names.iter().position(|named| *named == Some(name)));
         match named.filter(|position| filled[*position].is_none()) {
             Some(position) => filled[position] = Some(operand),
             None => by_position.push(operand),
@@ -125,6 +107,32 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
     stand_at(check.tokens(), at_node(node));
     let subject = check.tokens().subject();
     fill_and_call(check, node, function, subject, signs, filled, entry)
+}
+
+/// The name each binder of a function, of signature `signs`, is given
+/// under at a call the checker writes: a role's as its expected text
+/// names it, which the declaration fits by place (`luminus_checker`,
+/// `expected_types.rs`, `fits_expected`); any other function's as it
+/// declares it. O(the binders).
+pub fn binder_names<'n, 's, L: crate::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    function: &Typed,
+    signs: &'n [Sign],
+) -> Stopping<Vec<Option<&'n str>>> {
+    let callee = check.tokens().value(function)?;
+    let texts = match check.tokens().member_alone(callee)? {
+        Some(mentioned) => check
+            .checker()
+            .state
+            .played_by(mentioned.block, mentioned.member)
+            .and_then(luminus_checker_state::roles::binder_names)
+            .filter(|names| names.len() == signs.len()),
+        None => None,
+    };
+    Ok(match texts {
+        Some(texts) => texts,
+        None => signs.iter().map(|sign| sign.name.as_deref()).collect(),
+    })
 }
 
 /// The rule of a tuple whose entries are filled, against the tuple type

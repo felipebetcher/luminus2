@@ -270,11 +270,16 @@ instance of either.
 function stands without its arguments. It is the lambda over the binders of
 the expected type that calls it with every argument, its implicit binders
 found and a binder of a trait of the table filled, so `Sorted(Less, items)`
-checks. Where the table fills the instance at a number, the name is the
-definition the instance holds there: `Accessible(Less, m)` with `m: Natural`
-is the accessibility of the order of the naturals. A proposition among the
-binders that nothing fills is LUS2001: `sum` at `u64` owes that the sum fits,
-and is no function of two `u64`.
+checks. Its binders are the entries of that call
+([Application](syntax.md#application)): a written one under its name where the
+function has a binder so named, and by its place among the function's written
+binders otherwise; one with a default under its name where the function has a
+binder so named, and else given to none, in scope for the search. Where the
+table fills the instance at a number, the name is the definition the instance
+holds there: `Accessible(Less, m)` with `m: Natural` is the accessibility of
+the order of the naturals. A proposition among the binders that nothing fills
+is LUS2001: `sum` at `u64` owes that the sum fits, and is no function of two
+`u64`.
 
 **Hoisting.** An operator, and a call that is no term
 ([Blocks](syntax.md#blocks)), inside an expression is bound in front of the

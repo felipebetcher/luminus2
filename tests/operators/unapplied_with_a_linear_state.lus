@@ -1,8 +1,10 @@
 //~ RULE values.md#operators/a-name-standing-unapplied
 // values.md, A name standing unapplied: where a function is expected, a
 // name of a function is the lambda over the binders of the type expected
-// that calls it with every argument. `run_it` is of the type `start` and
-// `spawn` ask, binder for binder, at a state used once.
+// that calls it with every argument, each under its name. `run_it` writes
+// no default, and the `run` of `start` writes one on `thread` before `end`,
+// so a call by place would give `end` to `thread`; neither `run_it` nor
+// the call names `leveled`, which stays in scope. The state is used once.
 
 threads = std.threads;
 (Signal, Obligations) = std.threads;
@@ -25,11 +27,12 @@ started = function (thread: ThreadId = _, done: List(Event) = _, effects: Effect
     threads.finish(running = r);
 };
 
-// `spawn` writes none.
+// `spawn` writes none. Where no thread is made it gives the state back
+// as `back`, beside the fact that it is the state given.
 spawned = function (thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, obligations: Obligations(thread, .Nil) = _)
     -> (effects: Effects(append(_, done)) = _, obligations = _) {
     match threads.spawn(state = (coin = .Of(n = 1)), level = .(first = 1, second = 0), run = run_it).made {
         .Ok(value = worker) { threads.join(thread = worker); }
-        .Error(reason) { (coin = .Of(n)) = reason; }
+        .Error(reason = (back)) { (coin = .Of(n)) = back; }
     }
 };

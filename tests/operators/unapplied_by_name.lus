@@ -1,0 +1,41 @@
+//~ RULE values.md#operators/a-name-standing-unapplied
+// values.md, A name standing unapplied: the lambda over the binders of the
+// type expected calls the function with every argument, as a call of the
+// source gives its entries (syntax.md, Application). A binder the type
+// expected writes goes to the function's binder of its name, wherever that
+// stands, and by its place where the function has none of that name; one
+// with a default goes by name, and is in scope where the function has no
+// binder so named.
+
+apply = function (f: function (low: Natural, high: Natural) -> Natural) -> Natural {
+    f(low = 2, high = 5)
+};
+
+// `gap` takes `high` first: by name, `low` is 2 and `high` is 5.
+gap = function (high: Natural, low: Natural, by: Natural = 0) -> Natural {
+    truncated_difference(high, low) + by
+};
+by_name: Equal(apply(f = gap), 3) = .Reflexivity;
+
+// `span` names neither: its binders take `low` and `high` by place.
+span = function (from: Natural, to: Natural, by: Natural = 0) -> Natural {
+    truncated_difference(to, from) + by
+};
+by_place: Equal(apply(f = span), 3) = .Reflexivity;
+
+// A binder with a default the function has no binder for is not given.
+apply_with = function (f: function (low: Natural, high: Natural, step: Natural = 7) -> Natural) -> Natural {
+    f(low = 2, high = 5)
+};
+plain_gap = function (high: Natural, low: Natural) -> Natural { truncated_difference(high, low) };
+step_left: Equal(apply_with(f = plain_gap), 3) = .Reflexivity;
+
+// A written binder of the function that nothing fills is left out of the
+// call: erased, it is found as a `= _` one is, and nothing fixes it.
+three = function (low: Natural, high: Natural, more: Natural) -> Natural { more };
+missing = apply(f = three); //~ ERROR LUS2002
+
+// Where it runs, it may not be left out.
+apply_word = function (f: function (a: u64) -> u64) -> u64 { f(a = 1) };
+second = function (a: u64, b: u64) -> u64 { b };
+missing_word = function () -> u64 { apply_word(f = second) }; //~ ERROR LUS2008

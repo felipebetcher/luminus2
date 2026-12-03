@@ -784,18 +784,29 @@ fn named_member<'s>(
 
 /// A name of a function standing unapplied where a function is expected
 /// (`language/values.md`, A name standing unapplied): the lambda over
-/// the binders of the type expected that calls it with each it writes,
-/// by position, its binders that write a default found as at any call,
-/// and gives back what the call gives at the result expected
-/// (`given_back`). The
-/// function of an operation of the prelude whose operands are of a
-/// number of the table is the definition the table gives there
-/// (`Accessible(Less, m)` with `m: Natural` is
+/// the binders of the type expected that calls it with every argument,
+/// as a call of the source gives its entries (`language/syntax.md`,
+/// Application): a binder the type expected writes is an entry, under
+/// its name where the function has a binder so named
+/// (`luminus_checker_tokens`, `called.rs`, `binder_names`) and by its
+/// place among the function's written binders otherwise, as
+/// `Accessible(Less, m)` gives `small` and `big` to `a` and `b`; a binder
+/// that writes a default is implicit, given by name where the function
+/// has the name, whatever its place or whether the function writes a
+/// default there, and else in scope and not given, as Agda leaves a
+/// hidden binder it inserts (`Rules/Term.hs`, `tryInsertHiddenLambda`).
+/// Lean keys a named argument by the callee's binder the same way
+/// (`Elab/App.lean`, `addEtaArg`). A binder of the function none fills
+/// is found as at any call. It gives back what the call gives at the
+/// result expected (`given_back`). The function of an operation of the
+/// prelude whose operands are of a number of the table is the definition
+/// the table gives there (`Accessible(Less, m)` with `m: Natural` is
 /// `Accessible(NaturalLess, m)`), and waits where the type of its first
 /// operand does. None where the name is checked as any other: its type
 /// writes no default, or no function is expected.
 ///
-/// Time: O(the binders of the type expected), beside the call.
+/// Time: O(the binders of the type expected times those of the
+/// function), the names compared, beside the call.
 pub(crate) fn unapplied<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -879,19 +890,29 @@ pub(crate) fn unapplied<'s>(
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
                 let began = check.began();
                 let function = luminus_checker_state::resolve::member(check, block, member)?;
+                // The call is a call of the source over the binders:
+                // a binder the type expected writes is an entry, under
+                // its name where the callee has a binder so named and
+                // by its place among the callee's written binders
+                // otherwise (`call_written`); one that writes a default
+                // is implicit, given by name where the callee has the
+                // name and else in scope. The callee's binders none fills
+                // are found as at any call: a token by the search, among
+                // the binders in scope.
+                let own = check.telescope(function.type_())?;
+                let own = check.signature(&own)?;
+                let names = luminus_checker_tokens::called::binder_names(check, &function, &own)?;
                 let mut operands = Vec::new();
-                // Its binders that write a default are the callee's
-                // implicit ones, found as at any call: a token by the
-                // search, among the binders in scope.
                 for (local, sign) in locals.into_iter().zip(&signs) {
-                    if sign.asked != luminus_rules::Asked::Written {
+                    let name = sign.name.as_deref();
+                    let named = name.is_some_and(|name| names.contains(&Some(name)));
+                    if sign.asked != luminus_rules::Asked::Written && !named {
                         continue;
                     }
-
                     let part = luminus_rules::Typing::part_apart(check, |check| {
                         check.variable(Fresh::NEW, local)
                     })?;
-                    operands.push((None, Operand::Walked { node, part }));
+                    operands.push((name, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
                 given_back(check, node, (began, called), result)

@@ -1,0 +1,35 @@
+//~ RULE syntax.md#match/refinement
+// syntax.md, Refinement: a scrutinee that is no variable is first a binding
+// with no name. A field of what a call gives, matched with a default branch
+// that names it, is that binding: the name holds the value, used once.
+Coin = linear type { Of(n: u64) };
+external make: function () -> (made: Result(u64, (back: Coin)));
+external eat: function (r: Result(u64, (back: Coin)));
+
+named = function () {
+    match make().made {
+        .Ok(value = v) { }
+        other { eat(r = other); }
+    }
+};
+
+// Matched again under its name, as a branch of the first would take it.
+again = function () {
+    match make().made {
+        .Ok(value = v) { }
+        other {
+            match other {
+                .Ok(value = v) { }
+                .Error(reason = (back)) { .Of(n) = back; }
+            }
+        }
+    }
+};
+
+// The name is used once: a path that drops it leaves it unused.
+dropped = function () {
+    match make().made {
+        .Ok(value = v) { }
+        other { } //~ ERROR LUS4001
+    }
+};
