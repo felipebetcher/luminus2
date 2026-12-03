@@ -42,6 +42,7 @@ round was given.
 | 17 | Are the names library.md lists as roles (`Below`, `make_signal`, ...) roles with `#[role]`? | no: a role is a definition a form of the language reads, as rustc's lang items; the fifteen no form reads are named apart as read by their type alone | library.md, Roles, "A definition the chapters name that no form reads" | `modules/no_such_role` (LUS1015 at `#[role(Below)]`) | yes |
 | 18 | Capture by the result, "decided under its binders": with the facts of the environment? | with them, as any judgment is decided: a fact `Objective(T)` is a proposition, which holds at every view | syntax.md, Functions, Capture by the result, "with the facts in scope there" | `judgments/capture.lus`, `by_a_fact` (and LUS4028 without the fact, probed) | yes |
 | 19 | Where `layout` is stuck: the text's list, or a size of `2^64` bytes too? | that size too, as compilation.md, Layout, already says: no word holds the size | memory.md, Layout, "and a type of `2^64` bytes or more" | `memory/no_layout.lus`, `huge` | yes |
+| 21 | Is a bell a form of the library, or an example of a wait? | an example: any form a program builds to wait for another agent is a wait; the library has none | concurrency.md, Waits, A wait, "as a bell one thread rings" | none: no form to write | yes |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
 | Decisions open | 20, listed at `fbd24043f`; A and B are built |

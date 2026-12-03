@@ -101,8 +101,10 @@ lexicographic order: well founded, and with no largest.
 
 **A wait.** A thread waits on another agent only on a signal whose level is
 below every level it owes: `Below(level, owed)`, a hole of
-[Decided arithmetic](proofs.md#decided-arithmetic). A lock, a `join`, a bell
-and a loop that spins are waits.
+[Decided arithmetic](proofs.md#decided-arithmetic). A lock, a `join` and a
+loop that spins are waits, and so is any form a program builds to wait for
+another agent, as a bell one thread rings and another waits for: the
+library has no bell.
 
 **A turn that waits.** A call of a loop's name from the loop's own body
 either makes the loop's measure go down ([How it ends](values.md#loop)), or
