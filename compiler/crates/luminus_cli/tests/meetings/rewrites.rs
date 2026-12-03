@@ -1902,22 +1902,31 @@ fn mentions_declared_ahead(
 
 /// A top-level definition that can be declared ahead: one that states
 /// its type, or one whose value is a function that writes its result,
-/// which is its type but for the body. It has no attribute, is not
-/// `public`, and is not declared ahead already.
+/// which is its type but for the body. It has no attribute but
+/// `#[instance]`, which the declaration takes, so that the statements up
+/// to the definition are its stretch (`language/tokens.md`, A stretch);
+/// it is not `public`, and is not declared ahead already.
 struct Declarable<'tree> {
     name: &'tree str,
     /// The type as the declaration writes it.
     stated: Range<u32>,
     /// The `: type` of the definition, which the declaration takes.
     written: Option<Range<u32>>,
-    start: u32,
+    /// The definition from its start to its name: its attribute, which
+    /// the declaration takes, where it has one.
+    head: Range<u32>,
 }
 
 impl Declarable<'_> {
     /// The declaration.
     fn declaration(&self) -> Vec<Piece> {
+        let attribute = if self.head.is_empty() {
+            ""
+        } else {
+            "#[instance]\n"
+        };
         vec![
-            Piece::Text(format!("{}: ", self.name)),
+            Piece::Text(format!("{attribute}{}: ", self.name)),
             Piece::Source(self.stated.clone()),
             text(";\n"),
         ]
@@ -1930,6 +1939,15 @@ impl Declarable<'_> {
             pieces: Vec::new(),
         })
     }
+
+    /// The edit that leaves the definition with no attribute, where the
+    /// declaration did not take its place.
+    fn bare(&self) -> Option<Edit> {
+        (!self.head.is_empty()).then(|| Edit {
+            range: self.head.clone(),
+            pieces: Vec::new(),
+        })
+    }
 }
 
 fn declarable<'tree>(
@@ -1937,7 +1955,7 @@ fn declarable<'tree>(
     statement: Statement<'tree>,
 ) -> Option<Declarable<'tree>> {
     let StatementForm::Definition {
-        attributes: None,
+        attributes,
         public: false,
         name,
         declared_type,
@@ -1946,6 +1964,15 @@ fn declarable<'tree>(
     else {
         return None;
     };
+    // An instance alone: another attribute may not stand before a
+    // declaration, or reads the definition's form.
+    if !attributes
+        .into_iter()
+        .flatten()
+        .all(|attribute| statement.token_text(statement.attribute(attribute).name) == "instance")
+    {
+        return None;
+    }
     let declared = tree.statements().any(|other| {
         matches!(
             other.statement(other.root()),
@@ -2003,7 +2030,7 @@ fn declarable<'tree>(
         name: statement.token_text(name),
         stated: written.as_ref().map_or(header, |(bytes, _)| bytes.clone()),
         written: written.map(|(_, written)| written),
-        start: statement.node_bytes(statement.root()).start,
+        head: statement.node_bytes(statement.root()).start..statement.token_bytes(name).start,
     })
 }
 
@@ -2014,7 +2041,7 @@ fn declared_ahead(tree: &SyntaxTree) -> Vec<Site> {
             continue;
         };
         let mut edits = vec![Edit {
-            range: definition.start..definition.start,
+            range: definition.head.clone(),
             pieces: definition.declaration(),
         }];
         edits.extend(definition.defined());
@@ -2057,10 +2084,11 @@ fn declared_together(tree: &SyntaxTree) -> Vec<Site> {
         let mut pieces = first.declaration();
         pieces.extend(second.declaration());
         let mut edits = vec![Edit {
-            range: first.start..first.start,
+            range: first.head.clone(),
             pieces,
         }];
         edits.extend(first.defined());
+        edits.extend(second.bare());
         edits.extend(second.defined());
         sites.push(Site {
             statement: index,
@@ -2102,26 +2130,11 @@ pub fn cut_of(tree: &SyntaxTree, site: &Site) -> Cut {
     }
 }
 
-/// One site, at the statement nearest the middle of the file where it
-/// can be cut: no declaration is cut from its definition, and no
-/// statement before the cut is said `public` twice. Its edits make every
-/// name and every constructor before the cut `public`. A file with a
-/// rule of computation is not cut, since the rules in force follow the
-/// order of the blocks of a file, and one that takes names from a module
-/// at its top level is a file of a program of several already.
 /// Whether a statement of the top level is written with an attribute of
-/// this name.
+/// this name, a forward declaration among them.
 fn has_attribute(statement: Statement<'_>, name: &str) -> bool {
-    let attributes = match statement.statement(statement.root()) {
-        StatementForm::Definition { attributes, .. }
-        | StatementForm::External { attributes, .. } => attributes,
-        StatementForm::Declaration { .. }
-        | StatementForm::Binding { .. }
-        | StatementForm::Write { .. }
-        | StatementForm::Expression(_)
-        | StatementForm::Error => None,
-    };
-    attributes
+    statement
+        .attributes(statement.root())
         .into_iter()
         .flatten()
         .any(|attribute| statement.token_text(statement.attribute(attribute).name) == name)
@@ -2134,6 +2147,13 @@ fn states_a_rule(statement: Statement<'_>, bytes: &Range<u32>) -> bool {
     mentions(statement, bytes, "Computes") || mentions(statement, bytes, "Gives")
 }
 
+/// One site, at the statement nearest the middle of the file where it
+/// can be cut: no declaration is cut from its definition, and no
+/// statement before the cut is said `public` twice. Its edits make every
+/// name and every constructor before the cut `public`. A file with a
+/// rule of computation is not cut, since the rules in force follow the
+/// order of the blocks of a file, and one that takes names from a module
+/// at its top level is a file of a program of several already.
 fn another_module(tree: &SyntaxTree) -> Vec<Site> {
     let statements: Vec<_> = tree.statements().collect();
     // A rule of computation or of a goal is stated in the module of its
