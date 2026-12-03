@@ -2396,8 +2396,9 @@ fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 /// gives one value for related values (`language/syntax.md`, A `match`
 /// on a quotient): a local in scope of that type, or one that gives it
 /// at the two values and the proof that they are related, the innermost
-/// first. The answer is the type proved and the proof as a branch under
-/// the three names. O(the scope) comparisons.
+/// first, each read as the rule reads it, an `Equal` at its head. The
+/// answer is the type proved and the proof as a branch under the three
+/// names. O(the scope) comparisons.
 fn respected(
     check: &mut Walking<'_>,
     node: Node,
@@ -2414,7 +2415,11 @@ fn respected(
     for entry in (0..outside).rev() {
         let local = check.state.scope()[entry].local;
         let type_ = check.local_type(local);
-        if check.converts_where_it_stands(type_, goal)? {
+        // The rule takes a proof whose type reads as the `Equal` it owes
+        // (`luminus_rules`, `matching.rs`, `states_equation`): a local of
+        // another type that converts with it is no such proof, and the
+        // hole below proves the goal.
+        if check.equal_sides(type_)?.is_some() && check.converts_where_it_stands(type_, goal)? {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         if check.settled_head(type_)?.function_type().is_none() {
@@ -2437,7 +2442,7 @@ fn respected(
             continue;
         }
         let result = check.result(&telescope)?;
-        if check.converts_where_it_stands(result, goal)? {
+        if check.equal_sides(result)?.is_some() && check.converts_where_it_stands(result, goal)? {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(
