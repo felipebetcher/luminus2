@@ -102,29 +102,42 @@ was said, and the question to ask whether that refinement is in force
 where the search stands (`Converting::in_force`); an error said keeps
 only its place now.
 
-## 6. Traces taken off a log
+## 6. A log whose join takes apart what was added
 
-Kind: a rule built with a defect (the first), and one not built (the
-others). syntax.md, Where paths meet, Logs; values.md, How it ends, 4.
+The three programs of traces taken off a log pass on `build/traces`
+(`trace_at_an_exit`, `trace_after_a_call`, `server_after_calls`). What
+remains is a log whose join takes apart what the turns added, at a
+loop's exit.
 
-- `trace_at_an_exit`: the exit of a loop reads the trace through the one
-  door (`luminus_checker_asking/src/heads.rs`, `where_it_stands`), which
-  keeps every part of the head the reading met, those of a probe that
-  failed too (`log_entries.rs`, `layer`). It must keep only what the
-  answer rests on (as read in `failing.md` before; the door is unchanged).
-- `trace_after_a_call`: `append(d, .Prepend(.Put, t))` taken off regroups
-  by associativity, and the cast written is refused. Not read further.
-- `server_after_calls`: a turn is read as a server turn only where the
-  taking off read no law of the monoid (`luminus_checker/src/servers.rs`,
-  read).
+- `loops/log_of_its_own_in_a_loop.lus`: a `Tally` whose monoid is the
+  program's own, `add` on counts, recursing on its right side. At the
+  loop's exit the count is `join(count, o)`, `o` the part the exits
+  open, and `add(count, o)` unfolds at the variable `o`, as syntax.md,
+  When a definition unfolds, says it does: the index the taking off reads
+  is the `match` on `o`, no join, so it says LUS2001, "a log only grows"
+  (`luminus_checker_asking`, `log_entries.rs`, `layer`, which reads a
+  join, the start, or constructors over it; probed). A list monoid keeps
+  the call there, and the same monoid at a `match`'s ends passes
+  (`loops/log_of_its_own.lus`). Not caused by this branch: the same with
+  its change to evaluation taken out. A fix reads the body of a join
+  stuck on its entries as that join: the value a stuck `match` takes
+  apart, a question of values that does not exist (`AsItStands`), and
+  `join(start, e)` compared with the index.
+- Probed, no program: a turn that ticks and then calls `spend`, whose
+  count is `add(count, _)` with the field of its result, says LUS2001 at
+  the call. `add(a, s)` with `s` that field is held where the token's
+  type was evaluated and unfolded where the taking off makes it again
+  (`as_join`), since the binding of the result opens to a projection of
+  a call of an `external`, no piece of a variable. One term, two values
+  by when and where it was evaluated: the class of the defect fixed for
+  an unknown (`luminus_values`, `evaluate.rs`, `waits_by_its_list`).
 
 | Program | Marks | Compiler |
 |---|---|---|
-| `loops/trace_at_an_exit.lus` | accepted | LUS2001 at 14, 21 |
-| `loops/trace_after_a_call.lus` | accepted | LUS2001 at 16 |
-| `loops/server_after_calls.lus` | accepted | LUS5005 at 12 |
+| `loops/log_of_its_own_in_a_loop.lus` | accepted | LUS2001 at 48 |
 
-Also part of: `library/system.lus` 1675, 1713 (kept out).
+`library/system.lus` 1675, 1713 (kept out) were read as this group's
+before; not run again.
 
 ## 7. The copy of `array_list.new` at its keys
 
@@ -316,7 +329,7 @@ certificate does not refute what it reads", the hole `clear:
 sign_bit(precision, b) == 0 = _` of `quotient_top_zero`: that definition
 stopped at 3737 before (LUS2024, the lambda read before its binder was
 fixed), so the fault is reached now and was not before; not read. 3737
-and 5057 say nothing. `system.lus` 1675 and 1713 are group 6, as read
+and 5057 say nothing. `system.lus` 1675 and 1713 were read as group 6
 before.
 
 ## Refused where the text accepts, with no program yet

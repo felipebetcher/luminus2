@@ -2,7 +2,8 @@
 
 Checked at `8053e4ee6`; group 1 was closed at `59f8ec609`, where the net
 and the programs that fail were run again, and groups 3 and 4 on
-`build/function-values`, where the net was run again. The programs that fail, each with its cause, are
+`build/function-values`, where the net was run again, and group 6's
+three programs on `build/traces`, where the nets were run again. The programs that fail, each with its cause, are
 in `failing.md`, by group. This file says the order to build the groups,
 what remains that no failing program shows, the decisions open, the
 waits of the meetings and the two lists of `coverage.rs`.
@@ -37,7 +38,7 @@ that group alone; "with" names the programs that pass once two are done.
 |---|---|---|---|---|
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
-| 6 | Traces taken off a log | 3 | `system.lus` (kept out) | the door of a step that cannot wait; a law in a server turn |
+| 6 | A log whose join takes apart what was added, at a loop's exit | 1 | | a question of values: what a stuck `match` takes apart |
 | 7 | The copy of `array_list.new` at its keys | 2 | | not read |
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
 | 12 | A rule of a goal with conditions | 1 | | not read to its site |
@@ -95,17 +96,15 @@ reads a failed definition's value (`failing.md`, group 5), which the
 owner decided is not built now: no failing program rests on it alone,
 and its write-up stays as the starting point.
 
-**6. Traces taken off a log.** Programs: `loops/trace_at_an_exit.lus`,
-`loops/trace_after_a_call.lus`, `loops/server_after_calls.lus`. Files:
-`luminus_checker_asking/src/heads.rs`, `where_it_stands`;
-`log_entries.rs`, `layer`, `taken_off`; `luminus_checker/src/servers.rs`.
-Text: syntax.md, Where paths meet, Logs; values.md, How it ends, 4. The
-door keeps only the parts the answer rests on (a reading that holds with
-every part open, `AsItStands`, keeps none), and a server turn is read
-where the taking off read a law of the monoid, with the cast the head
-writes for that law. Must not: special-case `append` or `Effects` by name
-(the monoid is the log's, `#[log]`); accept the turn without the cast the
-rules check.
+**6. A log whose join takes apart what was added.** Program:
+`loops/log_of_its_own_in_a_loop.lus`. Its three programs before,
+traces taken off a log, pass on `build/traces`. File:
+`luminus_checker_asking/src/log_entries.rs`, `layer`. Text: syntax.md,
+Where paths meet, Logs; When a definition unfolds. At a loop's exit the
+index is `join(t, o)` opened at the variable `o` to a `match`, which the
+taking off does not read as a join (`failing.md`). Must not: name a
+monoid or a former; read a join by a shape the monoid's own `join`
+does not give.
 
 ## What remains that no failing program shows
 
@@ -171,7 +170,8 @@ The rows of the earlier reading, run again at this commit.
 | 13 | the backend: `compilation.md` | stands: no program runs |
 
 Rows 2.1, 2.2 are group 2; 6.1 the faults' session;
-7.1 group 12; 8.1 group 11, closed; 9.1, 9.2 group 6; 12.1 group 5; 12.7 group 13.
+7.1 group 12; 8.1 group 11, closed; 9.1, 9.2 the old group 6, not run
+again since it closed; 12.1 group 5; 12.7 group 13.
 Row 9 does not wait on decision 16: its loops run code.
 
 Not checked again here: the workarounds of `mutex.lus`, the roles the
@@ -359,6 +359,16 @@ the library and the examples), `59f8ec609` (3 programs, 13 errors) and
 
 Group 7 (3 errors, "a constant stuck at `_`") may be P1; groups 8 and 12
 (3) may be P2. Neither was read.
+
+Group 6's three are closed since (`build/traces`), and each read to its
+cause: `trace_at_an_exit`, the door kept a part a probe met where the
+answer, found with every part open, rested on none; `trace_after_a_call`,
+a call unfolded at an unknown of its list that was solved later to a
+piece of a variable, where the text holds the call, so one term had two
+values by when its unknown was solved (pattern 1's kind: a reading that
+went on past an unknown); `server_after_calls`, the turn of a server
+loop took the trace off itself and read no turn where a law was used,
+where the head had taken it off already (pattern 2: a second reader).
 
 ### Pattern 1, as a question of structure
 
