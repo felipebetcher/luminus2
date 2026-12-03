@@ -180,6 +180,47 @@ pub(crate) fn address_or_named(
     }
 }
 
+/// The rest of a path read from a value whose type waited
+/// (`steps.rs`, `Step::Path`), taken up once it is known.
+pub(crate) fn read_from_value(
+    check: &mut Walking<'_>,
+    node: Node,
+    value: Typed,
+    rest: Vec<Step>,
+) -> Stopping<Typed> {
+    // The first step is the `.dereference` that waited, at a value walked
+    // and named where it stood: it goes through the address, as `taken`
+    // does, and the steps after it are walked from the cell.
+    let mut rest = rest.into_iter();
+    let first = rest.next().ok_or(luminus_rules::Wrong::malformed())?;
+    match first {
+        Step::Dereference => {}
+        Step::Field(_) | Step::Index(_) => return Err(luminus_rules::Wrong::malformed().into()),
+    }
+    if !holds_address(check, value.type_())? {
+        return Err(no_pointer(check, node));
+    }
+    let erased = check.position_here().erased();
+    if erased {
+        return Err(through_address(check, node));
+    }
+    let mut steps = Vec::new();
+    for step in rest {
+        steps.push((step, check.subject()));
+    }
+    let at = At::Cell(value);
+    match walked_from(
+        check,
+        node,
+        at,
+        steps.into_iter(),
+        (Use::Read, false, erased),
+    )? {
+        Reached::At(at) => read_at(check, node, at),
+        Reached::Named(_) => Err(luminus_rules::Wrong::malformed().into()),
+    }
+}
+
 /// The value where a walk stands.
 fn read_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
     match at {
@@ -275,7 +316,7 @@ fn reach(
 ) -> Stopping<Reached> {
     let erased = check.position_here().erased();
     let mut steps = place.steps.into_iter().peekable();
-    let mut at = match place.root {
+    let at = match place.root {
         Root::Value(value) => At::Value(value),
         Root::Constant { value, name } => At::Constant {
             value,
@@ -312,6 +353,17 @@ fn reach(
             }
         },
     };
+    walked_from(check, node, at, steps, (used, named, erased))
+}
+
+/// The steps of a place walked from where the walk stands (`reach`).
+fn walked_from(
+    check: &mut Walking<'_>,
+    node: Node,
+    mut at: At,
+    mut steps: impl Iterator<Item = (Step, Subject)>,
+    (used, named, erased): (Use, bool, bool),
+) -> Stopping<Reached> {
     while let Some((step, subject)) = steps.next() {
         if named
             && let Some(name) = step.field()
@@ -327,6 +379,35 @@ fn reach(
                 name,
                 rest: steps.collect(),
             }));
+        }
+        // `.dereference` reads the type of the value, which must be an
+        // address: where it waits, the read of the rest of the path waits
+        // for it, kept with the value and the steps from there
+        // (`language/syntax.md`, Unification). A field waits so in
+        // `project`.
+        let dereference = match step {
+            Step::Dereference => true,
+            Step::Field(_) | Step::Index(_) => false,
+        };
+        if dereference
+            && used == Use::Read
+            && let At::Value(value) = &at
+            && let Some(on) = check.waits_on(value.type_())?
+        {
+            let At::Value(value) = at else {
+                return Err(luminus_rules::Wrong::malformed().into());
+            };
+            // Named where it was walked, as `taken` reads it, so that it
+            // is read by that name where the walk is taken up. The
+            // subjects of the steps are asked again there, in their turn;
+            // these are not taken.
+            let (value, _) = crate::front::named_in_front(check, node, subject.began(), value)?;
+            let rest = std::iter::once(step)
+                .chain(steps.map(|(step, _)| step))
+                .collect();
+            let kept = crate::steps::Step::Path { node, value, rest };
+            let read = crate::steps::postpone(check, kept, None, on, at_node(node))?;
+            return Ok(Reached::At(At::Value(read)));
         }
         at = taken(check, node, at, step, subject, used, erased)?;
     }

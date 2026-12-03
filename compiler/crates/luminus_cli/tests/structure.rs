@@ -2607,6 +2607,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a type expected that holds what is not known yet is read as it stands: the motive is constant, and the rules fit each branch to it",
             ),
             (
+                "luminus_checker/src/decide.rs free decided_of",
+                "the keeper of `decide(P)` whose head waits: every head down a chain of `Not` is read before anything is written, and the step is kept with `P` walked (`Step::Decide`)",
+            ),
+            (
                 "luminus_checker/src/expression.rs free number_expected",
                 "a type expected not known yet expects no number: the form's own type fits it, and fixes it (`checked`)",
             ),
