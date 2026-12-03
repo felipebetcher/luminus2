@@ -239,6 +239,10 @@ struct Paths {
     closures: Vec<u32>,
     matches: Vec<Match>,
     match_number: u32,
+    /// The locals a `match` whose branches are walked takes apart, each
+    /// with the number of that `match`: in its branch `.C`, a use of the
+    /// local whole is `.C` of the fields the branch binds.
+    taken_apart: Vec<(Local, u32)>,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
     /// The binders that ended the path they were bound on (`Binder::ends`),
@@ -270,6 +274,7 @@ impl Paths {
             closures: Vec::new(),
             matches: Vec::new(),
             match_number: 0,
+            taken_apart: Vec::new(),
             never_returns: false,
             ending: Vec::new(),
             function_never_returned: false,
@@ -929,7 +934,14 @@ impl<'s> Counting<'s> {
             }
             Event::Use { local, place } => {
                 self.count.place = place;
-                if let Some(using) = self.resolve(&mut replay.paths, local, place)? {
+                for using in self.resolve(&mut replay.paths, local, place)? {
+                    // A local the `match` that comes takes apart.
+                    if let Some(At::Taken { .. }) = using.base
+                        && using.parts.is_empty()
+                    {
+                        let number = replay.paths.match_number + 1;
+                        replay.paths.taken_apart.push((using.local, number));
+                    }
                     // How the local taken apart or opened is held is how
                     // the subject is.
                     if let Some(At::Taken { event } | At::Opened { event }) = using.base
@@ -1108,6 +1120,13 @@ impl<'s> Counting<'s> {
             Event::EndBranches => {
                 let paths = &mut replay.paths;
                 let ended = paths.matches.pop().ok_or(Wrong::malformed())?;
+                while paths
+                    .taken_apart
+                    .last()
+                    .is_some_and(|&(_, number)| number >= ended.number)
+                {
+                    paths.taken_apart.pop();
+                }
                 paths.never_returns = ended.returning == 0 || ended.never_returns;
                 if ended.returning == 0 {
                     paths.excused();
@@ -1320,10 +1339,14 @@ impl<'s> Counting<'s> {
     /// A use of a local where the replay stands: the fields read of it,
     /// how the class holds what flows below them, none where the checker
     /// computes it, and the binder it fills. None where it stands where
-    /// nothing is counted, or no binder of the path is its.
-    fn resolve(&mut self, paths: &mut Paths, local: Local, place: Spot) -> Rule<Option<Use<'s>>> {
+    /// nothing is counted, or no binder of the path is its. A local used
+    /// whole that a branch knows is a constructor applied to locals is
+    /// that constructor: a use of each field in the program
+    /// (`language/memory.md`, Records: "`v` alone uses every field", and
+    /// in the branch `.C` of a `match` on `v`, `v` is `.C(...)`).
+    fn resolve(&mut self, paths: &mut Paths, local: Local, place: Spot) -> Rule<Vec<Use<'s>>> {
         if paths.here().erased() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
@@ -1348,19 +1371,84 @@ impl<'s> Counting<'s> {
             None => Some(At::Once { tracked: false }),
         };
         if let Some(At::Unheld) = base {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let (local, parts) = self.through_refined(local, parts)?;
+        if parts.is_empty()
+            && let Some(fields) = self.refined_fields(paths, local)?
+        {
+            return Ok(fields
+                .into_iter()
+                .map(|(local, binder)| Using {
+                    local,
+                    binder,
+                    parts: Vec::new(),
+                    base,
+                    place,
+                })
+                .collect());
+        }
         let Some(&binder) = paths.of_local.get(&local) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        Ok(Some(Using {
+        Ok(vec![Using {
             local,
             binder,
             parts,
             base,
             place,
-        }))
+        }])
+    }
+
+    /// The fields in the program of a local a `match` in work takes apart
+    /// and its branch made a constructor applied to locals, each read so
+    /// in turn, with the binder of each: what a use of the local whole
+    /// uses. None where it
+    /// is no such constructor, or a field is no local bound on the path.
+    /// A field held `ghost` holds no value, and is no use. O(the fields
+    /// at every depth).
+    fn refined_fields(&mut self, paths: &Paths, local: Local) -> Rule<Option<Vec<(Local, u32)>>> {
+        let mut fields = Vec::new();
+        let mut work = vec![local];
+        let mut opened = false;
+        while let Some(at) = work.pop() {
+            let node = self.state().region()[at];
+            let taken = paths.taken_apart.iter().any(|&(taken, _)| taken == at);
+            let constructed = match (taken && node.refined(), node.value()) {
+                (true, Some(value)) => {
+                    self.evaluating(|machine, work| machine.constructor_of(work, value))?
+                }
+                _ => None,
+            };
+            let Some(constructed) = constructed else {
+                if at == local {
+                    return Ok(None);
+                }
+                let Some(&binder) = paths.of_local.get(&at) else {
+                    return Ok(None);
+                };
+                if paths.binders[binder as usize].held != Held::Ghost {
+                    fields.push((at, binder));
+                }
+                continue;
+            };
+            opened = true;
+            let arguments = constructed.fields();
+            let mut inner = Vec::with_capacity(arguments.count() as usize);
+            for position in 0..arguments.count() {
+                let argument = self
+                    .state()
+                    .region()
+                    .argument(arguments, position)
+                    .ok_or(Wrong::malformed())?;
+                let Some(field) = argument.as_it_stands().local() else {
+                    return Ok(None);
+                };
+                inner.push(field);
+            }
+            work.extend(inner.into_iter().rev());
+        }
+        Ok(opened.then_some(fields))
     }
 
     /// A token a look takes, resolved as a use is (`resolve`): its place

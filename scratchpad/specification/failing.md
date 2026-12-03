@@ -333,6 +333,15 @@ below is one defect; "small" is the shortest program that shows it.
   had; otherwise the second mend takes the token in scope of the field's
   type, which fixes the erased fields before it. `array_list.lus` 430,
   597 say K2 now. Program: `memory/mend_after_a_write_through_a_field.lus`.
+- C. `p as n` on a value used once counted the `match` and the name as
+  two uses. memory.md, Records: in the branch `.C` of a `match` on `v`,
+  `v` is `.C(...)`, and "`v` alone uses every field". The count read a
+  path through a refined local through its field, and now reads the
+  local used whole so too, where a `match` in work took it apart: one
+  use of each field in the program (`luminus_count`, `replay.rs`,
+  `refined_fields`). So the name `as` gives, the scrutinee written in
+  the branch and the reduction of `as` say one thing. `arc.lus` 757,
+  762. Program: `matching/as_names_a_value_used_once.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -341,13 +350,6 @@ below is one defect; "small" is the shortest program that shows it.
 
 **Open, each with its small program.**
 
-- C. `p as n` on a value used once: the `match` and the name count as
-  two uses, where syntax.md, `as`, says "Using the name is one use of
-  every field". The rows bind the name as the scrutinee mentioned again
-  (`luminus_checker`, `rows.rs`, `mentioned_again`); the name of a
-  constructor taken apart is that constructor over its fields.
-  `arc.lus` 757, 762. Small: `match purse { .Full as whole { whole } }`
-  on a `linear type` with a field.
 - D. The rule of a decided hole types its closed goal where no local is
   in hand. A local with a value is written into the goal as its value
   (`luminus_writer`, `writes.rs`, `closed_decided`), and the value of

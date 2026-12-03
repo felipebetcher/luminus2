@@ -26,7 +26,10 @@
 //! the branch `.C` of a `match` on a local, the local is `.C` of the
 //! fields the branch binds, so a path through it is a path through the
 //! field, one slot with the name the pattern gives it (the engine's
-//! `through_refined`).
+//! `through_refined`), and the local used whole is a use of each field
+//! in the program, as the name `pattern as name` gives it is
+//! (`language/memory.md`, Records; `language/syntax.md`, `as`; the
+//! engine's `refined_fields`).
 //!
 //! **Where paths meet.** A branch runs on a trail of the slots it filled.
 //! At its end each is stamped with the number of its `match` and counted,

@@ -3292,6 +3292,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a value the program has in hand, read by its form: one not written with a constructor is no value in hand",
     ),
     (
+        "luminus_count/src/replay.rs method refined_fields",
+        "each field a branch bound, the variable it made for it",
+    ),
+    (
         "luminus_count/src/replay.rs method through_refined",
         "the field a branch bound, the variable it made for it",
     ),

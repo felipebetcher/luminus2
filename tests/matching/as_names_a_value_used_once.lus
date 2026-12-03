@@ -1,0 +1,25 @@
+//~ RULE syntax.md#match/as
+// syntax.md, `as`: the name names, refined, the whole value the pattern to
+// its left takes apart, and using it is one use of every field. The
+// `match` takes `purse` apart, and the name is not a second use of it; a
+// field used on its own and the whole used too is two uses of the field.
+Box = linear type { (n: u64) };
+
+Purse = linear type {
+    Empty,
+    Full(box: Box),
+};
+
+keep = function (purse: Purse) -> Purse {
+    match purse {
+        .Empty as whole { whole }
+        .Full as whole { whole }
+    }
+};
+
+both = function (purse: Purse) -> (purse: Purse, box: Box) {
+    match purse {
+        .Empty { (purse = .Empty, box = .(n = 0)) }
+        .Full(box) as whole { (purse = whole, box) } //~ ERROR LUS4001
+    }
+};
