@@ -143,7 +143,8 @@ pub fn at_call(
     at: At,
 ) -> Option<Stopping<Typed>> {
     let position = parameter.position;
-    if let Some(join) = function.local()
+    // The callee as written: a join point is called by its name.
+    if let Some(join) = function.as_it_stands().local()
         && check.logs.fueled.contains(&(join, position))
     {
         let inside = check.frames.iter::<Fuel>().find_map(|(at, fuel)| {

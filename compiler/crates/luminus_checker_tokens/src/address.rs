@@ -812,7 +812,10 @@ pub fn at_address(
     above: bool,
 ) -> Stopping<(Vec<Held>, Vec<Held>)> {
     use crate::relation::Relation;
-    let Some(root) = luminus_checker_asking::addresses::root(check, address)?.local() else {
+    let Some(root) = luminus_checker_asking::addresses::root(check, address)?
+        .as_it_stands()
+        .local()
+    else {
         return Ok((Vec::new(), Vec::new()));
     };
     let tokens = of_class(check, luminus_checker_asking::addresses::Root::Local(root))?;

@@ -95,7 +95,7 @@ impl Scrutinee {
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
     fn read(&self, check: &mut Tokens<'_>, value: Value) -> Stopping<Value> {
-        if matches!(self.value.local(), Some(variable) if variable == self.variable) {
+        if self.value == Value::from(self.variable) {
             return Ok(value);
         }
         Ok(check

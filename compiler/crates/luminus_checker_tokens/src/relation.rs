@@ -123,7 +123,8 @@ fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopp
 
 /// A root and the roots the links in scope make one with it.
 fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
-    let Some(local) = root.local() else {
+    // The root as it stands, as the links in scope keep it.
+    let Some(local) = root.as_it_stands().local() else {
         return Ok(vec![root]);
     };
     let mut roots = vec![root];

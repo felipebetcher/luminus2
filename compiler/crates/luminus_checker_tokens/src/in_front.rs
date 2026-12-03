@@ -229,7 +229,7 @@ pub fn opened(
     typed: Typed,
     count: usize,
 ) -> Stopping<Option<Vec<luminus_rules::Local>>> {
-    let tuple = check.weak_head(typed.type_())?.tuple_type().is_some();
+    let tuple = check.settled_head(typed.type_())?.tuple_type().is_some();
     let Some(local) = bound_local(check, node, began, typed)? else {
         return Ok(None);
     };
@@ -578,7 +578,7 @@ pub fn through(
     )?;
     // The first name of the place kept for it stands in the scope, where
     // the walk stands in a sequence.
-    let reserved = match check.value(&typed)?.local() {
+    let reserved = match check.value(&typed)?.as_it_stands().local() {
         Some(name) => (depth..check.state.scope().len())
             .find(|&place| check.state.scope()[place].local == name)
             .map(|place| (name, place)),
