@@ -105,8 +105,11 @@ pub(crate) fn valid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answ
 }
 
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
-/// `T`, as they stand.
+/// `T`, at their weak head: `content_bytes(.Initialized(item))`, as the
+/// move to the bytes of a cell writes them, is `to_bytes(item)` there,
+/// which unfolds only where it is closed.
 fn own_bytes(check: &mut Searching<'_>, held: Value, bytes: Value) -> Stopping<bool> {
+    let bytes = check.weak_head(bytes)?;
     let Some(call) = luminus_checker_asking::library::library_call(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
