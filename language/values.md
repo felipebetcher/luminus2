@@ -376,8 +376,13 @@ inside it. `self` names the innermost `function`, never a loop
   or a tracked function or an erased position, `name()` may also stand where
   any call may. It then comes back. It is a run of the loop from the current values, which gives the value of the
   loop, and after it the written variables hold what that run left, as after
-  the loop. It ends by the measure as any call does. `name.break(...)` ends
-  its path there too.
+  the loop. Walked before an exit makes the loop's type
+  ([Tuple types](syntax.md#tuple-types)), it reads that type not known yet,
+  and waits for it as any reading of an unknown does; where the loop ends
+  with no exit having made it, that section says the error. The
+  meeting of the entry, the calls and the exits is of the types carried,
+  not of the loop's value (**The carried type**, below). It ends by the
+  measure as any call does. `name.break(...)` ends its path there too.
 - **Exits.** A path of the body that ends in no call of a loop leaves the
   innermost loop, with the value at its end or with none. `name.break` leaves
   the loop it names. A binding with exits ([Blocks](syntax.md#blocks)) leaves
