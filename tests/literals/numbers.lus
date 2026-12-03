@@ -39,6 +39,8 @@ one_more: Equal(Natural.Successor(two), 3) = .Reflexivity;
 // On a literal, `natural` and `integer` are the literal.
 number: Equal(natural(high_u8), 255) = .Reflexivity;
 one: Equal(natural(width = .Bits8, 1), Natural.Successor(Natural.Zero)) = .Reflexivity;
+// values.md, Integers: in `natural(1)` nothing fixes the width of the literal.
+no_width: Equal(natural(1), Natural.Successor(Natural.Zero)) = .Reflexivity; //~ ERROR LUS2002
 signed: Equal(integer(low_i8), Integer.Negative(127)) = .Reflexivity;
 unsigned: Equal(integer(high_u8), Integer.NonNegative(255)) = .Reflexivity;
 

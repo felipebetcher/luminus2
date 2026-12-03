@@ -64,7 +64,9 @@ of [Compilation](compilation.md) is of 64 bits. There is no integer of 128
 bits. A word is read as a number through its view, `natural` of an unsigned
 word and `integer` of either sign
 ([Decided arithmetic](proofs.md#decided-arithmetic)). The view of a literal is
-that literal: `natural(1)` and `.Successor(.Zero)` are definitionally equal.
+that literal: `natural(width = .Bits8, 1)` and `.Successor(.Zero)` are
+definitionally equal. In `natural(1)` nothing fixes the width of the
+literal.
 
 The operations on integers are externals of `fixed_integers.lus`, one
 instruction each ([Declared functions](compilation.md#declared-functions)). Each is declared once for
