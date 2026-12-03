@@ -256,8 +256,12 @@ fn fields_held(
         fields: fields.clone(),
         indexed: false,
     };
-    // Fields that cross no `Pointer` are the local's own.
-    Ok(own_address(check, local, &path)?.then_some(fields))
+    // Fields that cross no `Pointer` are the local's own, which the write
+    // decides for the rest of the block.
+    let own = luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+        own_address(check, local, &path)
+    })?;
+    Ok(own.then_some(fields))
 }
 
 /// Walks the steps of a place. Where `named` stops, a field step after
@@ -376,9 +380,13 @@ fn taken(
                         })
                     }
                     Step::Index(index) => {
-                        if luminus_checker_asking::library::array_type(check, value.type_())?
-                            .is_none()
-                        {
+                        let array = luminus_checker_tokens::stages::decided_for_the_block(
+                            check,
+                            |check| {
+                                luminus_checker_asking::library::array_type(check, value.type_())
+                            },
+                        )?;
+                        if array.is_none() {
                             return Err(no_array(check, node));
                         }
                         if erased && used != Use::Address {
@@ -437,9 +445,13 @@ fn taken(
                         check, value, subject, name,
                     )?)),
                     Step::Index(index) => {
-                        if luminus_checker_asking::library::array_type(check, value.type_())?
-                            .is_none()
-                        {
+                        let array = luminus_checker_tokens::stages::decided_for_the_block(
+                            check,
+                            |check| {
+                                luminus_checker_asking::library::array_type(check, value.type_())
+                            },
+                        )?;
+                        if array.is_none() {
                             return Err(no_array(check, node));
                         }
                         if erased {
@@ -1014,6 +1026,13 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
 /// path from it in its scope takes an address that is its own. The local
 /// is the binder as it stands where it is bound.
 pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
+    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+        cell_read(check, name, local)
+    })
+}
+
+/// Whether a binder has a cell, read as its type stands now (`has_cell`).
+fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
     let paths = {
         let run = &mut check.below.state;
         let statement = run.statement();

@@ -1,15 +1,21 @@
 //~ RULE syntax.md#application/unification
 // What reads an unknown not fixed yet waits for it, and is read once it is
-// fixed, as where it stands: an index read of a local, and the cell an
-// address points to, each of a type the statement after it fixes. Where
-// nothing fixes the type, it is LUS2002 for the oldest unknown left.
+// fixed, as where it stands: the cell an address points to, of a type the
+// statement after it fixes. Whether a local has a cell is the exception,
+// decided for the rest of its block: a local that is indexed has one, so
+// its type is read where it is bound, and one only a later statement
+// would fix is LUS2002 for the oldest unknown left.
 (Pointer, Access) = std.memory;
 
 index_read = function () -> u8 {
-    y = [1, 2, 3, 4];
+    y = [1, 2, 3, 4]; //~ ERROR LUS2002
     c = y[1];
     z: Array(u8, 4) = y;
     c
+};
+index_read_typed = function () -> u8 {
+    y: Array(u8, 4) = [1, 2, 3, 4];
+    y[1]
 };
 index_nothing_fixes = function () -> Unit {
     y = [1, 2, 3, 4]; //~ ERROR LUS2002

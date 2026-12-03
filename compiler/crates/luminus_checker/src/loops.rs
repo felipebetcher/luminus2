@@ -138,13 +138,17 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
 }
 
 /// Whether a local of the scope holds a value used once.
+/// What a loop carries is read where it begins, since its body is read
+/// under it (`language/syntax.md`, Application, Unification).
 pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let mark = check.state.mark_of_local(local);
     let type_ = check.local_type(local);
-    Ok(matches!(
-        check.held(mark, type_, Held::Linear).refused_as_none()?,
-        Some(Held::Linear | Held::Tracked)
-    ))
+    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+        Ok(matches!(
+            check.held(mark, type_, Held::Linear).refused_as_none()?,
+            Some(Held::Linear | Held::Tracked)
+        ))
+    })
 }
 
 /// The value of a local handed on where the walk stands, typed apart,
