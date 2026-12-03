@@ -27,3 +27,12 @@ ending = function (x: u64) -> u64 { //~ RULE syntax.md#termination/in-a-record
     f = ends;
     keyed(k = f, x)
 };
+
+// A record that holds what may not end ends itself, but given to a key it
+// is computed as a `constant` is, where it stands only under a former or
+// a projection of a field that ends.
+Ops = type { (forge: function (n: u64) -> u64, size: u64) };
+keyed_record = function (k: constant Ops, x: u64) -> u64 { x };
+record_to_a_key = function (x: u64) -> u64 {
+    keyed_record(k = Ops.(forge = waits, size = 1), x) //~ ERROR LUS5003
+};

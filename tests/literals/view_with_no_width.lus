@@ -1,0 +1,4 @@
+// values.md, Literals, Integers: the view of a literal is that literal,
+// at a width: in `natural(1)` nothing fixes the width of the literal.
+one: Equal(natural(width = .Bits8, 1), Natural.Successor(Natural.Zero)) = .Reflexivity; //~ RULE values.md#literals/integers
+no_width: Equal(natural(1), Natural.Successor(Natural.Zero)) = .Reflexivity; //~ ERROR LUS2002

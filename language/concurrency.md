@@ -101,8 +101,10 @@ lexicographic order: well founded, and with no largest.
 
 **A wait.** A thread waits on another agent only on a signal whose level is
 below every level it owes: `Below(level, owed)`, a hole of
-[Decided arithmetic](proofs.md#decided-arithmetic). A lock, a `join`, a bell
-and a loop that spins are waits.
+[Decided arithmetic](proofs.md#decided-arithmetic). A lock, a `join` and a
+loop that spins are waits, and so is any form a program builds to wait for
+another agent, as a bell one thread rings and another waits for: the
+library has no bell.
 
 **A turn that waits.** A call of a loop's name from the loop's own body
 either makes the loop's measure go down ([How it ends](values.md#loop)), or
@@ -180,8 +182,8 @@ monotone is an assumption of the library, proved in `model/` beside that
 `atomic.lus` that the key admits that order, which computes on the key. A call
 at an order its instruction does not admit fails that hole: the proposition
 computes to `Empty` at that key, a goal of
-[Decided arithmetic](proofs.md#decided-arithmetic), so the error is LUS3001,
-which says the call and its order asked it. Which orders each
+[Decided arithmetic](proofs.md#decided-arithmetic), whose counterexample is the
+error, and which says the call and its order asked it. Which orders each
 instruction admits is in `atomic.lus`.
 
 ## References

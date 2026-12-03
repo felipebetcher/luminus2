@@ -746,14 +746,23 @@ a parameter of one (LUS5004). The check is made after formers are unfolded,
 over every type of a cycle of forward declarations, the types that mention
 one another through the definitions they call being one cycle.
 
-No type of the cycle stands in an index, of the result of a constructor or of
-a type of the cycle in a field (LUS5004). An index is compared and never held,
+No type of the cycle stands in an index of the result of a constructor
+(LUS5004). An index is compared and never held,
 so positivity says nothing of it, and a function of the type there would tell
 which index a value is at by whether the type has a value: with `f` giving
 `.Yes` where its argument has one, `Make: Self(f(Self(.No)))` proves a
 contradiction.
 
-`Self` inside an argument of another former follows that former: a `type` by
+No type of the cycle stands in an argument of a type of the cycle in a field,
+at a parameter as at an index (LUS5004): the reading of a cycle
+in `model/` is one fixed point through the fields of its types, and none reads
+it through such an argument ([What is trusted](README.md#what-is-trusted)). A
+type held so is written as one more type of the cycle: in place of
+`Forest = type { Make(trees: Wrap(Forest)) }`, with `Wrap` of the cycle,
+`Trees = type { Leaf, Hold(held: Forest, rest: Self) }` and
+`Forest = type { Make(trees: Trees) }`.
+
+`Self` inside an argument of a former outside its cycle follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted. A `type` uses a parameter positively where it stands in its fields
 as `Self` may and in no index of the result of a constructor: the rule above
@@ -851,7 +860,7 @@ show = function (at: Pointer(u64), value: ghost u64 = _, read: Access(at, value,
 ```
 
 A token taken and not named in the result does not come back: the body uses
-it, or it is LUS4001. A token that comes back changed is a field with its new
+it ([Classes](theory.md#classes)). A token that comes back changed is a field with its new
 type. The body gives the fields it writes, and the others, declared `= _`, are
 found where it ends: here `same` and `read`. Where the result is a tuple type
 of class `tracked`, the body has no value and the result is found at each
@@ -879,8 +888,8 @@ Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An
 implicit binder it needs is named at its place. A pattern is a binding by a pattern at
-the head of the body ([Blocks](#blocks)): one that a value of the binder's type
-may not fit is LUS2014. A call through a function value writes the names of
+the head of the body ([Blocks](#blocks)), refused there where a value of the
+binder's type may not fit it. A call through a function value writes the names of
 its type there.
 
 A lambda or a local function that runs captures erased variables only: a
@@ -937,7 +946,8 @@ So a function value is objective, and goes to another thread as it is.
 
 **Capture by the result.** An erased lambda, of class `ghost`
 ([Where marks are written](theory.md#where-marks-are-written)), whose result is
-objective, decided under its binders, may capture anything of its scope: it
+objective, decided under its binders with the facts in scope there, as any
+judgment is ([`Objective`](proofs.md#objective)), may capture anything of its scope: it
 holds at every view, since its argument and its captures hold at the join of
 the view it is used at and the view it was made at, and what it gives holds at
 every view ([Atomics](concurrency.md#atomics)). So a refutation, `Not(P)`,
@@ -1130,9 +1140,9 @@ it asks that no token answers is owed to no one, and the values used once,
 tokens and cells of locals in scope there are excused. The end of a path is
 the last expression of a block, of a branch, of a branch after `else`, and an
 exit of a loop ([`loop`](values.md#loop)). Elsewhere such a value is held at
-its class: `exit(status = 1);` drops a value used once (LUS4001), and a
-record bound by a pattern that holds such a field is LUS4001 where the block
-ends with a field used once left unused. A `match` none of whose branches
+its class ([Classes](theory.md#classes)): `exit(status = 1);` drops a value
+used once, which is refused, and so is a record bound by a pattern that holds
+such a field where the block ends with that field unused. A `match` none of whose branches
 returns, after it, excuses what is left of it, as of any other value.
 
 **A `match` on an address.** `match p { ... }` with `p: Pointer(T)` takes
@@ -1396,7 +1406,8 @@ the cell of each local with an address bound there ended
 value is given. A path that leaves a statement before the statement ends
 closes what the statement holds as its end would, so what a statement thawed
 is frozen again on every path out of it. A value used once with nowhere to go
-is LUS4001: an `Allocation` left there is a leak.
+is never used ([Classes](theory.md#classes)): an `Allocation` left there is a
+leak.
 
 ## Termination
 
@@ -1518,7 +1529,7 @@ lines after it, which are never reached.
 
 **In a record.** A name held in a field of a constructor or a tuple runs
 nothing (rule 6 of [Rules](theory.md#rules)): a record that holds what may not
-end ends itself, and may be a key. What may not end is followed through the
+end ends itself. What may not end is followed through the
 values that hold it: a definition's value and a function's result hold what
 their bodies write in their fields, at any depth and over all branches, and
 what a call they give back holds.
@@ -1528,7 +1539,9 @@ what a call they give back holds.
   of a field that ends. A projection of a field that may not end, or the
   record anywhere else, is a mention (LUS5003). So with
   `make = function (x: u64) -> Ops { .Ops(forge = forge, size = x) }`,
-  `make(x).size` stands there and `make(x).forge` does not.
+  `make(x).size` stands there and `make(x).forge` does not. The argument of
+  a key is computed as a `constant` is, so such a record given to a key is a
+  mention there.
 - Where it runs, a call through such a field is a call of what may not end.
 - A binding is transparent: a local bound to such a record, or to a
   function that may not end, holds what the value holds, and is read as
@@ -1655,7 +1668,8 @@ part = part))`. A bare entry stands only in a result
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
 - **Values and patterns** take their entries as a call does, in the order of
   the fields, under their names where the tuple type is not `ghost`
-  (LUS2059 for an entry with no name, [Application](#application)), and a pattern takes the fields as
+  ([Application](#application), which refuses an entry with no name), and a
+  pattern takes the fields as
   [`match`](#match) says; `_` ignores a field. A tuple value takes its type
   from the expected type where there is one, and a block with no value where
   a tuple type is expected is that tuple with every field found

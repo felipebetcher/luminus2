@@ -435,6 +435,113 @@ a `tracked` field whose token is not the one the shell had there holds
 the token in scope of its type. `memory/mend_after_a_write_through_a_field.lus`
 passes.
 
+## 19. The section a diagnostic names
+
+Kind: a rule built with a defect. errors.md: "A section writes a code
+only where its own rule asks the check that fails with it [...] a
+comparison names the rule that asked it." Decision 20. Seven pairs of
+`sections_have_refusals` are such a rule: each program below is refused
+with the code its marks say, so the net passes it, but its diagnostic
+names another section than the rule that asked the check.
+
+| Pair | Program | Names now |
+|---|---|---|
+| syntax.md#definitions LUS2001 | `elaboration/declared_type_converts.lus`, `elaboration/forward_typed.lus` | theory.md#conversion-and-equality |
+| syntax.md#blocks LUS2001 | `elaboration/rebound_local.lus` | theory.md#conversion-and-equality |
+| theory.md#where-marks-are-written LUS2001 | `usage/kind_marks.lus` | theory.md#conversion-and-equality: the kind asked is compared as a mismatch, and `Wrong::Kind` (`blame.rs`), which names the section, is not reached |
+| values.md#loop LUS2001 | `loops/type_changes.lus`, `loops/kept_where_read.lus` | proofs.md#equal-types |
+| values.md#loop LUS2012 | `loops/break_with_no_value.lus` | syntax.md#blocks (`called.rs`, 697), where LUS2027 at a loop names values.md#loop (`paths.rs`, 449) |
+| syntax.md#inductive-types LUS2018 | `inductive/free_type_used_once.lus` | theory.md#where-marks-are-written: the fault `MarkDoesNotFit` of a `free type` (`usage.rs`, `section`) |
+| tokens.md#the-search-for-tokens LUS2002 | `tokens/answered_where_the_statement_ends.lus`, `two` | LUS9002 (`stack`, then `steps`) and LUS4019: the search joins the two allocations and answers the request with their sum, where the text answers by a token as it stands. The maker that names the section is built (`stages.rs`, `unanswered`) and no program reaches it |
+
+The program `two` is the one that fails in the net.
+
+## 20. A type argument that mentions a variable of the program
+
+Kind: a rule built otherwise than the text. values.md, Keys: "The
+argument of a `Type` binder or of a binder of a family of types is a
+type, and a variable of the program it mentions is erased in it [...]
+instances that differ only in them are one". Decision 23.
+
+`pass(T = Box(u64, tag), x = b)`, `tag` a parameter of the caller, is
+LUS2029, "stuck at `tag`, a variable that is no key": the argument is
+asked closed as a key's is, the count's fault `Stuck`
+(`luminus_checker_report`, `usage.rs`). Not read further to the rule that
+asks it.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
+
+## 21. A rule of a goal with no binders
+
+Kind: a rule built with a defect. theory.md, Rules of a goal: "A function
+of no binders states a rule too, proved by its call." Decision 29.
+
+`nil_rule = function () -> Gives(Sorted(.Nil)) { nil_sorted };`: a hole of
+`Sorted(.Nil)` is LUS2001. The rule is matched and its lemma applied to no
+value, which the writer reads as the lemma unapplied (`luminus_writer`,
+`applied.rs`, `applied_waiting`: no values is no call), so the proof is
+the function and not its result. Found on `build/decided-holes`.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `computation/rule_of_no_binders.lus` | accepted | LUS2001 at 11 |
+
+## 22. An operator in tracked code
+
+Kind: a rule built otherwise than the text. values.md, Where an operator
+stands: "Erased, it is the call of the instance's operation in an erased
+position, whose operands are erased there". Decisions 26 and 27.
+
+In a tracked function, `x = a + 0` with `a: ghost u64`, and `a == b` at a
+type whose table gives a `DecidableEquality` and no `Order`, say LUS4001
+at each operand: "`a` is erased, and is used here where a value must
+exist". The operator is written as the call of the instance's operation
+and counted where it stands, as a call in tracked code, whose binders
+held `free` are positions that run (theory.md, Counting), not as a call
+in an erased position. Where the type has an `Order`, a comparison takes
+its `ghost` decision, which reads no value of the operands, and passes
+(`traits/comparisons_through_an_instance_where_nothing_runs.lus`); that
+choice hides the cause and is not the text's, which takes the decision
+the table gives. Not read to the function that writes the operator.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `operators/erased_in_tracked_code.lus` | accepted | LUS4001 at 11, 26 (twice) |
+
+## 23. A function inside a value of no written type
+
+Kind: a rule built with a defect (a wait not kept). values.md, What runs:
+"Where a definition writes no type, that type is the one its value is
+found at, and what in the function's body reads whether it is code waits
+for it." Decision 28.
+
+`found = { meeting = function () -> Fixed { one + one }; meeting() };` is
+LUS2016 at the `+`, where `summed: Fixed = ...`, the same with its type
+written, is accepted (`operators/beside_a_constant.lus`). The operator
+asks whether the lambda's body is code while the type of `found` is an
+unknown, and reads the unknown as "it may hold a function" in place of
+waiting for it. Not read to the function.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `operators/beside_a_constant_of_no_type.lus` | LUS2016 at 18 | LUS2016 at 14 too |
+
+## 24. A disjunction with a case of no field
+
+Kind: a rule built otherwise than the text. proofs.md, Decided holes,
+Disjunction: "A case whose fields the hypotheses prove is the goal, and
+so is a case of no field, which needs no proof." Decision 5.
+
+A hole of `Maybe(n)`, `Maybe = ghost type (n: Natural) { Nothing,
+Small(small: n < 3) }`, is LUS2002: the reading of a disjunction takes no
+constructor of no field for a case. Not read to the function.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `propositions/disjunction_of_any_case.lus` | accepted | LUS2002 at 7 |
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what
@@ -478,14 +585,6 @@ before.
 
 Run as written here, each at `8053e4ee6`.
 
-- A rule of a goal with no binder, `nil_rule = function () ->
-  Gives(Sorted(nil)) { nil_sorted };`: a hole of `Sorted(nil)` is LUS2001.
-  theory.md, Rules of a goal: "a definition whose type is a function to
-  `Gives(G)`". The rule is matched and its lemma applied to no value,
-  which the writer reads as the lemma unapplied (`luminus_writer`,
-  `applied.rs`, `applied_waiting`: no values is no call), so the proof is
-  the function and not its result. Found on `build/decided-holes`; not
-  built.
 - `decide(_)` whose `_` a later statement fixes, or the type expected
   of it (`c: Decision(Natural.Zero == .Zero) = decide(_);`): LUS2002 at
   the `_`, where syntax.md, Unification, accepts it. `P` is read where a

@@ -13,6 +13,15 @@ serve = function (done: List(Event) = _, effects: Effects(done) = _, thread: Thr
         tick()
     }
 };
+// Where nothing runs, the action that makes the event stands nowhere
+// (library.md, The trace): such a loop has no turn with an event.
+tracked_serve = tracked function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _) {
+    loop tick {
+        puts(text = "tick"); //~ ERROR LUS4021
+        tick()
+    }
+};
 idle = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
     loop tick { //~ ERROR LUS5005
         tick()

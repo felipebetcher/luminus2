@@ -100,8 +100,7 @@ file binds that name to. The roles are:
   `Width` and `Precision` of the integers and the floats;
 - `Computes`, `Quotient` and `Equivalent`
   ([Conversion and equality](theory.md#conversion-and-equality));
-- `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`
-  ([Equal types](proofs.md#equal-types));
+- `Accessible` and the fuel ([How it ends](values.md#loop));
 - the operations of each number system, `Natural`, `Integer`, `Part` and
   `Rational`, that conversion and decided arithmetic read, with the lemmas
   of the library that prove their laws, and the views into the numbers,
@@ -117,10 +116,8 @@ file binds that name to. The roles are:
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
 - the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,
-  `from_bytes`, `address_as`, `with_address`, `freeze_bytes`, `Unaligned`,
-  `pack` and `unpack`, and the laws
-  `layout_apart`, `held`, `held_bounded` and `value_piece`
-  ([`Valid`](proofs.md#valid));
+  `address_as`, `Unaligned`, `pack` and `unpack`, and the laws `held` and
+  `held_bounded` ([`Valid`](proofs.md#valid));
 - the vectors: `Vector`, the `count` of its lanes, `lane`, and `splat` and
   `insert`, which a vector literal is written with ([Vectors](memory.md#vectors));
 - the addresses a value form names, `constant_address`, `text_address`,
@@ -128,15 +125,13 @@ file binds that name to. The roles are:
   and `outer` ([The record of a field](memory.md#the-record-of-a-field));
 - the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
   `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
-- `Invariant`, its `Kind`, whose constructors are `.Atomic`, `.Local` and
-  `.Sequential` in that order, `Opened`,
-  `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
+- the `Kind` of an invariant, whose constructors are `.Atomic`, `.Local` and
+  `.Sequential` in that order, `Opened`, `Mask`, the instructions of `atomic.lus`,
   atomic and sequential, and `resolve` of `prophecy.lus`, the resolution of a
   prophecy an atomic region admits ([Invariants](concurrency.md#invariants)).
   An operation on values that region admits plays no role: its declaration
   says what it is ([Attributes](syntax.md#definitions));
-- `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
-  `join`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
+- `Obligations`, `Signal`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
   token `Observed` it gives and the wait `waited`
   ([Waits](concurrency.md#waits));
 - what the body of `main` is entered under: `Mask`, with the names it reads,
@@ -147,6 +142,12 @@ file binds that name to. The roles are:
   name ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
+
+A definition the chapters name that no form reads, as `Invariant`, `create`,
+`make`, `Trade`, the prelude's `cast`, `from_bytes`, `with_address`,
+`freeze_bytes`, `layout_apart`, `value_piece`, `Below`, `make_signal`,
+`set_signal`, `spawn` and `join`, is read by its type alone and plays no
+role, as rustc's lang items are only the items the compiler reads.
 
 What a program declares of its own types, instances and properties, any
 module may write ([Traits and instances](tokens.md#traits-and-instances),
@@ -188,7 +189,7 @@ memory, the `Device`s, the `Mask` at `.Top`, and the `Obligations` owing
 anything, as `exit` may be called owing anything. A cell of static memory
 holds there `.Uninitialized` or a content of class `free` (LUS4006); a content
 not known to be `.Uninitialized` counts as full. Any other token left there is
-LUS4001.
+a value used once that is never used ([Classes](theory.md#classes)).
 
 ## The trace
 
@@ -210,7 +211,12 @@ An event is **observable** where the role `Observable`, a definition of
 yes of a read, a write and a put, and no of `Spawned` and `Joined`. A read
 of `system.lus` puts a `.Read` on the trace only where bytes came: one that
 fails, with `.WouldBlock` among the rest, or that meets the end of a file,
-is no event. Only a function that runs makes an event it holds of. Of the events a turn's `did` holds, one that
+is no event. Only a function that runs makes an event it holds of: each
+external that puts one on the trace is an action, which stands nowhere
+nothing runs (rule 6 of [Rules](theory.md#rules)), so a server loop where
+nothing runs has no turn with such an event, and is accepted or refused as
+anywhere. That the library declares them so is an assumption of the
+library, as the type of each `external` is. Of the events a turn's `did` holds, one that
 `Observable` holds of is the turn's progress, `Progress(did)` of
 `effects.lus`, a hole of [Decided holes](proofs.md#decided-holes). A loop
 with no measure whose every turn does an observable event is accepted as
@@ -229,7 +235,8 @@ is what the call gives, the address, the whole access, empty, and the frame
 mark, as a local of a type known where the program is built gets them; only
 its length is known when the program runs. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
-loop body, as the cell of a local does (LUS4019, LUS4006). The block restores
+loop body, as the cell of a local does
+([A local with an address](memory.md#a-local-with-an-address)). The block restores
 the stack pointer at its `}`, so the frame does not grow from turn to turn
 ([Values](compilation.md#values)).
 

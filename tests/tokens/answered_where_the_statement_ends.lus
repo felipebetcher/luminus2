@@ -1,0 +1,25 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+// tokens.md, Where the search runs: a request that mentions an unknown that
+// is no open argument of its call waits for the end of its statement. There
+// it is answered where exactly one token, as it stands, answers it, and that
+// answer fixes the unknown; where several do, it is LUS2002, said by this
+// rule. The unknown here is the `_` inside the part `same(x = _)`.
+(Pointer, Part, Region, Allocation) = std.memory;
+
+same = function (x: Part) -> Part { x };
+
+look = tracked function (T: Type, at: ghost Pointer(T), by: Region, q: ghost Part, x: Allocation(at, by = by, part = q))
+    -> (x: Allocation(at, by = by, part = q)) { (x = x) };
+
+// One token answers: it fixes the `_` to `p`.
+one = tracked function (T: Type, at: ghost Pointer(T), by: Region, p: Part, left: Allocation(at, by = by, part = p))
+    -> (left: Allocation(at, by = by, part = p) = _) {
+    look(T = T, at = at, by = by, q = same(x = _));
+};
+
+// Two answer, at `p` and at `q`, and nothing tells which. The compiler
+// passes the budget `stack` here (`failing.md`).
+two = tracked function (T: Type, at: ghost Pointer(T), by: Region, p: Part, q: Part, left: Allocation(at, by = by, part = p), right: Allocation(at, by = by, part = q))
+    -> (left: Allocation(at, by = by, part = p) = _, right: Allocation(at, by = by, part = q) = _) {
+    look(T = T, at = at, by = by, q = same(x = _)); //~ ERROR LUS2002
+};

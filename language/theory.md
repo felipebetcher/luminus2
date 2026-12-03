@@ -57,6 +57,9 @@ used once, and `y` is copied. A variable held `free`
 allows any count, one held `linear` or `tracked` exactly 1, one held `ghost` 0.
 Anything else, not used, used twice or used by one branch and not another, is
 LUS4001: "usage of `vector` does not match its type, which is used once". A
+token is the exception of the last: one branch that uses it and another that
+does not leave two sets of tokens, which the paths' meeting compares
+([Where paths meet](syntax.md#where-paths-meet)). A
 record is counted field by field ([Records](memory.md#records)), so the error
 may name a path, `vector.buffer`.
 
@@ -84,7 +87,8 @@ the binder holds the value:
   not known.
 - `linear`: the binder uses a copyable value once. On a type whose class is
   not known, `x: linear T`, the type must be `free` or `linear` at each
-  instance, or the call is LUS2019.
+  instance, as for an argument of a binder of sort `linear Type`, checked at
+  each call ([The class](#the-class)).
 
 On a type whose class is not known, a mark is read at each instance, and the
 generic body counts the type as `linear` ([The class](#the-class)). At an
@@ -117,8 +121,8 @@ the result stands, and what the result holds is the caller's
 So a field in the program counts 1 there, whatever its class: `function (v:
 linear u64) -> (out: u64) { (out = v) }` uses `v` once. Any other value built
 in the body holds its fields at their classes, inside the result too:
-`-> Option(u64) { .Some(value = v) }` copies `v` into a `free` field, which is
-LUS4001.
+`-> Option(u64) { .Some(value = v) }` copies `v` into a `free` field, which
+[Classes](#classes) refuses.
 
 A mark before `Type` selects a set of types ([The class](#the-class)), before
 `type` states its class ([Inductive types](syntax.md#inductive-types)), and
@@ -368,8 +372,6 @@ properties are:
   ([Declared functions](compilation.md#declared-functions));
 - whether it has one value, `OneValue` of the prelude, or none (rule 5 of
   [Rules](#rules));
-- whether a former is positive in an argument
-  ([Inductive types](syntax.md#inductive-types));
 - the judgments [Depth](proofs.md#depth), [`Splits`](proofs.md#splits),
   [`Objective`](proofs.md#objective), `Capturable`
   ([`Objective`](proofs.md#objective)), [No size](proofs.md#no-size),
@@ -378,7 +380,11 @@ properties are:
   ([Masks](concurrency.md#invariants)).
 
 Each property is read by one walk, and gives only its leaves and how the
-answers of the parts combine.
+answers of the parts combine. Positivity
+([Inductive types](syntax.md#inductive-types)) is no property: it reads the
+parts of a type by the same polarities, but as written, opening one
+definition at a time, since it must tell a definition met inside its own
+opening, where the walk reads a type at its weak head.
 
 - **Parts.** The walk reads a type at its head: the fields of each
   constructor of a `type` at its parameters, the fields of a tuple type with
@@ -599,8 +605,8 @@ mention of the block itself not counting:
   an `external` is irrelevant;
 - *binder*: only in the types of the leading binders of the function a
   definition's body is, or of its declared type. It is irrelevant in a call
-  that gives every argument, and invariant elsewhere. The global of a `type` statement is its former
-  applied to its parameters, whose binders are read nowhere;
+  that gives every argument, and invariant elsewhere. The parameters of a
+  `type` are its former's binders, and their levels are irrelevant (above);
 - *covariant*: only as a sort at a covariant place: the body of a
   definition, the type of a field, the result of a function type at such a
   place, or a covariant level of another mention;
@@ -611,8 +617,8 @@ levels that are not irrelevant are equal, binder levels aside where both
 are calls; those equalities join the constraints. Only otherwise do they
 unfold. Two mentions of a `type`, its former or a constructor are one where
 their arguments and their invariant and covariant levels are one, and one
-fits another where its covariant levels are at most the other's. A lemma is
-compared by its body, though no call of it unfolds.
+fits another where its covariant levels are at most the other's. A lemma's
+levels are read by these as any definition's, though no call of it unfolds.
 
 A function type or a tuple type stands at the `max` of the levels of its parts,
 as Lean's `max u v`: the least level that far above each, and the lowest level
@@ -705,7 +711,7 @@ of every level into one, as an injective `type` would (below).
 | a `type` of one constructor, `a` or `b` not written with it | the same, that side read by **Eta**, whatever indices the constructor refines |
 | a `type`, `a` and `b` written with two constructors | `Empty` |
 | `Quotient(r, T = U, objective = o)`, `a` and `b` written `.Class(u)` and `.Class(v)` | `Equivalent(r, u, v, T = U, objective = o)` |
-| `Type`: two function types of one kind | the equality of the parameter types, and under it of the result types; `Empty` for different counts of parameters |
+| `Type`: two function types of one kind | the equality of the parameter types, and under it of the result types; `Empty` for different counts of parameters, or where a binder or the result has two marks ([Classes](#classes): two function types are one mark for mark) |
 | `Type`: two tuple types, a some-type among them ([Tuple types](syntax.md#tuple-types)) | the equality of each field type, under the earlier fields cast; `Empty` for different lengths |
 | `Type`: two function types of two kinds | `Empty` |
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
@@ -825,7 +831,10 @@ constraint ([Universes](#universes)). Only the checker writes it, for the casts
 it writes.
 
 **Cast-Reflexivity.** Where `A` and `B` convert, `cast(A, B, e, x)` converts
-with `x`, whatever `e` is.
+with `x`, whatever `e` is. The comparison solves no unknown: where `A` or `B`
+holds one, the cast waits for it, as all that reads an unknown does
+([Application](syntax.md#application), Unification), and is read once it
+is solved.
 
 **Indexed types.** A constructor whose result fixes an index holds the equality
 of that index with the index of the value. Where the program builds it, that
@@ -874,7 +883,13 @@ then `.Nil`. A parameter that appears twice matches where its two values
 convert. A parameter `lhs` does not name is a condition, and its type is a
 proposition. A lemma to `Computes` whose `lhs` is no such call, or with a
 parameter `lhs` does not name whose type is no proposition, states no rule
-(LUS2051). A rule does not fire in evaluation.
+(LUS2051). A rule does not fire in evaluation. The type is read as the
+lemma's statement writes it: a function type whose result is written
+`Computes(...)`, or `Computes(...)` itself. `Computes` is a definition of the
+prelude, so a type written through another name that gives it is a lemma
+and states no rule, as one whose result is the proposition `Computes`
+computes to. A function of no binders is a function: its rule is its lemma
+called with no argument.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the
@@ -940,7 +955,10 @@ too.
 
 **Rules of a goal.** A definition whose type is a function to `Gives(G)` of
 the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
-and a rule of the goal `G`: a hole ([Decided holes](proofs.md#decided-holes))
+and a rule of the goal `G`, read off its type as written, as a rule of
+computation is: `Gives(G)` is `G`, so through another name it is a lemma
+of `G` and states no rule. A function of no binders states a rule too, proved by
+its call. A hole ([Decided holes](proofs.md#decided-holes))
 whose type matches `G`, where no decider of its head proves it, is proved by
 the lemma. The head need have no decider: a former a program declares, as
 `external Sorted: function (items: List(u64)) -> proposition Type;`, takes

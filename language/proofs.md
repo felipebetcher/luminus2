@@ -53,7 +53,8 @@ as the lambda `function (h) { _ }`, of the kind of that type. `Not(P)` is
 such a type. A lambda for a tracked function type uses each token it takes
 exactly once ([Functions](syntax.md#functions)), and a goal uses none: so a
 hole of a tracked function type that takes a token, as `tracked function
-(token: Access(at, value)) -> Unit`, is LUS4001, and no token is lost
+(token: Access(at, value)) -> Unit`, is refused by the count of uses
+([Classes](theory.md#classes)), and no token is lost
 through a proof made from nothing.
 
 **Contradiction.** Any contradiction in scope decides a hole of any kind. The
@@ -95,8 +96,9 @@ Inversion) is taken whatever splits it comes from, since one case of it lives. T
 ([Limits](errors.md#limits)).
 
 **Disjunction.** A goal that is an erased `type` of two constructors or
-more, each of which holds goal forms and nothing else, is decided as their
-disjunction. A case whose fields the hypotheses prove is the goal. Otherwise
+more, each of whose fields is a proposition, is decided as their
+disjunction. A case whose fields the hypotheses prove is the goal, and so
+is a case of no field, which needs no proof. Otherwise
 the hypotheses with every case negated are refuted together: the term is a
 `match` on the decision of the first case (`decide`,
 [Operators](values.md#operators)), whose `.Yes` is that case and whose `.No`
@@ -121,7 +123,9 @@ The measure a recursion is still searching holds no hole back
 the end of that `type`.
 
 **Failure.** A goal no procedure answers is the error of the procedure or the
-judgment it asks, given in its section.
+judgment it asks, given in its section; which of two procedures that read
+one goal gives it is said in [Decided equality](#decided-equality), Two
+procedures.
 
 **The term.** In the core a decided hole is a `decided` term of its goal,
 which the rules check. So a wider search adds no trust. Two proofs of
@@ -225,9 +229,9 @@ at least zero. The set is read off the problem, not off the search.
 
 **Outcomes.** Both sorts are decidable, and the procedure is complete on both.
 Without a product the goal holds, or the error is a counterexample (LUS3001):
-numbers for the atoms that satisfy the hypotheses and break the goal, a natural
-number for each of the integer sort and `m/n` in lowest terms for each of the
-rational sort. With a product there is a third outcome, not decided (LUS3008),
+numbers for the atoms that satisfy the hypotheses and break the goal, an
+integer for each of the integer sort, negative where the goal needs it, and
+`m/n` in lowest terms for each of the rational sort. With a product there is a third outcome, not decided (LUS3008),
 which shows the values and the product they break. The error names each
 hypothesis it read, or where it comes from. Atoms are opaque: with
 `Equal(items, .Prepend(item, tail))` in scope a counterexample may give
@@ -357,7 +361,9 @@ make two calls one, and that neither proves equal, are split on by cases: the
 side among the hypotheses ([Decided holes](#decided-holes), Cases). Two values
 of a type with a view are split on the equation of their numbers.
 Within the budget of the splits this decides every goal the two theories
-together decide.
+together decide. A goal both read, `Equal` at a number system, that they do
+not prove is the error of [Decided arithmetic](#decided-arithmetic): its
+counterexample, values that break it, says more than two normal forms.
 
 **Constructors.** These hold of every `type` that is no proposition, one with
 an index too: they are how `Equal` computes
@@ -633,7 +639,7 @@ no number, `same` holds only where the type leaves no byte free.
 **An empty cell over bytes.** `as_uninitialized` owes `Equal(whole(layout(T)),
 .Yes)` and no `Valid`: bytes keep no erased field. At `(a: Atom, y: u8)` with
 `Atom` of class `ghost` the layout is not whole, and the one byte stays an
-empty `u8` (LUS3002).
+empty `u8`: the goal fails ([Decided equality](#decided-equality)).
 
 **The number of a piece.** For `k` below 8, `natural(bytes.value(bytes.piece(of,
 k)))` is `natural_total_remainder(natural_total_quotient(natural(address(of)),
@@ -738,9 +744,11 @@ read off `T` by the walk of
 every part splits:
 
 - a declared former of class `tracked` splits where it has an instance of
-  `Fractional` ([The search for tokens](tokens.md#the-search-for-tokens)), and
-  the arguments its declaration lets the walk enter split. So an `Access` to a
-  cell of `U` splits when `U` does, and a `Prophecy` does not split;
+  `Fractional` ([The search for tokens](tokens.md#the-search-for-tokens))
+  whose premises hold at its arguments: the instance stands in the place of
+  the walk into them ([A declared former](theory.md#what-a-type-is-made-of)).
+  So an `Access` to a cell of `U` splits when `U` does, which its instance
+  asks, and a `Prophecy`, which has none, does not split;
 - a declared former of class `free` or `linear` splits where the arguments
   the walk enters split, as an `Array(T, n)` where `T` does and a `u64`
   always, and one of class `ghost` holds no token and splits
@@ -859,8 +867,9 @@ public excluded_middle = function (P: proposition Type) -> Or(P, Not(P)) { ... }
   two calls at one `T` are one value
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - `choice` is erased: what it gives stands in erased positions only, a `match`
-  on it in code that runs is LUS4003, and having no equation it is stuck under
-  `constant` (LUS2029).
+  on it in code that runs has nothing to look at (rule 4 of
+  [Rules](theory.md#rules)), and having no equation it is stuck, which a
+  `constant` refuses ([Constants and keys](values.md#constants-and-keys)).
 - `excluded_middle` is proved from `choice` alone, by Diaconescu's argument. It
   gives a proof and decides no data.
 

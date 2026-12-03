@@ -64,7 +64,9 @@ of [Compilation](compilation.md) is of 64 bits. There is no integer of 128
 bits. A word is read as a number through its view, `natural` of an unsigned
 word and `integer` of either sign
 ([Decided arithmetic](proofs.md#decided-arithmetic)). The view of a literal is
-that literal: `natural(1)` and `.Successor(.Zero)` are definitionally equal.
+that literal: `natural(width = .Bits8, 1)` and `.Successor(.Zero)` are
+definitionally equal. In `natural(1)` nothing fixes the width of the
+literal.
 
 The operations on integers are externals of `fixed_integers.lus`, one
 instruction each ([Declared functions](compilation.md#declared-functions)). Each is declared once for
@@ -115,7 +117,8 @@ expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 `e`, the array of them, or the vector of them, by the expected type:
 `zero: Vector(u32, 4) = [0; 4]` is the vector `[0, 0, 0, 0]`. `e` is of class
 `free`, or `.Uninitialized` ([A cell and its content](memory.md#a-cell-and-its-content)). One of class
-`linear` is used `n` times (LUS4001).
+`linear` is used `n` times, which [Classes](theory.md#classes) refuses where `n`
+is not 1.
 
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
 is `.Successor(.Successor(.Successor(.Zero)))`. Where both sides of an order
@@ -167,7 +170,10 @@ operator is, where it may stand, and what no instance says.
 erased or is one instruction ([Declared functions](compilation.md#declared-functions)). Its operation
 is erased at `Natural`, `Integer`, `Part` and `Rational`, and in erased or
 tracked code ([Rules](theory.md#rules), 6), in what the checker computes, the
-top level among it, and in a function the checker runs. It is one
+top level among it, and in a function the checker runs. Erased, it is the
+call of the instance's operation in an erased position, whose operands are
+erased there: so in tracked code `a + 0` of `a: ghost u64` is a value held
+`ghost`, and a comparison is the decision the table gives, computed. It is one
 instruction at the eight integer types and the two float types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
 fix writes the call: `addition.sum(a = a, b = b)`. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes
@@ -372,8 +378,8 @@ inside it. `self` names the innermost `function`, never a loop
   not fit. Each ends its path: it is the last expression, or the last
   statement, of its block. A block or a branch that ends in one agrees with
   any type, as a `match` with no branch does ([`match`](syntax.md#match)). A
-  value used once in scope there goes to the turn or the exit it jumps to
-  (LUS4001).
+  value used once in scope there goes to the turn or the exit it jumps to,
+  and is counted there ([Classes](theory.md#classes)).
 - **Where a call stands.** A path from the body down to a call goes only
   through blocks, branches and the bodies of inner loops. A `match`, block or
   loop that holds a call and is no end of the body is bound in front of its
@@ -416,7 +422,8 @@ inside it. `self` names the innermost `function`, never a loop
   every exit that does not take it, it is in scope at its carried type
   (below), read over the current values of the written variables. After the
   loop it has that type with its opened parts as at the exit taken. So the
-  body takes it only on a path that leaves (LUS4001 otherwise). A token of an
+  body takes it only on a path that leaves, and the count refuses it elsewhere
+  ([Classes](theory.md#classes)). A token of an
   invariant leaves at an exit in the value, or as a token of the scope after
   the loop with the type the first exit gives it, as a token leaves a `match`
   ([`match`](syntax.md#match)). Where the value takes a token as a `tracked`
@@ -799,6 +806,8 @@ checker computes that is not the whole of it is run by the checker as the
 value is computed, as a function of result `constant U` is, and its binders
 need no layout there. Where the type of what is computed holds a function, the
 value may hold this one: its body is then code, and owes what code owes.
+Where a definition writes no type, that type is the one its value is found
+at, and what in the function's body reads whether it is code waits for it.
 
 ```
 // `Tree` has no layout: its `Forest` holds itself.
@@ -845,8 +854,14 @@ written at a call as any binder is ([Application](syntax.md#application)).
   checker runs. A tracked function is counted and emits no code: a call of
   it is not compiled. Stuck, the argument is LUS2029.
   Mentioning a variable of the caller it is LUS2030: "`n` is a key: give it a
-  constant", listing the instances in scope for an instance. At the call a key
-  is erased.
+  constant", listing the instances in scope for an instance. The argument of
+  a `Type` binder or of a binder of a family of types is a type, and a
+  variable of the program it mentions is erased in it
+  ([Classes](theory.md#classes), Counting): it is computed up to those
+  variables, instances that differ only in them are one
+  ([Instances](compilation.md#instances)), and where the layout reads one the
+  type has no layout ([Layout](compilation.md#layout)). At the call a key is
+  erased.
 - At a call that is not compiled, its argument is an erased argument as any
   other, neither computed nor asked to be closed.
 - Inside the body a key is a closed value of its type, an immediate. A call

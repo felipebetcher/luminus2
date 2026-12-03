@@ -1,0 +1,19 @@
+//~ RULE theory.md#conversion-and-equality/rules-of-a-goal
+// theory.md, Rules of a goal: a rule is read off the type of its lemma as
+// written. `Gives(G)` is `G`, so a lemma whose type is written through
+// another name is a lemma of `G` and states no rule: a hole of the goal is
+// not proved by it, and a call of it is.
+external Sorted: function (items: List(u64)) -> proposition Type;
+external merge: function (a: List(u64), b: List(u64)) -> List(u64);
+external merge_sorted: function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Sorted(merge(a, b));
+
+MergeRule = function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Gives(Sorted(merge(a, b)));
+sorted_merge: MergeRule = function (a, b, sa, sb) { merge_sorted(a, b, sa, sb) };
+
+merged = function (x: List(u64), y: List(u64), sx: Sorted(x), sy: Sorted(y)) -> Sorted(merge(x, y)) {
+    _ //~ ERROR LUS2002
+};
+
+called = function (x: List(u64), y: List(u64), sx: Sorted(x), sy: Sorted(y)) -> Sorted(merge(x, y)) {
+    sorted_merge(x, y, sx, sy)
+};

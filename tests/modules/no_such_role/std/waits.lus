@@ -1,0 +1,5 @@
+// library.md, Roles: a role is a definition a form of the language reads,
+// and an attribute that names no role is LUS1015. `Below` of the waits is
+// read by its type alone. The compiler says nothing (`failing.md`).
+#[role(Below)] //~ ERROR LUS1015
+public Below = function (a: Count, b: Count) -> Type { Count };

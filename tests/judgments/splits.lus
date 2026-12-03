@@ -28,3 +28,14 @@ access = function (at: Pointer(Tree(Natural)), v: ghost Tree(Natural)) -> Splits
 allocation = function (at: Pointer(u64)) -> Splits(Allocation(at)) { _ };
 stake = function (name: Name) -> Splits(Stake(name, 1)) { _ };
 seen = function (at: Pointer(u64), id: Name) -> Splits(Seen(at, id, 1/2)) { _ };
+
+// The instance stands in the place of the walk into the arguments
+// (theory.md, A declared former): an instance with no premise splits a
+// former whatever it holds, a `Prophecy` too.
+(Part, Fractional) = std.memory;
+(Prophecy) = std.prophecy;
+#[polarity(T = contained)]
+external Wrap: function (T: Type, part: Part) -> tracked Type;
+#[instance]
+external fractional_of_wrap: tracked function (T: Type) -> Fractional(function (part) { Wrap(T, part) });
+wrapped = function (name: Name) -> Splits(Wrap(Prophecy(V = u64, name, .Nil), 1)) { _ };

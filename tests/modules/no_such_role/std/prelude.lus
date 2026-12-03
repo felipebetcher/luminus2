@@ -1,0 +1,54 @@
+// A prelude of the program's own whose declarations play the roles under
+// other names: a form reads the declaration that plays its role, not a
+// name (library.md, Roles).
+
+#[role(Unit)]
+public Nothing = proposition type { public () };
+
+#[role(Empty)]
+public Never = proposition type { };
+
+// A role declared ahead is played from its declaration: a statement
+// before the definition that reads the role without naming it is one
+// block with the two (tokens.md, From where an instance counts).
+#[role(Equal)]
+public Same: function (T: Type = _, left: T, right: T) -> proposition Type;
+public claim_of_unit = function (u: Nothing) -> proposition Type { u == u };
+Same = proposition type (T: Type = _, left: T, right: T) {
+    public Itself: Self(left, left),
+};
+
+// A role before a forward declaration is the definition's: what it reads
+// of the constructors and of the body is read where the definition gives
+// them (syntax.md, Attributes).
+#[role(Natural)]
+public Count: Type;
+Count = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+#[role(natural_sum)]
+count_sum: function (a: Count, b: Count) -> Count;
+count_sum = function (a: Count, b: Count) -> Count {
+    match a {
+        .Zero { b }
+        .Successor(a1) { .Successor(self(a1, b)) }
+    }
+};
+
+// `+` at a count is the field of its instance of the trait that plays
+// `Addition`, which calls the sum.
+#[role(Addition)]
+public Plus = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Nothing },
+        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+#[instance]
+public plus_of_count: Plus(Count) = .(sum = function (a, b) { count_sum(a, b) });
+
+// A helper named like a role plays none.
+public length = function (n: Count) -> Count { n };

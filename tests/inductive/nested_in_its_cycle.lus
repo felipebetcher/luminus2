@@ -1,0 +1,14 @@
+//~ RULE syntax.md#inductive-types/positivity
+// syntax.md, Positivity: no type of the cycle stands in an argument of a
+// type of the cycle in a field, at a parameter as at an index. `Wrap` is of
+// the cycle of `Forest`, so `Wrap(Forest)` is refused, though `Wrap` uses
+// its parameter only positively.
+Forest: Type;
+Wrap: function (T: Type) -> Type;
+Forest = type { Make(trees: Wrap(Forest)) }; //~ ERROR LUS5004
+Wrap = type (T: Type) { Leaf, Hold(held: T, rest: Forest) };
+
+// The same type written as one more type of the cycle.
+Grove: Type;
+Trees = type { Leaf, Hold(held: Grove, rest: Self) };
+Grove = type { Make(trees: Trees) };

@@ -1,0 +1,3 @@
+//~ RULE library.md#roles
+// A file of `std` that reaches for a role no form reads.
+below: Type = std.waits.Below(.Zero, .Zero);

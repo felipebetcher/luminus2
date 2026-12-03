@@ -18,14 +18,35 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 764, 16 fail since groups 6, 7, 8, 12, 13, 14 and 15 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Programs of the net | 776, 21 fail: the 15 of the groups still open, and 6 that state a decision the compiler does not follow yet (`failing.md`, groups 19 to 24) |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
+| 26 | `==` in tracked code at a type with a `DecidableEquality` and no `Order`: LUS2001? | no: accepted. The operation is erased in tracked code, so the decision the table gives is computed in an erased position | values.md, Where an operator stands, "Erased, it is the call of the instance's operation in an erased position"; tokens.md, Operators, "computed where the operation is erased" | `operators/erased_in_tracked_code.lus`, `compared` | no: LUS4001 (`failing.md`, group 22) |
+| 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed` | no: LUS4001 (group 22) |
+| 28 | A top-level value whose type is found from itself, holding a lambda with an operator | a defect: whether the lambda is code is read from the type of what is computed, written or found, and waits for it | values.md, What runs, "Where a definition writes no type" | `operators/beside_a_constant_of_no_type.lus` | no: LUS2016 (`failing.md`, group 23) |
+| 1 | A token used by one branch and not another: LUS4001 or LUS4023? | LUS4023: a token is the exception to the count's "used by one branch and not another"; the meeting compares what the paths leave. A `linear` value is LUS4001 | theory.md, Classes, Counting, "A token is the exception of the last" | `usage/used_by_one_branch.lus` | yes |
+| 2 | `Splits` of a `tracked` former: the instance and the arguments, or the instance alone? | the instance alone, whose premises hold at the arguments: it stands in the place of the walk, as for every judgment of such a former; Iris states `Fractional` per predicate as an instance | proofs.md, `Splits`, "whose premises hold at its arguments" | `judgments/splits.lus`, `wrapped`, `access` | yes |
+| 3 | `Equal` of two function types of one kind that differ in a mark | `Empty`, as two kinds: they are two types mark for mark, and a cast between them would copy a `linear` binder | theory.md, Equality, the row of two function types of one kind | `equality/marks.lus`, `apart_functions` | yes |
+| 4 | The counterexample at the integer sort | an integer for each atom, negative where the goal needs it: "a natural number" was a slip | proofs.md, Decided arithmetic, Outcomes, "an integer for each of the integer sort" | `arithmetic/integers.lus`, `below` (`values="x = -1"`) | yes |
+| 5 | A disjunction goal: is a constructor of no field a case, may a field be any proposition? | yes and yes: each field is a proposition, and a case of no field needs no proof | proofs.md, Decided holes, Disjunction, "each of whose fields is a proposition" | `propositions/disjunction_of_any_case.lus` | any proposition yes; the case of no field no, LUS2002 (`failing.md`, group 24) |
+| 6 | `cast` reflexivity "where `A` and `B` convert": before or after unknowns are solved? | after: the comparison solves no unknown, and the cast waits, as all that reads an unknown does and as Indexed types says of its indices; Agda and Lean postpone a problem blocked on a meta the same way | theory.md, Cast-Reflexivity, "The comparison solves no unknown" | `equality/casts.lus`, `on_reflexivity`; no source form gives a cast an unknown the comparison would solve, so no program refuses the other reading | yes |
+| 8 | Variance: do "the global of a `type` statement" and "a lemma is compared by its body" give verdicts? | no: each says how the rules above apply, the first to a `type`'s parameters, which the bullet of irrelevant levels already names, the second to a lemma, whose levels are read as any definition's. Both now say so | theory.md, Variance, "The parameters of a `type` are its former's binders"; "A lemma's levels are read by these as any definition's" | none: a sentence that gives no verdict has no program | yes, no code reads them |
+| 9 | Is positivity a property of the one walk of a type? | no: it reads the same parts by the same polarities, but as written, a definition at a time, which the walk at the weak head cannot | theory.md, What a type is made of, "Positivity is no property" | the programs of `inductive/` that refuse by positivity, unchanged | yes (`positive.rs`) |
+| 10 | `Self` in an argument of another type of its own cycle | refused, by the owner: the reading of a cycle in `model/` goes through fields alone, and Rocq and Lean refuse it too; the type is written as one more type of the cycle | syntax.md, Positivity, "No type of the cycle stands in an argument of a type of the cycle" | `inductive/nested_in_its_cycle.lus` | yes, LUS5004 |
+| 11 | A record that holds what may not end "may be a key", against the bullet after it? | the bullet: a key's argument is computed as a `constant` is, where such a record stands only under a former or a projection of a field that ends | syntax.md, Termination, In a record, "The argument of a key is computed as a `constant` is" | `termination/bound_then_given.lus`, `record_to_a_key` | yes, LUS5003 |
+| 12 | Is `natural(1)` (values.md, Integers) a program? | no: an example written short. The text writes `natural(width = .Bits8, 1)`, and says nothing fixes the width in `natural(1)` | values.md, Literals, Integers, "`natural(width = .Bits8, 1)`" | `literals/numbers.lus`, `one`; `literals/view_with_no_width.lus`, `no_width` (LUS2002) | yes |
+| 13 | A field mentions "after evaluation with definitions folded", or as written? | as written: the cells follow from the declaration alone, and a mention that computes away costs only a check at the mend | memory.md, The cells of the fields, "as the declaration writes it" | none: the two readings differ only on a field type written with a redex, which no program writes; `memory/some_type_cells.lus` and `memory/index_through_a_dependent_field.lus` show mentions as written | yes (`luminus_typing`, `cells.rs`) |
+| 14 | Is a cell of no size apart from every allocation? | yes: apart is what the search reads, no cell of one in the other, which a cell of no size holds; its number may still be another's, which `==` on addresses reads, and only two cells with a size are at two addresses | memory.md, Addresses, "Apart is what The search for tokens reads" | `memory/allocations_apart.lus`, `beside_empty`; `memory/a_cell_of_no_size.lus` | yes (`addresses.rs`) |
+| 16 | A server loop where nothing runs: accepted, or checked that only a function that runs makes an `Observable` event? | accepted as anywhere: each external that makes such an event is an action, which rule 6 keeps out of code where nothing runs, so such a loop has no turn with one. That the library declares them so is an assumption of the library, as the type of each `external` is, and needs no check of its own | library.md, The trace, "each external that puts one on the trace is an action" | `loops/server.lus`, `tracked_serve` (LUS4021 at the event) | yes |
+| 17 | Are the names library.md lists as roles (`Below`, `make_signal`, ...) roles with `#[role]`? | no: a role is a definition a form of the language reads, as rustc's lang items; the fifteen no form reads are named apart as read by their type alone | library.md, Roles, "A definition the chapters name that no form reads" | `modules/no_such_role` (LUS1015 at `#[role(Below)]`) | yes |
+| 18 | Capture by the result, "decided under its binders": with the facts of the environment? | with them, as any judgment is decided: a fact `Objective(T)` is a proposition, which holds at every view | syntax.md, Functions, Capture by the result, "with the facts in scope there" | `judgments/capture.lus`, `by_a_fact` (and LUS4028 without the fact, probed) | yes |
+| 19 | Where `layout` is stuck: the text's list, or a size of `2^64` bytes too? | that size too, as compilation.md, Layout, already says: no word holds the size | memory.md, Layout, "and a type of `2^64` bytes or more" | `memory/no_layout.lus`, `huge` | yes |
+| 21 | Is a bell a form of the library, or an example of a wait? | an example: any form a program builds to wait for another agent is a wait; the library has none | concurrency.md, Waits, A wait, "as a bell one thread rings" | none: no form to write | yes |
 | `rules_have_programs` | 5 rules |
-| `sections_have_refusals` | 30 pairs |
-| Decisions open | 20, listed at `fbd24043f`; A and B are built |
+| `sections_have_refusals` | 7 pairs |
+| Decisions open | none: 29 made (`remaining.md`, Decisions open) |
 
 ## The groups in order
 
@@ -194,40 +215,12 @@ whether the compiler agrees.
 
 | # | Question | Made | The text | Program | Compiler |
 |---|---|---|---|---|---|
-| 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | yes, on `build/library-and-examples` |
-
-### Open
-
-The twenty listed at `fbd24043f`, of which none was settled since: the
-text changed in four commits (`4309497cf`, `8ea3ae1be`, `18fe70873`,
-`561817852`), on the scrutinee of a `match`, the result of a constructor,
-a role before a forward declaration and `Plain`, which touch none. Decision
-15 was B, made and built above. Probes run again answer as recorded for 1 (LUS4023 and
-LUS4001 by the case), 2, 3, 4 (`x = -1`), 10, 11 and 12; the others were
-not probed again.
-
-| # | Question | The compiler |
-|---|---|---|
-| 1 | A token used by one branch and not another: LUS4001 (theory.md, Classes) or LUS4023 (syntax.md, Where paths meet)? | LUS4023 for a token, LUS4001 for a `linear` value |
-| 2 | `Splits` of a `tracked` former: an instance and the arguments the walk enters, or the instance alone? | the instance alone |
-| 3 | `Equal` of two function types of one kind that differ in a mark: the equality of their parts, or `Empty` ("mark for mark")? | `Empty` |
-| 4 | The counterexample at the integer sort: "a natural number" for each atom, though an `Integer` may be negative? | `-1` |
-| 5 | A disjunction goal: is a constructor of no field a case, and may a field be any proposition? | no; yes |
-| 6 | `cast` reflexivity "where `A` and `B` convert": before or after unknowns are solved? | before: the cast waits |
-| 7 | A failing `Equal` at a number type: LUS3001 or LUS3002? | LUS3001 |
-| 8 | theory.md, Variance: do "the global of a `type` statement" and "a lemma is compared by its body" give verdicts? | no code reads them |
-| 9 | Is positivity a property of the one walk of a type? | no: a walk of its own, as written |
-| 10 | `Self` in an argument of a former of the cycle: followed through its body, or refused? | refused, LUS5004 |
-| 11 | A record that holds what may not end "may be a key", against the bullet after it? | the bullet: LUS5003 |
-| 12 | Is `natural(1)` (values.md, Integers) a program? | LUS2002 as written |
-| 13 | A field mentions "after evaluation with definitions folded", or as written? | as written |
-| 14 | Is a cell of no size apart from every allocation? | apart whatever its size |
-| 16 | A server loop where nothing runs: accepted, or checked that only a function that runs makes an `Observable` event? | accepted, nothing checks it |
-| 17 | Are the names library.md lists as roles (`Below`, `make_signal`, `set_signal`, ...) roles with `#[role]`? | the table has none; `#[role(Below)]` is LUS1015 |
-| 18 | Capture by the result, "decided under its binders": with the facts of the environment? | with them |
-| 19 | Where `layout` is stuck: the text's list, or a size of `2^64` bytes too? | that size too |
-| 20 | Which section a diagnostic names: the one that states the code, or the rule the check was asked by? | the one that states the code (29 pairs below) |
-| 21 | Is a bell a form of the library, or an example of a wait? | the library has none |
+| 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | yes |
+| 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | the 23 yes; the 7 no (group 19) |
+| 22, 7 | Which code, where a failing goal belongs to two procedures | LUS3001, the counterexample of decided arithmetic | proofs.md, Decided equality, Two procedures, "A goal both read"; Decided holes, Failure | `equality/decided_errors.lus` 33, `propositions/proof_at_the_top_level.lus` 7 | yes |
+| 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | no: LUS2029 (`failing.md`, group 20) |
+| 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
+| 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | no: LUS2001, the writer reads no values as no call (`failing.md`, group 21) |
 
 ## The waits of the meetings
 
@@ -262,24 +255,12 @@ other.
 | `compilation.md#compilation`, `#values`, `#symbols`, `#atomics` | the backend: a program that runs |
 | `theory.md#where-marks-are-written/three-kinds-of-function` | a program to fix: its one program, `elaboration/function_fields.lus`, marks it on the whole file, and `6550f1e16` added an error at line 59, so the file accepts no rule; the mark moves to an accepted statement |
 
-`sections_have_refusals`, 30 pairs: `tokens.md#the-search-for-tokens`
-LUS4005 is `tokens/opened_not_full.lus`, which passes now: its LUS4005
-is the hole of `Full` the opening of a content asks (tokens.md, Cutting
-and mending), said by the decider of `Full`, which names
-`proofs.md#contents`.
-The other 29 are refused by a program whose diagnostic names another
-section, decision 20: concurrency.md#atomics LUS3001; library.md#main
-LUS4001; library.md#the-stack LUS4006, LUS4019;
-memory.md#a-cell-and-its-content LUS2024; memory.md#a-variant-in-a-cell
-LUS3002; memory.md#arrays LUS6002; memory.md#the-length-of-a-content
-LUS3001; memory.md#floats LUS2029; proofs.md#decided-holes LUS4001;
-proofs.md#valid LUS3002; proofs.md#the-classical-module LUS2029, LUS4003;
-syntax.md#definitions LUS2001; syntax.md#inductive-types LUS2018;
-syntax.md#functions LUS2014, LUS4001; syntax.md#match LUS4001;
-syntax.md#blocks LUS2001; syntax.md#where-paths-meet LUS4001;
-syntax.md#tuple-types LUS2059; theory.md#where-marks-are-written LUS2001,
-LUS2019, LUS4001; tokens.md#the-search-for-tokens LUS2002;
-values.md#literals LUS4001; values.md#loop LUS2001, LUS2012, LUS4001.
+`sections_have_refusals`, 7 pairs, each a rule of its own whose program
+is refused with the code, the diagnostic naming another section
+(decision 20; `failing.md`, group 19): syntax.md#definitions LUS2001;
+syntax.md#inductive-types LUS2018; syntax.md#blocks LUS2001;
+theory.md#where-marks-are-written LUS2001;
+tokens.md#the-search-for-tokens LUS2002; values.md#loop LUS2001, LUS2012.
 
 ## Whether the fixes are at the root
 

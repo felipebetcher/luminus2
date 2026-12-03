@@ -1,0 +1,28 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// values.md, Where an operator stands: in tracked code an operator's
+// operation is erased, the call of the instance's operation in an erased
+// position, whose operands are erased there. So a `ghost` operand is no
+// value that must exist. The compiler counts the call as one that runs and
+// says LUS4001 at each operand (`failing.md`).
+external Token: tracked Type;
+
+// Arithmetic at a machine word, which has no `ghost` form.
+summed = tracked function (token: Token, a: ghost u64) -> (token: Token) {
+    x = a + 0;
+    (token)
+};
+
+// A comparison at a type whose table gives a `DecidableEquality` and no
+// `Order`: its decision, computed (tokens.md, Operators).
+Level = free type { Low, High };
+external decide_level_equal: function (a: Level, b: Level) -> Decision(a == b);
+external decide_level_differ: function (a: Level, b: Level) -> Decision(Not(a == b));
+#[instance]
+equality_of_level: DecidableEquality(Level) = .(
+    decide = function (a, b) { decide_level_equal(a, b) },
+    differ = function (a, b) { decide_level_differ(a, b) },
+);
+compared = tracked function (token: Token, a: ghost Level, b: ghost Level) -> (token: Token) {
+    .Yes = a == b else { .No { (token) } };
+    (token)
+};
