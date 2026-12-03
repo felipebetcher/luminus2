@@ -733,6 +733,31 @@ impl<'s> Check<'s> {
                 .primitive(),
             Some((_, Primitive::Tag { .. }))
         );
+        // A scrutinee whose weak head is a constructor, as a call of the
+        // library conversion computes and evaluation leaves stuck
+        // (`layout(T)`), takes the case at that constructor alone, as
+        // conversion reads it: no other arm is of a value it can be, and
+        // what an arm reads of the scrutinee's type is that constructor's.
+        if !chooses && !again && !in_cell {
+            let weak = self.weak_head(scrutinee)?;
+            if let Some((number, fields)) =
+                self.evaluating(|machine, work| machine.taken(work, weak))?
+            {
+                let count = fields.count() as usize;
+                let mut branch = self.evaluating(|machine, work| {
+                    machine.case_taken(work, (closure, cursor), (number, count), weak)
+                })?;
+                for elimination in after {
+                    branch = self.evaluating(|machine, work| {
+                        machine.eliminate_value(work, branch, *elimination)
+                    })?;
+                }
+                reading.matches.push((node, cursor));
+                let stands = self.strictly(reading, branch);
+                reading.matches.pop();
+                return stands;
+            }
+        }
         let Some(former) = former.filter(|_| !chooses && !again && !in_cell) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
