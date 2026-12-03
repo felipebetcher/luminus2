@@ -265,17 +265,17 @@ closed, but where a group is named too.
 
 ## The faults of the compiler, LUS9003
 
-Thirteen programs. Another session groups and fixes the faults. Here only
-what else each says.
+Thirteen programs faulted. Three pass now, and three more fail for what
+their row says, with no fault (`fix/faults-wait`). Seven still fault:
+`quotients`, `filled_in_a_field`, `measure_with_a_part_left_out`,
+`operator_before_its_instance`, `arc`, `array_list` and `linked_list`.
+Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
 | `elaboration/nothing_fixes.lus` | no fault now: LUS2002 at 25, the loop, where the program marks 29, its first exit. syntax.md, A loop's type: "When every exit names such a value, it is LUS2002 with the type the first one makes, to declare". The checker presses the loop's type at the call of its entry (`loops.rs`, `call_loop_at_entry`), and the unknown it says is the loop's: the exit that tried to make the type is not kept. A rule not built |
 | `meetings/quotients.lus` | nothing |
-| `memory/field_address_after_the_tag.lus` | nothing; LUS4018 marked at 15 is the fault's place |
 | `memory/filled_in_a_field.lus` | nothing |
-| `memory/mend_of_a_cell_half_written.lus` | nothing; LUS4005 marked at 12 is the fault's place |
-| `tokens/opened_not_full.lus` | nothing; LUS4005 marked at 10 is the fault's place |
 | `memory/padding_read.lus` | no fault now: LUS4005 at 14 as marked. LUS2001 at 11: the bytes of a `Packed` cell read back at its type are read as the record of `from_numbers` of its bytes, not `v` (proofs.md, The bytes of a value); not read further |
 | `termination/measure_with_a_part_left_out.lus` | LUS2016 at 7, on the walk again with a fuel, which names binders by place (`measure.rs`); it goes with that walk |
 | `traits/operator_before_its_instance.lus` | nothing; the LUS2001 marked at 7 is said |

@@ -18,7 +18,7 @@ round was given.
 |---|---|
 | Programs of the net | 737, 43 fail on `build/captures` (group 2 opened two and added one that fails) |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 13, with another session |
+| Programs that are faults (LUS9003) | 7 of the 13, with another session; 6 no longer fault, 3 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
 | Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -253,7 +253,10 @@ other.
 | `theory.md#where-marks-are-written/three-kinds-of-function` | a program to fix: its one program, `elaboration/function_fields.lus`, marks it on the whole file, and `6550f1e16` added an error at line 59, so the file accepts no rule; the mark moves to an accepted statement |
 
 `sections_have_refusals`, 30 pairs: `tokens.md#the-search-for-tokens`
-LUS4005 is `tokens/opened_not_full.lus`, a fault (the faults' session).
+LUS4005 is `tokens/opened_not_full.lus`, which passes now: its LUS4005
+is the hole of `Full` the opening of a content asks (tokens.md, Cutting
+and mending), said by the decider of `Full`, which names
+`proofs.md#contents`.
 The other 29 are refused by a program whose diagnostic names another
 section, decision 20: concurrency.md#atomics LUS3001; library.md#main
 LUS4001; library.md#the-stack LUS4006, LUS4019;
