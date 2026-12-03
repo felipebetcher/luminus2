@@ -280,8 +280,12 @@ impl<'s> Counting<'s> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
-            None => match self.evaluating(|machine, work| machine.force(work, function))? {
-                Value::Rigid(rigid)
+            None => match self
+                .evaluating(|machine, work| machine.force(work, function))?
+                .as_it_stands()
+                .rigid()
+            {
+                Some(rigid)
                     if self.state().region()[rigid].arguments().is_none()
                         && self
                             .state()
@@ -291,19 +295,7 @@ impl<'s> Counting<'s> {
                 {
                     self.state().region()[rigid].mention()
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(None),
+                Some(_) | None => return Ok(None),
             },
         };
         let external = self
