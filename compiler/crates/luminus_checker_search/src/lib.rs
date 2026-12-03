@@ -5,7 +5,6 @@
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
-#![allow(deprecated)]
 // An error here may be a wait: read past only by a way of `Reading`
 // (`luminus_checker_state`, `checker.rs`).
 #![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]

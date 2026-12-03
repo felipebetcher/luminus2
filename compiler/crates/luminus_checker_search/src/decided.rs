@@ -408,7 +408,7 @@ pub(crate) fn in_hand_bounds(
         let [_, at] = call[..] else {
             continue;
         };
-        let Some(local) = check.force(at)?.local() else {
+        let Some(local) = check.settled_forced(at)?.local() else {
             continue;
         };
         if bounded.contains(&local) || check.in_hand(local).refused_as_none()? != Some(true) {
@@ -496,7 +496,8 @@ pub(crate) fn read_locals(
         let branch = within
             .hypotheses
             .iter()
-            .filter_map(|&(proof, _)| proof.local())
+            // The proof of each as made: a variable, or a path of one.
+            .filter_map(|&(proof, _)| proof.as_it_stands().local())
             .chain(within.made.iter().map(|&(local, _)| local));
         for local in branch {
             if !scope.contains(&local) {

@@ -3075,6 +3075,18 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_checker_search/src/decided.rs free read_locals",
+        "the proof of each hypothesis of a branch, as made: a variable, or a path of one, which reads none",
+    ),
+    (
+        "luminus_checker_search/src/equality.rs free same_stuck",
+        "whether a step gave back the value it was given, made again: two values compared by their form",
+    ),
+    (
+        "luminus_checker_search/src/token_facts.rs free at_address",
+        "the root an address is kept by, as it stands, as the hypotheses of the scope keep it (`luminus_checker_asking`, `addresses.rs`, `key`)",
+    ),
+    (
         "luminus_checker_asking/src/addresses.rs free key",
         "the root a token is kept by, as it stands: keeping it reads nothing of a part of a loop's head, and an unknown there is read below (`waits_on`)",
     ),
@@ -3345,7 +3357,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report|luminus_checker_asking",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report|luminus_checker_asking|luminus_checker_search",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

@@ -1979,7 +1979,7 @@ fn given_after(
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
 fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value; 3]>> {
-    if check.weak_head(type_)?.function_type().is_none() {
+    if check.settled_head(type_)?.function_type().is_none() {
         return Ok(None);
     }
     let mut telescope = check.telescope(type_)?;
@@ -1998,7 +1998,7 @@ fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value;
     // Of a `type` with an index, the equation is of the tuples of the
     // indices and the value: the scrutinee and the constructor are the
     // last fields.
-    let [of, scrutinee, call] = match check.weak_head(of)?.tuple_type() {
+    let [of, scrutinee, call] = match check.settled_head(of)?.tuple_type() {
         Some(_) => match indexed_last(check, [of, scrutinee, call])? {
             Some(last) => last,
             None => return Ok(None),
@@ -2167,7 +2167,7 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
         // (`tests/memory/cells.lus`, `stepped`).
         let start = check.reading_starts();
         let opened = computed(check, value)?;
-        if check.rests_on(start).refined || check.force(opened)?.neutral().is_some() {
+        if check.rests_on(start).refined || check.settled_forced(opened)?.neutral().is_some() {
             continue;
         }
         let computed = intern(check, reader, value, type_)?;
@@ -2483,7 +2483,11 @@ fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
-    let (Some(before), Some(after)) = (before.neutral(), after.neutral()) else {
+    // Two values compared by their form, as made.
+    let (Some(before), Some(after)) = (
+        before.as_it_stands().neutral(),
+        after.as_it_stands().neutral(),
+    ) else {
         return false;
     };
     let (one, other) = (check.neutral(before), check.neutral(after));
@@ -3014,7 +3018,7 @@ fn read_head<'s>(
     let mut types = Vec::new();
     let mut locals = Vec::new();
     let mut result = type_;
-    if check.weak_head(type_)?.function_type().is_some() {
+    if check.settled_head(type_)?.function_type().is_some() {
         let mut telescope = check.telescope(type_)?;
         for _ in 0..telescope.count() {
             types.push(check.parameter(&telescope)?);
@@ -3839,7 +3843,7 @@ fn congruence_of_field(
 /// unfolds at its arguments, and a constructor of a proposition or of a
 /// quotient.
 fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Value> {
-    if let Some(neutral) = check.force(call)?.neutral()
+    if let Some(neutral) = check.settled_forced(call)?.neutral()
         && let Some(of) = check.neutral(neutral).of
     {
         return Ok(Value::Neutral(of));
@@ -4066,7 +4070,7 @@ fn refutation_at(
                 motive: Box::new(Part::Value(motive)),
             }));
         }
-        let Some(variable) = value.local() else {
+        let Some(variable) = check.settled_head(value)?.local() else {
             return Ok(None);
         };
         let environment = check.writer().environment_now();
@@ -4201,7 +4205,7 @@ fn excluded_equality(
     let Some([of, left, right]) = check.equal_sides(equation)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if check.weak_head(of)?.tuple_type().is_none() {
+    if check.settled_head(of)?.tuple_type().is_none() {
         return Ok(Part::Step(proof));
     }
     let Some((signs, _)) = luminus_checker_report::printer::field_signs(check, of)? else {

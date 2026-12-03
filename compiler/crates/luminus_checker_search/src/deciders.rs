@@ -1775,7 +1775,7 @@ fn one_constructor_built<'s>(
     let target = check.rules.import(block, constructor);
     let (_, declared) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let binders = match check.weak_head(declared)?.function_type() {
+    let binders = match check.settled_head(declared)?.function_type() {
         Some(_) => check.telescope(declared)?.count() as usize,
         None => 0,
     };
