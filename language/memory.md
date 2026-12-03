@@ -684,8 +684,9 @@ variable, an application of one, or a call stuck on a variable leaves it
 waiting. Two built constructors decide that none is alone; fewer, with one
 waiting, leave the type stuck. Indices are erased and read by no layout.
 `layout` is stuck at a type variable, an integer of open sign or width, a stuck
-field, `Text`, a declared type the table does not hold, and a type asked inside
-its own layout.
+field, `Text`, a declared type the table does not hold, a type asked inside
+its own layout, and a type of `2^64` bytes or more, whose size no word holds
+([Layout](compilation.md#layout)).
 
 `rep(value)` is a value seen through the layout of its type:
 
