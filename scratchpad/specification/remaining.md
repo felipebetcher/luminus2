@@ -17,9 +17,9 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 749, 31 fail: 28 after group 5, and the 3 of `*_fixed_later` another session fixes |
+| Programs of the net | 754, 28 fail |
 | Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 2 of the 13 still fault (`library/arc.lus`, `library/array_list.lus`); 11 no longer fault, 9 of them pass |
+| Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
@@ -116,17 +116,37 @@ as a loop and a local function have, its calls passing it on unchanged where
 a list goes down. That changes the type of every recursive definition, the
 library's too: a change of design, not now.
 
+**The steps of the walk as rules written as values.** Each kind of
+`Step` (`steps.rs`, twelve) is a hand copy of the arguments of the
+function that was running, and each waits by a probe asked before its
+rule begins. The named probes are second readers of their rules:
+`sort_waits`, `verdict_waits` with `kind_waits`, `rows::split_waits`
+with `fits_wait`, `code_waits` and `functions::open_binder`, five,
+beside the `waits_on` of a head at each of 18 `postpone` sites. The rules
+hold the structure that would remove them: a rule written as a value
+(`luminus_typing`, `parts.rs`, `Parts`, `PartStep::Rests`) reads a part
+before it takes it, writing nothing, and where its reading meets an
+unknown it answers `Rests` with its state and its parts held, so its
+driver keeps the wait as data and only the reading is done again.
+Moving a step onto it is writing its rule as such a value and keeping
+`Rests` on any unknown in the one driver (`luminus_checker_asking`,
+`parts.rs`, `driven`, which keeps only a part of a loop's head now). No
+failing program needs it. A closure run in an attempt and kept where it
+waits does not serve: an attempt takes back the region, the log and the
+unknowns, not the values a rule consumed, and `Typed`, which holds what
+may not end, is not `Clone`, and a `Subject` is taken once
+(`luminus_count`, `log.rs`); and a checkpoint is not O(1) by its code:
+`Typing::checkpoint` costs the depth of the walk, the conversion layer
+clones its stacks of comparisons and walks, and the machine marks the
+depth of its own.
+
 **A call of a loop that comes back, walked before an exit makes the
 loop's type** (`language/values.md`, `loop`, In erased or tracked code).
-The text says it waits for the type. The compiler reads the type at the
-call, where the rule of the call reads the class of the loop's result
-(`luminus_checker`, `loops.rs`, `comes_back`). Unlike a jump, the call binds
-the written variables for what follows it, so it cannot be kept as a step
-that ends its path: keeping it needs the type of its result, the join
-point's result at its arguments, opened in front before the call is made,
-and `call_join` builds those arguments only as it calls. It would take the
-arguments built apart from the call, and a step that reserves a place and
-opens the placeholder at that type.
+The text says it waits for the type. `loops/exit_fixed_later.lus`
+(`comes_back`) is accepted, and so are the same with a written variable
+read after the call and in tracked code, run at `c7516d87e`. No program
+was found that the reading of the loop's type at the call refuses
+(`loops.rs`, `comes_back`, not read again).
 
 The rows of the earlier reading, run again at this commit.
 
@@ -351,16 +371,26 @@ LUS9003). So each probe is a second reader of its rule: pattern 2 inside
 pattern 1.
 
 Each form was run with a local whose type the next statement fixes
-(`y = make(); <form reading y>; z: T = y;`):
+(`y = make(); <form reading y>; z: T = y;`); the programs
+`*_fixed_later.lus` of `tests/` hold the table now, and say:
 
-| Form | Outcome |
+| Form | Now |
 |---|---|
-| a lambda, constructor, tuple, list, number or name unapplied against an unknown type; a field; a call; a `match` on constructors or on an index; arithmetic; a comparison; a type written; a jump; an end where paths meet; the end of a lambda | kept, a `Step` each |
-| a `match` with a default branch alone | forced at the end of its statement (`Boundary`), LUS2002 |
-| a binding by a pattern; with `else`; `y[i]`; `mutable y[i] = v`; `mutable y.f = v`; `y.pointer`; `l.break(y)` | falls: LUS9003 |
-| a call of a loop that comes back (read, not run) | falls |
-| `y.dereference`; `decide(y)` | read as "no": LUS2011, LUS2001 |
+| a lambda, constructor, tuple, list, number or name unapplied against an unknown type; a field; a call; a `match` on constructors, on an index or by a default branch alone; arithmetic; a comparison; a type written; a jump; a call of a loop that comes back; an end where paths meet; the end of a lambda | kept, a `Step` each, and accepted |
+| `y.dereference`; `decide(y)` | kept (`Step::Path`, `Step::Decide`), and accepted |
+| a binding by a pattern, with `else` or not; a local with a cell, as one indexed or whose `.pointer` is taken; `mutable y[i] = v`; `mutable y.f = v`; a loop that carries `y` | decided for the rest of the block: read where the statement ends, or the loop begins, LUS2002 where open (syntax.md, Unification) |
 | a binding `x = y`, a write to a local, a block, a tuple type or function type over `y`, a loop that does not carry `y`, `y` as an entry | no head read; accepted |
+
+What faulted was not a rule over walked parts: a trace of where each
+wait was made found the checker deciding what it writes for the rest of
+the block (`places::has_cell`, `places::taken`, `places::own_address`,
+`loops::used_once`, `tags::in_cell`). Waiting there is circular, since
+the statement that would fix the type is read under what is decided.
+The text now says such a decision is read where its statement ends
+(syntax.md, Application, Unification), and the five read through one
+door, `stages::decided_for_the_block`, listed in `BOUNDARIES`; a binding
+reads what its split reads by `rows::split_waits`, the question a
+`match` asks before it keeps its step.
 
 No keeper sits above a form. Only the door of a loop's head reads again
 (`heads.rs`, `where_it_stands`), and only `pressed` forces at a boundary.
@@ -407,33 +437,11 @@ The references:
   (`rustc-dev-guide`, `normalization.md`). Read in the guide. Nothing
   there is a walk kept.
 
-None of these makes a reader with no keeper impossible to write.
-Lean's door comes closest, at the cost of redoing work. The smaller
-structure that would serve here:
-
-1. One keeper for a rule over parts already walked. The form hands its
-   walked parts and the rest of its rule as one closure. The keeper
-   runs that rule in an attempt and, where it waits, takes it back and
-   keeps the closure on the unknown. That one keeper replaces both the
-   probe and the variant. It fits a rule that walks no part before it
-   reads: a field, an index, a write through a path, `.pointer`,
-   `.dereference`, `decide`, an operator, a type written, the fit of a
-   `match` and the verdict of a call. What is done twice is the rule's
-   own reading up to the unknown, never a part. Its cost is a
-   checkpoint per such rule, to be counted in instructions first.
-   It would have covered three of this week's fixes of pattern 1
-   (`Type`, the fit of `Match`, `Operate`) and 5 of the 7 forms found.
-2. One keeper for a statement that binds names for the rest of its
-   block: the rest of the block kept from that statement, taken up as a
-   sequence of its own. It would serve the binding by a pattern, its
-   `else` and a call of a loop that comes back. It is one variant for
-   every such statement, not one per form.
-
-Making every rule unable to wait once it writes would make a missing
-keeper impossible to write. It would split each rule into a reading and a
-writing, over 52 public functions of `luminus_typing` that return `Rule`
-and their insides. That is not worth it while 1 and 2 cover the forms
-found.
+None of these makes a reader with no keeper impossible to write. What
+serves here is the door above for what a statement decides, and a
+`Step` for each form that may wait; what would remove the probes of the
+steps is in **The steps of the walk as rules written as values**, under
+what remains that no failing program shows.
 
 ### Pattern 2, as a question of structure
 
@@ -462,19 +470,13 @@ function, and it returns a value the proposal is built from (`Settled`,
 first to the three that showed the defect twice. The earlier judgment
 holds: there is no single structural fix.
 
-### In order
+### What was done
 
-1. A program per form, as above: each reads a local whose type the next
-   statement fixes, accepted by syntax.md, Application. It lists the
-   forms with no keeper now, not when a program of the library meets
-   one. It is an hour's work, and it found 9 forms here.
-2. The keeper of a rule over parts already walked (1 above). Count its
-   checkpoint before building it.
-3. The keeper of the rest of a block (2 above), which `arc.lus` 414
-   waits on.
-4. The groups of `failing.md` one by one: their causes are distinct.
-5. Pattern 2 per proposer, when a group touches it.
+1. A program per form (`*_fixed_later.lus`).
+2. What a statement decides for the rest of its block read where it
+   ends, through one door; `library/arc.lus` 414 says LUS2002 for `q`
+   now, where it faulted.
+3. `.dereference` and `decide` keep their wait.
+4. The groups of `failing.md` stay one by one: their causes are
+   distinct. Pattern 2 per proposer, when a group touches it.
 
-Not worth doing: a whole-part attempt at the door of every part (it
-redoes parts and clashes with `Floor` and `part_ends`); splitting every
-rule into reading and writing; one door for every proposer.

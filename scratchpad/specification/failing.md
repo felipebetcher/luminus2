@@ -244,23 +244,23 @@ closed, but where a group is named too.
 | `examples/tagged.lus` | LUS4005 at 41: `held_bounded` on `at = cell.pointer`, read as no value in hand (`luminus_rules`, `in_hand_value`) |
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
 | `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
-| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and LUS9003 at 414) |
+| `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253; LUS2002 for `q` at 413, the search's (below) |
 | `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
 | `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
 
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what
-their row says, with no fault (`fix/faults-wait`). Two still fault:
-`arc` and `array_list`.
+their row says, with no fault (`fix/faults-wait`). One still faults:
+`array_list`.
 Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5, the cause that remains) |
-| `library/arc.lus` | group 16 (its line of group 4, 667, is closed). The fault at 414 is a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further |
+| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
+| `library/arc.lus` | group 16 (its line of group 4, 667, is closed). No fault now. At 414 a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further. A binding reads what its split reads where its statement ends (syntax.md, Unification), so it says LUS2002 for `q` at 413: the wrong message for a program the text accepts, since the search should fix `q` from the token it finds; it stands for this defect of the search |
 | `library/array_list.lus` | groups 10 and 16 |
-| `library/linked_list.lus` | group 16; no fault now. A binding by a pattern whose scrutinee's type holds, in an index, an unknown not fixed yet has no step to wait in, since the rest of its block is walked by the loop of the block (`statements.rs`), not by its rows: keeping it is a step that holds the rest of a block from that statement, its value an unknown, taken up into a sequence of its own once the unknown is solved. No failing program shows it now but `arc.lus` 414, where the unknown is `q` of `weigh`, which a token fixes |
+| `library/linked_list.lus` | group 16; no fault now |
 
 ## Kept out of every run
 
@@ -291,6 +291,15 @@ before.
 
 Run as written here, each at `8053e4ee6`.
 
+- `decide(_)` whose `_` a later statement fixes, or the type expected
+  of it (`c: Decision(Natural.Zero == .Zero) = decide(_);`): LUS2002 at
+  the `_`, where syntax.md, Unification, accepts it. `P` is read where a
+  type is written, and the type of a bare `_` is an unknown, so the walk
+  keeps a `Step::Type` on that sort (`expression.rs`, `sort_waits`) and
+  `decide` waits on its placeholder. The comparison that fixes `P`
+  solves the placeholder, but the step waits on the sort, which nothing
+  solves, and is not taken up. `operators/decide_fixed_later.lus` leaves
+  `P` out of a call instead, whose sort is known.
 - The row of an equality whose second field reads the first. theory.md,
   Equality: accepted, as `(sx, Unit.())` is. LUS2001: the row writes a cast
   with no proof (`luminus_conversion/src/equality.rs`, `fields_row`), which
