@@ -370,31 +370,23 @@ pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value))
 }
 
 /// Whether a type is a sort, or a function type to one at any depth:
-/// whether its values are types or families of types. O(the binders).
+/// whether its values are types or families of types. A type whose head
+/// is not known yet waits: it may be either. O(the binders).
 pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
-        match check.weak_head(at)? {
-            Value::Sort(..) => return Ok(true),
-            Value::FunctionType(_) => {
-                let mut telescope = check.telescope(at)?;
-                for _ in 0..telescope.count() {
-                    check.bind(&mut telescope)?;
-                }
-                at = check.result(&telescope)?;
-            }
-            Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Ok(false),
+        let settled = check.settled_head(at)?;
+        if settled.sort_parts().is_some() {
+            return Ok(true);
         }
+        if settled.function_type().is_none() {
+            return Ok(false);
+        }
+        let mut telescope = check.telescope(at)?;
+        for _ in 0..telescope.count() {
+            check.bind(&mut telescope)?;
+        }
+        at = check.result(&telescope)?;
     }
 }
 
