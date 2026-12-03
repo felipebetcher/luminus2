@@ -2163,7 +2163,14 @@ impl<'s> State<'s> {
                 }
             },
             Pending::Piece { neutral, measure } => {
-                let waits = self.region.piece_of(value).is_some();
+                // An argument that waits on an unknown is no piece yet,
+                // and may become one: the call waits on the unknown, so
+                // what it comes to does not follow when it was solved.
+                let unknown = self.flexible(value);
+                if let Some(unknown) = unknown {
+                    self.region.met(unknown);
+                }
+                let waits = self.region.piece_of(value).is_some() || unknown.is_some();
                 match waits {
                     true => Control::Kept(neutral),
                     false => self.unfold(work, neutral, measure, false)?,
@@ -3753,13 +3760,45 @@ impl<'s> State<'s> {
         Control::Return(value)
     }
 
+    /// Whether a call of a definition, its head and its arguments, waits
+    /// on an unknown by its list: an argument at a place of the list
+    /// waits on one where it stands, so whether the call unfolds is not
+    /// known yet (`Pending::Piece`). A rule that compares opens such a
+    /// call one step against a value of another head (`convert.rs`,
+    /// `held_call`). Time: the weak head of each argument of the list, to
+    /// the first that waits on an unknown.
+    pub fn waits_by_its_list(
+        &mut self,
+        work: &TermBuilder<'s>,
+        head: Neutral,
+        arguments: Arguments,
+    ) -> Result<bool, Wrong> {
+        let head = self.region.neutrals[head.0].head;
+        let mut measure = 0;
+        while let Some((argument, next)) = self.measured(work, head, arguments, measure)? {
+            let opened = self.weak_head(work, argument)?;
+            if self.region.piece_of(opened).is_some() {
+                return Ok(false);
+            }
+            if self.flexible(opened).is_some() {
+                return Ok(true);
+            }
+            measure = next;
+        }
+        Ok(false)
+    }
+
     /// The next argument of a call of a definition, from a measure on,
     /// that stands at a parameter its list names, with the measure after
     /// it. A call does not unfold where such an argument is a projection
     /// or an application of a variable that waits (`language/syntax.md`,
     /// Termination): the call goes down by it without taking a
     /// constructor apart, so opening it would open the next call, and
-    /// the one after, with no end. O(the measures passed over).
+    /// the one after, with no end. Nor does it unfold where such an
+    /// argument waits on an unknown, which may be solved to such a piece:
+    /// it waits on the unknown, so a value does not follow when its
+    /// unknowns were solved (`waits_by_its_list`). O(the measures passed
+    /// over).
     fn measured(
         &self,
         work: &TermBuilder<'s>,

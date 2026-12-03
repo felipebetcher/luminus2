@@ -3834,8 +3834,12 @@ impl<'s> Converting<'s> {
     /// at the bottom of the spine of `neutral`, opened one step and
     /// eliminated again by what waits on it: where its arguments are
     /// closed, to its weak head, kept in the cell of the call, or, where
-    /// `anyway`, whatever its arguments, a step not kept. None where the
-    /// bottom is no such call or its arguments are not closed.
+    /// `anyway`, whatever its arguments, a step not kept. A call whose
+    /// list waits on an unknown, which the machine keeps
+    /// (`evaluate.rs`, `waits_by_its_list`), opens so too, a step not
+    /// kept: a comparison reads the `match` the unknown decides, and no
+    /// value keeps it. None where the bottom is no such call or its
+    /// arguments are not closed.
     ///
     /// Time: the walk of the arguments, to the first that is not closed,
     /// then one step and one elimination for each level of the spine.
@@ -3868,10 +3872,13 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if !self.state().only_when_closed(self.work(), mention.global()) {
+        let only_when_closed = self.state().only_when_closed(self.work(), mention.global());
+        let waits = !only_when_closed
+            && self.evaluating(|machine, work| machine.waits_by_its_list(work, of, arguments))?;
+        if !only_when_closed && !waits {
             return Ok(None);
         }
-        if !anyway {
+        if only_when_closed && !anyway {
             for position in 0..arguments.count() {
                 let argument = self
                     .state()
@@ -3889,7 +3896,7 @@ impl<'s> Converting<'s> {
         let value = self.evaluating(|machine, work| {
             machine.eliminate_value(work, function, Elimination::Apply(arguments))
         })?;
-        if anyway {
+        if anyway || waits {
             return Ok(Some(Stepped::given(at + 1, value)));
         }
         // Its weak head is kept, not its step: a closed call met again,
