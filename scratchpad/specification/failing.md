@@ -262,14 +262,13 @@ meetings of `operators/unapplied_with_a_linear_state.lus`, whose
 
 ## The faults of the compiler, LUS9003
 
-Thirteen programs faulted. Eight pass now, and three more fail for what
+Thirteen programs faulted. Nine pass now, and two more fail for what
 their row says, with no fault (`fix/faults-wait`). Two still fault:
 `arc` and `array_list`.
 Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `memory/padding_read.lus` | no fault now: LUS4005 at 14 as marked. It still fails for LUS2001 at 11, a cause of its own and no group here: in `whole`, the access given back after the bytes of a `Packed` cell are read and the cell read again at its type holds `.Initialized(.(from_numbers(..), from_numbers(..)))`, the record of the numbers of its bytes, where `Access(at, v)` is asked. proofs.md, The bytes of a value: "at the type of `item` its bytes are read back as `item`"; tokens.md, Bytes: from bytes to a value "the content is the value the bytes hold". The move back from the bytes writes the value decoded byte by byte (`luminus_checker_tokens`, `reinterpreted.rs`), and nothing reads it back as `v`; not read further |
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | group 16 |
 | `library/array_list.lus` | groups 10 and 16 |
