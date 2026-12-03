@@ -15,3 +15,6 @@ below_zero = function (p: Natural) -> Integer.Negative(p) < 0 { _ };
 doubled = function (x: Integer) -> x + x == 2 * x { _ };
 
 not_above = function (x: Integer, y: Integer) -> x <= y { _ }; //~ ERROR LUS3001 goal="x <= y" asked="the `_` written here" values="x = 1, y = 0" hypotheses="none"
+// proofs.md, Decided arithmetic, Outcomes: the counterexample gives an
+// integer for each atom of the integer sort, negative where the goal needs.
+below = function (x: Integer, negative: x < 0) -> x < -5 { _ }; //~ ERROR LUS3001 values="x = -1"

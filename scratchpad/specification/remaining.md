@@ -29,6 +29,7 @@ round was given.
 | 1 | A token used by one branch and not another: LUS4001 or LUS4023? | LUS4023: a token is the exception to the count's "used by one branch and not another"; the meeting compares what the paths leave. A `linear` value is LUS4001 | theory.md, Classes, Counting, "A token is the exception of the last" | `usage/used_by_one_branch.lus` | yes |
 | 2 | `Splits` of a `tracked` former: the instance and the arguments, or the instance alone? | the instance alone, whose premises hold at the arguments: it stands in the place of the walk, as for every judgment of such a former; Iris states `Fractional` per predicate as an instance | proofs.md, `Splits`, "whose premises hold at its arguments" | `judgments/splits.lus`, `wrapped`, `access` | yes |
 | 3 | `Equal` of two function types of one kind that differ in a mark | `Empty`, as two kinds: they are two types mark for mark, and a cast between them would copy a `linear` binder | theory.md, Equality, the row of two function types of one kind | `equality/marks.lus`, `apart_functions` | yes |
+| 4 | The counterexample at the integer sort | an integer for each atom, negative where the goal needs it: "a natural number" was a slip | proofs.md, Decided arithmetic, Outcomes, "an integer for each of the integer sort" | `arithmetic/integers.lus`, `below` (`values="x = -1"`) | yes |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 7 pairs |
 | Decisions open | 20, listed at `fbd24043f`; A and B are built |

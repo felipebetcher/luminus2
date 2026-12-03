@@ -228,9 +228,9 @@ at least zero. The set is read off the problem, not off the search.
 
 **Outcomes.** Both sorts are decidable, and the procedure is complete on both.
 Without a product the goal holds, or the error is a counterexample (LUS3001):
-numbers for the atoms that satisfy the hypotheses and break the goal, a natural
-number for each of the integer sort and `m/n` in lowest terms for each of the
-rational sort. With a product there is a third outcome, not decided (LUS3008),
+numbers for the atoms that satisfy the hypotheses and break the goal, an
+integer for each of the integer sort, negative where the goal needs it, and
+`m/n` in lowest terms for each of the rational sort. With a product there is a third outcome, not decided (LUS3008),
 which shows the values and the product they break. The error names each
 hypothesis it read, or where it comes from. Atoms are opaque: with
 `Equal(items, .Prepend(item, tail))` in scope a counterexample may give
