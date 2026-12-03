@@ -198,11 +198,8 @@ What the files named there say now:
     to the `ArrayList` is asked back. Probed: a record of a buffer, its
     cells and the access to them, at a closed length, says the same
     after `mutable at.buffer[index] = 5;` and `(access = _)` asked at
-    `Access(at, _)`, so it is not the dependent field. memory.md, The
-    mend: "A known content asked says which mend is tried; otherwise
-    the first is", and the first fails, since the field `access` holds
-    another content; whether the second is then tried is not said
-    plainly. Not read further.
+    `Access(at, _)`, so it is not the dependent field. The text takes the
+    second mend there (decision 25): group 18.
   - Then LUS4018 at 484 and LUS2001 at 671, as before, and the fault
     LUS9003 at 797.
 
@@ -374,8 +371,7 @@ below is one defect; "small" is the shortest program that shows it.
   Closed" says, not read again.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
   again.
-- K. `array_list.lus` 430, 597: waits on the decision of the text asked
-  of the session that settles them (memory.md, The mend).
+- K. `array_list.lus` 430, 597: group 18 below, decided (decision 25).
 - Not read in this round beyond the leads: `array_list.lus` 484, 671,
   797; `linked_list.lus` 236, 420, 492, 608, 691; `arc.lus` 413, 723,
   948, 1103, 1126, 1253; `flag.lus` 161, 162. `arc_shared.lus` says
@@ -392,6 +388,29 @@ site, but the rule types the goal before it knows the site. Options:
    binder, given its value at the site, and not as its value. No change
    to the rules; the goal reads less of the scope, so a decision that
    needs the value of such a local fails.
+
+## 18. A write through a field, mended by the second mend
+
+Kind: a rule built with a defect. memory.md, The mend: "Which mend is
+taken is read, not tried: the first where each field holds what the
+shell's content has [...]; the second otherwise." Decision 25.
+
+A write through a field of a record, `mutable at.buffer[index] = 5;`,
+where the record holds the access to the buffer, leaves in the field
+`access` a new token, which the shell does not name. The mend at the end
+of the body, asked at `Access(at, after)` with `after` open, asks for the
+`tracked` piece only the token the shell names (`luminus_checker_tokens`,
+`mend.rs`, `mended_at`, the arm `Piece::Token`, `named_tokens`; read),
+finds none and says LUS4018. The second mend at part 1 takes the token of
+the field's type in scope, holding what it holds, and `cells` is fixed by
+it. A cell written, as `at.first = 1` in a record of two `u64`, is
+mended so already (`memory/mend_of_the_fields_as_they_are.lus`).
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `memory/mend_after_a_write_through_a_field.lus` | accepted | LUS4018 at 13 and 21 |
+
+`library/array_list.lus` 430 and 597 (`set`, `push`) are this cause.
 
 ## The faults of the compiler, LUS9003
 
