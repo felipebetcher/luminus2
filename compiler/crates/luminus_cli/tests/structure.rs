@@ -3073,6 +3073,10 @@ fn a_wait_is_named_where_it_is_listed() {
 /// value as it is now is the answer.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_checker/src/tuples.rs free tuple_of_its_fields",
+        "the local a bare name in a field holds, forced: a value that is no local, an unknown among them, holds none",
+    ),
+    (
         "luminus_checker/src/ends.rs free finished",
         "the words of an error where a statement ends: a type expected that is an unknown at its head gives none",
     ),

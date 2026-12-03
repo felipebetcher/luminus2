@@ -138,10 +138,8 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;
         let typed = named(check, form.value, began, walked)?;
         let value = check.value(&typed)?;
-        let held = match (bare, check.force(value)?) {
-            (Some(_), Value::Local(local)) => Some(local),
-            _ => None,
-        };
+        // A bare name holds the local it is, as it stands.
+        let held = bare.and(check.force(value)?.as_it_stands().local());
         fields.push(TupleField {
             name: statement.text(name),
             type_: typed.type_(),
