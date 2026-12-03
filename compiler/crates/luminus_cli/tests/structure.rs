@@ -3189,6 +3189,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "the arguments of a pattern are variables as they stand: an unknown there is no pattern, and the pair stays blocked",
     ),
     (
+        "luminus_checker_asking/src/unify.rs free named_field",
+        "the variable a statement that opens a record defines a field to hold, as it wrote it: a field that is no local, an unknown among them, names none",
+    ),
+    (
         "luminus_rules/src/copies.rs method copy_call",
         "the head of a call a copy walks, as it stands: an unknown there is read by its type (`type_of_waiting`), as every head that is no function",
     ),

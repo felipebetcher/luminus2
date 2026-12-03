@@ -2034,22 +2034,11 @@ pub fn named_field(
     for &field in path {
         value = check.field_of(value, field)?;
     }
-    Ok(match check.force(value)? {
-        Value::Local(field) if field != local => Some(field),
-        Value::Sort(..)
-        | Value::FunctionType(_)
-        | Value::Function(_)
-        | Value::Rigid(_)
-        | Value::TupleType(_)
-        | Value::Tuple(_)
-        | Value::Constructed(_)
-        | Value::Local(_)
-        | Value::Unknown(_)
-        | Value::Neutral(_)
-        | Value::Suspended(_)
-        | Value::Over(_)
-        | Value::Literal(_) => None,
-    })
+    Ok(check
+        .force(value)?
+        .as_it_stands()
+        .local()
+        .filter(|&field| field != local))
 }
 
 /// Whether a type is a `type` of another module that does not export a
