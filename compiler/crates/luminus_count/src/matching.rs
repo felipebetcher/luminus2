@@ -38,11 +38,12 @@ impl<'s> Counting<'s> {
             if built == luminus_conversion::built::Built::Never {
                 continue;
             }
-            let before = self.state().region().refined();
-            let scrutinee = self.state_mut().values().local(type_);
-            let fits =
-                self.fit::<Refusal>(former, constructor, type_, scrutinee.into(), environment);
-            self.refine_to(before);
+            // What the constructor's fit puts in force ends with it.
+            let each = luminus_conversion::layer::Refined::ByTheWalk;
+            let fits = luminus_structures::setting::with(self, each, |check| {
+                let scrutinee = check.state_mut().values().local(type_);
+                check.fit::<Refusal>(former, constructor, type_, scrutinee.into(), environment)
+            });
             fitting += u32::from(fits?.is_some());
         }
         Ok(fitting)

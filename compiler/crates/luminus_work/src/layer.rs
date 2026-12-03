@@ -398,10 +398,24 @@ pub trait Nesting<'s>: Layer<'s> {
     /// does not hang on what was spent before it, and the work after it
     /// on what it spent.
     fn steps_aside<T>(&mut self, aside: impl FnOnce(&mut Self) -> T) -> T {
-        let left = self.work_layer().state.steps_whole();
-        let made = aside(self);
-        self.work_layer().state.steps_back(left);
-        made
+        luminus_structures::setting::with(self, StepsWhole, aside)
+    }
+}
+
+/// A budget of steps whole for the extent of a walk (`luminus_structures`,
+/// `setting.rs`): the steps the check had left are put back after.
+struct StepsWhole;
+
+impl<'s, L: Layer<'s>> luminus_structures::setting::Setting<L> for StepsWhole {
+    /// The steps left before.
+    type Before = u64;
+
+    fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u64 {
+        check.work_layer().state.steps_whole()
+    }
+
+    fn put_back(left: u64, check: &mut L, _: luminus_structures::setting::Bracket) {
+        check.work_layer().state.steps_back(left);
     }
 }
 

@@ -39,6 +39,13 @@ pub struct CountingMark<'s> {
     leans_at: usize,
 }
 
+luminus_structures::field_setting!(
+    /// Where the count stands in the source, for the extent of a walk
+    /// (`luminus_structures`, `setting.rs`).
+    CountPlace(Spot) for ['s] Counting<'s>,
+    |check| &mut check.count.place
+);
+
 impl<'s> Counting<'s> {
     pub(crate) fn new(below: Converting<'s>) -> Self {
         Self {
@@ -72,10 +79,7 @@ impl<'s> Counting<'s> {
     /// Runs `log` with the count standing at `place`, as where a part
     /// taken earlier stood. O(1) beside `log`.
     pub(crate) fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Self) -> T) -> T {
-        let around = std::mem::replace(&mut self.count.place, place);
-        let logged = log(self);
-        self.count.place = around;
-        logged
+        luminus_structures::setting::with(self, CountPlace(place), log)
     }
 
     /// Whether the walk stands inside the record of a statement that

@@ -4,8 +4,9 @@
 //! answers by (a `?` inside it among them) and the order under nesting
 //! are written once, for the rules and the checker alike. A setting is
 //! a field of a layer (`field_setting!`), or a place in the state whose
-//! put moves more than a field, as where the checker's walk stands
-//! (`luminus_checker_state`, `checker.rs`, `Surroundings`).
+//! put moves more than a field, as the refinement in force
+//! (`luminus_conversion`, `layer.rs`, `Refined`) or where the checker's
+//! walk stands (`luminus_checker_state`, `checker.rs`, `Surroundings`).
 //! Several set together are one setting as a tuple, put in order and
 //! put back the last first; one that a walk may leave as it is, is an
 //! `Option`.
@@ -19,8 +20,9 @@
 //! the walk, and `put_back` puts that, not a value made again from it:
 //! a count raised for a walk is put back to the count that stood, not
 //! lowered by one. Most settings replace what stood; one changed by the
-//! walk itself, as the names a block's statements bind, puts nothing
-//! and only puts back (`luminus_checker_state`, `NamesOfBlock`). What
+//! walk itself, as the refinements a walk puts in force or the names a
+//! block's statements bind, puts nothing and only puts back
+//! (`Refined::ByTheWalk`; `luminus_checker_state`, `NamesOfBlock`). What
 //! the walk left in a setting, which a caller may read, the walk reads
 //! as its last step, before the put back.
 //!
