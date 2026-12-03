@@ -597,9 +597,12 @@ pub enum Obligation {
     Copied {
         type_: Value,
     },
-    /// A binder that writes a default does not run, and where it gives
-    /// one is no token.
+    /// A binder that writes a default, of a function type that is not
+    /// erased, does not run, and where it gives one is no token. `kind`
+    /// is the kind of the function type, which may wait on the classes
+    /// of its parts: what it owes is judged once it is known.
     Defaulted {
+        kind: Kinded<Unknown>,
         mark: Option<Class>,
         type_: Value,
         given: bool,
@@ -3801,6 +3804,21 @@ impl<'s> Counting<'s> {
         }
     }
 
+    /// What a default of a binder of a callee that is not erased
+    /// refuses: a binder that runs, and a token given one.
+    fn default_refused(
+        &mut self,
+        mark: Option<Class>,
+        type_: Value,
+        given: bool,
+    ) -> Rule<Option<FaultKind>> {
+        Ok(match self.held(mark, type_, Held::Linear)? {
+            Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
+            Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
+            Held::Tracked | Held::Ghost => None,
+        })
+    }
+
     fn judge(&mut self, obligation: Obligation) -> Rule<Option<FaultKind>> {
         Ok(match obligation {
             Obligation::Found {
@@ -3831,13 +3849,17 @@ impl<'s> Counting<'s> {
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::ConstantUsedOnce),
-            Obligation::Defaulted { mark, type_, given } => {
-                match self.held(mark, type_, Held::Linear)? {
-                    Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
-                    Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
-                    Held::Tracked | Held::Ghost => None,
+            Obligation::Defaulted {
+                kind,
+                mark,
+                type_,
+                given,
+            } => match self.kind_value(kind)? {
+                Kind::Erased => None,
+                Kind::Runs | Kind::Tracked | Kind::Checked => {
+                    self.default_refused(mark, type_, given)?
                 }
-            }
+            },
             Obligation::DefaultedField {
                 result,
                 mark,
@@ -3850,7 +3872,7 @@ impl<'s> Counting<'s> {
                 {
                     None
                 } else {
-                    self.judge(Obligation::Defaulted { mark, type_, given })?
+                    self.default_refused(mark, type_, given)?
                 }
             }
             // The walk first: the class of a function type costs its

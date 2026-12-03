@@ -342,9 +342,20 @@ impl<'s> Typing<'s> {
     ///
     /// None yet: making an unknown refuses nothing.
     pub fn type_hole(&mut self) -> Result<(Unknown, Typed), Refusal> {
-        let any = self.some_sort()?;
-        let any = self.expected(any);
+        let any = self.any_type()?;
         self.hole(any)
+    }
+
+    /// Some type not known yet, as the type a part is asked at: the sort
+    /// a type hole is of, for a type whose own type is not known to be a
+    /// sort yet, which a placeholder stands for. O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn any_type(&mut self) -> Result<Expected, Wrong> {
+        let any = self.some_sort()?;
+        Ok(self.expected(any))
     }
 
     /// The type of a sequence, which the other branches of a statement

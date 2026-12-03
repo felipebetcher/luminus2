@@ -226,8 +226,29 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
                 })
                 .map_err(|stop| blame(check, stop, at_node(node)))
         }
-        Some(OperationForm::Arithmetic(_)) | None => infer(check, node),
+        Some(OperationForm::Arithmetic(_)) | None => {
+            let typed = infer(check, node)?;
+            sort_waits(check, node, typed)
+        }
     }
+}
+
+/// A type walked whose own type is not known yet: whoever takes it as a
+/// type reads the head of its type, which must be a sort
+/// (`Check::is_sort`), so the type waits for it, kept with its part
+/// walked, and an unknown of some sort stands for its term
+/// (`steps.rs`). Any other type is the part as walked. O(1).
+fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typed> {
+    let Some(on) = check.waits_on(typed.type_())? else {
+        return Ok(typed);
+    };
+    let expected = check.any_type()?;
+    let step = Step::Type {
+        node,
+        part: typed,
+        expected,
+    };
+    postpone(check, step, Some(expected), on, at_node(node))
 }
 
 fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {

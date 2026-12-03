@@ -163,10 +163,6 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_count/src/log.rs judge",
-        "one level: a field defaulted is judged as one binder defaulted",
-    ),
-    (
         "luminus_conversion/src/convert.rs compare",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),

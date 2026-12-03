@@ -525,8 +525,8 @@ impl<'s> InAttempt<AskingResult> {
                 check.oblige(Obligation::Unchosen { mark, type_ })?;
             }
         }
-        // Only a default asks whether the function runs.
-        let runs = !defaults.is_empty() && check.kind_value(kind)? != Kind::Erased;
+        // A default asks whether the function runs, which its obligation
+        // reads once the kind is known.
         for (position, mark, type_, given) in defaults {
             let owed = match of.builds {
                 // A binder of the former, an erased callee.
@@ -537,7 +537,12 @@ impl<'s> InAttempt<AskingResult> {
                     type_,
                     given,
                 },
-                None if runs => Obligation::Defaulted { mark, type_, given },
+                None if kind != Kinded::Is(Kind::Erased) => Obligation::Defaulted {
+                    kind,
+                    mark,
+                    type_,
+                    given,
+                },
                 None => continue,
             };
             check.oblige(owed)?;

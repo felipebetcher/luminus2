@@ -2,8 +2,9 @@
 //!
 //! Some steps of the walk read the head of a type: a lambda, a
 //! constructor and a tuple read the type expected of them, a field, a
-//! call and a `match` read the type of the value they take, and an
-//! operator reads the type of its operands where none is known. Where that
+//! call and a `match` read the type of the value they take, an operator
+//! reads the type of its operands where none is known, and a type written
+//! reads its own type, which must be a sort. Where that
 //! head is an unknown the step cannot go on, and nothing is wrong: a later
 //! argument, or the type expected of the call, may solve it. The step is
 //! then kept as a `Walk`, and an unknown stands for its term, so that
@@ -125,6 +126,14 @@ pub(crate) enum Step<'s> {
         entries: Children<'s>,
         expected: Expected,
     },
+    /// A type walked whose own type waits, which must be a sort
+    /// (`expression.rs`, `sort_waits`), against the sort its placeholder
+    /// is of.
+    Type {
+        node: Node,
+        part: Typed,
+        expected: Expected,
+    },
     /// An operator of two operands walked, one of a type that waits
     /// (`operators.rs`, `waits`).
     Operate {
@@ -155,6 +164,7 @@ pub(crate) fn postpone<'s>(
         Step::Call { node, .. }
         | Step::Match { node, .. }
         | Step::Check { node, .. }
+        | Step::Type { node, .. }
         | Step::Operate { node, .. } => Some((
             luminus_checker_report::written::as_written(statement, *node),
             Some(*node),
@@ -509,6 +519,11 @@ impl<'s> Step<'s> {
     fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
         match self {
             Self::Check { node, expected } => check_against(check, node, expected),
+            Self::Type {
+                node,
+                part,
+                expected,
+            } => checked(check, node, part, expected),
             Self::Project {
                 value,
                 subject,
@@ -639,6 +654,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         },
         Step::Operate { .. } => Choice::Operate,
         Step::Project { .. }
+        | Step::Type { .. }
         | Step::Call { .. }
         | Step::Match { .. }
         | Step::Meet { .. }
