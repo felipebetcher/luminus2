@@ -25,7 +25,11 @@ off its root below its steps. The cell of a local with an address is an
 allocation of its own, so is each cell of static memory
 ([`memory.static`](values.md#constants-and-keys)), and a value in read-only
 static data is in one; two addresses of two such allocations are apart
-whatever their types, as the address of a local and a string literal are. Two constants with equal values
+whatever their types and sizes, as the address of a local and a string
+literal are. Apart is what [The search for tokens](tokens.md#the-search-for-tokens)
+reads, that no cell of one is a cell of the other, so a cell of no size is
+apart from every other allocation; its number may still be another's, as
+said above. Two constants with equal values
 may share an address ([Constants and keys](values.md#constants-and-keys)), so
 two addresses in read-only static data are not apart by their allocations. Of
 any other root, a parameter or what a call gave, the allocation is not known,

@@ -15,6 +15,12 @@ beside_local = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     small: Array(u8, 1) = [240];
     puts(text = "one");
 };
+// A cell of no size is apart from every other allocation as tokens are:
+// no cell of one is a cell of the other.
+beside_empty = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    nothing: Array(u8, 0) = [];
+    puts(text = "one");
+};
 two = function (
     path: Pointer(Text),
     path_bytes: ghost Text = _,
