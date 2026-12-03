@@ -1,0 +1,14 @@
+//~ RULE syntax.md#functions/what-no-lambda-captures
+// syntax.md, What no lambda captures: a mention of a fact of one thread,
+// "in the body or in what the checker solved there", is LUS4028. A hole
+// inside a lambda that the checker solves with a hypothesis `In` captures
+// it, as the same binding written does.
+(View, In) = std.atomic;
+read = function (f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+
+written = function (v: ghost View, seen: In(v)) -> u64 {
+    read(f = function (n) { held: In(v) = seen; n }) //~ ERROR LUS4028
+};
+solved = function (v: ghost View, seen: In(v)) -> u64 {
+    read(f = function (n) { held: In(v) = _; n }) //~ ERROR LUS4028
+};

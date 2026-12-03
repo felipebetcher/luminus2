@@ -18,28 +18,34 @@ build them is in `remaining.md`.
 ## 2. Captures
 
 Kind: a rule built with a defect. syntax.md, What no lambda captures:
-"A hole decided inside mentions only what its goal and its hypotheses
-mention"; proofs.md, `Objective`: "an erased field of a record in scope is
+"Such a mention, in the body or in what the checker solved there, is
+LUS4028"; proofs.md, `Objective`: "an erased field of a record in scope is
 one".
 
-- The certificate of a congruence of two calls of a member is
-  `congruence` over a lambda of the argument that differs, which captures
-  the other arguments; at a type variable `Capturable` refuses it
-  (LUS4028). `luminus_checker_search/src/equality.rs`, `congruence` and
-  `congruence_over` (read). Its header says the fix: `congruence_with`
-  with what it names passed in a tuple.
+The congruence of a call, the first cause, is closed on `build/captures`:
+the proof passes the arguments that do not differ through
+`congruence_with` and captures nothing (`congruence_of_call`). That opened
+`equality/congruence_at_a_type_variable.lus`, `examples/slots.lus` and the
+16 LUS4028 of `library/logical.lus`. Two causes remain:
+
 - The facts a capture is judged by are the locals whose type is a fact,
   not the erased fields of a record in scope
-  (`luminus_conversion/src/judgment.rs`, `facts_among`, read).
+  (`luminus_conversion/src/judgment.rs`, `facts_among`, read). Open: it
+  needs a reader of the facts of an environment that the rules do not
+  have, the options in `remaining.md`.
+- What the checker solved inside a lambda is not judged as a capture of
+  it: `held: In(v) = _` is accepted where `held: In(v) = seen` is
+  LUS4028. Probed. Under the tuning with no shortcut, no collection and
+  the smallest stacks it is: a hole inside a lambda with the goal
+  `pick(a1, b) == pick(a2, b)` at a type variable that no fact answers
+  says LUS4028 at `b` there, and nothing by default. So the reading of a
+  solution logs its mentions as captures under one tuning and not the
+  other; where is not read.
 
 | Program | Marks | Compiler |
 |---|---|---|
-| `equality/congruence_at_a_type_variable.lus` | accepted | LUS4028 at 21 |
 | `judgments/objective_in_a_field.lus` | accepted | LUS4028 at 16 |
-| `examples/slots.lus` | built | the 15 LUS4028 of `logical.lus` it reaches |
-
-Also part of: `library/logical.lus`, 16 LUS4028 (1243, 1409 to 1537, 1903),
-which also says 2162 (group 16).
+| `judgments/hole_reads_a_fact_of_a_thread.lus` | LUS4028 at 10 and 13 | LUS4028 at 10 |
 
 ## 3. A name standing unapplied
 
@@ -252,7 +258,7 @@ closed, but where a group is named too.
 | `examples/widths.lus` | LUS4018 at 167, the last `puts` |
 | `examples/tagged.lus` | LUS4005 at 41: `held_bounded` on `at = cell.pointer`, read as no value in hand (`luminus_rules`, `in_hand_value`) |
 | `library/chain.lus` | LUS2002 at 162; it was LUS4018 there before |
-| `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` (and group 2) |
+| `library/logical.lus` | LUS2001 at 2162: after `.Reflexivity` on `Equal(keys.at(key), at)` the type expected still reads `at` |
 | `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and group 4, LUS9003) |
 | `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
 | `library/linked_list.lus` | LUS4023 at 236; LUS2002 at 340, 391; LUS4001 at 420; LUS4020 at 608 (and LUS9003) |
