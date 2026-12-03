@@ -12,6 +12,7 @@ mod memo;
 mod names;
 pub mod natural;
 mod persistent;
+pub mod setting;
 mod stack;
 mod trailed;
 

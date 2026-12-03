@@ -194,7 +194,7 @@ is private to `luminus_checker_state`, `checker.rs`, so none is left
 open on a path that returns early.
 
 **What is entered is left.** A flag, a field or a place a walk sets for
-its own extent is a setting (`luminus_checker_state`, `setting.rs`),
+its own extent is a setting (`luminus_structures`, `setting.rs`),
 put and put back by one bracket, `with`, whatever the walk answers: the
 fields of the statement in work (`layer.rs`, `SelfFunction`, `Body` and
 the others), what `self` names and the names a block binds to modules

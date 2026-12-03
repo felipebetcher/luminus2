@@ -132,7 +132,7 @@ pub(crate) fn part_fits(
     // two fit.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let apart = crate::layer::statement_apart(statement);
-        let (fits, missing) = luminus_checker_state::setting::with(check, apart, |check| {
+        let (fits, missing) = luminus_structures::setting::with(check, apart, |check| {
             check.reading_role = Some(Reading {
                 role,
                 member,

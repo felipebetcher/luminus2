@@ -309,7 +309,7 @@ pub(crate) fn binders_to<'s>(
             // while they are in scope.
             let parameters = crate::layer::ResultParameters(Some(depth));
             settled_in_scope(check, |check| {
-                luminus_checker_state::setting::with(check, parameters, result)
+                luminus_structures::setting::with(check, parameters, result)
             })
         },
     );

@@ -670,8 +670,8 @@ pub fn clear_ready(check: &mut Checker<'_>) {
     crate::checker::unknowns(check).clear_ready();
 }
 
-crate::field_setting!(
-    /// A statement ends, for the extent of a walk (`setting.rs`): what
+luminus_structures::field_setting!(
+    /// A statement ends, for the extent of a walk (`luminus_structures`, `setting.rs`): what
     /// was held is taken up from there on, and is held again after where
     /// none was ending before (`luminus_checker_asking`, `unify.rs`,
     /// `at_an_end`).

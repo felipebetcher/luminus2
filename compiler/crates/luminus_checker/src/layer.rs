@@ -164,7 +164,7 @@ pub(crate) struct StatementWalk<'s> {
 type Items = Vec<luminus_checker_asking::function_drivers::Item>;
 
 /// What a walk reads of the statement in work that a walk around it may
-/// have set for its own extent (`luminus_checker_state`, `setting.rs`).
+/// have set for its own extent (`luminus_structures`, `setting.rs`).
 impl<'s> StatementWalk<'s> {
     pub(crate) fn result_parameters(&self) -> Option<usize> {
         self.result_parameters
@@ -222,10 +222,10 @@ impl<'s> StatementWalk<'s> {
 }
 
 /// A field of the statement in work set for the extent of a walk
-/// (`luminus_checker_state`, `setting.rs`), and only so.
+/// (`luminus_structures`, `setting.rs`), and only so.
 macro_rules! statement_setting {
     ($(#[$meta:meta])* $name:ident$(<$lifetime:lifetime>)?($value:ty), $field:ident) => {
-        luminus_checker_state::field_setting!(
+        luminus_structures::field_setting!(
             $(#[$meta])*
             pub(crate) $name$(<$lifetime>)?($value) for ['s] Walking<'s>,
             |check| &mut check.statement_walk.$field
@@ -269,7 +269,7 @@ statement_setting!(
     Body(Option<Node>),
     body
 );
-luminus_checker_state::field_setting!(
+luminus_structures::field_setting!(
     /// All the walk holds for the statement in work, new for a statement
     /// read apart (`statement_apart`).
     pub(crate) WholeStatementWalk<'s>(StatementWalk<'s>) for ['s] Walking<'s>,
@@ -292,7 +292,7 @@ pub(crate) fn framed<'s, K: luminus_checker_state::context::Framed<'s, WalkFrame
 }
 
 /// A walk in `statement`, a statement apart from the one in work, with
-/// nothing of either in work (`luminus_checker_state`, `setting.rs`):
+/// nothing of either in work (`luminus_structures`, `setting.rs`):
 /// what the walk holds for the statement in work is new, as what the
 /// state read of it is (`luminus_checker_state`, `checker.rs`,
 /// `StatementApart`), and all of it is put back after.

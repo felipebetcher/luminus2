@@ -47,5 +47,9 @@ uses it. Nothing here knows a term or a rule.
   it takes the first thread to have and the size of the first stack it
   grows, which changes no answer. The one module of the
   workspace with `unsafe` (`stack.rs` says what it stands on).
+- `setting`: what a walk sets for its own extent and puts back after,
+  in the rules and in the checker: one bracket (`with`), the only code
+  that puts a `Setting` and puts it back, a field of a layer
+  (`field_setting!`), several as a tuple, the last put first back.
 
 It depends on nothing.

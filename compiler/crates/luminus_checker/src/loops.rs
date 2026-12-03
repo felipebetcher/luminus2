@@ -2230,7 +2230,7 @@ pub(crate) fn function_body<'s, T>(
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
 pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    luminus_checker_state::setting::with(check, crate::layer::Body(Some(body)), |check| {
+    luminus_structures::setting::with(check, crate::layer::Body(Some(body)), |check| {
         check_against(check, body, result)
     })
 }

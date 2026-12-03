@@ -121,7 +121,7 @@ fn block_in<'s>(
         // around the block.
         let depth = check.state.scope().len();
         return settled_in_scope(check, |check| {
-            luminus_checker_state::setting::with(check, Lent(true), |check| {
+            luminus_structures::setting::with(check, Lent(true), |check| {
                 leave(check, node, value, Leaves::Block(depth), expected)
             })
         });
@@ -140,7 +140,7 @@ fn block_in<'s>(
                 luminus_checker_state::checker::NamesOfBlock,
                 starts.then_some(crate::layer::MainBody(Some(depth))),
             );
-            luminus_checker_state::setting::with(check, names, |check| {
+            luminus_structures::setting::with(check, names, |check| {
                 statements_and_value(check, (node, depth), (items, owed), value)
             })
         })?;
@@ -241,17 +241,17 @@ fn statement_begins(
 
 /// Whether the sequence in work is lent to a block with no statement of
 /// its own (`Writing::lent`), for the extent of a walk
-/// (`luminus_checker_state`, `setting.rs`).
+/// (`luminus_structures`, `setting.rs`).
 struct Lent(bool);
 
-impl<'s> luminus_checker_state::setting::Setting<'s, Walking<'s>> for Lent {
+impl<'s> luminus_structures::setting::Setting<Walking<'s>> for Lent {
     type Before = bool;
 
-    fn put(self, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) -> bool {
+    fn put(self, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) -> bool {
         lend(check, self.0)
     }
 
-    fn put_back(before: bool, check: &mut Walking<'s>, _: luminus_checker_state::setting::Bracket) {
+    fn put_back(before: bool, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) {
         lend(check, before);
     }
 }

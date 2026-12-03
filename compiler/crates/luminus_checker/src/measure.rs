@@ -1741,7 +1741,7 @@ fn walk_fueled<'s>(
         luminus_checker_state::checker::SelfValue(Some(again.member)),
         crate::layer::SelfLabel(label),
     );
-    luminus_checker_state::setting::with(check, names, walk)
+    luminus_structures::setting::with(check, names, walk)
 }
 
 /// A definition of a cycle walked again, rewritten in a statement of its

@@ -1016,7 +1016,7 @@ pub fn at_an_end<'s, L: crate::layer::ReachesAsking<'s>, T>(
     check: &mut L,
     end: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    luminus_checker_state::setting::with(
+    luminus_structures::setting::with(
         check,
         luminus_checker_state::unknowns::StatementEnding(true),
         end,

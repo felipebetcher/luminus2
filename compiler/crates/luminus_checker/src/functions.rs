@@ -520,7 +520,7 @@ pub(crate) fn function_read<'s>(
         })
     };
     let function = match names_nothing {
-        true => luminus_checker_state::setting::with(
+        true => luminus_structures::setting::with(
             check,
             luminus_checker_state::checker::SelfValue(None),
             walk,
