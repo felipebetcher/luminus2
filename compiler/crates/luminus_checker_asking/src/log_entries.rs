@@ -287,6 +287,17 @@ pub struct Taken {
     pub steps: Vec<crate::heads::Along>,
 }
 
+/// The proof of the law of associativity of a log's monoid at `a`, `b`
+/// and `c`: `join(join(a, b), c) == join(a, join(b, c))`.
+pub fn associated(check: &mut Asking<'_>, log: &Log, [a, b, c]: [Value; 3]) -> Stopping<Value> {
+    Ok(crate::unify::applied(
+        check,
+        luminus_rules::Callee::Value(log.associative),
+        &[a, b, c],
+    )?
+    .0)
+}
+
 /// `join(a, b)` of a log.
 pub fn joined(check: &mut Asking<'_>, log: &Log, a: Value, b: Value) -> Stopping<Value> {
     Ok(crate::unify::applied(check, luminus_rules::Callee::Value(log.join), &[a, b])?.0)
@@ -491,11 +502,7 @@ fn layer(
         };
         let regrouped = joined(check, log, entry, b)?;
         let to = joined(check, log, start, regrouped)?;
-        let (proof, _) = crate::unify::applied(
-            check,
-            luminus_rules::Callee::Value(log.associative),
-            &[start, entry, b],
-        )?;
+        let proof = associated(check, log, [start, entry, b])?;
         steps.push(crate::heads::Along {
             path: path.to_vec(),
             of: log.of,

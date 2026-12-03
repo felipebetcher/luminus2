@@ -5,18 +5,21 @@
 //! set again.
 //!
 //! **What the checker proposes.** At a call of a loop on a path of its
-//! head, for each `Effects` it carries: `done` is the trace of the binder's type,
-//! the trace at the head of the turn; `now` is the trace of the token the
-//! head found on the path; and `did`, what the turn did, is `done` taken
-//! off `now` (`luminus_checker_asking`, `log_entries.rs`, `taken_off`).
-//! Where the taking off read a law of the monoid, as where two calls whose
-//! traces are not known come before the event, the turn is not read.
+//! head, for each `Effects` it carries, the head found what the turn did
+//! (`luminus_checker_asking`, `heads.rs`, `grown`, `Turned`): `done`, the
+//! trace at the head of the turn, taken off the trace of the token on the
+//! path, gives `did`, and the first of the casts the head writes on the
+//! token, each along a law of the monoid, make its trace `now`, `did` in
+//! front of `done`. This reads the one taking off the head read, so a
+//! turn after calls whose traces are not known, where the taking off
+//! regroups by associativity, is read with the casts the head writes.
 //! Whether `now` is `did` in front of `done`, and whether the turn made
 //! progress, `Progress(did)` of `effects.lus`, are decided quietly first,
 //! so a call that did no event `Observable` holds of is no turn of a
 //! server loop, and its measure must go down. Where both hold, the call
-//! gives at that binder what `progressed` gives of the token, cast as the
-//! head casts the token, and its measure need not go down (`measure.rs`).
+//! gives at that binder what `progressed` gives of the token cast to
+//! `now`, cast on as the head casts it to the binder's, and its measure
+//! need not go down (`measure.rs`).
 //! That is so only where the join point carries the `Obligations` of its
 //! thread with nothing owed (`luminus_rules`, `join.rs`,
 //! `carries_obligations`): a turn that made progress anywhere else is no
@@ -56,9 +59,8 @@
 //! `effects.lus`).
 //!
 //! Time: at a call of a loop on a path of its head that carries an
-//! `Obligations` at `.Nil`, O(what it carries), a taking off of each
-//! `Effects` (O(the layers the turn added)), and two quiet decisions for
-//! each until one holds.
+//! `Obligations` at `.Nil`, O(what it carries), and two quiet decisions
+//! for each `Effects` until one holds; the taking off is the head's.
 
 use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
@@ -66,7 +68,7 @@ use luminus_checker_search::deciders::Quietly;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
-use luminus_rules::{Step, Typed, Value};
+use luminus_rules::{Typed, Value};
 
 use crate::layer::Walking;
 
@@ -85,6 +87,8 @@ pub(crate) enum Turn {
 /// given.
 pub(crate) struct Progressed {
     pub(crate) carried: usize,
+    /// How many of the head's casts on the token make its index `now`.
+    pub(crate) casts: usize,
     done: Value,
     did: Value,
     now: Value,
@@ -92,14 +96,13 @@ pub(crate) struct Progressed {
 
 /// The turn of a server loop a call of a loop is, where it made
 /// progress: the first `Effects` the loop carries whose turn did an
-/// observable event. `join` is the join point, `binders` the place in the
-/// scope of the binder of the first thing it carries, and `answered` the
-/// tokens the head found on the call's path.
+/// observable event. `join` is the join point and `answered` the tokens
+/// the head found on the call's path, with what each turn did
+/// (`Turned`).
 pub(crate) fn progressed_at(
     check: &mut Walking<'_>,
     node: Node,
     join: luminus_rules::Local,
-    binders: usize,
     answered: &[Answered],
 ) -> Stopping<Option<Turn>> {
     if !luminus_checker_asking::library::role_in_scope(check, Role::Progressed) {
@@ -108,42 +111,24 @@ pub(crate) fn progressed_at(
     // The thread owes nothing at each call of its name.
     let type_ = check.local_type(join);
     let owes_nothing = check.carries_obligations(type_)?;
-    for (carried, held, _) in answered {
-        let Some(entry) = check.state.scope().get(binders + carried) else {
+    for answer in answered {
+        let Some(turned) = answer.turned else {
             continue;
         };
-        let binder = entry.local;
-        let binder_type = check.local_type(binder);
-        let Some(done) = crate::waits::argument_of_role(check, binder_type, Role::Effects)? else {
+        if crate::waits::argument_of_role(check, answer.held.type_, Role::Effects)?.is_none() {
             continue;
-        };
-        let Some(now) = luminus_checker_tokens::fuel::type_argument(check, held.type_, 0)? else {
-            continue;
-        };
-        let logs = luminus_checker_asking::log_entries::logs_of(check, held.type_)?;
+        }
+        let logs = luminus_checker_asking::log_entries::logs_of(check, answer.held.type_)?;
         let Some(log) = logs.iter().find(|log| log.position == 0) else {
             continue;
         };
-        let path = [Step::Unfold, Step::Argument(0)];
-        let Some(taken) = luminus_checker_asking::log_entries::taken_off(
-            check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
-            log,
-            done,
-            (now, &path),
-        )?
-        else {
-            continue;
-        };
-        // Where the taking off read a law of the monoid, `now` is not `did`
-        // in front of `done` by conversion, and the turn is not read.
-        if !taken.steps.is_empty() {
-            continue;
-        }
+        // The token's index once cast along the casts to the turn.
+        let now = luminus_checker_asking::log_entries::joined(check, log, turned.done, turned.did)?;
         let turn = Progressed {
-            carried: *carried,
-            done,
-            did: taken.entry,
+            carried: answer.carried,
+            casts: turned.casts,
+            done: turned.done,
+            did: turned.did,
             now,
         };
         if made_progress(check, node, &turn)? {

@@ -48,7 +48,11 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         .collect();
     let mut values = Vec::with_capacity(parts.len());
     let mut types = Vec::with_capacity(parts.len());
-    let mut casts: Vec<(usize, Vec<luminus_checker_asking::heads::Along>)> = Vec::new();
+    let mut casts: Vec<(
+        usize,
+        Vec<luminus_checker_asking::heads::Along>,
+        Option<luminus_checker_asking::heads::Turned>,
+    )> = Vec::new();
     for (carried, argument, log) in parts {
         let held = answers
             .iter()
@@ -61,7 +65,9 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         types.push(at.map(|(_, type_)| type_));
         values.push(match (at, log) {
             (Some((index, _)), Some((log, start))) => {
-                let Some(taken) = grown(check, (&log, start), index, argument)? else {
+                let done = crate::loops::at_the_turn(check, head, carried, argument)?;
+                let Some((taken, turned)) = grown(check, (&log, start), done, index, argument)?
+                else {
                     let at = at_node(node);
                     return Err(luminus_checker_asking::log_entries::not_held(
                         check,
@@ -69,7 +75,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
                         (index, start),
                     ));
                 };
-                casts.push((carried, taken.steps));
+                casts.push((carried, taken.steps, turned));
                 Some(taken.entry)
             }
             (at, _) => at.map(|(value, _)| value),
@@ -79,12 +85,21 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         .into_iter()
         .filter_map(|(index, held)| {
             let held = held?;
-            let steps = casts
-                .iter()
-                .filter(|(of, _)| *of == index)
-                .flat_map(|(_, steps)| steps.iter().cloned())
-                .collect();
-            Some((index, held, steps))
+            let logs: Vec<_> = casts.iter().filter(|(of, _, _)| *of == index).collect();
+            // What the turn did is read where the value has one log.
+            let turned = match logs[..] {
+                [(_, _, turned)] => *turned,
+                _ => None,
+            };
+            Some(luminus_checker_asking::heads::Answered {
+                carried: index,
+                held,
+                casts: logs
+                    .iter()
+                    .flat_map(|(_, steps, _)| steps.iter().cloned())
+                    .collect(),
+                turned,
+            })
         })
         .collect();
     let path = Path {

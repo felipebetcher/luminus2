@@ -520,7 +520,7 @@ fn call_join<'s>(
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
     let server = match loop_depth(check, join) {
-        Some(depth) => crate::servers::progressed_at(check, node, join, depth + given, &answered)?,
+        Some(_) => crate::servers::progressed_at(check, node, join, &answered)?,
         None => None,
     };
     let progressed = match &server {
@@ -567,6 +567,30 @@ fn call_join<'s>(
 
 /// The place in the scope where the binders of a loop in work begin, by
 /// its join point. O(the loops in work).
+/// The argument at `argument` of the type of the binder of the value
+/// carried at `carried` of a head, where the walk stands in its body: at
+/// a log, the index at the head of the turn. None outside the body.
+pub(crate) fn at_the_turn(
+    check: &mut Walking<'_>,
+    head: usize,
+    carried: usize,
+    argument: u32,
+) -> Stopping<Option<Value>> {
+    let (join, written) = {
+        let at = &check.heads()[head];
+        (at.join, at.written.len())
+    };
+    let Some(depth) = loop_depth(check, join) else {
+        return Ok(None);
+    };
+    // The written variables, then the opened parts, then what is carried.
+    let Some(entry) = check.state.scope().get(depth + written + 1 + carried) else {
+        return Ok(None);
+    };
+    let type_ = check.local_type(entry.local);
+    Ok(crate::meetings::part_at(check, type_, &[argument])?.map(|(value, _)| value))
+}
+
 fn loop_depth(check: &Walking<'_>, join: luminus_rules::Local) -> Option<usize> {
     check
         .frames
@@ -1931,26 +1955,37 @@ fn handed_operands<'s>(
         operands.push(Operand::Walked { node, part });
     }
     for (index, &handed) in carried.iter().enumerate() {
-        let operand = match answered.iter().find(|(at, _, _)| *at == index) {
-            // The `Effects` of a turn of a server loop goes through
-            // `progressed`, then is cast as the head casts the token.
-            Some((_, held, steps)) if progressed.is_some_and(|turn| turn.carried == index) => {
+        let operand = match answered.iter().find(|answer| answer.carried == index) {
+            // The `Effects` of a turn of a server loop is cast as the head
+            // casts the token to what the turn did in front of the index
+            // at the head of the turn, goes through `progressed`, and is
+            // cast on to the binder's.
+            Some(answer) if progressed.is_some_and(|turn| turn.carried == index) => {
+                let (to_the_turn, past) = answer
+                    .casts
+                    .split_at(progressed.map_or(0, |turn| turn.casts));
                 let token = luminus_rules::Typing::part_apart(check, |check| {
-                    luminus_checker_tokens::moves::written(check, held)
+                    let token = luminus_checker_tokens::moves::written(check, &answer.held)?;
+                    luminus_checker_tokens::proof_casts::cast_along(check, node, token, to_the_turn)
                 })?;
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let given = match progressed {
                         Some(turn) => crate::servers::given(check, node, turn, token)?,
                         None => token,
                     };
-                    luminus_checker_tokens::proof_casts::cast_along(check, node, given, steps)
+                    luminus_checker_tokens::proof_casts::cast_along(check, node, given, past)
                 })?;
                 Operand::Walked { node, part }
             }
-            Some((_, held, steps)) => {
+            Some(answer) => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
-                    let token = luminus_checker_tokens::moves::written(check, held)?;
-                    luminus_checker_tokens::proof_casts::cast_along(check, node, token, steps)
+                    let token = luminus_checker_tokens::moves::written(check, &answer.held)?;
+                    luminus_checker_tokens::proof_casts::cast_along(
+                        check,
+                        node,
+                        token,
+                        &answer.casts,
+                    )
                 })?;
                 Operand::Walked { node, part }
             }
@@ -1999,7 +2034,12 @@ fn call_loop_at_entry<'s>(
                 path: Vec::new(),
                 type_,
             };
-            answered.push((index, held, steps));
+            answered.push(luminus_checker_asking::heads::Answered {
+                carried: index,
+                held,
+                casts: steps,
+                turned: None,
+            });
         }
     }
     let mut operands = handed_operands(check, node, written, carried, &answered, None)?;

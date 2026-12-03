@@ -2066,7 +2066,11 @@ const DECIDERS: &[Decider] = &[
             ),
             (
                 "luminus_checker/src/servers.rs free sides_convert",
-                "that a turn's trace is what it did in front of the trace at the head, as the taking off found it where it used no law",
+                "that a turn's trace is what it did in front of the trace at the head, once cast along the laws the head's taking off used",
+            ),
+            (
+                "luminus_checker_asking/src/heads.rs free grown",
+                "whether what the turns before and the turn added are one grouping, where a head decides its parts by it",
             ),
             (
                 "luminus_checker/src/meetings.rs free logged",

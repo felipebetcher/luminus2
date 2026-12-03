@@ -18,9 +18,13 @@
 //! log only grows (`luminus_checker`, `loops.rs`, `Parted::argument_of`): so a step that reads
 //! the index reads the entry's under the part, and no step keeps the part
 //! for reading `t0`. The value of `E` at the entry is the unit, and at
-//! each call the call's index with `t0` taken off, as it stands
-//! (`log_entries::taken_off`, `grown`); the token the entry and each call
-//! give is cast along the laws that took it (`Answered`, `entry_casts`).
+//! each call what the turn did, `did`, the index at the head of the turn
+//! taken off the call's as it stands, after `E`: `join(E, did)`, with one
+//! more cast along the law of associativity where the two groupings do not
+//! convert (`log_entries::taken_off`, `grown`). The token the entry and
+//! each call give is cast along the laws that took it (`Answered`,
+//! `entry_casts`), and what the turn did is kept with them (`Turned`),
+//! which a turn of a server loop reads.
 //! A call whose index does not hold `t0` so is LUS2001 there. `E` is then
 //! decided as any part.
 //!
@@ -218,8 +222,28 @@ pub struct Path {
 /// The token that answers a value carried with parts on a path: the
 /// value's place, the token, and the casts along a log's laws that make
 /// its type the binder's (`log_entries::taken_off`), none where every step
-/// converts.
-pub type Answered = (usize, crate::token_requests::Held, Vec<crate::heads::Along>);
+/// converts; and, at a log, what the turn did (`Turned`).
+#[derive(Clone)]
+pub struct Answered {
+    pub carried: usize,
+    pub held: crate::token_requests::Held,
+    pub casts: Vec<Along>,
+    pub turned: Option<Turned>,
+}
+
+/// What a turn did to a log of the token that answers on a path: `done`,
+/// the index at the head of the turn, `join(t0, E)`, taken off the index
+/// at the call, gives `did`, and the first `casts` of the path's casts
+/// make the token's index `join(done, did)`; the rest regroup it to the
+/// binder's, `join(t0, join(E, did))` (`grown`). So a turn of a server
+/// loop reads the one taking off the head read, its `did` and its casts
+/// (`luminus_checker`, `servers.rs`).
+#[derive(Clone, Copy)]
+pub struct Turned {
+    pub done: Value,
+    pub did: Value,
+    pub casts: usize,
+}
 
 /// What a part is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -288,18 +312,59 @@ pub fn waited_on(check: &Asking<'_>, head: usize) -> Option<Unknown> {
 
 /// What a path's index at a log added to the index at the entry, as it
 /// stands (`log_entries::taken_off`): the head decides the part by it.
+/// Where the index at the head of the turn, `done`, is given, it is
+/// taken off first: what the turn did, `did`, and the part `E` that
+/// `done` is `join(t0, E)` of give the entries `join(E, did)`, with a
+/// cast along the law of associativity where the two groupings do not
+/// convert (`Turned`). Else, as at the entry, `t0` is taken off the
+/// index. Time: one or two takings off, and one comparison.
 pub fn grown(
     check: &mut Asking<'_>,
     (log, start): (&crate::log_entries::Log, Value),
+    done: Option<Value>,
     index: Value,
     argument: u32,
-) -> Stopping<Option<crate::log_entries::Taken>> {
+) -> Stopping<Option<(crate::log_entries::Taken, Option<Turned>)>> {
     let path = [
         luminus_rules::Step::Unfold,
         luminus_rules::Step::Argument(argument),
     ];
     let stands = crate::shapes::Stands::AsItStands;
-    crate::log_entries::taken_off(check, stands, log, start, (index, &path))
+    if let Some(done) = done
+        && let Some(before) =
+            crate::log_entries::taken_off(check, stands, log, start, (done, &path))?
+        && before.steps.is_empty()
+        && let Some(turn) = crate::log_entries::taken_off(check, stands, log, done, (index, &path))?
+    {
+        let mut steps = turn.steps;
+        let casts = steps.len();
+        let entry = crate::log_entries::joined(check, log, before.entry, turn.entry)?;
+        let after = crate::log_entries::joined(check, log, done, turn.entry)?;
+        let to = crate::log_entries::joined(check, log, start, entry)?;
+        if !check.converts_with_parts_open(after, to)? {
+            let proof =
+                crate::log_entries::associated(check, log, [start, before.entry, turn.entry])?;
+            steps.push(Along {
+                path: path.to_vec(),
+                of: log.of,
+                to,
+                proof,
+            });
+        }
+        let turned = Turned {
+            done,
+            did: turn.entry,
+            casts,
+        };
+        return Ok(Some((
+            crate::log_entries::Taken { entry, steps },
+            Some(turned),
+        )));
+    }
+    Ok(
+        crate::log_entries::taken_off(check, stands, log, start, (index, &path))?
+            .map(|taken| (taken, None)),
+    )
 }
 
 /// The token that answered each value carried with parts on a path, by
@@ -326,7 +391,7 @@ pub fn entry_casts(
         let Some((log, start)) = log else {
             continue;
         };
-        if let Some(taken) = grown(check, (&log, start), start, argument)?
+        if let Some((taken, _)) = grown(check, (&log, start), None, start, argument)?
             && !taken.steps.is_empty()
         {
             casts.push((carried, taken.steps));
