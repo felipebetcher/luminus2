@@ -16,7 +16,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 739, 43 fail on `build/captures` |
+| Programs of the net | 739, 38 fail on `build/captures` |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 5 of the 13, with another session; 8 no longer fault, 5 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
@@ -35,7 +35,7 @@ that group alone; "with" names the programs that pass once two are done.
 
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
-| 2 | Captures | 2 | | what the checker solved in a lambda, read where its hole stood; then the evidence of the facts of a capture, part of the term (below) |
+| 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 3 | A name standing unapplied | 1 | `flag.lus` (and 4), `arc_shared.lus` (and 9) | one function |
 | 4 | The environment of a lambda its result needs | 1 | `flag.lus` (and 3) | one module |
 | 5 | What a run reports | 2 | `class_errors.lus` (and decision A), `table.lus` (and its fault) | structural: the check of a definition goes on past an error |
@@ -60,33 +60,9 @@ besides its fault.
 
 ### The first five, to start
 
-**2. Captures.** The congruence of a call, and the shortcut `types`
-that dropped a capture in an erased position, are closed on
-`build/captures`. Two causes are open.
-
-What the checker solved inside a lambda
-(`judgments/hole_reads_a_fact_of_a_thread.lus`), decided to build next:
-each solved entry made under a lambda, outside a type, is read where its
-hole stood, and the captures that reading notes are kept; the rule of a
-variable stays the one place a capture is noted. A value given to an
-entry is checked aside today and what that check logged is taken back
-(`luminus_typing/src/entries.rs`, `shown`). What the build needs beyond
-resume and rollback:
-
-- The reading is in `give_entry`, the one function that gives an entry
-  its value, inside its statement: a walk taken up later
-  (`Typing::later`, `resumed`) is refused once its statement has ended
-  (`alive`), so it cannot wait for the member to be whole.
-- Where each entry stood is kept with the entry: a field of its row in
-  the table of entries, given up with it, since an unknown given up in
-  an attempt has its index made again. `count_stood` opens a record of
-  the log where the position is counted, as in tracked code, which a
-  reading that is never spliced must not do.
-- The reading keeps its captures and nothing else. Taken back as
-  `shown` takes it back, it releases the values a capture holds (the
-  type of a field a path narrowed to); kept whole, it logs what a
-  tracked function in the solution counts into the record where the walk
-  stands, not where the hole stood.
+**2. Captures.** The congruence of a call, the shortcut `types` that
+dropped a capture in an erased position, and what the checker solved
+inside a lambda are closed on `build/captures`. One cause is open.
 
 The facts held in fields (`judgments/objective_in_a_field.lus`), not
 now. proofs.md, `Objective`: "an erased field of a record in scope is
