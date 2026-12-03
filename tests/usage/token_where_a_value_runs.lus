@@ -1,0 +1,6 @@
+// theory.md, Rules 6: a token given where a value must exist is LUS4001.
+// The declaration that writes `free` on a token's type is refused, and
+// keeps its declared type: a call is checked against it.
+external Token: tracked Type;
+external show: function (t: free Token); //~ ERROR LUS2018
+keep = function (t: Token) { show(t = t) }; //~ ERROR LUS4001
