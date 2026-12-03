@@ -49,7 +49,22 @@
 //! type, the count kept where it stood (`entry_made_here`), and the value
 //! is read there once given, aside, keeping only what it captures
 //! (`read_where_it_stood`): a mention "in what the checker solved there"
-//! is a capture (`language/syntax.md`, What no lambda captures).
+//! is a capture (`language/syntax.md`, What no lambda captures). Each
+//! such value is read whole, when it is given, and none is given later:
+//!
+//! - The reading cannot wait. The value was read just before, aside, in
+//!   the same environment and under the same refinement (`shown`), where a
+//!   wait gives nothing; the reading where the hole stood differs only in
+//!   where the count stands, which stops no rule, since the walk reads a
+//!   position with what is known (`luminus_count`, `here.rs`). A reading
+//!   that waits all the same is the compiler's fault, and no capture is
+//!   taken for granted.
+//! - An entry made in a definition is given before the definition ends,
+//!   where the count clears where it stood (`settle`): an entry still open
+//!   there is "cannot infer" (`luminus_checker`, `ends.rs`, `finished`),
+//!   but a value decided late and what a place leaves, which are given
+//!   with what shows their type and were walked where they stand, and so
+//!   are not read here.
 //!
 //! Time: O(1) to make, read or give up a row, and to give a value whose
 //! type was shown; a value checked costs the check of the term, and that
@@ -400,8 +415,8 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// What reading the term refuses but a wait: one that waits keeps
-    /// the captures it noted before.
+    /// What reading the term refuses, and `Malformed` where it waits,
+    /// which the read of the same term before it rules out (above).
     fn read_where_it_stood(
         &mut self,
         unknown: Unknown,
@@ -429,7 +444,8 @@ impl<'s> Typing<'s> {
         self.rollback(trial);
         self.captures_kept(captures, &stood, (environment, refined));
         match read {
-            Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
+            Ok(_) => Ok(()),
+            Err(Refusal::Stuck(_)) => Err(Wrong::malformed().into()),
             Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => Err(refusal),
         }
     }
