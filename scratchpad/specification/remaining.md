@@ -18,7 +18,7 @@ round was given.
 |---|---|
 | Programs of the net | 739, 38 fail on `build/captures` |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 2 of the 13, with another session; 11 no longer fault, 8 of them pass |
+| Programs that are faults (LUS9003) | 2 of the 13, with another session; 11 no longer fault, 9 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
 | Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -143,6 +143,18 @@ each definition of a block that calls itself the fuel binder from the start,
 as a loop and a local function have, its calls passing it on unchanged where
 a list goes down. That changes the type of every recursive definition, the
 library's too: a change of design, not now.
+
+**A call of a loop that comes back, walked before an exit makes the
+loop's type** (`language/values.md`, `loop`, In erased or tracked code).
+The text says it waits for the type. The compiler reads the type at the
+call, where the rule of the call reads the class of the loop's result
+(`luminus_checker`, `loops.rs`, `comes_back`). Unlike a jump, the call binds
+the written variables for what follows it, so it cannot be kept as a step
+that ends its path: keeping it needs the type of its result, the join
+point's result at its arguments, opened in front before the call is made,
+and `call_join` builds those arguments only as it calls. It would take the
+arguments built apart from the call, and a step that reserves a place and
+opens the placeholder at that type.
 
 The rows of the earlier reading, run again at this commit.
 
