@@ -580,12 +580,15 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // with the rest of the block (`expression.rs`, `case_on`).
                     let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
                     // How the binding takes its value apart is decided for
-                    // the rest of the block: the head of its type is read
+                    // the rest of the block: what its split reads is read
                     // where its statement ends.
-                    let type_ = walked.get().0.type_();
+                    let (type_, read) = (walked.get().0.type_(), walked.get().1);
                     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
-                        check.settled_head(type_)?;
-                        Ok(())
+                        match crate::rows::split_waits(check, type_, read, &others, Some(pattern))?
+                        {
+                            Some(on) => Err(luminus_checker_state::checker::waits(on)),
+                            None => Ok(()),
+                        }
                     })?;
                     crate::rows::in_block(check, |_, writing| {
                         writing.new_statement();
