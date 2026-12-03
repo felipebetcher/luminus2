@@ -9,9 +9,13 @@
 //! of `addition_of_natural`. A field that calls no member of its own, as
 //! a default the trait writes, is read as the field: the operation is
 //! the instance's field, at the instance's binders left out (`Decides`,
-//! `Callee::Field`). A comparison that decides is the field of the
-//! `DecidableOrder` or `DecidableEquality` the table gives, and where it
-//! gives none, the `ghost` decision of the `Order` (`decision_at`). What a
+//! `Callee::Field`). At a type that is no number of the table the
+//! operation is always the field (`Written::Field`): a field there need
+//! not call a member on its own binders by their names. A comparison
+//! that decides is the field of the `DecidableOrder` or
+//! `DecidableEquality` the table gives, and where it gives none, the
+//! `ghost` decision of the `Order`; in tracked code the `ghost` one is
+//! asked first (`decision_at`, `Decided`). What a
 //! field holds is read where it is asked, from the instance admitted, and
 //! kept for the run, which the printer reads to write an operator back
 //! (`operator_of_member`). The call is then written as any call
@@ -192,14 +196,33 @@ pub enum Decides<'s> {
     Field(Field<'s>),
 }
 
+/// How an operation at a former is written (`language/tokens.md`,
+/// Operators).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Written {
+    /// As the member the instance's field calls, where it calls one: at
+    /// a number of the table, whose instances' fields call the member of
+    /// the operation on their own binders.
+    Member,
+    /// As the instance's field, at any other type, as the fix of LUS2016
+    /// writes the call (`instance.sum(a = a, b = b)`): a field read as
+    /// the member it calls would be given the operands by the names of
+    /// the field's binders, which that member need not have.
+    Field,
+}
+
 /// What a field of the instance at a former decides, by the member it
-/// holds or as the field. None where the table gives no instance there.
+/// holds or as the field, as `written` says. None where the table gives
+/// no instance there.
 pub(crate) fn decides<'s>(
     check: &mut Searching<'s>,
     former: Key,
     held_: Held,
+    written: Written,
 ) -> Stopping<Option<Decides<'s>>> {
-    if let Some(found) = held(check, former, held_)? {
+    if written == Written::Member
+        && let Some(found) = held(check, former, held_)?
+    {
         return Ok(Some(Decides::Member(found)));
     }
     Ok(instance_field(check, former, held_)?.map(Decides::Field))
@@ -300,10 +323,21 @@ pub fn held<'s>(
         luminus_rules::terms::Member,
     )>,
 > {
+    Ok(held_giving(check, former, held)?.map(|(found, _)| found))
+}
+
+/// The member the field of the instance at a former holds, as `held`,
+/// with whether it gives a tuple (`gives_tuple`), which the run keeps
+/// beside it.
+fn held_giving<'s>(
+    check: &mut Searching<'s>,
+    former: Key,
+    held: Held,
+) -> Stopping<Option<(Admitted<'s>, bool)>> {
     if luminus_checker_state::kept::reads_kept(check)
         && let Some(found) = check.state.held().get(&(former, held))
     {
-        return Ok(found.map(|(block, member, _)| (block, member)));
+        return Ok(found.map(|(block, member, tuple)| ((block, member), tuple)));
     }
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
@@ -333,7 +367,28 @@ pub fn held<'s>(
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
     check.state.hold((former, held), found);
-    Ok(found.map(|(block, member, _)| (block, member)))
+    Ok(found.map(|(block, member, tuple)| ((block, member), tuple)))
+}
+
+/// What an operation is at a former (`language/tokens.md`, Operators):
+/// the member the field of the instance of its trait holds, where
+/// `written` asks for it, with whether it gives a tuple, the result and
+/// its equation, as an operation of the machine does; or the field
+/// itself, which gives the value. None where the table gives the former no
+/// instance of the trait. The one reading of an operation at a former,
+/// a number of the table or any other type.
+pub fn operation_at<'s>(
+    check: &mut Searching<'s>,
+    former: Key,
+    held_: Held,
+    written: Written,
+) -> Stopping<Option<(Decides<'s>, bool)>> {
+    if written == Written::Member
+        && let Some((found, tuple)) = held_giving(check, former, held_)?
+    {
+        return Ok(Some((Decides::Member(found), tuple)));
+    }
+    Ok(instance_field(check, former, held_)?.map(|field| (Decides::Field(field), false)))
 }
 
 /// Whether a member gives a tuple: the result and its equation, as an
@@ -402,24 +457,53 @@ pub(crate) fn held_by<'s>(
     Ok(None)
 }
 
-/// The decision of a comparison at a former: the field of its
-/// `DecidableOrder` or `DecidableEquality` that runs, and where it has
-/// none, the `ghost` one of its `Order` (`language/tokens.md`, Operators).
-/// `!=` with no decision of its own is the negation of `==`: the second
-/// says so. None where the former has neither.
+/// Which decision of a comparison is asked first (`language/tokens.md`,
+/// Operators; `language/values.md`, Where an operator stands).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Decided {
+    /// The field of the `DecidableOrder` or the `DecidableEquality` that
+    /// runs, where the operands may hold values: where code runs, where
+    /// nothing is counted and in what the checker computes.
+    Running,
+    /// The `ghost` one of the `Order`, where the operation is erased and
+    /// its operands are held `ghost`: in tracked code, which holds every
+    /// `free` value so, and a type with a decision that runs is `free`.
+    Ghost,
+}
+
+/// The decision of a comparison at a former: the one `decided` asks
+/// first, and where the former has none, the other: the field of its
+/// `DecidableOrder` or `DecidableEquality` that runs, or the `ghost` one
+/// of its `Order` (`language/tokens.md`, Operators). `!=` with no
+/// decision of its own is the negation of `==`: the second says so. None
+/// where the former has neither.
 pub fn decision_at<'s>(
     check: &mut Searching<'s>,
     former: Key,
     relation: Relation,
+    (decided, written): (Decided, Written),
 ) -> Stopping<Option<(Decides<'s>, bool)>> {
-    if let Some(found) = decides(check, former, Held::Decision(relation))? {
+    let order = |check: &mut Searching<'s>| {
+        let (relation, negated) = match relation {
+            Relation::NotEqual => (Relation::Equal, true),
+            other @ (Relation::Less | Relation::LessOrEqual | Relation::Equal) => (other, false),
+        };
+        Ok::<_, Stop>(
+            decides(check, former, Held::Ghost(relation), written)?.map(|found| (found, negated)),
+        )
+    };
+    if decided == Decided::Ghost
+        && let Some(found) = order(check)?
+    {
+        return Ok(Some(found));
+    }
+    if let Some(found) = decides(check, former, Held::Decision(relation), written)? {
         return Ok(Some((found, false)));
     }
-    let (relation, negated) = match relation {
-        Relation::NotEqual => (Relation::Equal, true),
-        other @ (Relation::Less | Relation::LessOrEqual | Relation::Equal) => (other, false),
-    };
-    Ok(decides(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
+    match decided {
+        Decided::Running => order(check),
+        Decided::Ghost => Ok(None),
+    }
 }
 
 /// The decision the table gives a proposition by the member at its head
@@ -450,7 +534,12 @@ pub(crate) fn decision_by_head<'s>(
             return Ok(None);
         }
         return Ok(
-            match decision_at(check, key_of(&former), Relation::Equal)? {
+            match decision_at(
+                check,
+                key_of(&former),
+                Relation::Equal,
+                (Decided::Running, Written::Member),
+            )? {
                 Some((found, false)) => Some(found),
                 _ => None,
             },
@@ -462,10 +551,12 @@ pub(crate) fn decision_by_head<'s>(
     let Some(relation) = operation.relation() else {
         return Ok(None);
     };
-    Ok(match decision_at(check, former, relation)? {
-        Some((found, false)) => Some(found),
-        _ => None,
-    })
+    Ok(
+        match decision_at(check, former, relation, (Decided::Running, Written::Member))? {
+            Some((found, false)) => Some(found),
+            _ => None,
+        },
+    )
 }
 
 /// The decision of `Not(Equal(a, b))` at a type whose `!=` runs, a field
@@ -502,7 +593,12 @@ pub(crate) fn negated_equality<'s>(
     if !is_former(check, &former) {
         return Ok(None);
     }
-    decides(check, key_of(&former), Held::Decision(Relation::NotEqual))
+    decides(
+        check,
+        key_of(&former),
+        Held::Decision(Relation::NotEqual),
+        Written::Member,
+    )
 }
 
 /// The head of a proposition, read before each step of computing it: a

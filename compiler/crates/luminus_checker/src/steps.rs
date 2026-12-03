@@ -2,8 +2,8 @@
 //!
 //! Some steps of the walk read the head of a type: a lambda, a
 //! constructor and a tuple read the type expected of them, a field, a
-//! call and a `match` read the type of the value they take, and an order
-//! reads the type of its operands where none is known. Where that
+//! call and a `match` read the type of the value they take, and an
+//! operator reads the type of its operands where none is known. Where that
 //! head is an unknown the step cannot go on, and nothing is wrong: a later
 //! argument, or the type expected of the call, may solve it. The step is
 //! then kept as a `Walk`, and an unknown stands for its term, so that
@@ -125,14 +125,13 @@ pub(crate) enum Step<'s> {
         entries: Children<'s>,
         expected: Expected,
     },
-    /// A comparison of two operands walked, one of a type that waits
-    /// (`operators.rs`, `compared`).
-    Compare {
+    /// An operator of two operands walked, one of a type that waits
+    /// (`operators.rs`, `waits`).
+    Operate {
         node: Node,
-        relation: luminus_names::operations::Relation,
         spelling: luminus_checker_state::operations::Spelling<'s>,
+        operated: crate::operators::Operated,
         operands: [luminus_checker_asking::operands::Operand; 2],
-        proposition: bool,
         expected: Expected,
     },
 }
@@ -156,7 +155,7 @@ pub(crate) fn postpone<'s>(
         Step::Call { node, .. }
         | Step::Match { node, .. }
         | Step::Check { node, .. }
-        | Step::Compare { node, .. } => Some((
+        | Step::Operate { node, .. } => Some((
             luminus_checker_report::written::as_written(statement, *node),
             Some(*node),
         )),
@@ -200,9 +199,9 @@ enum Choice {
     Lambda,
     /// A number whose type nothing gave, where its definition ends.
     Number,
-    /// A comparison of operands whose type nothing gave, where its
+    /// An operator on operands whose type nothing gave, where its
     /// definition ends: they are numbers.
-    Compare,
+    Operate,
 }
 
 /// Takes up a walk that chose for itself at an end, and then what that
@@ -488,25 +487,17 @@ impl<'s> Step<'s> {
                 crate::literals::number(check, node, token, Some(expected), true)
             }
             (
-                Self::Compare {
+                Self::Operate {
                     node,
-                    relation,
                     spelling,
+                    operated,
                     operands,
-                    proposition,
                     expected,
                 },
-                Choice::Compare,
+                Choice::Operate,
             ) => {
-                let typed = crate::operators::compared(
-                    check,
-                    node,
-                    relation,
-                    spelling,
-                    operands,
-                    proposition,
-                    true,
-                )?;
+                let typed =
+                    crate::operators::taken_up(check, node, spelling, operated, operands, true)?;
                 checked(check, node, typed, expected)
             }
             _ => Err(luminus_rules::Wrong::malformed().into()),
@@ -548,23 +539,15 @@ impl<'s> Step<'s> {
                 entries,
                 expected,
             } => crate::loops::turned(check, node, (head, path, Some(entries)), expected),
-            Self::Compare {
+            Self::Operate {
                 node,
-                relation,
                 spelling,
+                operated,
                 operands,
-                proposition,
                 expected,
             } => {
-                let typed = crate::operators::compared(
-                    check,
-                    node,
-                    relation,
-                    spelling,
-                    operands,
-                    proposition,
-                    false,
-                )?;
+                let typed =
+                    crate::operators::taken_up(check, node, spelling, operated, operands, false)?;
                 checked(check, node, typed, expected)
             }
         }
@@ -630,8 +613,8 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
 }
 
 /// What a part that waits chooses for itself where its definition ends: a
-/// number whose type nothing gave is decided, and so is a comparison of
-/// operands whose type nothing gave, which compares numbers
+/// number whose type nothing gave is decided, and so is an operator on
+/// operands whose type nothing gave, which are numbers
 /// (`language/values.md`, Literals).
 pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
     let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
@@ -654,7 +637,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
             | TypeSource::EndsIn
             | TypeSource::Arithmetic(_) => return None,
         },
-        Step::Compare { .. } => Choice::Compare,
+        Step::Operate { .. } => Choice::Operate,
         Step::Project { .. }
         | Step::Call { .. }
         | Step::Match { .. }

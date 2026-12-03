@@ -26,6 +26,32 @@
 //! `Natural` otherwise: a word is read by `natural` or `integer`, and a
 //! `Natural` beside an `Integer` by `.NonNegative`.
 //!
+//! **Where nothing runs** (`language/values.md`, Where an operator
+//! stands): in erased or tracked code, in what the checker computes and
+//! in a function the checker runs, the operation is erased, and at a type
+//! that is no number of the table an operator is the operation of the
+//! instance the table gives the former of its operands' type, its field
+//! applied to them, as the fix of LUS2016 writes the call where code runs
+//! (`Written::Field`); with no instance it is LUS2001. One reading of the
+//! table serves both, a number and any other type (`operation_at`,
+//! `decision_at`). A comparison that decides in tracked code, which holds
+//! every `free` value `ghost`, is the `ghost` decision of the `Order`,
+//! which takes no value of its operands (`Decided::Ghost`).
+//!
+//! **An operand whose type waits.** Where no operand has a type known and
+//! one has a type that waits on an unknown, the operator, of arithmetic
+//! or a comparison, waits on it with its operands walked (`waits`,
+//! `steps.rs`, `Step::Operate`) and is read once the type is known: the
+//! type says which number or which instance the operation is, so it is
+//! not defaulted before. Where the definition ends with it still open,
+//! the operands are numbers, as literals are (`taken_up`). This is
+//! Agda's instance constraint postponed on the meta that blocks its
+//! target (`findInstance`, `TypeChecking/InstanceArguments.hs`), kept on
+//! the unknown as any step that waits; Lean 4's `binop%` also leaves a
+//! leaf of unknown type out of its maximal type (`hasUnknown`,
+//! `Elab/Extra.lean`), but then elaborates and lets default instances
+//! decide at the end, which here would read a type before it is known.
+//!
 //! **The machine's.** The external of an operator of the machine gives a
 //! tuple, the result and its equation. The call is bound in front of
 //! its statement and the operator is the first field of that name, so
@@ -68,6 +94,7 @@ use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
 use luminus_rules::Nesting;
+use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Expected, Numeric, Typed, Value};
 
 use crate::constructors::construct_numbered;
@@ -76,10 +103,13 @@ use crate::layer::Walking;
 use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_search::decisions::{Decides, Field, decision_at, held};
+use luminus_checker_search::decisions::{
+    Decided, Decides, Field, Written, decision_at, held, operation_at,
+};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Spelling, form};
 use luminus_checker_tokens::checked::{checked, field_written};
+use luminus_names::names::Key;
 use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
 
@@ -108,18 +138,26 @@ pub(crate) fn at_number<'s>(
         luminus_rules::terms::Member,
     )>,
 > {
+    let Some(former) = former_of(check, operand)? else {
+        return Ok(None);
+    };
+    held(check, former, Held::Operation(operation))
+}
+
+/// The slot of the table a type of operands is at: the declared former
+/// at its head; none where it is headed by no former, a variable among
+/// them. Read as the type stands: whoever asks has read that it waits
+/// on no unknown.
+fn former_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Key>> {
     let Some((former, _)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
-        operand,
+        type_,
     )?
     else {
         return Ok(None);
     };
-    if !is_former(check, &former) {
-        return Ok(None);
-    }
-    held(check, key_of(&former), Held::Operation(operation))
+    Ok(is_former(check, &former).then(|| key_of(&former)))
 }
 
 /// What an operation is written as: a role of the library, where no
@@ -138,6 +176,14 @@ enum Callee<'s> {
 }
 
 impl<'s> Callee<'s> {
+    /// What an operation at a former is written as.
+    fn of(found: Decides<'s>) -> Self {
+        match found {
+            Decides::Member((block, member)) => Self::Member(block, member),
+            Decides::Field(field) => Self::Field(field),
+        }
+    }
+
     /// The callee, mentioned where the operation stands.
     fn typed(self, check: &mut Walking<'s>, node: Node, form: &'static str) -> Stopping<Typed> {
         match self {
@@ -186,15 +232,24 @@ pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: 
 /// expected, and the function that decides it anywhere else, with
 /// whether that decides the negation, `!=` as `decide_not` of `==`.
 /// `Equal` is the equality of any type; an order and a decision are the
-/// fields of the instances at the former of the operands. Two floats are
-/// what no instance says: IEEE 754's orders and `Same`.
+/// fields of the instances at `former`, the slot of the operands' type,
+/// written as `written` says, and a decision the one `decided` asks
+/// first. Two floats are what no instance says: IEEE 754's orders and
+/// `Same`.
 fn related<'s>(
     check: &mut Walking<'s>,
     relation: Relation,
-    domain: Option<Domain>,
+    (float, former, written): (bool, Option<Key>, Written),
     proposition: bool,
+    decided: Decided,
 ) -> Stopping<Option<(Callee<'s>, bool)>> {
-    let float = matches!(domain, Some(Domain::Float));
+    let order = |check: &mut Walking<'s>, operation| match former {
+        Some(former) => Ok::<_, Stop>(
+            operation_at(check, former, Held::Operation(operation), written)?
+                .map(|(found, _)| (Callee::of(found), false)),
+        ),
+        None => Ok(None),
+    };
     Ok(match (proposition, relation) {
         // IEEE 754's `==` of two floats, where `0.0 == -0.0`.
         (true, Relation::Equal | Relation::NotEqual) if float => {
@@ -212,39 +267,14 @@ fn related<'s>(
             }),
             false,
         )),
-        (true, Relation::Less) => domain
-            .map(|domain| {
-                luminus_checker_search::decisions::domain_held(
-                    check,
-                    domain,
-                    Held::Operation(Operation::Less),
-                )
-            })
-            .transpose()?
-            .flatten()
-            .map(|(block, member)| (Callee::Member(block, member), false)),
-        (true, Relation::LessOrEqual) => domain
-            .map(|domain| {
-                luminus_checker_search::decisions::domain_held(
-                    check,
-                    domain,
-                    Held::Operation(Operation::LessOrEqual),
-                )
-            })
-            .transpose()?
-            .flatten()
-            .map(|(block, member)| (Callee::Member(block, member), false)),
+        (true, Relation::Less) => order(check, Operation::Less)?,
+        (true, Relation::LessOrEqual) => order(check, Operation::LessOrEqual)?,
         (false, relation) => {
-            let Some(former) = domain.and_then(|domain| role_key(check, domain.former())) else {
+            let Some(former) = former else {
                 return Ok(None);
             };
-            decision_at(check, former, relation)?.map(|(decides, negated)| {
-                let callee = match decides {
-                    Decides::Member((block, member)) => Callee::Member(block, member),
-                    Decides::Field(field) => Callee::Field(field),
-                };
-                (callee, negated)
-            })
+            decision_at(check, former, relation, (decided, written))?
+                .map(|(decides, negated)| (Callee::of(decides), negated))
         }
     })
 }
@@ -375,6 +405,7 @@ pub(crate) fn operation<'s>(
                     [left, right],
                     expected,
                     whole,
+                    false,
                 )
             }
             None => {
@@ -425,7 +456,13 @@ pub(crate) fn operation<'s>(
     ))
 }
 
-/// An operator of arithmetic on two operands, the left first.
+/// An operator of arithmetic on two operands, the left first. `forced`
+/// says its definition ends, where operands whose type nothing gave are
+/// numbers, as a literal's is (`language/values.md`, Literals).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the operator, its operands and what is asked of it, as a step that waits keeps them"
+)]
 fn arithmetic<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -434,6 +471,7 @@ fn arithmetic<'s>(
     [left, right]: [Operand; 2],
     expected: Option<Value>,
     whole: bool,
+    forced: bool,
 ) -> Stopping<Typed> {
     let began = check.began();
     // The type expected says which operation it is.
@@ -451,11 +489,12 @@ fn arithmetic<'s>(
         domain = Domain::of(numeric);
     }
     let (mut left, mut right) = (left, right);
+    // A type of the operands that is no number.
+    let mut other = None;
     if domain.is_none() {
         // Else the operand that has a type of its own, read first.
         left = typed(check, left)?;
         right = typed(check, right)?;
-        let mut other = None;
         for operand in [&left, &right] {
             match numeric_of(check, operand)? {
                 Some(numeric) => {
@@ -469,14 +508,28 @@ fn arithmetic<'s>(
                 None => continue,
             }
         }
+        let operands = [left, right];
+        if domain.is_none()
+            && !forced
+            && let Some(on) = an_operand_waits(check, &operands)?
+        {
+            let operated = Operated::Arithmetic {
+                operation,
+                asked: expected,
+                whole,
+            };
+            return waits(check, node, spelling, operated, operands, on);
+        }
+        [left, right] = operands;
         if let Some(type_) = other {
             if let Spelling::Function(block, member) = spelling {
                 // The function over any instance of its trait.
                 return function_called(check, node, block, member, left, right);
             }
             // Where code runs the operation would be a call the operator
-            // hides; wherever nothing runs it is erased (`language/values.md`,
-            // Where an operator stands).
+            // hides; wherever nothing runs it is erased, and is the
+            // instance's operation (`language/values.md`, Where an
+            // operator stands).
             if check.position_here().compiled_code() {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
@@ -488,36 +541,26 @@ fn arithmetic<'s>(
                     [&left, &right],
                 ));
             }
-            return Err(check.state.error_found_by(
-                Code::TypeMismatch,
-                "values.md#operators",
-                at_node(node),
-                Message::new("{operator} takes two numbers: no other type can use it")
-                    .with("operator", Named::Text(spelling.form().to_owned())),
-            ));
         }
     }
-    let domain = match domain {
-        Some(domain) => domain,
-        // Numbers that nothing gives a type are of the numbers the
-        // checker reasons with, where nothing runs.
-        None if check.position_here().erased() => {
+    if domain.is_none() && other.is_none() {
+        if check.position_here().erased() {
+            // Numbers that nothing gives a type are of the numbers the
+            // checker reasons with, where nothing runs.
             let negative = [&left, &right]
                 .iter()
                 .any(|operand| is_literal(check, operand) == Some(true));
-            if negative {
+            domain = Some(if negative {
                 Domain::Integer
             } else {
                 Domain::Natural
-            }
-        }
-        // The function of an operation over any instance of its trait,
-        // whose type a later statement may fix: its instance is found at
-        // the end of the definition.
-        None if let Spelling::Function(block, member) = spelling => {
+            });
+        } else if let Spelling::Function(block, member) = spelling {
+            // The function of an operation over any instance of its trait,
+            // whose type a later statement may fix: its instance is found
+            // at the end of the definition.
             return function_called(check, node, block, member, left, right);
-        }
-        None => {
+        } else {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
@@ -528,13 +571,24 @@ fn arithmetic<'s>(
                 .with("operator", Named::Text(spelling.form().to_owned())),
             ));
         }
+    }
+    // The slot of the table: the former of the number, or of the type
+    // that is no number.
+    let former = match (domain, other) {
+        (Some(domain), _) => role_key(check, domain.former()),
+        (None, Some(type_)) => former_of(check, type_)?,
+        (None, None) => None,
     };
-    let name = match (
-        luminus_checker_search::decisions::domain_held(check, domain, Held::Operation(operation))?,
-        spelling,
-    ) {
-        (Some((block, member)), _) => Callee::Member(block, member),
-        // The table gives the number no instance of the trait: the
+    let found = match former {
+        Some(former) => {
+            let written = written_at(domain);
+            operation_at(check, former, Held::Operation(operation), written)?
+        }
+        None => None,
+    };
+    let (name, gives_tuple) = match (found, spelling) {
+        (Some((found, gives_tuple)), _) => (Callee::of(found), gives_tuple),
+        // The table gives the type no instance of the trait: the
         // function over the instance its call is given.
         (None, Spelling::Function(block, member)) => {
             return function_called(check, node, block, member, left, right);
@@ -550,10 +604,129 @@ fn arithmetic<'s>(
         function,
         vec![(Some("a"), left), (Some("b"), right)],
     )?;
-    if !domain.gives_tuple() || tuple_expected {
+    if !gives_tuple || tuple_expected {
         return Ok(typed);
     }
     machine_result(check, node, began, typed)
+}
+
+/// What an operator is that waits on the type of an operand, kept with
+/// its operands walked (`steps.rs`, `Step::Operate`).
+#[derive(Clone, Copy)]
+pub(crate) enum Operated {
+    /// An operator of arithmetic, with the type asked of it and whether a
+    /// tuple pattern reads it whole.
+    Arithmetic {
+        operation: Operation,
+        asked: Option<Value>,
+        whole: bool,
+    },
+    /// A comparison, and whether it is a proposition.
+    Comparison {
+        relation: Relation,
+        proposition: bool,
+    },
+}
+
+/// The unknown an operand's type waits on, where no operand has a type
+/// known: then the operator waits on it (`waits`), an equation as an
+/// order and as arithmetic. The type says which number the operands are
+/// of, or which former's instance is the operation, so it is read once
+/// it is known, as no literal would give it one. None where an operand
+/// has a type known, or none is walked.
+fn an_operand_waits(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stopping<Option<Unknown>> {
+    let mut waits = None;
+    for operand in operands {
+        match operand {
+            Operand::Walked { part, .. } => match check.waits_on(part.type_())? {
+                Some(on) => waits = Some(on),
+                None => return Ok(None),
+            },
+            Operand::Node(_)
+            | Operand::LeftOut(_)
+            | Operand::Value { .. }
+            | Operand::Values { .. } => {}
+        }
+    }
+    Ok(waits)
+}
+
+/// An operator kept on the unknown `on` until it is solved, then taken
+/// up from its operands walked (`taken_up`). Its type is found when it
+/// is taken up, and met with what it stands in then, as where it is
+/// walked at once.
+fn waits<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    spelling: Spelling<'s>,
+    operated: Operated,
+    operands: [Operand; 2],
+    on: Unknown,
+) -> Stopping<Typed> {
+    let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
+    let expected = check.as_expected(&type_)?;
+    let step = crate::steps::Step::Operate {
+        node,
+        spelling,
+        operated,
+        operands,
+        expected,
+    };
+    crate::steps::postpone(check, step, Some(expected), on, at_node(node))
+}
+
+/// An operator that waited, taken up: walked from its operands as where
+/// it was written. `forced` says its definition ends, where operands
+/// whose type nothing gave are numbers.
+pub(crate) fn taken_up<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    spelling: Spelling<'s>,
+    operated: Operated,
+    operands: [Operand; 2],
+    forced: bool,
+) -> Stopping<Typed> {
+    match operated {
+        Operated::Arithmetic {
+            operation,
+            asked,
+            whole,
+        } => arithmetic(
+            check, node, operation, spelling, operands, asked, whole, forced,
+        ),
+        Operated::Comparison {
+            relation,
+            proposition,
+        } => compared(
+            check,
+            node,
+            relation,
+            spelling,
+            operands,
+            proposition,
+            forced,
+        ),
+    }
+}
+
+/// How an operation is written at the slot of its operands: at a number
+/// of the table as the member its instance's field calls, at any other
+/// type as the instance's field (`Written`).
+fn written_at(domain: Option<Domain>) -> Written {
+    match domain {
+        Some(_) => Written::Member,
+        None => Written::Field,
+    }
+}
+
+/// The type of the first operand walked.
+fn type_of_operands(operands: &[Operand; 2]) -> Option<Value> {
+    operands.iter().find_map(|operand| match operand {
+        Operand::Walked { part, .. } => Some(part.type_()),
+        Operand::Node(_) | Operand::LeftOut(_) | Operand::Value { .. } | Operand::Values { .. } => {
+            None
+        }
+    })
 }
 
 /// The result of an operator of the machine: the first field of its
@@ -625,14 +798,27 @@ fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
 
 /// An operator of arithmetic written at the type its comparison meets
 /// in: each leaf read at that type, then each operator from the left.
-fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stopping<Operand> {
+/// With no type to meet in, its leaves are of a type that is no number,
+/// and each operator is the operation of that type's instance
+/// (`arithmetic`).
+fn folded(
+    check: &mut Walking<'_>,
+    sum: Sum,
+    meet: Option<(Domain, Expected)>,
+) -> Stopping<Operand> {
     match sum {
-        // A leaf of fractions is one already.
-        Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
-        Sum::Leaf(leaf) => {
-            let node = leaf.node();
-            met(check, node, form(Operator::Plus), leaf, meet, of)
-        }
+        Sum::Leaf(leaf) => match meet {
+            // A leaf of fractions is one already, and so is a leaf of a
+            // type that is no number.
+            None | Some((Domain::Part | Domain::Rational, _)) => Ok(leaf),
+            Some((
+                meet @ (Domain::Natural | Domain::Integer | Domain::Machine | Domain::Float),
+                of,
+            )) => {
+                let node = leaf.node();
+                met(check, node, form(Operator::Plus), leaf, meet, of)
+            }
+        },
         Sum::Chain(node, parts) => {
             let mut parts = parts.into_iter();
             let Some((_, first)) = parts.next() else {
@@ -643,9 +829,9 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
                     "values.md#operators",
                 ));
             };
-            let mut left = check.nested(|check| folded(check, first, meet, of))?;
+            let mut left = check.nested(|check| folded(check, first, meet))?;
             for (operator, right) in parts {
-                let right = check.nested(|check| folded(check, right, meet, of))?;
+                let right = check.nested(|check| folded(check, right, meet))?;
                 let operator = operator.unwrap_or(Operator::Plus);
                 let operation = Operation::of_arithmetic(operator)
                     .ok_or_else(|| Stop::from(luminus_rules::Wrong::malformed()))?;
@@ -657,7 +843,8 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
                         operation,
                         spelling,
                         [left, right],
-                        Some(of.type_()),
+                        meet.map(|(_, of)| of.type_()),
+                        false,
                         false,
                     )
                 })?;
@@ -666,6 +853,23 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
             Ok(left)
         }
     }
+}
+
+/// Whether a leaf of the operators of arithmetic is walked at a type
+/// known that is no number. A loop over a stack of its own.
+fn a_leaf_is_no_number(check: &mut Walking<'_>, sums: &[Option<Sum>; 2]) -> Stopping<bool> {
+    let mut work: Vec<&Sum> = sums.iter().flatten().collect();
+    while let Some(sum) = work.pop() {
+        match sum {
+            Sum::Chain(_, parts) => work.extend(parts.iter().map(|(_, part)| part)),
+            Sum::Leaf(leaf) => {
+                if let Some(Numeric::Other) = numeric_of(check, leaf)? {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// An operand of a proposition over numbers read at the type the
@@ -753,7 +957,7 @@ fn comparison<'s>(
 /// waits on it (`steps.rs`) and reads it once it is solved. `forced` says the definition ends, where a type nothing
 /// gave is a number's, as a literal's is (`language/values.md`,
 /// Literals).
-pub(crate) fn compared<'s>(
+fn compared<'s>(
     check: &mut Walking<'s>,
     node: Node,
     relation: Relation,
@@ -787,46 +991,29 @@ pub(crate) fn compared<'s>(
         let operand = taken(&mut operands[position]);
         operands[position] = typed(check, operand)?;
     }
+    // An operator of arithmetic whose leaf is of a type that is no number
+    // is no number either: it is the operation of that type's instance,
+    // and the comparison is read at that type.
+    if a_leaf_is_no_number(check, &sums)? {
+        for position in 0..2 {
+            if let Some(sum) = sums[position].take() {
+                operands[position] = folded(check, sum, None)?;
+            }
+        }
+    }
     if an_address(check, &operands)? {
         return addresses(check, node, relation, spelling, operands, proposition);
     }
-    // Where no operand has a type known, one whose type waits on an
-    // unknown makes the comparison wait, an equation as an order: it
-    // reads that type once it is known, as no literal would give it one,
-    // since the type says what the operands meet in and which instance
-    // decides them.
-    if !forced && sums.iter().all(Option::is_none) {
-        let mut waits = None;
-        for operand in &operands {
-            match operand {
-                Operand::Walked { part, .. } => match check.waits_on(part.type_())? {
-                    Some(on) => waits = Some(on),
-                    None => {
-                        waits = None;
-                        break;
-                    }
-                },
-                Operand::Node(_)
-                | Operand::LeftOut(_)
-                | Operand::Value { .. }
-                | Operand::Values { .. } => {}
-            }
-        }
-        if let Some(on) = waits {
-            // The comparison's type is found when it is walked, and met
-            // with what it stands in then, as where it is walked at once.
-            let type_ = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
-            let expected = check.as_expected(&type_)?;
-            let step = crate::steps::Step::Compare {
-                node,
-                relation,
-                spelling,
-                operands,
-                proposition,
-                expected,
-            };
-            return crate::steps::postpone(check, step, Some(expected), on, at_node(node));
-        }
+    // An equation waits as an order does.
+    if !forced
+        && sums.iter().all(Option::is_none)
+        && let Some(on) = an_operand_waits(check, &operands)?
+    {
+        let operated = Operated::Comparison {
+            relation,
+            proposition,
+        };
+        return waits(check, node, spelling, operated, operands, on);
     }
     let kinds = [
         numeric_of(check, &operands[0])?,
@@ -914,7 +1101,36 @@ pub(crate) fn compared<'s>(
     } else {
         None
     };
-    let Some((name, negated)) = related(check, relation, domain, proposition)? else {
+    // The slot of the table the operands are at: the former of their
+    // number, or the former of their type where it is no number and the
+    // comparison is a proposition or its operation is erased. Where code
+    // runs, a decision at a type that is no number is a call the operator
+    // would hide (below).
+    let here = check.position_here();
+    let former = match domain {
+        Some(domain) => role_key(check, domain.former()),
+        None if proposition || !here.compiled_code() => match type_of_operands(&operands) {
+            Some(type_) => former_of(check, type_)?,
+            None => None,
+        },
+        None => None,
+    };
+    // In tracked code every operand that has a decision is held `ghost`,
+    // so the decision that takes no value of them is asked first.
+    let decided = match here.kind() {
+        Kind::Tracked => Decided::Ghost,
+        Kind::Runs | Kind::Erased | Kind::Checked => Decided::Running,
+    };
+    let float = matches!(domain, Some(Domain::Float));
+    let written = written_at(domain);
+    let Some((name, negated)) = related(
+        check,
+        relation,
+        (float, former, written),
+        proposition,
+        decided,
+    )?
+    else {
         if let Spelling::Function(block, member) = spelling {
             // The table gives the operands no order: the function over
             // the instance its call is given.
@@ -925,14 +1141,8 @@ pub(crate) fn compared<'s>(
         // no number: a call the operator would hide.
         if !proposition
             && domain.is_none()
-            && check.position_here().compiled_code()
-            && let Some(type_) = operands.iter().find_map(|operand| match operand {
-                Operand::Walked { part, .. } => Some(part.type_()),
-                Operand::Node(_)
-                | Operand::LeftOut(_)
-                | Operand::Value { .. }
-                | Operand::Values { .. } => None,
-            })
+            && here.compiled_code()
+            && let Some(type_) = type_of_operands(&operands)
         {
             let trait_ = match relation {
                 Relation::Equal => (Role::DecidableEquality, Some("decide")),
@@ -964,8 +1174,10 @@ pub(crate) fn compared<'s>(
                 Code::TypeMismatch,
                 "values.md#operators",
                 at_node(node),
-                Message::new("{operator} is of a type that has no order")
-                    .with("operator", Named::Text(spelling.form().to_owned())),
+                Message::new(
+                    "{operator} is of a type the table gives no instance of the trait that holds it",
+                )
+                .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else {
             not_built(
@@ -990,7 +1202,7 @@ pub(crate) fn compared<'s>(
         let of = check.as_expected(&of)?;
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {
-                operands[position] = folded(check, sum, meet, of)?;
+                operands[position] = folded(check, sum, Some((meet, of)))?;
             }
         }
     }
@@ -1004,7 +1216,7 @@ pub(crate) fn compared<'s>(
         let of = check.as_expected(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
-                Some(sum) => folded(check, sum, meet, of)?,
+                Some(sum) => folded(check, sum, Some((meet, of)))?,
                 None => {
                     let operand = taken(&mut operands[position]);
                     met(check, node, spelling.form(), operand, meet, of)?
@@ -1251,7 +1463,16 @@ pub(crate) fn operation_called<'s>(
         Some(relation) => comparison(check, node, relation, spelling, left, right, true)?,
         None => {
             let whole = read == Read::Whole;
-            arithmetic(check, node, operation, spelling, [left, right], None, whole)?
+            arithmetic(
+                check,
+                node,
+                operation,
+                spelling,
+                [left, right],
+                None,
+                whole,
+                false,
+            )?
         }
     };
     Ok(Some(typed))

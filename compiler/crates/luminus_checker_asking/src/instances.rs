@@ -295,16 +295,18 @@ pub(crate) fn applied(
     Ok((arguments, type_, applied))
 }
 
-/// Where the table gives the number of an operation no instance of its
-/// trait holding it: LUS1004 where the run has no trait of that role,
-/// naming the form, and LUS2001 where the number has no instance of it,
-/// as a part has no `-`.
+/// Where the table gives the type of an operation's operands no
+/// instance of its trait holding it: LUS1004 where the run has no trait
+/// of that role, or no former of the number `domain` names, naming the
+/// form, and LUS2001 where the type has no instance of it, as a part has
+/// no `-`, or as a type that is no number has none where the operation
+/// is erased (`language/values.md`, Where an operator stands).
 pub fn no_instance(
     check: &mut Asking<'_>,
     node: Node,
     spelling: Spelling<'_>,
     operation: Operation,
-    domain: Domain,
+    domain: Option<Domain>,
 ) -> Stop {
     let role = HELD
         .iter()
@@ -315,14 +317,16 @@ pub fn no_instance(
     {
         return crate::library::missing(check, node, role, spelling.form());
     }
-    if role_key(check, domain.former()).is_none() {
+    if let Some(domain) = domain
+        && role_key(check, domain.former()).is_none()
+    {
         return crate::library::missing(check, node, domain.former(), spelling.form());
     }
     check.state.error_found_by(
         Code::TypeMismatch,
         "values.md#operators",
         at_node(node),
-        Message::new("{operator} is no operation of this number: the table gives it no instance of the trait that holds it")
+        Message::new("{operator} is no operation of this type: the table gives it no instance of the trait that holds it")
             .with("operator", Named::Text(spelling.form().to_owned())),
     )
 }

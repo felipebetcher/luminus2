@@ -1,0 +1,49 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// An operator of arithmetic whose operands' type is not known yet waits
+// for it, as a comparison does (`orders_waiting.lus`): the type of `y` is
+// fixed by the statement after the operator, and the operator is read at
+// that type then, not at the numbers of the checker. At a type that is no
+// number, where nothing runs, it is the operation of the instance the
+// table gives the type.
+Fixed = free type { Of(raw: u32) };
+#[instance]
+addition_of_fixed: Addition(Fixed) = .(sum = function (a, b) { a });
+Colour = free type { Red, Green };
+
+external make: ghost function (T: Type = _) -> T;
+
+an_integer = ghost function () -> Integer {
+    y = make();
+    c = y * .NonNegative(2);
+    z: Integer = y;
+    c
+};
+
+through_an_instance = ghost function () -> Fixed {
+    y = make();
+    c = y + y;
+    z: Fixed = y;
+    c
+};
+
+no_instance = ghost function () -> Colour {
+    y = make();
+    c = y + y; //~ ERROR LUS2001
+    z: Colour = y;
+    z
+};
+
+// Where nothing fixes it, the operands are numbers of the checker where
+// nothing runs, as numbers written alone are.
+none_fixes = ghost function () -> Unit {
+    y = make();
+    c = y + 1;
+    .()
+};
+
+// An operand of a lambda given as an entry, whose type a later entry of
+// its statement fixes (`language/syntax.md`, Application, Lambdas).
+one: Fixed = .Of(raw = 1);
+in_its_statement = function (a: Fixed, none: a == one) -> a + a == one + one {
+    congruence(function (k) { k + k }, none)
+};

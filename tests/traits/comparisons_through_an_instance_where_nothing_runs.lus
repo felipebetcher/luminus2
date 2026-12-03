@@ -1,0 +1,46 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// values.md, Where an operator stands, and tokens.md, Operators: where
+// nothing runs, a comparison at a type to which the table gives an
+// instance of its trait is that instance's. A proposition is `Less` of its
+// `Order`; a decision is the field of its `DecidableEquality`, and with no
+// `DecidableOrder`, the `ghost` decision of its `Order`. A tracked
+// function holds every `free` value `ghost`, so a decision there is the
+// `ghost` one of the `Order`, which takes no value of its operands, though
+// one that runs is in the table.
+external Token: tracked Type;
+Level = free type { Low, High };
+external LevelLess: function (a: Level, b: Level) -> proposition Type;
+external level_irreflexive: ghost function (a: Level, less: LevelLess(a, a)) -> Empty;
+external level_transitive: ghost function (a: Level, b: Level, c: Level, ab: LevelLess(a, b), bc: LevelLess(b, c))
+    -> LevelLess(a, c);
+external level_trichotomy: ghost function (a: Level, b: Level) -> Comparison(LevelLess(a, b), a == b, LevelLess(b, a));
+#[instance]
+order_of_level: Order(Level) = .(
+    function (a, b) { LevelLess(a, b) },
+    function (a, less) { level_irreflexive(a, less) },
+    function (a, b, c, ab, bc) { level_transitive(a, b, c, ab, bc) },
+    function (a, b) { level_trichotomy(a, b) },
+    function (a, b, no_less) { no_less },
+    function (a, b, at_most) { at_most },
+);
+external decide_level_equal: function (a: Level, b: Level) -> Decision(a == b);
+external decide_level_differ: function (a: Level, b: Level) -> Decision(Not(a == b));
+#[instance]
+equality_of_level: DecidableEquality(Level) = .(
+    decide = function (a, b) { decide_level_equal(a, b) },
+    differ = function (a, b) { decide_level_differ(a, b) },
+);
+
+in_a_type = function (a: Level, b: Level, below: a < b) -> LevelLess(a, b) { below };
+at_most = function (a: Level, b: Level, at_most: a <= b) -> Not(LevelLess(b, a)) { at_most };
+in_a_ghost = ghost function (a: Level, b: Level) -> Unit {
+    .Yes = a < b else { .No { .() } };
+    .No = a == b else { .Yes { .() } };
+    .Yes = a != b else { .No { .() } };
+    .()
+};
+in_a_tracked = tracked function (token: Token, a: ghost Level, b: ghost Level) -> (token: Token) {
+    .Yes = a == b else { .No { (token) } };
+    .Yes = a <= b else { .No { (token) } };
+    (token)
+};

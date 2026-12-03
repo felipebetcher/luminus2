@@ -1,0 +1,16 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// values.md, Where an operator stands: where nothing runs, a comparison
+// at a type to which the table gives no instance of its trait is
+// LUS2001; `==` as a proposition is `Equal`, which every type has.
+external Token: tracked Type;
+Colour = free type { Red, Green };
+ordered = function (a: Colour, b: Colour) -> proposition Type { a < b }; //~ ERROR LUS2001
+equal = function (a: Colour, b: Colour) -> proposition Type { a == b };
+in_a_ghost = ghost function (a: Colour, b: Colour) -> Unit {
+    .Yes = a <= b else { .No { .() } }; //~ ERROR LUS2001
+    .()
+};
+in_a_tracked = tracked function (token: Token, a: ghost Colour, b: ghost Colour) -> (token: Token) {
+    .Yes = a == b else { .No { (token) } }; //~ ERROR LUS2001
+    (token)
+};
