@@ -1,6 +1,6 @@
 # Failing programs
 
-What fails at `59f8ec609`, by cause, with groups 3 and 4 closed since.
+What fails at `59f8ec609`, by cause, with groups 3, 4 and 17 closed since.
 Git keeps what was closed.
 
 The net of programs says `734 programs, 44 failed`. Each of the 44 was run
@@ -33,10 +33,12 @@ decided for it is in `remaining.md`.
 |---|---|---|
 | `judgments/objective_in_a_field.lus` | accepted | LUS4028 at 16 |
 
-## 3 and 4. Closed
+## 3, 4 and 17. Closed
 
 Groups 3, a name standing unapplied, and 4, the environment of a lambda
-its result needs, are closed on `build/function-values`:
+its result needs, are closed on `build/function-values`, and so is 17, a
+default branch that names a field of a call's result, which the meetings
+of group 3's program found (`matching/default_names_a_field_of_a_call.lus`):
 `operators/unapplied_with_a_linear_state.lus` and
 `concurrency/content_found_by_fill.lus` pass. What the three files that
 waited on them say now, checked as the net checks them:
@@ -237,28 +239,6 @@ closed, but where a group is named too.
 | `library/arc.lus` | LUS4001 at 723 (`arc.block.value` used twice), 757, 762 (`guards`); LUS2001 at 948 ("a type is expected", `some: ghost { 0 < natural(guess) }`); LUS4001 at 1103 and 1126, a constructor of the result of the tracked lambda given to `atomic.at_step`, `.Last` and `.Dropped(rest = mine + before)`, said erased where a value must exist, not read; LUS3001 at 1253 (and LUS9003 at 414) |
 | `library/array_list.lus` | LUS4018 at 484; LUS2001 at 671, the mend of `clear` (and group 10, LUS9003) |
 | `library/linked_list.lus` | LUS4023 at 236; LUS4001 at 420, 492; LUS4020 at 608, 691. The LUS2002 at 340, 391 and the faults at 498 and 643 are gone: the propositions of a call were answered all or none, and one no hypothesis answers kept the others from theirs (`stages.rs`, `answer_all`) |
-
-## 17. A default branch that names a field of a call's result
-
-`luminus_checker/src/rows.rs` (read in part, probed). Kind: a rule built
-with a defect. syntax.md, `match`, Refinement: "Any other expression `e`
-is first a binding with no name". `match make().made { .Ok(value = v) { }
-other { eat(r = other); } }` binds `make()` in front and takes its field
-`made`, a part that is no local. The default branch's name takes what the
-`match` of the core hands back (`branch`, `Stands::Root`), and the field
-counts as not used on that path (LUS4001, `make().made.made`); a local, or
-a call bound whole, is mentioned again where the name stands and passes.
-Binding such a scrutinee first wherever a row names it (`alias_bound_first`
-for every row, not the first alone) passes this program but breaks the
-refinement of `matching/refined_call.lus` under `rows-behind-name` with
-`order-as-function` (LUS2008 at a hole), so the fix is in what is handed
-back, or in the count of it, not in where it is bound. Found by the
-meetings of `operators/unapplied_with_a_linear_state.lus`, whose
-`rows-behind-name` waits on it (`tests/meetings/waits.txt`).
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `matching/default_names_a_field_of_a_call.lus` | LUS4001 at 33 | LUS4001 at 10, 18, 31 too |
 
 ## The faults of the compiler, LUS9003
 

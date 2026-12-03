@@ -17,12 +17,12 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 744, 32 fail |
-| Groups of `failing.md` | 13 of one cause each (2, 5 to 15, 17), and one of single errors of the library and the examples |
+| Programs of the net | 744, 31 fail |
+| Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 2 of the 13 still fault (`library/arc.lus`, `library/array_list.lus`); 11 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 2: `traits/declared_ahead.lus` (decision B, group 15), `usage/class_errors.lus` (decision A, group 5) |
 | Kept out (`KEPT_OUT`) | 7 |
-| Waits of the meetings (`tests/meetings/waits.txt`) | 30 |
+| Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | `rules_have_programs` | 5 rules |
 | `sections_have_refusals` | 30 pairs |
 | Decisions open | 22: A, new; B, which was decision 15; and the other 20 listed at `fbd24043f` |
@@ -48,7 +48,6 @@ that group alone; "with" names the programs that pass once two are done.
 | 14 | A `match` where a type is written | 1 | | one walk |
 | 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
-| 17 | A default branch that names a field of a call's result | 1 | | what the core hands back, counted (`failing.md`) |
 
 So 22 of the 44 counted at `59f8ec609` pass with groups 2, 5 to 15 and
 decision A and B, beside the 2 groups 3 and 4 opened; 8 more with group 16
@@ -228,8 +227,8 @@ A line of `tests/meetings/waits.txt` is a failure known and owed: the code
 reported, or no longer reported, in one statement of one program under
 one rewrite or pair of rewrites, against the program as written, with the
 phase that fixes it. A line that no longer fails is a failure. There are
-30. One waits on a group of `failing.md`, 17, whose program fails as
-written; the programs of the others pass as written.
+29, and none waits on a group of `failing.md`: none of their programs
+fails as written.
 
 | Lines | Program, rewrite | What |
 |---|---|---|
@@ -240,7 +239,6 @@ written; the programs of the others pass as written.
 | 1 | `constants/checker_function_local.lus`, `declared-ahead`, LUS2029 | a lifted local function closes its cycle late |
 | 1 | `concurrency/region_resolution.lus`, `through-loop`, LUS2001 | the `id` `sequential_load` leaves out is the last `Name` in scope after an `open` in a loop |
 | 1 | `matching/two_stopped_sequences.lus`, `reduce-binding-else`, LUS2001 | a message spells a stopped value by the term it stopped in; a binding with `else` and its `match` are two terms of it |
-| 1 | `operators/unapplied_with_a_linear_state.lus`, `rows-behind-name` and each pair it is in, LUS4001 | group 17 |
 
 The 16 lines of `an_address_fixed_later` and `erased_writes` are one
 matter, the places of the search under branches and loops
