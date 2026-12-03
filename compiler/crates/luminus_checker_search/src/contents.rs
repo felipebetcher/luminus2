@@ -13,12 +13,14 @@
 //!
 //! - `Full(content)`: a content `.Initialized(v)` is the one constructor
 //!   of `Full` at `v`, with `Filled(v)` a part.
-//! - `Filled(v)`: a fact in scope, or `Solid` of the type at `v`; a type
-//!   whose layout holds no array, `has_array(layout(T)) == .No` a part,
-//!   by `value_without_array_is_filled`; an array, whose `Filled`
-//!   computes to `FilledCells` of its cells (`luminus_rules`, `rep.rs`),
-//!   that a part; a value in hand by `held`, which the rules take of a
-//!   value in hand alone (`Check::in_hand`); a record, a tuple or a
+//! - `Filled(v)`: a fact in scope, or `Solid` of the type at `v`; an
+//!   array, whose `Filled` computes to `FilledCells` of its cells
+//!   (`luminus_rules`, `rep.rs`), that a part, and nothing else of the
+//!   type, since its value is the list of its cells; a type whose layout
+//!   holds no array, `has_array(layout(T)) == .No` a part, by
+//!   `value_without_array_is_filled`; a value in hand by `held`, which
+//!   the rules take of a value in hand alone (`Check::in_hand`); a
+//!   record, a tuple or a
 //!   `type` of several constructors at one of them whose layout
 //!   computes, field by field (`by_fields`): the goal computes to a tuple
 //!   of a pair for each link of the layout with bytes, `rep` of the value
@@ -156,6 +158,29 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
         return Ok(Answer::Proved(Proof::value(found)));
     }
     let mut steps = Vec::new();
+    // An array: its cells, which `Filled` at the array computes to, or a
+    // value in hand. Its value is the list of its cells
+    // (`language/memory.md`, Arrays), which no lemma of a type with no
+    // array and no reading field by field is of (`language/proofs.md`,
+    // `Filled`).
+    if let Some(element) = array_element(check, held)? {
+        if let Some(cells) = library_value(check, Role::FilledCells, &[element, value])? {
+            match goal.named_part(check, cells, &[], &mut steps)? {
+                Ok(proof) => return Ok(proved(steps, proof)),
+                Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
+                Err(answer) => {
+                    if let Some(proof) = held_value(check, held, value, asked)? {
+                        return Ok(Answer::Proved(Proof::value(proof)));
+                    }
+                    return Ok(failed(answer));
+                }
+            }
+        }
+        return Ok(match held_value(check, held, value, asked)? {
+            Some(proof) => Answer::Proved(Proof::value(proof)),
+            None => not_full(),
+        });
+    }
     // By the type: a layout that holds no array, `has_array(layout(T))
     // == .No` a part.
     match by_lemma(
@@ -170,16 +195,6 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
         Err(_) => {}
     }
     steps.clear();
-    // An array: its cells, which `Filled` at the array computes to.
-    if let Some(element) = array_element(check, held)?
-        && let Some(cells) = library_value(check, Role::FilledCells, &[element, value])?
-    {
-        match goal.named_part(check, cells, &[], &mut steps)? {
-            Ok(proof) => return Ok(proved(steps, proof)),
-            Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
-            Err(_) => steps.clear(),
-        }
-    }
     if let Some(proof) = held_value(check, held, value, asked)? {
         return Ok(Answer::Proved(Proof::value(proof)));
     }
