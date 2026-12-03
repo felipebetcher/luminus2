@@ -196,6 +196,24 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// The number of the shape of a member at the values given it among
+    /// the shapes conversion keeps (`memos.rs`). O(the values), each
+    /// shaped once, from the shapes of its parts.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a run of the arguments of a value is not filled.
+    pub(crate) fn call_shape_number(
+        &mut self,
+        mention: crate::value::Mention,
+        arguments: &[Value],
+    ) -> Result<u32, Wrong> {
+        let shapes = &mut self.conversion_memos.shapes;
+        Ok(self.below.evaluating(|machine, work| {
+            machine.call_shape_number(work, shapes, mention, arguments)
+        })?)
+    }
+
     /// Keeps the type found for a term in an environment, with what its
     /// reading read (`memos.rs`).
     pub(crate) fn keep_type(

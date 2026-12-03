@@ -2,21 +2,25 @@
 //! of values, which follow the refinements and the position as the
 //! answers of evaluation do (`luminus_values`, `answers.rs`): the pairs
 //! found one, the types found for terms and for neutrals, what the walk
-//! of a type found; and the tables read once of a member by its key:
+//! of a type found, what a call of a declared member computed to by the
+//! shape of the call; and the tables read once of a member by its key:
 //! whether a `type` needs a tag, and the positions conversion skips.
 //!
 //! The region tells each refinement that comes into force or ends, and
 //! each move of the position (`Follows`), so no rule has to remember to.
-//! A checkpoint marks the answers with the region, and a rollback takes
-//! back what was kept since (`mark`, `back`). The tables keyed by what
-//! their key alone says are left to grow.
+//! A checkpoint marks the answers and the shapes with the region, and a
+//! rollback takes back what was kept and shaped since (`mark`, `back`).
+//! The tables keyed by what their key alone says are left to grow.
 //!
-//! Time: O(1) to keep and to read; a rollback O(what was kept since its
-//! mark). Space: one entry for each answer and each member read.
+//! Time: O(1) to keep and to read; the shape of a call, O(its
+//! arguments), each value shaped once from the shapes of its parts; a
+//! rollback O(what was kept and shaped since its mark). Space: one entry
+//! for each answer, each member read and each value shaped.
 
 use luminus_structures::Map;
 use luminus_terms::{Member, Term};
 use luminus_values::answers::{Answers, AnswersMark, Stable, Waiting};
+use luminus_values::shape::{Shapes, ShapesMark};
 use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
 
 use crate::undecided::BlockedNode;
@@ -36,6 +40,12 @@ pub struct ConversionMemos {
     /// What the walk of a type found of a property, where the property
     /// is kept (`walk.rs`).
     pub walked: Answers<(Asked, Value), Kept, Waiting>,
+    /// What a call of a declared member computed to, by the number of
+    /// the shape of the call in `shapes` (`equation.rs`, `called_value`).
+    pub called: Answers<u32, Computed, Stable>,
+    /// The shapes of the calls `called` is keyed by, each value shaped
+    /// once.
+    pub shapes: Shapes,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`constructors.rs`).
     pub tags: Map<(Source, Member), bool>,
@@ -48,9 +58,19 @@ pub struct ConversionMemos {
     pub skipped_positions: Vec<bool>,
 }
 
+/// What a call of a declared member computed to, and the call it was
+/// computed for, which a field its equation leaves to the call names
+/// (`equation.rs`, `left_to_call`).
+#[derive(Clone, Copy)]
+pub struct Computed {
+    pub value: Value,
+    pub call: Value,
+}
+
 /// What the answers were at a checkpoint (`ConversionMemos::mark`).
 pub struct ConversionMemosMark {
-    answers: [AnswersMark; 4],
+    answers: [AnswersMark; 5],
+    shapes: ShapesMark,
     blocked: usize,
 }
 
@@ -68,6 +88,8 @@ impl ConversionMemos {
             neutral_types: Answers::new(),
             blocked: Vec::new(),
             walked: Answers::new(),
+            called: Answers::new(),
+            shapes: Shapes::exact(),
             tags: Map::default(),
             skipped: Map::default(),
             skipped_positions: Vec::new(),
@@ -82,18 +104,22 @@ impl ConversionMemos {
                 self.types.mark(),
                 self.neutral_types.mark(),
                 self.walked.mark(),
+                self.called.mark(),
             ],
+            shapes: self.shapes.mark(),
             blocked: self.blocked.len(),
         }
     }
 
     /// Takes back what was kept since a mark. O(what was kept since).
     pub fn back(&mut self, mark: ConversionMemosMark) {
-        let [pairs, types, neutral_types, walked] = mark.answers;
+        let [pairs, types, neutral_types, walked, called] = mark.answers;
         self.pairs.truncate(pairs);
         self.types.truncate(types);
         self.neutral_types.truncate(neutral_types);
         self.walked.truncate(walked);
+        self.called.truncate(called);
+        self.shapes.truncate(mark.shapes);
         self.blocked.truncate(mark.blocked);
     }
 }
@@ -104,6 +130,7 @@ impl Follows for ConversionMemos {
         self.types.enter();
         self.neutral_types.enter();
         self.walked.enter();
+        self.called.enter();
     }
 
     fn lifted(&mut self) {
@@ -111,6 +138,7 @@ impl Follows for ConversionMemos {
         self.types.lift();
         self.neutral_types.lift();
         self.walked.lift();
+        self.called.lift();
     }
 
     /// The answers that read a member of the block in work go, and so do
@@ -121,6 +149,7 @@ impl Follows for ConversionMemos {
         self.types.forget_positional();
         self.neutral_types.forget_positional();
         self.walked.forget_positional();
+        self.called.forget_positional();
         self.skipped.clear();
         self.skipped_positions.clear();
     }

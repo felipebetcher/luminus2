@@ -168,16 +168,17 @@ one another.
 - What is kept to answer again is an `Answers` (`answers.rs`): of the
   region, what an elimination gives through a spine and that a neutral
   waits; of the rules' memos, the pairs found one, the types of terms
-  and of values that wait, and what the walk of a type found. An answer is kept only through
-  `Answers::keep`, which takes what its reading read (`Reads`, made by
-  `Region::reads_since`), and is read only through `Region::answer`,
-  which tells the reading in work what it rested on. It lasts the check
-  where it read nothing that may change, lives in the innermost
-  refinement it read, goes when the position moves where it read a
-  member of the block in work, and, where more knowledge may change it
-  (`Waiting`), hangs on each unknown it met and is not read under a
-  refinement that came in after it. A memo states its kind by its type,
-  so a new one cannot leave out what may change.
+  and of values that wait, what the walk of a type found, and what a
+  call of a declared member computed to, by its shape. An answer is
+  kept only through `Answers::keep`, which takes what its reading read
+  (`Reads`, made by `Region::reads_since`), and is read only through
+  `Region::answer`, which tells the reading in work what it rested on.
+  It lasts the check where it read nothing that may change, lives in
+  the innermost refinement it read, goes when the position moves where
+  it read a member of the block in work, and, where more knowledge may
+  change it (`Waiting`), hangs on each unknown it met and is not read
+  under a refinement that came in after it. A memo states its kind by
+  its type, so a new one cannot leave out what may change.
 - The cell of a neutral holds one step, or, once an opening ended at a
   value that is no neutral with nothing read that rests on a refinement,
   that value (`NeutralNode::whole`). A step whose evaluation read what a
@@ -249,8 +250,9 @@ one another.
   (`luminus_names`, `role_table.rs`).
 - `shape.rs` is the shape of a value as it stands, each node numbered
   once in a table, so that two values of one shape are found as one;
-  the reading of numbers finds a value and an atom by it. A table held
-  across the steps of a check comes back to a mark with the region.
+  the reading of numbers finds a value and an atom by it, and conversion
+  a call of a declared member it computed. A table held across the steps
+  of a check comes back to a mark with the region.
 - `enumerations.rs` is the types of the library whose constructors a
   rule reads or builds by their place, each an enum of one table that
   numbers and names them, which every rule reads through: a

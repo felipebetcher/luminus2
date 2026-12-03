@@ -644,6 +644,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 computing: _,
                 single: _,
                 stuck: _,
+                called: _,
             },
         stacks: Stacks { room: _, first: _ },
         woken: _,

@@ -55,12 +55,12 @@
 //! leaves the layout stuck. A record takes the niche of its field that
 //! leaves out the most values, the first of equals.
 //!
-//! Time: O(the nodes of the layout), each a step of the check, and a
-//! `type` laid out again at each record that holds it; a record with an
-//! unsigned field reads each of its erased fields once, and the run left
-//! out is found in O(k log k) for `k` values put out. Space: one value
-//! for each node. The cell of the neutral of the call keeps the answer
-//! within a check.
+//! Time: O(the nodes of the layout), each a step of the check; a record
+//! with an unsigned field reads each of its erased fields once, and the
+//! run left out is found in O(k log k) for `k` values put out. A call is
+//! laid out once for each shape of its type while what it read holds
+//! (`equation.rs`, One answer for each shape), so a `type` held by many
+//! records is laid out once. Space: one value for each node.
 
 use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;

@@ -68,15 +68,37 @@
 //! call, through the projections and the `match` on it, and evaluation
 //! alone does not. A call at its keys and then at the rest is one call.
 //!
+//! **One answer for each shape.** A call computed is kept by the shape
+//! of the member at its arguments as they stand (`luminus_values`,
+//! `shape.rs`), with what its computation read (`answers.rs`), and every
+//! call of that shape is that answer while what it read holds: a call
+//! used whole, one at the bottom of a spine, and one a rule makes again,
+//! as `rep` makes `layout(T)`. The answer stays true when more is known,
+//! an unknown solved or a variable defined, as a step of conversion
+//! does; an unknown in the arguments is its own shape, so a call over it
+//! once solved is another shape, computed again. The answer goes where a
+//! refinement it read ends, where the position moves and it read a
+//! member of the block in work, and where an attempt given up takes back
+//! what was made since. A field its equation leaves to the call is
+//! that field of the call it was computed for, kept beside it, which is
+//! one value with every call of its shape. So the new variables of an
+//! allocation in a run of the checker are the same at every read of one
+//! call, as Lean's kernel reads a term again in its caches of the weak
+//! head by the term itself (`type_checker.cpp`, `whnf_core`, `whnf`).
+//!
 //! Time: the binders of the declared type, and the steps that read the
-//! equation. Space: the values those make.
+//! equation, once for each shape of a call while its answer holds; a call
+//! of a shape computed before, O(its arguments). Space: the values those
+//! make, and an answer for each shape.
 
 use crate::enumerations::OptionForm;
 use crate::layer::{Aside as _, Gives};
+use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
+use crate::memos::Computed;
 use crate::numbers::Numeric;
 use crate::spine::{Spine, Stepped};
 use crate::value::{Elimination, Head, LiteralNode, Value};
@@ -113,7 +135,7 @@ impl<'s> Converting<'s> {
                 0 => Value::Rigid(rigid),
                 _ => Value::Neutral(spine.nodes()[below - 1]),
             };
-            if let Some(computed) = self.called_value(member, &runs, Some(call))? {
+            if let Some(computed) = self.called_value(member, &runs, call)? {
                 // A call with a field its equation leaves to it computes
                 // only under a projection of another field: that field of
                 // the call, opened, would be itself again, and so would
@@ -124,12 +146,12 @@ impl<'s> Converting<'s> {
                         _ => None,
                     }
                 });
-                if self.leaves_to_call(computed, call)
-                    && projected.is_none_or(|field| self.left_to_call(computed, field, call))
+                if self.leaves_to_call(computed)
+                    && projected.is_none_or(|field| self.left_to_call(computed, field))
                 {
                     return Ok(None);
                 }
-                return Ok(Some(Stepped::given(below, computed)));
+                return Ok(Some(Stepped::given(below, computed.value)));
             }
             let more = spine
                 .nodes()
@@ -163,24 +185,27 @@ impl<'s> Converting<'s> {
         let Some(arguments) = member.arguments() else {
             return Ok(None);
         };
-        let computed = self.called_value(member, &[arguments], Some(call))?;
+        let computed = self.called_value(member, &[arguments], call)?;
         // Used whole, a call with a field left to it stays as it is.
-        Ok(computed.filter(|computed| !self.leaves_to_call(*computed, call)))
+        Ok(computed
+            .filter(|computed| !self.leaves_to_call(*computed))
+            .map(|computed| computed.value))
     }
 
-    /// Whether a computed call holds a field left to the call.
-    fn leaves_to_call(&self, computed: Value, call: Value) -> bool {
-        let Value::Tuple(tuple) = computed else {
+    /// Whether a computed call holds a field left to the call it was
+    /// computed for.
+    fn leaves_to_call(&self, computed: Computed) -> bool {
+        let Value::Tuple(tuple) = computed.value else {
             return false;
         };
         let count = self.state().region()[tuple].fields().count();
-        (0..count).any(|field| self.left_to_call(computed, field, call))
+        (0..count).any(|field| self.left_to_call(computed, field))
     }
 
     /// Whether the field of that number of a computed call is that field
-    /// of the call itself: one its equation leaves to it.
-    fn left_to_call(&self, computed: Value, field: u32, call: Value) -> bool {
-        let Value::Tuple(tuple) = computed else {
+    /// of the call it was computed for: one its equation leaves to it.
+    fn left_to_call(&self, computed: Computed, field: u32) -> bool {
+        let Value::Tuple(tuple) = computed.value else {
             return false;
         };
         let fields = self.state().region()[tuple].fields();
@@ -193,25 +218,75 @@ impl<'s> Converting<'s> {
         };
         let node = self.state().region()[neutral];
         matches!(node.elimination().and_then(Elimination::projection), Some(at) if at == field)
-            && node.eliminated() == Some(call)
+            && node.eliminated() == Some(computed.call)
+    }
+
+    /// A declared member called on runs of arguments, as `declared_value`
+    /// says, with the call it was computed for: computed once for each
+    /// shape of the member at its arguments, while what it read holds
+    /// (the top of the module, One answer for each shape). O(the
+    /// arguments) where it was computed before.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    fn called_value(
+        &mut self,
+        member: crate::value::RigidNode,
+        runs: &[crate::value::Arguments],
+        call: Value,
+    ) -> Result<Option<Computed>, Wrong> {
+        if !self.is_external(member) {
+            return Ok(None);
+        }
+        let mut arguments = Vec::with_capacity(runs.len());
+        for run in runs {
+            for position in 0..run.count() {
+                arguments.push(
+                    self.state()
+                        .region()
+                        .argument(*run, position)
+                        .ok_or(Wrong::malformed())?,
+                );
+            }
+        }
+        let shape = self.call_shape_number(member.mention(), &arguments)?;
+        if self.limits().tuning.shortcuts.called
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .called
+                    .get(shape, |unknown| work.solution(unknown).is_none())
+            }
+        {
+            return Ok(Some(self.state_mut().values().answer(kept)));
+        }
+        let start = self.reading_starts();
+        let Some(value) = self.computed_call(member, runs, Some(call))? else {
+            return Ok(None);
+        };
+        let computed = Computed { value, call };
+        let reads = self.reads_since(start);
+        self.conversion_memos.called.keep(shape, computed, reads);
+        Ok(Some(computed))
+    }
+
+    /// Whether a member is declared with no body, `external`.
+    fn is_external(&self, member: crate::value::RigidNode) -> bool {
+        self.state()
+            .declaration(self.work(), member.global())
+            .and_then(Declaration::external)
+            .is_some()
     }
 
     /// A declared member called on runs of arguments, computed as
     /// `declared_value` says.
-    fn called_value(
+    fn computed_call(
         &mut self,
         member: crate::value::RigidNode,
         runs: &[crate::value::Arguments],
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
-        if !self
-            .state()
-            .declaration(self.work(), member.global())
-            .and_then(Declaration::external)
-            .is_some()
-        {
-            return Ok(None);
-        }
         match self.known_name(member.global()) {
             Some(Known::Layout) => return self.layout_call(member, runs),
             Some(Known::Rep { .. }) => return self.rep_call(member, runs),

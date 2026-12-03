@@ -218,6 +218,30 @@ impl<'s> State<'s> {
         Ok(shapes.of[&value])
     }
 
+    /// The number of the shape of a member at the values given it, the
+    /// runs of a call one after the other: a call at its keys and then at
+    /// the rest is the call at them all, and the shape of a rigid value
+    /// of the member at those values. O(the values not shaped before in
+    /// the table).
+    ///
+    /// # Errors
+    ///
+    /// As `shape_number`.
+    pub fn call_shape_number(
+        &mut self,
+        work: &TermBuilder<'s>,
+        shapes: &mut Shapes,
+        mention: Mention,
+        arguments: &[Value],
+    ) -> Result<u32, Wrong> {
+        let mut parts = Vec::with_capacity(arguments.len());
+        for &argument in arguments {
+            parts.push(self.shape_number(work, shapes, argument)?);
+        }
+        let key = self.mention_key(shapes, mention);
+        Ok(shapes.number(Shape::Rigid(key, Some(parts))))
+    }
+
     /// The values a shape of a value is made of.
     fn shaped_parts(
         &mut self,

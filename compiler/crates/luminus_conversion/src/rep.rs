@@ -31,7 +31,10 @@
 //! and where the block states no word it needs.
 //!
 //! Time: O(the links of the layout read), each field a call of `rep`
-//! that waits until it is opened. Space: a value for each link.
+//! that waits until it is opened, once for each shape of the call while
+//! what it read holds (`equation.rs`, One answer for each shape): a call
+//! opened again under each projection of a chain is computed once, and
+//! `layout(T)` with it. Space: a value for each link.
 
 use crate::enumerations::{ListForm, ResultSide};
 use luminus_terms::{ConstructorNumber, Known, RepWord, Stating, Table};

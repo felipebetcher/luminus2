@@ -575,6 +575,10 @@ pub struct Shortcuts {
     /// A neutral found to open no further is not opened again while
     /// nothing it read changed (`Region::stuck`).
     pub stuck: bool,
+    /// A call of a declared member computed is read again by the shape of
+    /// the call (`luminus_conversion`, `equation.rs`, `called_value`).
+    /// Off, it is computed again wherever it is opened.
+    pub called: bool,
 }
 
 impl Shortcuts {
@@ -591,6 +595,7 @@ impl Shortcuts {
         computing: true,
         single: true,
         stuck: true,
+        called: true,
     };
     /// None taken.
     pub const NONE: Self = Self {
@@ -605,6 +610,7 @@ impl Shortcuts {
         computing: false,
         single: false,
         stuck: false,
+        called: false,
     };
 }
 
