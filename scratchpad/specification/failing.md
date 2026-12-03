@@ -17,36 +17,20 @@ build them is in `remaining.md`.
 
 ## 2. Captures
 
-Kind: a rule built with a defect. syntax.md, What no lambda captures:
-"Such a mention, in the body or in what the checker solved there, is
-LUS4028"; proofs.md, `Objective`: "an erased field of a record in scope is
-one".
+Kind: a rule built with a defect. proofs.md, `Objective`: "an erased
+field of a record in scope is one".
 
-The congruence of a call, the first cause, is closed on `build/captures`:
-the proof passes the arguments that do not differ through
-`congruence_with` and captures nothing (`congruence_of_call`). That opened
-`equality/congruence_at_a_type_variable.lus`, `examples/slots.lus` and the
-16 LUS4028 of `library/logical.lus`. Two causes remain:
-
-- The facts a capture is judged by are the locals whose type is a fact,
-  not the erased fields of a record in scope
-  (`luminus_conversion/src/judgment.rs`, `facts_among`, read). Open: it
-  needs a reader of the facts of an environment that the rules do not
-  have, the options in `remaining.md`.
-- What the checker solved inside a lambda is not judged as a capture of
-  it: `held: In(v) = _` is accepted where `held: In(v) = seen` is
-  LUS4028, under every tuning. Read: a value given to an entry is checked
-  aside, and what that check logged is taken back
-  (`luminus_typing/src/entries.rs`, `shown`), so no path logs its
-  captures. What reading it where its hole stood needs is in
-  `remaining.md`. The shortcut that made a
-  capture in a solution depend on the tuning (`types`) is fixed on
-  `build/captures`.
+Closed on `build/captures`: the congruence of a call, the shortcut
+`types` that dropped a capture in an erased position, and what the
+checker solved inside a lambda, now read where its hole stood. One cause
+remains: the facts a capture is judged by are the locals whose type is a
+fact, not the erased fields of a record in scope
+(`luminus_conversion/src/judgment.rs`, `facts_among`, read). The form
+decided for it is in `remaining.md`.
 
 | Program | Marks | Compiler |
 |---|---|---|
 | `judgments/objective_in_a_field.lus` | accepted | LUS4028 at 16 |
-| `judgments/hole_reads_a_fact_of_a_thread.lus` | LUS4028 at 10 and 13 | LUS4028 at 10 |
 
 ## 3. A name standing unapplied
 
