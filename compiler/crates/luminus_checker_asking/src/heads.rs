@@ -73,7 +73,12 @@
 //! `DECIDERS`). The search cannot wait instead: its moves stand in front
 //! of its statement and the rest of the body is read under them, while a
 //! part is decided once the whole body is walked. Only the comparison is
-//! asked again, and it keeps nothing where it answers no. Any other
+//! asked again, and it keeps nothing where it answers no. A reading
+//! whose answer, where it finds one, holds whatever a part becomes, as
+//! two types found one or entries found by such comparisons, is read
+//! first with every part open and keeps none, and through the door only
+//! where it finds nothing so (`found_where_it_stands`): a probe on the
+//! way to an answer keeps nothing. Any other
 //! reading reads through `where_it_stands`: the rules note each unknown
 //! a reading meets unsolved where a rule needs its value (`Region::met`),
 //! so the door keeps what the answer rested on before it is used, and the
@@ -393,6 +398,27 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
             return answer;
         }
     }
+}
+
+/// A reading whose answer, where it finds one, holds whatever a part of
+/// a loop's head becomes, as two values found one by conversion or the
+/// entries of a log found by such comparisons: it is read first with
+/// every part open, as it stands, and keeps none; only where it finds
+/// nothing so is it read through the door (`where_it_stands`), which
+/// keeps the parts it rests on. So the door keeps a part only for an
+/// answer that rests on it, never for a probe on the way to one.
+/// Time: the reading once, and as `where_it_stands` where it finds
+/// nothing as it stands.
+pub fn found_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
+    check: &mut L,
+    mut read: impl FnMut(&mut L, crate::shapes::Stands) -> Stopping<Option<T>>,
+) -> Stopping<Option<T>> {
+    if let Some(found) = read(check, crate::shapes::Stands::AsItStands)? {
+        return Ok(Some(found));
+    }
+    where_it_stands(check, |check| {
+        read(check, crate::shapes::Stands::WhereTheStepStands)
+    })
 }
 
 /// `where_it_stands` of a reading of the rules that answers its refusal:

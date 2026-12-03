@@ -35,7 +35,10 @@ What is written about a module is in the `//!` header of its file.
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
-  (`where_it_stands`), which keeps each part the reading rests on; a
+  (`where_it_stands`), which keeps each part the reading rests on, and
+  a reading whose answer holds whatever a part becomes reads with every
+  part open first and through the door only where that finds nothing
+  (`found_where_it_stands`); a
   comparison as it stands is that door (`Asking::converts_where_it_stands`,
   over the rules' three answers, `AsItStands`), and one where a part
   that differs opens is `converts_with_parts_open`; a reading that

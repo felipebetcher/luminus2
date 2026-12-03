@@ -31,7 +31,12 @@
 //!    `src/kernel/declaration.h`).
 //! 4. A side whose head is an unsolved unknown makes the pair blocked on
 //!    it, the other side as found, a call as the call; the comparison goes
-//!    on with the other pairs, so one that is apart decides.
+//!    on with the other pairs, so one that is apart decides. Where that
+//!    side is a reading stuck on the unknown, as a `match` of it, and the
+//!    other opens to a reading stuck on the same one, the two are
+//!    compared opened, as Agda compares two terms both blocked once
+//!    reduced (`TypeChecking/Conversion.hs`, `compareAtom`): one step of
+//!    weak head more, where the pair would be blocked.
 //!
 //! The question of where two types differ (`blocked_beside`) is this
 //! comparison with another type of difference (`undecided.rs`,
@@ -2930,6 +2935,36 @@ impl<'s> Converting<'s> {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
                 self.passed_over(trial);
+            }
+            // A reading stuck on the unknown, as a `match` of it, against
+            // a value of no unknown that opens to a reading stuck on the
+            // same one: the two are compared opened, as Agda compares two
+            // terms blocked once both are reduced (`Conversion.hs`,
+            // `compareAtom`, `reduceB`). Else the other side stays as it
+            // was found, which whoever solves the pair solves it with.
+            if left_unknown.is_none() || right_unknown.is_none() {
+                let (stuck, other) = match side {
+                    Side::Left => (left, right),
+                    Side::Right => (right, left),
+                };
+                if stuck.as_it_stands().unknown().is_none() {
+                    let met = self.state().region().met_mark();
+                    let opened = self.weak_head(other)?;
+                    if opened != other && self.state().flexible(opened) == Some(unknown) {
+                        let (left, right) = match side {
+                            Side::Left => (left, opened),
+                            Side::Right => (opened, right),
+                        };
+                        return Ok(Step::Pair {
+                            before: Conversion::Equal,
+                            left,
+                            right,
+                            mode,
+                            keeps: true,
+                        });
+                    }
+                    self.state_mut().values().unmet(met);
+                }
             }
             return Ok(Step::Answer(self.blocked(Undecided::new(
                 left,

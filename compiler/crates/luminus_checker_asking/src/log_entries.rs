@@ -44,10 +44,12 @@
 //! type each cast, so the walk is trusted for nothing. In a free monoid,
 //! as a log of lists is, the entries are unique: left division. The
 //! arguments are tried in their order, so no order of paths chooses.
-//! The search reads each layer where its step stands, keeping a part of a
-//! loop's head its answer rests on; a meeting and a loop's head read it
-//! as it stands, since they decide those parts by what it gives
-//! (`taken_off`).
+//! The search reads it where its step stands: first with every part of a
+//! loop's head open, since entries found so hold whatever a part
+//! becomes, and only where it finds none so, through the door that keeps
+//! a part the answer rests on (`heads::found_where_it_stands`). A meeting
+//! and a loop's head read it as it stands, since they decide those parts
+//! by what it gives (`taken_off`).
 //!
 //! No comparison fixes the entries a type leaves open: `append(d, done)`
 //! against an index computes on what was added, as far as the
@@ -354,15 +356,15 @@ pub fn taken_off(
     start: Value,
     (index, path): (Value, &[Step]),
 ) -> Stopping<Option<Taken>> {
-    let taking = |check: &mut Asking<'_>| {
+    let taking = |check: &mut Asking<'_>, stands: Stands| {
         let mut steps = Vec::new();
         let entry =
             check.nested(|check| layer(check, stands, log, start, (index, path), &mut steps))?;
         Ok(entry.map(|entry| Taken { entry, steps }))
     };
     match stands {
-        Stands::AsItStands => taking(check),
-        Stands::WhereTheStepStands => crate::heads::where_it_stands(check, taking),
+        Stands::AsItStands => taking(check, stands),
+        Stands::WhereTheStepStands => crate::heads::found_where_it_stands(check, taking),
     }
 }
 

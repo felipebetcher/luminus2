@@ -497,10 +497,13 @@ pub(crate) fn cast_where_equal(
     expected: Value,
 ) -> Stopping<Result<Typed, Typed>> {
     let found = typed.type_();
-    // The cast is written here, so the two types are read where it stands.
-    if !luminus_checker_asking::heads::where_it_stands(check, |check| {
-        solved_beside(check, found, expected)
-    })? {
+    // The cast is written here, so the two types are read where it
+    // stands; that they are one holds whatever a part becomes.
+    if luminus_checker_asking::heads::found_where_it_stands(check, |check, _| {
+        Ok(solved_beside(check, found, expected)?.then_some(()))
+    })?
+    .is_none()
+    {
         return Ok(Err(typed));
     }
     let mut pairs = Vec::new();
