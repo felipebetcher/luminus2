@@ -36,7 +36,29 @@ pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) ->
     let reading = check.read_type();
     let proposition = crate::expression::type_form(check, proposition)?;
     let proposition = reading.answer(check, proposition)?;
-    let Some(decision) = decision(check, node, proposition)? else {
+    decided_of(check, node, proposition)
+}
+
+/// `decide(P)` once `P` is walked. Where a head it reads waits, it is kept
+/// as a step on that unknown and taken up from here once it is solved:
+/// every head down a chain of `Not` is read before anything is written
+/// (`decision`), so nothing is written before the wait.
+pub(crate) fn decided_of(
+    check: &mut Walking<'_>,
+    node: Node,
+    proposition: Value,
+) -> Stopping<Typed> {
+    let decision = match decision(check, node, proposition) {
+        // The part is of `Decision(P)` while it waits, so what reads it
+        // meanwhile may fix `P`.
+        Err(luminus_checker_state::checker::Stop::Waits(on)) => {
+            let expected = decision_of(check, node, proposition)?;
+            let step = crate::steps::Step::Decide { node, proposition };
+            return crate::steps::postpone(check, step, Some(expected), on, at_node(node));
+        }
+        decision => decision?,
+    };
+    let Some(decision) = decision else {
         let printed = luminus_checker_report::printer::printed(check, proposition);
         return Err(check.state.error_found_by(
             Code::TypeMismatch,

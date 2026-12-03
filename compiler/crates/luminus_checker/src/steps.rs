@@ -149,6 +149,20 @@ pub(crate) enum Step<'s> {
     /// of its lambda, which waits for that environment to close
     /// (`statements.rs`, `block_value`; `environment.rs`).
     End { node: Node, expected: Expected },
+    /// `decide(P)` with `P` walked, the head of which waits
+    /// (`decide.rs`, `decided_of`).
+    Decide {
+        node: Node,
+        proposition: luminus_rules::Value,
+    },
+    /// The rest of a path read from a value of a type that waits, from a
+    /// `.dereference` on (`places.rs`, `read_from_value`): the value and
+    /// the steps from there.
+    Path {
+        node: Node,
+        value: Typed,
+        rest: Vec<luminus_reduced::Step>,
+    },
     /// An operator of two operands walked, one of a type that waits
     /// (`operators.rs`, `waits`).
     Operate {
@@ -180,6 +194,8 @@ pub(crate) fn postpone<'s>(
         | Step::Match { node, .. }
         | Step::Check { node, .. }
         | Step::Type { node, .. }
+        | Step::Decide { node, .. }
+        | Step::Path { node, .. }
         | Step::Operate { node, .. } => Some((
             luminus_checker_report::written::as_written(statement, *node),
             Some(*node),
@@ -548,6 +564,14 @@ impl<'s> Step<'s> {
                 subject,
                 name,
             } => project(check, value, subject, name),
+            Self::Decide { node, proposition } => {
+                crate::decide::decided_of(check, node, proposition)
+            }
+            // A part of its own, as the read of a path is where it is
+            // walked (`expression.rs`, `infer`).
+            Self::Path { node, value, rest } => luminus_rules::Typing::part(check, |check| {
+                crate::places::read_from_value(check, node, value, rest)
+            }),
             Self::Call {
                 node,
                 function,
@@ -698,6 +722,8 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         },
         Step::Operate { .. } => Choice::Operate,
         Step::Project { .. }
+        | Step::Decide { .. }
+        | Step::Path { .. }
         | Step::Type { .. }
         | Step::End { .. }
         | Step::Jump { .. }

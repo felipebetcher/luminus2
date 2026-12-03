@@ -612,7 +612,13 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
     )?;
     Ok(match read {
         luminus_rules::GoalHead::Stopped(head, _) => head,
-        luminus_rules::GoalHead::Waits(_) | luminus_rules::GoalHead::Result(_) => Head::Undecided,
+        // A head not known yet is no head the table has no decision for:
+        // whoever reads it waits for it (`language/syntax.md`,
+        // Unification).
+        luminus_rules::GoalHead::Waits(on) => {
+            return Err(luminus_checker_state::checker::waits(on));
+        }
+        luminus_rules::GoalHead::Result(_) => Head::Undecided,
     })
 }
 
