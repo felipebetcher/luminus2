@@ -10,7 +10,9 @@ Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
 // A declared token, a fact of one thread, and an array of tokens.
 token: Objective(Token(.Zero)) = _; //~ ERROR LUS3007
 seen = function (v: View) -> Objective(Tree(In(v))) { _ }; //~ ERROR LUS3007 type="Tree(In(v))" part="In(v)"
-tokens: Objective(Array(Token(.Zero), 2)) = _; //~ ERROR LUS3007
+// `Array` takes a `linear Type` (memory.md, Arrays), which a `tracked` type
+// does not belong to: the judgment rests on that error, and is not said.
+tokens: Objective(Array(Token(.Zero), 2)) = _; //~ ERROR LUS2019
 
 // An erased field counts.
 erased: Objective((count: Natural, held: ghost Token(.Zero))) = _; //~ ERROR LUS3007

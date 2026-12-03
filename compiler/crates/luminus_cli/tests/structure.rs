@@ -1453,6 +1453,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_state/src/checker.rs method begin",
                 "an attempt on the stack `attempts` lends its body, which ends every one it holds",
             ),
+            (
+                "luminus_checker_state/src/checker.rs free failing",
+                "a part that may fail, a closure: given up but what it said where it failed",
+            ),
         ],
     ),
     // A decider reads the hypotheses of its goal through the goal

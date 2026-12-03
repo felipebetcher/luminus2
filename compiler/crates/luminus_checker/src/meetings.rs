@@ -976,13 +976,10 @@ pub(crate) fn answered(
             .iter()
             .any(|answer| answer.local == held.local && answer.path == held.path);
         if !taken {
-            return Err(check.state.error_found_by(
-                Code::TokensDifferWherePathsMeet,
-                "syntax.md#where-paths-meet",
-                at_node(node),
-                Message::new(
-                    "this path leaves a token the first path of the `match` does not: use it, or leave it on every path",
-                ),
+            return Err(tokens_differ(
+                check,
+                node,
+                "this path leaves a token the first path of the `match` does not: use it, or leave it on every path",
             ));
         }
     }
@@ -1105,38 +1102,44 @@ fn kept_most(
     match most(check, (type_, opened), (answered, given))? {
         Most::One(held) => Ok(held),
         Most::None => Err(missing(check, node)),
-        Most::Several => Err(check.state.error_found_by(
-            Code::TokensDifferWherePathsMeet,
-            "syntax.md#where-paths-meet",
-            at_node(node),
-            Message::new(
-                "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
-            ),
+        Most::Several => Err(tokens_differ(
+            check,
+            node,
+            "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
         )),
     }
 }
 
-/// The error of a token the first end leaves that this one has none of.
-fn missing(check: &mut Walking<'_>, node: Node) -> Stop {
+/// LUS4023 at a meeting, in these words: none where a part of the
+/// statement failed, which was taken back with the tokens it would leave
+/// and take, so what the paths leave may rest on it (`a_part_failed`).
+fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> Stop {
+    if luminus_checker_state::unknowns::a_part_failed(check) {
+        return Stop::Reported;
+    }
     check.state.error_found_by(
         Code::TokensDifferWherePathsMeet,
         "syntax.md#where-paths-meet",
         at_node(node),
-        Message::new(
-            "the first path of the `match` leaves a token this one does not: leave it here too, or use it on that path",
-        ),
+        Message::new(words),
+    )
+}
+
+/// The error of a token the first end leaves that this one has none of.
+fn missing(check: &mut Walking<'_>, node: Node) -> Stop {
+    tokens_differ(
+        check,
+        node,
+        "the first path of the `match` leaves a token this one does not: leave it here too, or use it on that path",
     )
 }
 
 /// The error of a token whose type names what only its branch has.
 fn stays_in_branch(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
-        Code::TokensDifferWherePathsMeet,
-        "syntax.md#where-paths-meet",
-        at_node(node),
-        Message::new(
-            "a token here has a type that names what only this branch has: give it in the value of the branch",
-        ),
+    tokens_differ(
+        check,
+        node,
+        "a token here has a type that names what only this branch has: give it in the value of the branch",
     )
 }
 

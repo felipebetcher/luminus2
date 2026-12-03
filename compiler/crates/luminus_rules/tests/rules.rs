@@ -849,6 +849,6 @@ fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
     drop(check.checkpoint());
     assert_eq!(check.attempts(), 1);
     assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
-    check.statement_fails().unwrap();
+    drop(check.statement_fails().unwrap());
     assert_eq!(check.attempts(), 0);
 }

@@ -13,8 +13,13 @@
 //! mend runs (`luminus_checker_tokens`, `pieces.rs`, `unwritten`): dependent fields are replaced
 //! one after another.
 //!
-//! Time: O(1) for a write beside its value, and O(the fields) for a use
-//! whole after writes.
+//! The fields written and the locals used whole are logs that only grow,
+//! as every log an attempt may be open over is: a local used whole is
+//! noted, and its writes stand no more.
+//!
+//! Time: O(1) for a write beside its value, O(the fields) for a use
+//! whole after writes, and for a read of a field, the writes and the
+//! locals used whole of the statement's scope.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Name, Node};
@@ -44,6 +49,7 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
         .iter()
         .filter(|written| {
             written.of == local
+                && !check.logs.used_whole.contains(&local)
                 && run
                     .scope()
                     .get(written.at)
@@ -366,10 +372,7 @@ pub(crate) fn whole<'s>(
             "memory.md#records",
         ));
     };
-    check
-        .logs
-        .written_fields
-        .retain(|written| written.of != local);
+    check.logs.used_whole.push(local);
     Ok(Some(bound))
 }
 

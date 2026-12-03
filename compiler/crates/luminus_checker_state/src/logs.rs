@@ -178,6 +178,10 @@ macro_rules! logs {
 logs! {
     Logs, Mark;
     diagnostics: Appended<Diagnostic<Place>>,
+    /// The diagnostics, by their place in `diagnostics`, that rest on an
+    /// error said before them in their statement: withdrawn where the
+    /// statement ends (`CheckerState::withdraw_resting`).
+    resting: Appended<usize>,
     /// The externals of the block that cross to C (`luminus_checker_asking`, `crossing.rs`).
     symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.

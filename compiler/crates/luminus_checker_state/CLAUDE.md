@@ -28,7 +28,8 @@ What is written about a module is in the `//!` header of its file.
   state side by side (`Checker`: `rules` and `state`), why a step gives
   no answer (`Stop`: reported, refused, or a wait, which `?` passes up,
   and `Reading`, the ways a reader goes on past an error, each of which
-  passes a wait up), the attempt, the
+  passes a wait up), the attempt, a part that may fail (`failing`, and
+  `Failed`, which only it makes, evidence that an error was said), the
   scope as a tree, and the walk from one scope to another. The fields
   of the state are private to this crate: the layers above read them
   by a method each and change them by one method each, the logs and

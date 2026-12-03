@@ -718,7 +718,8 @@ impl<'s> Call {
             if erased {
                 check.enter_erased();
             } else {
-                check.enter_held(binder, again.mark, self.to)?;
+                let held = check.argument_held(again.mark, binder)?;
+                check.enter_held(binder, held, self.to)?;
             }
             check.given_starts(self.to.builds());
             let parameter = Parameter {
@@ -1475,6 +1476,24 @@ impl<'s> Typing<'s> {
         Ok(InAttempt::made(self, given))
     }
 
+    /// The mark the argument of a binder is held under: the binder's,
+    /// but a `linear` mark on a type out of the program, which is refused
+    /// where the argument is taken (`Asking::taken`, `InProgram`,
+    /// LUS2019): there the argument is held as its type holds it, so what
+    /// the count says of its use does not rest on that refusal
+    /// (`language/errors.md`, What a run reports). O(the class of the
+    /// type).
+    fn argument_held(&mut self, mark: Option<Class>, type_: Value) -> Result<Option<Class>, Wrong> {
+        if mark != Some(Class::Linear) {
+            return Ok(mark);
+        }
+        match self.class_of(type_) {
+            Ok(class) if class.in_program == luminus_conversion::class::Answer::No => Ok(None),
+            Ok(_) | Err(Refusal::Stuck(_)) => Ok(mark),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    }
+
     /// The next binder of a telescope as a parameter, and where its
     /// argument stands.
     fn argument_begins(
@@ -1498,7 +1517,8 @@ impl<'s> Typing<'s> {
         } else if compiled && self.computed_binder(telescope, &binder, expected)? {
             computed = Some(self.enter_constant(expected, Computes::Always));
         } else {
-            self.enter_held(expected, mark, to)?;
+            let held = self.argument_held(mark, expected)?;
+            self.enter_held(expected, held, to)?;
         }
         self.given_starts(to.builds());
         let parameter = Parameter {

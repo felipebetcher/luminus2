@@ -21,7 +21,10 @@
 //! rules do not discharge is given up, with every unknown it solved.
 //! What waits after that is "cannot infer" for the oldest unknown left;
 //! a comparison owed past it is asked once more where the block ends,
-//! by the rules (`Check::block_ends`).
+//! by the rules (`Check::block_ends`). A definition that holds a part
+//! that failed (`Purpose::Failed`) fails there instead, and says nothing
+//! of what it leaves open, which may rest on that part, as Lean says no
+//! unfilled hole of a declaration that logged an error.
 //!
 //! **The end of a statement** fills what the statement left open by one
 //! list of stages, run by one driver (`stages`): the search for a token
@@ -325,6 +328,16 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         stages(check, over, Ending::Definition)
     })?;
     let count = luminus_checker_state::checker::unknowns(check).made();
+    // A definition that holds a part that failed failed with it: its
+    // error was said, and it keeps its declared type. What it leaves
+    // open may rest on that part, and is not said (`a_part_failed`).
+    let failed = (first..count).any(|index| {
+        let unknowns = luminus_checker_state::checker::unknowns(check);
+        matches!(unknowns.at(index).role, Purpose::Failed(_))
+    });
+    if failed {
+        return Err(luminus_checker_state::checker::Stop::Reported);
+    }
     let unsolved = (first..count).find(|&index| {
         let entry = luminus_checker_state::checker::unknowns(check)
             .at(index)
@@ -332,6 +345,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         let writer = check.writer();
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
+            // None is left here: a definition that holds one failed.
+            Purpose::Failed(_) => true,
             Purpose::Late
             | Purpose::Hole
             | Purpose::Binder { .. }
@@ -351,6 +366,11 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let Some(index) = unsolved else {
         return Ok(());
     };
+    // What is left open where an error was said in the statement may
+    // rest on it.
+    if luminus_checker_state::unknowns::a_part_failed(check) {
+        return Err(luminus_checker_state::checker::Stop::Reported);
+    }
     let entry = luminus_checker_state::checker::unknowns(check)
         .at(index)
         .clone();
@@ -375,6 +395,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         | Purpose::Made
         | Purpose::Left
         | Purpose::Kind
+        | Purpose::Failed(_)
         | Purpose::LoopValue { .. } => None,
     };
     let run = &mut check.below.state;

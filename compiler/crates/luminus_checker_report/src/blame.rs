@@ -23,6 +23,9 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     at: impl Where,
 ) -> Reported {
     match blame(check, stop, at) {
+        // A wait where a part of the statement failed may rest on it,
+        // whose error was said.
+        Stop::Waits(_) if luminus_checker_state::unknowns::a_part_failed(check) => {}
         Stop::Waits(_) => {
             let place = at.place(&check.state);
             check.state.say(Diagnostic::new(
@@ -87,6 +90,12 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
         Stop::Reported => return stop,
         Stop::Refusal(refused) => refused.refusal(),
         Stop::Waits(_) if !check.state.is_finishing() => return stop,
+        // What waits to the end where a part of the statement failed may
+        // rest on it, whose error was said, as Lean says no hole left
+        // unfilled in a declaration that logged an error.
+        Stop::Waits(_) if luminus_checker_state::unknowns::a_part_failed(check) => {
+            return Stop::Reported;
+        }
         Stop::Waits(unknown) => {
             let message = unknowns(check).get(unknown).map_or_else(
                 || Message::new("nothing fixes what stands here"),
@@ -385,7 +394,8 @@ pub fn open_section(role: &Purpose) -> &'static str {
         | Purpose::Made
         | Purpose::Part
         | Purpose::Place { .. }
-        | Purpose::Left => "syntax.md#application",
+        | Purpose::Left
+        | Purpose::Failed(_) => "syntax.md#application",
     }
 }
 
@@ -412,6 +422,7 @@ pub fn open_message(role: &Purpose) -> Message {
         | Purpose::Part
         | Purpose::Place { .. }
         | Purpose::Left
+        | Purpose::Failed(_)
         | Purpose::LoopValue { at_exit: false } => {
             Message::new("nothing fixes the type this reads: write it")
         }

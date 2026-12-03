@@ -27,3 +27,47 @@ kept = function (w: Word, n: u64) -> u64 {
     b: u64 = a; //~ ERROR LUS2001
     n
 };
+
+// A binding with no type whose value failed binds its name to nothing,
+// and an error after it that rests on no other is said.
+after = function (w: Word, n: u64) -> u64 {
+    a = unknown_here(w); //~ ERROR LUS1004
+    b: Word = n; //~ ERROR LUS2001
+    n
+};
+
+// What reads the value of a binding that failed rests on it: `a` keeps
+// its type and has no value, so the proof is not checked.
+value_read = function (w: Word, n: u64) -> u64 {
+    a: Word = n; //~ ERROR LUS2001
+    same: Equal(a, w) = .Reflexivity;
+    n
+};
+
+// A type that reads a binding that failed rests on it.
+type_read = function (n: u64) -> u64 {
+    T: Type = n; //~ ERROR LUS2001
+    x: T = n;
+    n
+};
+
+// Two branches of a `match`, each with an error of its own: both are said.
+Two = type { A, B };
+branches = function (t: Two, w: Word, n: u64) -> u64 {
+    match t {
+        .A { a: u64 = w; n } //~ ERROR LUS2001
+        .B { b: Word = n; n } //~ ERROR LUS2001
+    }
+};
+
+// A definition that failed keeps its declared type: what mentions it is
+// checked against that type.
+failed = function (w: Word) -> u64 {
+    a: u64 = w; //~ ERROR LUS2001
+    1
+};
+mentions = function (w: Word) -> Word {
+    n: u64 = failed(w = w);
+    m: Word = n; //~ ERROR LUS2001
+    w
+};

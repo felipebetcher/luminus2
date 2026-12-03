@@ -653,6 +653,8 @@ impl<'s> Counting<'s> {
             }
         }
         let faults = std::mem::take(&mut self.count.faults);
+        // What the walk logged is among them.
+        self.count.logged.clear();
         // A statement in front written from where nothing is counted
         // stands where its events do not: refused where the member
         // stands otherwise, and what refused the member is said where it

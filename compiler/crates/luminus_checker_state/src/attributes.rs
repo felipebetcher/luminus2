@@ -284,6 +284,9 @@ pub struct Ahead {
     /// read where the definition gives them (`luminus_checker`,
     /// `definition.rs`, `RoleOwed`).
     pub role: Option<(Role, luminus_names::names::Place)>,
+    /// The class of the type the declaration writes was refused there:
+    /// what the definition asks of it rests on that error.
+    pub class_refused: bool,
 }
 
 impl Ahead {
@@ -291,6 +294,15 @@ impl Ahead {
     #[must_use]
     pub fn with_role(self, role: Option<(Role, luminus_names::names::Place)>) -> Self {
         Self { role, ..self }
+    }
+
+    /// The same, with whether the class of the declared type was refused.
+    #[must_use]
+    pub fn with_class_refused(self, class_refused: bool) -> Self {
+        Self {
+            class_refused,
+            ..self
+        }
     }
 
     fn has(self, row: usize) -> bool {

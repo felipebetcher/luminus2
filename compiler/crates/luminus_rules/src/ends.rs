@@ -426,19 +426,24 @@ impl<'s> Check<'s> {
     /// (`Writer::fail`), so the block does not stand: one with no type,
     /// or declared in it ahead, is of the tuple type of no field, which
     /// is closed, so nothing mentions it; a `type` or an `external` it
-    /// declared stays as it was declared.
+    /// declared stays as it was declared. The answer is the faults its
+    /// walk logged where it stood, a call that is no term where nothing
+    /// runs and an obligation judged at once, which no replay judges
+    /// now: whoever writes the block says them, before what rests on them
+    /// (`language/errors.md`, What a run reports).
     ///
     /// # Errors
     ///
     /// `LeftOpen` where a bracket is open (`ends_outside_brackets`), and
     /// nothing of the statement is ended.
-    pub fn statement_fails(&mut self) -> Result<(), Wrong> {
+    pub fn statement_fails(&mut self) -> Result<Vec<Fault>, Wrong> {
         self.ends_outside_brackets()?;
         // An attempt its driver left open fails with the statement.
         self.checkpoints_given_up();
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
         self.judging_ended();
+        let logged = self.take_logged();
         self.discard_count();
         self.take_reasons();
         self.take_not_ending();
@@ -461,7 +466,7 @@ impl<'s> Check<'s> {
         }
         self.ended.statement_failed = true;
         self.statement_closes();
-        Ok(())
+        Ok(logged)
     }
 
     /// Whether a statement may end here: outside every bracket of a
@@ -866,6 +871,9 @@ pub trait Reads<'s> {
     fn sites_made(&self) -> &[(Site, Spot)];
     /// Where the driver said it stands (`Check::standing_spot`).
     fn standing_spot(&self) -> Spot;
+    /// Whether the walk of the statement in work logged an error where it
+    /// stood (`Counting::logged_an_error`).
+    fn logged_an_error(&self) -> bool;
     /// The depth of the scope of an unknown (`Check::scope_depth`).
     fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth>;
     /// A local of the scope of an unknown (`Check::scope_local`).
@@ -935,6 +943,10 @@ macro_rules! reads_of {
         fn standing_spot(&self) -> Spot {
             let $check = self;
             luminus_count::layer::Counting::standing_spot($shared)
+        }
+        fn logged_an_error(&self) -> bool {
+            let $check = self;
+            luminus_count::layer::Counting::logged_an_error($shared)
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;

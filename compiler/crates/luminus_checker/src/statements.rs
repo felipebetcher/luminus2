@@ -15,13 +15,26 @@
 //! and the sequence written is one, whose names the rules hold in one
 //! frame.
 //!
+//! A statement whose value fails stands for what follows as a value of
+//! the type it declares (`language/errors.md`, What a run reports): its
+//! walk is taken back but what it said (`luminus_checker_state`,
+//! `failing`), and its value is an unknown nothing fills
+//! (`Purpose::Failed`), so the statements after it are checked against
+//! its type, and what reads more of it waits on it to the end of the
+//! definition, which fails with nothing more said (`ends.rs`, `finish`).
+//! This is Lean's `exceptionToSorry`, the error logged and a synthetic
+//! `sorry` of the type expected in place of the part, and rustc's
+//! `ty::Error`, which nothing reports again; the unknown that waits is
+//! the walk's own way to keep what cannot go on.
+//!
 //! The sequence of a block is held by the front while a statement's value
 //! is walked (`front.rs`), and taken to add the statement once it is. A
 //! binder of the block, or of the function or lambda whose body the
 //! block is, that has a cell gets it where it is bound (`places.rs`).
 //!
 //! Time: O(1) for each statement beside the walk of its parts, and
-//! O(log statements) for each name found while the block is checked_block.
+//! O(log statements) for each name found while the block is checked_block;
+//! a value that fails, what giving its walk up takes back.
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
@@ -946,16 +959,25 @@ pub(crate) fn bind_with<'s>(
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
-    let (_, typed) =
-        luminus_checker_tokens::layer::framed(check, open, |check| match binding.expected() {
-            _ if let Some(walk) = walk => walk(check),
-            _ if crate::labels::jumps_out(check, value) => {
-                crate::labels::label(check, value, binding.expected())
-            }
-            Some(expected) => check_against(check, value, expected),
-            None => infer(check, value),
-        })?;
-    let typed = typed?;
+    // A value that fails is taken back but what it said, and stands as
+    // a value of the type declared (`failed`).
+    let expected = binding.expected();
+    let walked = luminus_checker_state::checker::failing(check, |check| {
+        let (_, typed) =
+            luminus_checker_tokens::layer::framed(check, open, |check| match expected {
+                _ if let Some(walk) = walk => walk(check),
+                _ if crate::labels::jumps_out(check, value) => {
+                    crate::labels::label(check, value, expected)
+                }
+                Some(expected) => check_against(check, value, expected),
+                None => infer(check, value),
+            })?;
+        typed.map_err(|stop| blame(check, stop, at_node(value)))
+    })?;
+    let typed = match walked {
+        Ok(typed) => typed,
+        Err(walk_failed) => failed(check, expected, value, walk_failed)?,
+    };
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_name));
     let (level, binding) = crate::rows::in_block(check, |check, writing| {
@@ -971,4 +993,30 @@ pub(crate) fn bind_with<'s>(
     })?;
     luminus_checker_tokens::in_front::decided_late(check, binding)?;
     Ok((level, binding))
+}
+
+/// What stands for the value of a statement whose walk failed
+/// (`language/errors.md`, What a run reports): an unknown nothing fills,
+/// of the type the statement declares, or of a type that is another
+/// where it declares none (`Purpose::Failed`). The statements after it
+/// are checked against that type, and what reads more of it waits on it
+/// to the end, which says nothing of it.
+fn failed(
+    check: &mut Walking<'_>,
+    expected: Option<Expected>,
+    value: Node,
+    failed: luminus_checker_state::checker::Failed,
+) -> Stopping<Typed> {
+    let expected = match expected {
+        Some(expected) => expected,
+        None => {
+            let (unknown, type_) = check.type_hole()?;
+            let place = check.state.place(at_node(value));
+            let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
+            (entry.role, entry.place) = (Purpose::Failed(failed), place);
+            check.as_expected(&type_)?
+        }
+    };
+    let (_, typed) = unknown_at(check, expected, at_node(value), Purpose::Failed(failed))?;
+    Ok(typed)
 }

@@ -3,12 +3,16 @@
 //! Each statement is checked_block in the order of the file: its declared
 //! type, then its body against it, or its body and the type found for it
 //! written back. A member is reserved when its type is known, so the type
-//! of a member mentions only the members before it. A definition that
-//! fails gives one error; where it has a type it stays in the block as an
-//! assumed member of that type, so that what mentions it is still
-//! checked, and where it has none what mentions it is listed as not
-//! checked (`language/errors.md`, What a run reports). A failed member
-//! keeps the block from being admitted (`Check::failed`).
+//! of a member mentions only the members before it. A definition fails
+//! where its declared type fails, or where a part of its body failed: a
+//! statement of a body that fails stands for what follows as a value of
+//! the type it declares (`statements.rs`, `failed`), so each error of the
+//! body that rests on no other is said, and the definition fails where
+//! it ends (`ends.rs`, `finish`). Where it has a type it stays in the
+//! block as an assumed member of that type, so that what mentions it is
+//! still checked, and where it has none what mentions it is listed as
+//! not checked (`language/errors.md`, What a run reports). A failed
+//! member keeps the block from being admitted (`Check::failed`).
 //!
 //! Each statement ends in the rules (`Check::statement_ends`, or
 //! `statement_fails`), given the body of each definition it wrote: they
@@ -111,6 +115,8 @@ pub(crate) fn statement_ends(
 ) -> bool {
     // What the rows the statement asked rest on is its own.
     luminus_checker_state::roles::rows_told(check);
+    // What rests on an error said before it in the statement goes.
+    check.state.withdraw_resting();
     state_budget(check, declared);
     let bodies = check.logs.bodies.take();
     let (walked, ended) = match outcome {
@@ -127,15 +133,25 @@ pub(crate) fn statement_ends(
         Ok(ended) => ended,
         Err(stop) => {
             check.logs.known_owed.clear();
+            let root = check.state.statement().root();
+            // What the walk of the statement logged is said before what
+            // rests on it.
             let stop = match check.rules.statement_fails() {
-                Ok(()) => stop,
+                Ok(logged) => {
+                    luminus_checker_report::usage::said(check, Ok(logged), at_node(root));
+                    stop
+                }
                 Err(wrong) => Stop::from(wrong),
             };
-            let root = check.state.statement().root();
             luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+            // Or it rests on an error an earlier statement said, as the
+            // definition of a name whose declaration failed.
             debug_assert!(
                 check.state.said().len() > diagnostics
-                    || check.state.statement_facts().mentions_untyped().is_some(),
+                    || check.state.statement_facts().mentions_untyped().is_some()
+                    || check.state.said().iter().any(|diagnostic| {
+                        diagnostic.code.severity() == luminus_diagnostics::Severity::Error
+                    }),
                 "a statement that fails says why"
             );
             return walked;
@@ -754,10 +770,15 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 Ok((typed, type_)) => (Ok(typed), Some(type_)),
                 Err(stop) => (Err(stop), None),
             };
+            let mut class_refused = false;
             let placed = match (&read, type_) {
-                (Some(attributes), Some(type_)) => declared_kind(check, type_).and_then(|kind| {
-                    luminus_checker_state::attributes::placed(check, attributes, &kind)
-                }),
+                (Some(attributes), Some(type_)) => match declared_kind(check, type_) {
+                    Ok(kind) => luminus_checker_state::attributes::placed(check, attributes, &kind),
+                    Err(stop) => {
+                        class_refused = true;
+                        Err(stop)
+                    }
+                },
                 (None, _) => unread.map_or(Ok(()), Err),
                 (Some(_), None) => Ok(()),
             };
@@ -796,8 +817,9 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     .known_owed
                     .push((RoleOwed::Declared(role, node), member));
             }
-            let ahead =
-                ahead.with_role(role.map(|(role, node)| (role, check.state.place(at_node(node)))));
+            let ahead = ahead
+                .with_role(role.map(|(role, node)| (role, check.state.place(at_node(node)))))
+                .with_class_refused(class_refused);
             // An attribute that failed is said, and the declaration
             // stands with its type, which its definition is checked
             // against: the two are two places.
@@ -993,9 +1015,10 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         failed_named(check, exports, written, member);
                         return Err(stop);
                     }
-                    let outcome = define_ahead(check, member, value, first).and_then(|declared| {
-                        luminus_checker_state::attributes::placed(check, &attributes, &declared)
-                    });
+                    let outcome = define_ahead(check, (member, before.class_refused), value, first)
+                        .and_then(|declared| {
+                            luminus_checker_state::attributes::placed(check, &attributes, &declared)
+                        });
                     if let Err(stop) = outcome {
                         // It keeps its declared type, and is assumed.
                         failed_named(check, exports, written, member);
@@ -1683,7 +1706,7 @@ fn declaration_converts(
 /// The body of a member declared ahead, against its declared type.
 fn define_ahead(
     check: &mut Walking<'_>,
-    member: Member,
+    (member, class_refused): (Member, bool),
     value: Node,
     first: usize,
 ) -> Stopping<luminus_rules::Declared> {
@@ -1697,6 +1720,12 @@ fn define_ahead(
     body(check, member, value, first)?;
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
+    // The class of the type is judged where the type is written: where
+    // the declaration's was refused, the definition fails with it, as
+    // one that writes its type does, and rests on that error.
+    if class_refused {
+        return Err(Stop::Reported);
+    }
     top_level_class(check, type_, false, None, value)
 }
 

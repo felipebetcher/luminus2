@@ -794,7 +794,8 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
         | luminus_checker_state::unknowns::Purpose::Place { .. }
         | luminus_checker_state::unknowns::Purpose::Left
         | luminus_checker_state::unknowns::Purpose::Kind
-        | luminus_checker_state::unknowns::Purpose::LoopValue { .. } => "the checker".to_owned(),
+        | luminus_checker_state::unknowns::Purpose::LoopValue { .. }
+        | luminus_checker_state::unknowns::Purpose::Failed(_) => "the checker".to_owned(),
     }
 }
 

@@ -100,6 +100,10 @@ luminus_checker_state::logs! {
     formers_owed: Appended<(Member, u32, At)>,
     /// The fields written of locals with no address (`records.rs`).
     written_fields: Appended<crate::records::Written>,
+    /// The locals used whole after fields of theirs were written: their
+    /// writes stand no more (`records.rs`). A log that only grows, as
+    /// every log an attempt may be open over.
+    used_whole: Appended<luminus_rules::Local>,
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
     cells: TrailedMap<luminus_rules::Local, crate::cells::Cell>,

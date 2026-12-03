@@ -141,7 +141,9 @@ for. This crate shows the command what it calls and no more:
   with its shell keeping it, each field given written in its cell, an
   erased or `tracked` one bound with no name for the mend of the shell
   (`Logs::started`), and a local bound so given a cell made empty.
-- `statements`: a block and its statements, written as one sequence.
+- `statements`: a block and its statements, written as one sequence,
+  and a statement whose value fails standing for what follows as a
+  value of the type it declares (`failed`).
 - `steps`: a step of the walk that reads a type not known yet, kept by
   the walk (`Walking::keep_walk`) on the unknown it waits on, the
   one drain that takes up a walk woken, and a step the search for

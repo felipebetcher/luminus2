@@ -390,6 +390,9 @@ impl Undecided {
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
 pub(super) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop {
+    if crate::errors::rests_on_a_failure(check) {
+        return Stop::Reported;
+    }
     let message = if why.is_empty() {
         Message::new(
             "a token in scope is at an address neither proved the same as the one asked nor apart from it",

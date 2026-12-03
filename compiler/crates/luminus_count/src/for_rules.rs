@@ -568,6 +568,9 @@ pub trait CountingForRules<'s> {
     fn discard_count(&mut self) {
         CountingForRules::counting_for_rules_mut(self).discard_count()
     }
+    fn take_logged(&mut self) -> Vec<crate::log::Fault> {
+        CountingForRules::counting_for_rules_mut(self).take_logged()
+    }
     fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
         CountingForRules::counting_for_rules_mut(self).take_reasons()
     }

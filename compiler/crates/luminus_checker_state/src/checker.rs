@@ -82,7 +82,7 @@ use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
     Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Wrong,
 };
-use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
+use luminus_structures::{Map, PersistentMap, Set, Trail, TrailMark, TrailedMap};
 
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
@@ -1714,6 +1714,31 @@ impl<'s> CheckerState<'s> {
         self.logs.diagnostics.push(diagnostic);
     }
 
+    /// Notes that what was said since the first `from` diagnostics rests
+    /// on an error said before it in its statement, which was taken back
+    /// by none: it is withdrawn where the statement ends
+    /// (`withdraw_resting`), outside every attempt. O(what it notes).
+    pub fn rests_since(&mut self, from: usize) {
+        let said = self.logs.diagnostics.len();
+        self.logs.resting.extend(from..said);
+    }
+
+    /// Withdraws what rests on an error said before it (`rests_since`),
+    /// where a top-level statement ends. O(what was said).
+    pub fn withdraw_resting(&mut self) {
+        let resting: Set<usize> = self.logs.resting.take().into_iter().collect();
+        if resting.is_empty() {
+            return;
+        }
+        let said = self.logs.diagnostics.take();
+        self.logs.diagnostics.extend(
+            said.into_iter()
+                .enumerate()
+                .filter(|(at, _)| !resting.contains(at))
+                .map(|(_, diagnostic)| diagnostic),
+        );
+    }
+
     /// Says each diagnostic, in order.
     pub fn say_all(&mut self, said: impl IntoIterator<Item = Diagnostic<Place>>) {
         for diagnostic in said {
@@ -2056,6 +2081,48 @@ pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
         Ok(Tried::GivenUp(leaving)) => {
             give_up(check, trial);
             Ok(Tried::GivenUp(leaving.left()))
+        }
+        Err(stop) => Err(stopped(check, trial, stop)),
+    }
+}
+
+/// A part that failed: its walk stopped at an error it said, and was
+/// taken back but what it said (`failing`). Only `failing` makes one, so
+/// a value of it is evidence that an error was said, as rustc's
+/// `ErrorGuaranteed`: what stands for the part (`Purpose::Failed`) holds
+/// it, so nothing stands for a failure that was not said.
+#[derive(Clone, Copy, Debug)]
+pub struct Failed(());
+
+/// Walks a part that may fail (`language/errors.md`, What a run
+/// reports): what it gives where it stands, or, where its walk stopped
+/// at an error it said, `Failed`, with what the walk did taken back as
+/// an attempt given up is but the diagnostics it said, which are said
+/// again. So nothing a walk that stopped half way opened or wrote is read
+/// after it, and the walk goes on past the part. A stop that said no
+/// error, as a mention of a name with no type, passes up as `attempt`
+/// passes it (`stopped`), and so does a wait. O(1) to begin, and what
+/// giving up takes back.
+pub fn failing<'s, Y: CheckerLayer<'s>, T>(
+    check: &mut Y,
+    walk: impl FnOnce(&mut Y) -> Stopping<T>,
+) -> Stopping<Result<T, Failed>> {
+    let trial = begin_attempt(check);
+    let before = check.checker().state.said().len();
+    match walk(check) {
+        Ok(walked) => {
+            keep(check, trial);
+            Ok(Ok(walked))
+        }
+        Err(Stop::Reported)
+            if check.checker().state.said()[before..]
+                .iter()
+                .any(|said| said.code.severity() == luminus_diagnostics::Severity::Error) =>
+        {
+            let said = check.checker().state.said()[before..].to_vec();
+            give_up(check, trial);
+            check.checker().state.say_all(said);
+            Ok(Err(Failed(())))
         }
         Err(stop) => Err(stopped(check, trial, stop)),
     }

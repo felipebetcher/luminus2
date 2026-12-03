@@ -68,7 +68,7 @@ found_erased = function () -> Type {
 // A function that states a kind is of the kind of its type.
 of_another_kind = function (word: Word) -> Word {
     same: function (w: Word) -> Word = ghost function (w: Word) -> Word { w }; //~ ERROR LUS2001
-    same(word)
+    same(w = word)
 };
 
 // A result that nothing gives.

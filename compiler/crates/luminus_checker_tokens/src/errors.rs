@@ -1,5 +1,10 @@
 //! The errors of the search: where a token went, several that answer, a
-//! part short, a budget passed.
+//! part short, a budget passed. Where a part of the statement failed and
+//! was taken back (`luminus_checker_state`, `failing`), the tokens it
+//! would leave and take are not known: a request none answers, several
+//! do, or one at an address in doubt (`address.rs`, `in_doubt`) rests on
+//! it and is not said (`rests_on_a_failure`). This does not read paths:
+//! a failure on one path of a `match` takes the search on another too.
 //!
 //! Time: on the way to an error, O(the tokens of the former in scope) to
 //! name them, and O(the scope) to name a binder held `ghost`.
@@ -23,6 +28,9 @@ pub(crate) fn missing(
     request: Option<(String, Vec<Named>, Head)>,
     went: Option<luminus_names::names::Place>,
 ) -> Stop {
+    if rests_on_a_failure(check) {
+        return Stop::Reported;
+    }
     let message = match request {
         None => Message::new("no token in scope answers this: none of its type is here"),
         Some((request, read, head)) if read.is_empty() => {
@@ -57,6 +65,13 @@ pub(crate) fn missing(
     Stop::Reported
 }
 
+/// Whether what the search answers here may rest on a part that failed
+/// before it in the statement, which was taken back with the tokens it
+/// would leave and take (`language/errors.md`, What a run reports).
+pub(crate) fn rests_on_a_failure(check: &mut Tokens<'_>) -> bool {
+    luminus_checker_state::unknowns::a_part_failed(check)
+}
+
 /// The error of several tokens that answer one request: LUS4020, naming
 /// them.
 pub(crate) fn several<'h>(
@@ -64,6 +79,9 @@ pub(crate) fn several<'h>(
     node: Node,
     held: impl Iterator<Item = &'h Held>,
 ) -> Stop {
+    if rests_on_a_failure(check) {
+        return Stop::Reported;
+    }
     let names: Vec<String> = held.map(|held| named(check, held)).collect();
     check.state.error(
         Code::SeveralTokensAnswer,

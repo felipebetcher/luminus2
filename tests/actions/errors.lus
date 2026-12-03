@@ -50,7 +50,7 @@ f = function (step: function (word: Word) -> Word, word: Word) -> Word {
     first = step(word);
     second = step(word);
     proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
-    add(first, second)
+    add(left = first, right = second)
 };
 
 // A binder the type calls through is given a function that is known.

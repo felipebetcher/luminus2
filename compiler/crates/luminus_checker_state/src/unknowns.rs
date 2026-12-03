@@ -125,6 +125,13 @@ pub enum Purpose {
     /// at its first exit once one is walked (`at_exit`), where it is said
     /// that nothing makes it.
     LoopValue { at_exit: bool },
+    /// What stands for a part that failed, of the type it declares, and
+    /// that type where it declares none (`language/errors.md`, What a
+    /// run reports): its error was said, which the token shows
+    /// (`checker::failing`). No comparison solves it and no stage fills
+    /// it, so what needs more of the part than the type it declares
+    /// waits on it to the end, and rests on that error.
+    Failed(crate::checker::Failed),
 }
 
 #[derive(Clone)]
@@ -642,6 +649,35 @@ pub(crate) fn told(check: &mut Checker<'_>) {
     for unknown in check.take_given() {
         crate::checker::unknowns(check).wake(unknown);
     }
+}
+
+/// Whether a part of the top-level statement in work failed: an error
+/// was said in it, or its walk logged one where it stood
+/// (`Counting::logged_an_error`), which its end says. What the stages and
+/// the search then fail to fill, and what is left open where the
+/// definition ends, may rest on it and is not said, as Lean says no hole
+/// left unfilled in a declaration that logged an error
+/// (`Term.logUnassignedUsingErrorInfos`). O(what the block said), asked
+/// only where something failed.
+pub fn a_part_failed<'s, C: luminus_rules::Reads<'s>>(check: &mut Checker<'s, C>) -> bool {
+    let said = check.state.said().len();
+    failed_before(check, said)
+}
+
+/// As `a_part_failed`, of what was said before the first `before`
+/// diagnostics: for a stage that asks once it said its own error.
+pub fn failed_before<'s, C: luminus_rules::Reads<'s>>(
+    check: &mut Checker<'s, C>,
+    before: usize,
+) -> bool {
+    if check.rules.logged_an_error() {
+        return true;
+    }
+    let statement = check.state.statement_index();
+    check.state.said()[..before].iter().any(|said| {
+        said.code.severity() == luminus_diagnostics::Severity::Error
+            && said.place.statement() == statement
+    })
 }
 
 /// How many steps wait or waited, what the rules told taken first.

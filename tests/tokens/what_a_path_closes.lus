@@ -82,7 +82,7 @@ coin_left_in_a_cell = function (o: Option(u64)) -> u64 {
     held: Coin = .(n = 1);
     at = held.pointer;
     .Some(value = v) = o else { .None { 0 } }; //~ ERROR LUS4006
-    (n) = held;
+    .(n) = held;
     v
 };
 

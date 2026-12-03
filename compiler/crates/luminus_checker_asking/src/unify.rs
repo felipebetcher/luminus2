@@ -566,10 +566,11 @@ fn solved_with(
     let entry = luminus_checker_state::checker::unknowns(check)
         .entry(unknown)
         .clone();
-    // A token is found by the search alone, and the value of a binding
-    // decided late by the end of the block.
+    // A token is found by the search alone, the value of a binding
+    // decided late by the end of the block, and what stands for a part
+    // that failed by nothing.
     let searched = match &entry.role {
-        Purpose::Late => true,
+        Purpose::Late | Purpose::Failed(_) => true,
         Purpose::Token { mark, .. } => {
             let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::malformed())?);
             match answered_by_search(check, mark, type_) {
@@ -2347,8 +2348,13 @@ pub fn owed_at_last(check: &mut Asking<'_>, owed: Owed) -> Result<AtLast, Wrong>
 
 /// LUS2002 for an unknown nothing fixed, where it was made, as the end of
 /// the definition says it (`finished`): where paths meet, a request that
-/// still waits on it is answered by nothing more that comes.
+/// still waits on it is answered by nothing more that comes. Where a part
+/// of the statement failed, it may rest on that part, and is not said
+/// (`a_part_failed`).
 pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
+    if luminus_checker_state::unknowns::a_part_failed(check) {
+        return Stop::Reported;
+    }
     let Some(entry) = luminus_checker_state::checker::unknowns(check)
         .get(unknown)
         .cloned()

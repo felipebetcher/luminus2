@@ -11,4 +11,7 @@ unnamed = function (x: u64) -> u64 { made0(); done(); x };
 // A function with no binder that runs and a result of `Unit` is erased
 // (syntax.md, A function with no value): what it holds is held at
 // `ghost`, which gives no token.
-erased = function () -> Unit { made_bare(); done(); }; //~ ERROR LUS4018
+erased = function (count: ghost Count(0)) -> Unit { done(); }; //~ ERROR LUS4018
+// A call that gives a token is no term, which an erased function does not
+// hold (theory.md, Rules, 6).
+erased_call = function () -> Unit { made_bare(); }; //~ ERROR LUS4021

@@ -123,7 +123,18 @@ pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<(
                 // The one keeper of a stage that waits: it is kept on the
                 // unknown it waits on, and the list runs again for it once
                 // that is solved.
+                let said = check.state.said().len();
                 match staged(check, stage, &open, ending) {
+                    // What a stage fails to fill where a part of the
+                    // definition failed may rest on that part: what it
+                    // said is withdrawn where the statement ends
+                    // (`a_part_failed`).
+                    Err(Stop::Reported)
+                        if luminus_checker_state::unknowns::failed_before(check, said) =>
+                    {
+                        check.state.rests_since(said);
+                        return Err(Stop::Reported);
+                    }
                     Ok(Staged::Solved) => {
                         answered[n - begin] = true;
                         drain(check)?;
@@ -1055,6 +1066,7 @@ pub(crate) mod value_open {
                 | Purpose::Place { .. }
                 | Purpose::Left
                 | Purpose::Kind
+                | Purpose::Failed(_)
                 | Purpose::LoopValue { .. } => {
                     match check.held(None, open.type_, Held::Linear).refused_as_none() {
                         Ok(held) => held == Some(Held::Tracked),
@@ -1099,8 +1111,12 @@ impl Open {
     /// unknown found closed is never offered again (`Over::still_open`).
     fn is_open(check: &mut Tokens<'_>, index: usize) -> bool {
         let entry = luminus_checker_state::checker::unknowns(check).at(index);
-        let (unknown, kind) = (entry.unknown, matches!(entry.role, Purpose::Kind));
-        !(check.entry_given_up(unknown) || kind || check.writer().solution(unknown).is_some())
+        // What stands for a part that failed is filled by no stage.
+        let (unknown, unfilled) = (
+            entry.unknown,
+            matches!(entry.role, Purpose::Kind | Purpose::Failed(_)),
+        );
+        !(check.entry_given_up(unknown) || unfilled || check.writer().solution(unknown).is_some())
     }
 }
 

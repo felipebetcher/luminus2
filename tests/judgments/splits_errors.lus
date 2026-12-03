@@ -4,7 +4,9 @@ external Token: function (n: Natural) -> tracked Type;
 Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
 
 token: Splits(Tree(Token(.Zero))) = _; //~ ERROR LUS4019 type="Tree(Token(.Zero))" part="Token(.Zero)"
-tokens: Splits(Array(Token(.Zero), 2)) = _; //~ ERROR LUS4019
+// `Array` takes a `linear Type` (memory.md, Arrays), which a `tracked` type
+// does not belong to: the judgment rests on that error, and is not said.
+tokens: Splits(Array(Token(.Zero), 2)) = _; //~ ERROR LUS2019
 open = function (T: Type) -> Splits(Tree(T)) { _ }; //~ ERROR LUS4019
 
 // A former of class `tracked` with no instance of `Fractional` does not

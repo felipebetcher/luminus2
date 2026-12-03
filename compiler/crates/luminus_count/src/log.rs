@@ -1093,6 +1093,13 @@ pub struct Count {
     /// The place the rules blame.
     pub place: Spot,
     pub faults: Vec<Fault>,
+    /// The faults the walk of the statement in work logged where it
+    /// stood, a call that is no term where nothing runs and an
+    /// obligation judged at once: the same whenever the replay runs. A
+    /// statement that fails says them, before what rests on them
+    /// (`Check::statement_fails`), and one that stands says them with
+    /// what its replay finds, among `faults`.
+    pub logged: Vec<Fault>,
     /// Each statement bound in front in work, innermost last
     /// (`Check::in_front`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
@@ -1297,6 +1304,7 @@ pub struct CountMark {
     positions: Positions,
     place: Spot,
     faults: usize,
+    logged: usize,
     fronts: Vec<(u32, u32)>,
     brackets: u32,
     definition: Option<(usize, u32)>,
@@ -1361,6 +1369,7 @@ impl Count {
             positions: Positions::default(),
             place: Spot::default(),
             faults: Vec::new(),
+            logged: Vec::new(),
             fronts: Vec::new(),
             brackets: 0,
             definition: None,
@@ -1559,6 +1568,7 @@ impl Count {
             positions,
             place,
             faults,
+            logged,
             fronts,
             brackets,
             definition,
@@ -1623,6 +1633,7 @@ impl Count {
             positions: positions.clone(),
             place: *place,
             faults: faults.len(),
+            logged: logged.len(),
             fronts: fronts.clone(),
             brackets: *brackets,
             definition: *definition,
@@ -1733,6 +1744,7 @@ impl Count {
             positions,
             place,
             faults,
+            logged,
             fronts,
             brackets,
             definition,
@@ -1768,6 +1780,7 @@ impl Count {
         self.positions = positions;
         self.place = place;
         self.faults.truncate(faults);
+        self.logged.truncate(logged);
         self.fronts = fronts;
         self.brackets = brackets;
         self.definition = definition;
@@ -3525,6 +3538,7 @@ impl<'s> Counting<'s> {
         match verdict {
             Verdict::NoTerm if !self.count.positions.counted() => {
                 self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                self.logged_last();
             }
             Verdict::NoTerm => self.count.new_values += 1,
             Verdict::Undecided if !self.count.positions.counted() => {
@@ -3594,6 +3608,31 @@ impl<'s> Counting<'s> {
     #[must_use]
     pub fn given_whole(&self) -> bool {
         self.count.built_at == Some(self.count.events.len())
+    }
+
+    /// Whether the walk of the statement in work logged an error where it
+    /// stood (`Count::logged`): what the stages then fail to fill may rest
+    /// on it. A read that makes nothing. O(the faults it logged).
+    #[must_use]
+    pub fn logged_an_error(&self) -> bool {
+        self.count
+            .logged
+            .iter()
+            .any(|fault| !fault.kind.is_warning())
+    }
+
+    /// Takes the faults the walk of the statement in work logged
+    /// (`Count::logged`), for a statement that fails to say.
+    pub(crate) fn take_logged(&mut self) -> Vec<Fault> {
+        std::mem::take(&mut self.count.logged)
+    }
+
+    /// Keeps the fault the walk logged last among those it logged where it
+    /// stood (`Count::logged`).
+    fn logged_last(&mut self) {
+        if let Some(fault) = self.count.faults.last() {
+            self.count.logged.push(fault.clone());
+        }
     }
 
     /// Tells whoever runs the rules that what stands here is refused
@@ -3822,6 +3861,7 @@ impl<'s> Counting<'s> {
             Ok(Some(None)) => Ok(()),
             Ok(Some(Some(kind))) => {
                 self.obligation_fault(kind, &obligation);
+                self.logged_last();
                 Ok(())
             }
             Ok(None) => {
@@ -4272,6 +4312,7 @@ impl<'s> Counting<'s> {
         self.count.declaring = false;
         self.count.clear_log();
         self.count.faults.clear();
+        self.count.logged.clear();
         self.count.positions.restart();
         self.count.held.clear();
         self.count.whole_around.clear();
