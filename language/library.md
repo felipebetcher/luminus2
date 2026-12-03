@@ -210,7 +210,12 @@ An event is **observable** where the role `Observable`, a definition of
 yes of a read, a write and a put, and no of `Spawned` and `Joined`. A read
 of `system.lus` puts a `.Read` on the trace only where bytes came: one that
 fails, with `.WouldBlock` among the rest, or that meets the end of a file,
-is no event. Only a function that runs makes an event it holds of. Of the events a turn's `did` holds, one that
+is no event. Only a function that runs makes an event it holds of: each
+external that puts one on the trace is an action, which stands nowhere
+nothing runs (rule 6 of [Rules](theory.md#rules)), so a server loop where
+nothing runs has no turn with such an event, and is accepted or refused as
+anywhere. That the library declares them so is an assumption of the
+library, as the type of each `external` is. Of the events a turn's `did` holds, one that
 `Observable` holds of is the turn's progress, `Progress(did)` of
 `effects.lus`, a hole of [Decided holes](proofs.md#decided-holes). A loop
 with no measure whose every turn does an observable event is accepted as
