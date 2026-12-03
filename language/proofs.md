@@ -96,8 +96,9 @@ Inversion) is taken whatever splits it comes from, since one case of it lives. T
 ([Limits](errors.md#limits)).
 
 **Disjunction.** A goal that is an erased `type` of two constructors or
-more, each of which holds goal forms and nothing else, is decided as their
-disjunction. A case whose fields the hypotheses prove is the goal. Otherwise
+more, each of whose fields is a proposition, is decided as their
+disjunction. A case whose fields the hypotheses prove is the goal, and so
+is a case of no field, which needs no proof. Otherwise
 the hypotheses with every case negated are refuted together: the term is a
 `match` on the decision of the first case (`decide`,
 [Operators](values.md#operators)), whose `.Yes` is that case and whose `.No`

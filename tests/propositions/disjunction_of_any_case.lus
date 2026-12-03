@@ -1,0 +1,13 @@
+//~ RULE proofs.md#decided-holes/disjunction
+// proofs.md, Decided holes, Disjunction: a goal is an erased `type` each of
+// whose fields is a proposition, any proposition. A case of no field needs
+// no proof, so it is the goal. The compiler reads no case there
+// and says LUS2002 (`failing.md`).
+Maybe = ghost type (n: Natural) { Nothing, Small(small: n < 3) };
+no_field = ghost function (n: Natural) -> Maybe(n) { _ };
+
+// A field that is no form of a decided procedure: the other case is
+// proved.
+external Sorted: function (n: Natural) -> proposition Type;
+Either = ghost type (n: Natural) { Sort(sorted: Sorted(n)), Few(few: n < 1) };
+other_field = ghost function (n: Natural, few: n < 1) -> Either(n) { _ };
