@@ -18,7 +18,7 @@ round was given.
 |---|---|
 | Programs of the net | 739, 43 fail on `build/captures` |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
-| Programs that are faults (LUS9003) | 6 of the 13, with another session; 7 no longer fault, 4 of them pass |
+| Programs that are faults (LUS9003) | 5 of the 13, with another session; 8 no longer fault, 5 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
 | Programs whose own text is wrong | 1 line: `operators/unapplied_with_a_linear_state.lus` 33 |
 | Kept out (`KEPT_OUT`) | 7 |

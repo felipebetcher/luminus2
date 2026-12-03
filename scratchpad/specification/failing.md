@@ -266,10 +266,10 @@ closed, but where a group is named too.
 
 ## The faults of the compiler, LUS9003
 
-Thirteen programs faulted. Four pass now, and three more fail for what
-their row says, with no fault (`fix/faults-wait`). Six still fault:
-`filled_in_a_field`, `measure_with_a_part_left_out`,
-`operator_before_its_instance`, `arc`, `array_list` and `linked_list`.
+Thirteen programs faulted. Five pass now, and three more fail for what
+their row says, with no fault (`fix/faults-wait`). Five still fault:
+`filled_in_a_field`, `measure_with_a_part_left_out`, `arc`, `array_list`
+and `linked_list`.
 Here what else each says.
 
 | Program | Besides the fault |
@@ -278,7 +278,6 @@ Here what else each says.
 | `memory/filled_in_a_field.lus` | nothing |
 | `memory/padding_read.lus` | no fault now: LUS4005 at 14 as marked. LUS2001 at 11: the bytes of a `Packed` cell read back at its type are read as the record of `from_numbers` of its bytes, not `v` (proofs.md, The bytes of a value); not read further |
 | `termination/measure_with_a_part_left_out.lus` | LUS2016 at 7, on the walk again with a fuel, which names binders by place (`measure.rs`); it goes with that walk |
-| `traits/operator_before_its_instance.lus` | nothing; the LUS2001 marked at 7 is said |
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | groups 4 and 16 |
 | `library/array_list.lus` | groups 10 and 16 |

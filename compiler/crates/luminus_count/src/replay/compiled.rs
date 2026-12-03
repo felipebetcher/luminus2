@@ -180,8 +180,14 @@ impl<'s> Analysis<'s> for Compiled {
             return Ok(());
         }
         let owed = std::mem::take(&mut self.beside);
+        // A constant standing is entered as a constant, or as a subject
+        // the checker computes (`replay.rs`, `enter_constant_at`).
         let type_ = match events[entered.event as usize] {
-            Event::EnterConstant { type_, .. } => type_,
+            Event::EnterConstant { type_, .. }
+            | Event::EnterSubject {
+                kind: crate::log::SubjectKind::Computed { type_, .. },
+                ..
+            } => type_,
             Event::Nothing
             | Event::Holding
             | Event::HoldsNothing
