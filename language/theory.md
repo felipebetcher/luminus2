@@ -57,6 +57,9 @@ used once, and `y` is copied. A variable held `free`
 allows any count, one held `linear` or `tracked` exactly 1, one held `ghost` 0.
 Anything else, not used, used twice or used by one branch and not another, is
 LUS4001: "usage of `vector` does not match its type, which is used once". A
+token is the exception of the last: one branch that uses it and another that
+does not leave two sets of tokens, which the paths' meeting compares
+([Where paths meet](syntax.md#where-paths-meet)). A
 record is counted field by field ([Records](memory.md#records)), so the error
 may name a path, `vector.buffer`.
 

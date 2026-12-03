@@ -1,0 +1,24 @@
+//~ RULE theory.md#classes/counting
+// theory.md, Counting: a value used once that one branch uses and another
+// does not is LUS4001. A token is the exception: the branch that does not
+// use it leaves it, and the meeting of the paths says that one path leaves
+// a token another does not (syntax.md, Where paths meet, LUS4023).
+external Token: tracked Type;
+external spend: function (token: Token) -> Unit;
+Resource = linear type { Of(bits: u64) };
+external consume: function (resource: Resource) -> Unit;
+Choice = free type { Left, Right };
+
+resource = function (choice: Choice, held: Resource) -> Unit {
+    match choice {
+        .Left { consume(resource = held) } //~ ERROR LUS4001
+        .Right { .() }
+    }
+};
+
+token = function (choice: Choice, held: Token) -> Unit {
+    match choice {
+        .Left { spend(token = held) }
+        .Right { .() } //~ ERROR LUS4023
+    }
+};
