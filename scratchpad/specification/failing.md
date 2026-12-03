@@ -383,6 +383,21 @@ asks it.
 |---|---|---|
 | `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
 
+## 21. A rule of a goal with no binders
+
+Kind: a rule built with a defect. theory.md, Rules of a goal: "A function
+of no binders states a rule too, proved by its call." Decision 29.
+
+`nil_rule = function () -> Gives(Sorted(.Nil)) { nil_sorted };`: a hole of
+`Sorted(.Nil)` is LUS2001. The rule is matched and its lemma applied to no
+value, which the writer reads as the lemma unapplied (`luminus_writer`,
+`applied.rs`, `applied_waiting`: no values is no call), so the proof is
+the function and not its result. Found on `build/decided-holes`.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `computation/rule_of_no_binders.lus` | accepted | LUS2001 at 11 |
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what
@@ -426,14 +441,6 @@ before.
 
 Run as written here, each at `8053e4ee6`.
 
-- A rule of a goal with no binder, `nil_rule = function () ->
-  Gives(Sorted(nil)) { nil_sorted };`: a hole of `Sorted(nil)` is LUS2001.
-  theory.md, Rules of a goal: "a definition whose type is a function to
-  `Gives(G)`". The rule is matched and its lemma applied to no value,
-  which the writer reads as the lemma unapplied (`luminus_writer`,
-  `applied.rs`, `applied_waiting`: no values is no call), so the proof is
-  the function and not its result. Found on `build/decided-holes`; not
-  built.
 - `decide(_)` whose `_` a later statement fixes, or the type expected
   of it (`c: Decision(Natural.Zero == .Zero) = decide(_);`): LUS2002 at
   the `_`, where syntax.md, Unification, accepts it. `P` is read where a

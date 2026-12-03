@@ -880,7 +880,8 @@ lemma's statement writes it: a function type whose result is written
 `Computes(...)`, or `Computes(...)` itself. `Computes` is a definition of the
 prelude, so a type written through another name that gives it is a lemma
 and states no rule, as one whose result is the proposition `Computes`
-computes to.
+computes to. A function of no binders is a function: its rule is its lemma
+called with no argument.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the
@@ -948,7 +949,8 @@ too.
 the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
 and a rule of the goal `G`, read off its type as written, as a rule of
 computation is: `Gives(G)` is `G`, so through another name it is a lemma
-of `G` and states no rule. A hole ([Decided holes](proofs.md#decided-holes))
+of `G` and states no rule. A function of no binders states a rule too, proved by
+its call. A hole ([Decided holes](proofs.md#decided-holes))
 whose type matches `G`, where no decider of its head proves it, is proved by
 the lemma. The head need have no decider: a former a program declares, as
 `external Sorted: function (items: List(u64)) -> proposition Type;`, takes
