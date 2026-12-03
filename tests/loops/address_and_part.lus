@@ -52,13 +52,15 @@ followed = function (limit: u64, p: Pointer(u64), access: Access(p, 0)) -> u64 {
 
 // The entry wrote the address over `start`, which the loop does not
 // write. A search reads it where it stands, so it is kept, `start`, and
-// the pointer the loop writes is not known to be it.
+// the pointer the loop writes is not known to be it. The search on the
+// path that goes on asks the same, and rests on no error of the path that
+// leaves (errors.md, What a run reports): both are said.
 started = function (limit: u64, start: Pointer(u64), access: Access(start, 0)) -> u64 {
     i: u64 = 0;
     p = start;
     loop again {
         .Yes = i < limit else { .No { give_back(at = p); i } }; //~ ERROR LUS4008
-        (access = here, next, there) = next_of(at = p);
+        (access = here, next, there) = next_of(at = p); //~ ERROR LUS4008
         give_back(at = p, access = here);
         mutable p = next;
         mutable i = i + 1;
