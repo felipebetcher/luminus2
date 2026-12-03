@@ -2099,10 +2099,11 @@ pub struct Failed(());
 /// at an error it said, `Failed`, with what the walk did taken back as
 /// an attempt given up is but the diagnostics it said, which are said
 /// again. So nothing a walk that stopped half way opened or wrote is read
-/// after it, and the walk goes on past the part. A stop that said no
-/// error, as a mention of a name with no type, passes up as `attempt`
-/// passes it (`stopped`), and so does a wait. O(1) to begin, and what
-/// giving up takes back.
+/// after it, and the walk goes on past the part. A wait passes up with
+/// what the walk did kept, since what waits is kept where it stopped and
+/// taken up from there; a stop that said no error, as a mention of a
+/// name with no type, passes up as `attempt` passes it (`stopped`). O(1)
+/// to begin, and what giving up takes back.
 pub fn failing<'s, Y: CheckerLayer<'s>, T>(
     check: &mut Y,
     walk: impl FnOnce(&mut Y) -> Stopping<T>,
@@ -2123,6 +2124,10 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
             give_up(check, trial);
             check.checker().state.say_all(said);
             Ok(Err(Failed(())))
+        }
+        Err(stop @ Stop::Waits(_)) => {
+            keep(check, trial);
+            Err(stop)
         }
         Err(stop) => Err(stopped(check, trial, stop)),
     }
