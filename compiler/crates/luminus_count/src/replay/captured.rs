@@ -19,7 +19,13 @@
 //! the capture stands in: its locals whose type is one, read once for
 //! each capture that meets such a part.
 //!
-//! Time: for each capture, one walk of its type, and where a part is
+//! The type of a capture is read off the local's where it is judged, along
+//! its path (`captured_type`): the capture keeps the path and no type, so
+//! a reading taken back after it noted a capture takes back nothing the
+//! capture holds.
+//!
+//! Time: for each capture, the fields along its path, one walk of its
+//! type, and where a part is
 //! open, the locals of its environment once and one comparison for each
 //! fact at each such part. Space: those facts.
 
@@ -28,7 +34,9 @@ use luminus_terms::Kind;
 
 use crate::layer::Counting;
 use crate::log::Capture;
+use crate::value::{Local, Value};
 use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
 
@@ -63,7 +71,7 @@ impl<'s> Counting<'s> {
             {
                 continue;
             }
-            let type_ = capture.type_;
+            let type_ = self.captured_type(capture.local, &capture.path)?;
             if self
                 .judge_type(
                     Judgment::Capturable,
@@ -83,5 +91,20 @@ impl<'s> Counting<'s> {
             }
         }
         Ok(())
+    }
+
+    /// The type of what a capture took: the local's, or that of the
+    /// field its path ends at, each read off the one before it under the
+    /// fields before it (`field_type`). O(the fields along the path and
+    /// those before each).
+    fn captured_type(&mut self, local: Local, path: &[u32]) -> Rule<Value> {
+        let mut value = Value::Local(local);
+        let mut type_ = self.state().region()[local].type_();
+        for &field in path {
+            let (_, field_type) = self.field_type(type_, value, field)?;
+            value = self.evaluating(|machine, work| machine.project(work, value, field))?;
+            type_ = field_type;
+        }
+        Ok(type_)
     }
 }

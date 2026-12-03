@@ -1250,13 +1250,13 @@ pub struct Lambda {
 /// environment it stands in, whose facts answer for a part its type
 /// leaves open, the refinement in force there, under which it is judged,
 /// and the kind and the result of the innermost lambda it crosses.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Capture {
     pub local: Local,
-    /// The type of what is captured: the local's, or that of the field
-    /// of it a path names (`language/syntax.md`, What no lambda
-    /// captures: a capture is a path).
-    pub type_: Value,
+    /// The fields from the local to what is captured, none for the local
+    /// whole (`language/syntax.md`, What no lambda captures: a capture is
+    /// a path). Its type is read off the local's where it is judged.
+    pub path: Vec<u32>,
     pub place: Spot,
     pub environment: crate::value::Environment,
     pub refinement: Option<crate::value::Refinement>,
@@ -2458,10 +2458,9 @@ impl<'s> Counting<'s> {
         if self.position_here().in_type() || local.made_since(lambda.locals) {
             return;
         }
-        let type_ = self.state().region()[local].type_();
         self.count.captures.push(Capture {
             local,
-            type_,
+            path: Vec::new(),
             place: self.count.place,
             environment,
             refinement: self.state().region().refined(),
@@ -2472,12 +2471,11 @@ impl<'s> Counting<'s> {
 
     /// A field read of a path walked since `since`: the captures its
     /// walk noted, which are of the local the path starts at, are of that
-    /// field alone, of type `type_`, since a capture is a path. Whoever
-    /// asks knows the part walked is a path by its term. O(the captures
-    /// noted since).
-    pub(crate) fn capture_narrowed(&mut self, since: Raised, type_: Value) {
+    /// field alone, since a capture is a path. Whoever asks knows the
+    /// part walked is a path by its term. O(the captures noted since).
+    pub(crate) fn capture_narrowed(&mut self, since: Raised, field: u32) {
         for capture in self.count.captures.iter_mut().skip(since.captures as usize) {
-            capture.type_ = type_;
+            capture.path.push(field);
         }
     }
 
