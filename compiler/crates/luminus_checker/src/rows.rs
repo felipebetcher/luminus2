@@ -2400,6 +2400,40 @@ pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
     false
 }
 
+/// The unknown the split of a scrutinee waits on, where it reads one: a
+/// split reads the type of the scrutinee, and one that takes it apart by
+/// its constructors asks each whether it fits the value (`fits_wait`),
+/// which reads its head. Rows that split nothing read neither. A `match`
+/// keeps its step on the unknown (`expression.rs`, `match_on`); a
+/// binding by a pattern, whose rest of the block reads what it takes
+/// apart, reads it where its statement ends (`statements.rs`). `rest` is
+/// the pattern of a binding. O(what `fits_wait` costs).
+pub(crate) fn split_waits(
+    check: &mut Walking<'_>,
+    type_: Value,
+    value: Value,
+    branches: &[Branch],
+    rest: Option<Node>,
+) -> Stopping<Option<luminus_rules::terms::Unknown>> {
+    if !splits(check.state.statement(), branches, rest) {
+        return Ok(None);
+    }
+    if let Some(on) = check.waits_on(type_)? {
+        return Ok(Some(on));
+    }
+    if opened_by_fields(check, type_)? {
+        return Ok(None);
+    }
+    if let Some(on) = check.waits_on(value)? {
+        return Ok(Some(on));
+    }
+    let patterns: Vec<Node> = rest
+        .into_iter()
+        .chain(branches.iter().map(|branch| branch.pattern))
+        .collect();
+    fits_wait(check, type_, value, &patterns)
+}
+
 /// The unknown the rule of a `match` meets as it fits the constructors
 /// it fits to the value, where one stops it: the rule unifies the indices
 /// of each and the value with it (`luminus_rules`, `matching.rs`,
@@ -2409,11 +2443,11 @@ pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
 /// it meets. The constructors the rule fits are those the rows name, and
 /// every one where no row tests nothing at the scrutinee. O(those
 /// constructors), each one unification.
-pub(crate) fn fits_wait(
+fn fits_wait(
     check: &mut Walking<'_>,
     type_: Value,
     value: Value,
-    branches: &[luminus_reduced::Branch],
+    patterns: &[Node],
 ) -> Stopping<Option<luminus_rules::terms::Unknown>> {
     let stands = luminus_checker_asking::shapes::Stands::AsItStands;
     let Some((asked, _)) = luminus_checker_asking::shapes::called(check, stands, type_)? else {
@@ -2427,10 +2461,10 @@ pub(crate) fn fits_wait(
         .map(|constructor| constructor.name.clone())
         .collect();
     let statement = check.state.statement();
-    let mut every = branches.is_empty();
+    let mut every = patterns.is_empty();
     let mut named = Vec::new();
-    for branch in branches {
-        match statement.pattern(branch.pattern) {
+    for &pattern in patterns {
+        match statement.pattern(pattern) {
             Pattern::Apart {
                 head: Head::Constructor(Some(name)),
                 ..

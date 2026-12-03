@@ -2530,18 +2530,7 @@ pub(crate) fn match_on<'s>(
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
     // read neither, and wait on nothing.
-    let splits = crate::rows::splits(check.state.statement(), &rows, None);
-    let waits = match splits {
-        false => None,
-        true => match check.waits_on(scrutinee_type)? {
-            Some(on) => Some(on),
-            None if crate::rows::opened_by_fields(check, scrutinee_type)? => None,
-            None => match check.waits_on(scrutinee_value)? {
-                Some(on) => Some(on),
-                None => crate::rows::fits_wait(check, scrutinee_type, scrutinee_value, &rows)?,
-            },
-        },
-    };
+    let waits = crate::rows::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
