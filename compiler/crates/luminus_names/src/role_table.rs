@@ -402,6 +402,7 @@ roles! {
     Symmetry = "symmetry": "function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> b == a",
     Transitivity = "transitivity": "function (T: Type = _, a: T = _, b: T = _, c: T = _, ab: a == b, bc: b == c) -> a == c",
     Congruence = "congruence": "function (A: Type = _, B: Type = _, f: ghost function (x: A) -> B, a: A = _, b: A = _, equal: a == b) -> f(a) == f(b)",
+    CongruenceWith = "congruence_with": "function (H: Type = _, A: function (held: H) -> Type, B: function (held: H) -> Type, f: ghost function (held: H, x: A(held)) -> B(held), held: ghost H, a: A(held) = _, b: A(held) = _, equal: a == b) -> f(held, a) == f(held, b)",
     // What the checker writes for a form of the language.
     Not = "Not": "function (P: Type) -> proposition Type",
     Decision = "Decision": "ghost function (P: ghost Type) -> free Type"

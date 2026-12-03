@@ -106,11 +106,12 @@
 //! **The proof** is a sequence of statements, one for each step of the
 //! explanation, written by the rules (`luminus_rules`, `proof.rs`): a
 //! hypothesis is its proof, `symmetry` and `transitivity` are calls of the
-//! lemmas, a congruence of two calls of a member is `congruence` over the
-//! function of one argument that differs, in turn where several do, a
-//! congruence of two values of one constructor or two tuples is the row
-//! of their equality, the tuple of the equalities of their fields, and a
-//! field of an equation of two constructors is that field of its proof:
+//! lemmas, a congruence of two calls of a member is over the function of
+//! one argument that differs, in turn where several do
+//! (`congruence_of_call`, below), a congruence of two values of one
+//! constructor or two tuples is the row of their equality, the tuple of
+//! the equalities of their fields, and a field of an equation of two
+//! constructors is that field of its proof:
 //! the row is what `Equal` at a constructor is, read both ways. At a
 //! `type` with an index it is the one congruence that types: the
 //! constructor over a variable would be of the type at another index. A
@@ -130,13 +131,21 @@
 //! LUS3002 where the goal is not proved. A goal that waits on a `match`
 //! is split by the driver (`cases.rs`), and each case asked here again.
 //!
-//! **Not written yet: a `congruence` for a move of the search.** A
-//! `congruence` written for a hole or a request must name nothing of the
-//! scope that a lambda does not capture: the values it would name are
-//! passed first in a tuple, `function (held: H, x: A(held)) { .. }`, by
-//! `congruence_with` of the prelude. A value is a variable with its fields
-//! taken, and the tuple also takes each value whose type names one it
-//! takes. It is erased.
+//! **The function of a congruence names nothing of the scope**
+//! (`language/syntax.md`, What no lambda captures): the arguments of the
+//! call that do not differ are passed first in a tuple, `function (held:
+//! H, x: A(held)) { .. }`, by `congruence_with` of the prelude, and the
+//! function reads each as a field of `held`; the types of the fields are
+//! the callee's binders, and what differs and the result are typed over
+//! them (`congruence_of_call`). So a proof the checker writes captures
+//! nothing, and a hole decided inside a lambda mentions only what its
+//! goal and its hypotheses mention. Where every argument differs, nothing
+//! is held, and it is `congruence`. Lean's grind writes the same
+//! congruence as `congrArg` of the call applied to the arguments before
+//! (`Grind/Proof.lean`, `mkCongrDefaultProof`) or a lemma over every
+//! argument (`CongrTheorems.lean`, `mkHCongrWithArity`), never a lambda
+//! over the local context; a call here takes its arguments together, so
+//! the arguments held are one tuple.
 //!
 //! Time: the reading of the goal and of the hypotheses that are
 //! equations or differences, each value once a level, and each position
@@ -236,6 +245,9 @@ struct Lemmas {
     symmetry: Value,
     transitivity: Value,
     congruence: Value,
+    /// `congruence_with`, which a congruence of a call passes what it
+    /// keeps of the call through (`congruence_of_call`).
+    congruence_with: Value,
     empty: Value,
     /// `equal_contents_give_equal_arrays`, the congruence of a list seen
     /// as an array, where the run has it.
@@ -1066,12 +1078,14 @@ fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
         Some((_, symmetry)),
         Some((_, transitivity)),
         Some((_, congruence)),
+        Some((_, congruence_with)),
         Some((_, empty)),
     ) = (
         mention(check, Role::Equal)?,
         mention(check, Role::Symmetry)?,
         mention(check, Role::Transitivity)?,
         mention(check, Role::Congruence)?,
+        mention(check, Role::CongruenceWith)?,
         mention(check, Role::Empty)?,
     )
     else {
@@ -1083,6 +1097,7 @@ fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
         symmetry,
         transitivity,
         congruence,
+        congruence_with,
         empty,
         equal_arrays,
     }))
@@ -3576,44 +3591,8 @@ fn congruence_of_tuple(
     }
     fields.sort_unstable();
     fields.dedup();
-    // The types of the fields, each over a new variable for those before.
     let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
-    let mut telescope = check.telescope(callee_type)?;
-    let mut binders = Vec::with_capacity(fields.len());
-    for (position, &argument) in left_values.iter().enumerate() {
-        let type_ = check.parameter(&telescope)?;
-        if fields.contains(&position) {
-            let variable = check.proof_binder(type_);
-            binders.push((variable, Part::Value(type_), None));
-            luminus_checker_asking::unify::give_fitted(
-                check,
-                &mut telescope,
-                Value::Local(variable),
-            )?;
-        } else {
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
-        }
-    }
-    let tuple_type = Part::TupleType {
-        binders: binders.clone(),
-    };
-    // The function of the tuple: the call at its fields. Its binder is
-    // named by a variable, and the body is written over it as parts.
-    let whole = check.proof_name();
     let head_value = head_alone(check, value_of(left), import)?;
-    let arguments: Vec<Part> = left_values
-        .iter()
-        .enumerate()
-        .map(
-            |(position, &argument)| match fields.iter().position(|&at| at == position) {
-                Some(field) => {
-                    Part::Field(Box::new(Part::Value(Value::Local(whole))), field as u32)
-                }
-                None => Part::Value(argument),
-            },
-        )
-        .collect();
-    let body = Part::Apply(Box::new(Part::Value(head_value)), arguments);
     // The equality of each field: the proof of an argument that differs,
     // and of a proposition `.Reflexivity` at the right side's, since two
     // proofs of one proposition are one.
@@ -3666,21 +3645,14 @@ fn congruence_of_tuple(
         &[result_type, value_of(left), value_of(right)],
     )?
     .0;
-    let value = Part::Apply(
-        Box::new(Part::Value(lemmas.congruence)),
-        vec![
-            tuple_type.clone(),
-            Part::Value(result_type),
-            Part::Function {
-                kind: luminus_rules::terms::Kind::Erased,
-                binders: vec![(whole, tuple_type, None)],
-                body: Box::new(body),
-            },
-            left_tuple,
-            right_tuple,
-            Part::Tuple(equalities),
-        ],
-    );
+    let value = congruence_of_call(
+        check,
+        lemmas,
+        (head_value, callee_type),
+        &left_values,
+        &fields,
+        [left_tuple, right_tuple, Part::Tuple(equalities)],
+    )?;
     Ok(writing.push(type_, value))
 }
 
@@ -3861,6 +3833,131 @@ struct Called {
     result: Value,
 }
 
+/// The congruence of a call of `head`, of type `callee`, at `arguments`,
+/// over the function of those at `differing`: of the one argument where
+/// one differs, of the tuple of them where several do. `ends` are the two
+/// values of what differs and the proof that they are equal. The
+/// function names nothing of the scope a lambda does not capture
+/// (`language/syntax.md`, What no lambda captures): the arguments that do
+/// not differ are passed first in a tuple, by `congruence_with`, and the
+/// function reads each as a field of it, its binder `held`. The types of
+/// the tuple's fields are those of the callee's binders, each under the
+/// fields before it; what differs and the call's result are typed over
+/// them, as a function of `held` too. Where every argument differs,
+/// nothing is held and it is `congruence`. O(the arguments), each type
+/// written three times.
+fn congruence_of_call(
+    check: &mut Searching<'_>,
+    lemmas: &Lemmas,
+    (head, callee): (Value, Value),
+    arguments: &[Value],
+    differing: &[usize],
+    ends: [Part; 3],
+) -> Stopping<Part> {
+    let held = check.proof_name();
+    let whole = (differing.len() > 1).then(|| check.proof_name());
+    let mut telescope = check.telescope(callee)?;
+    // The binders of the tuple held, and of what differs; each kept
+    // argument named in a function by a step that reads its field.
+    let mut kept: Vec<luminus_rules::PartBinder> = Vec::new();
+    let mut kept_values = Vec::new();
+    let mut fields = Vec::new();
+    let mut apart: Vec<luminus_rules::PartBinder> = Vec::new();
+    let mut call = Vec::with_capacity(arguments.len());
+    for (position, &argument) in arguments.iter().enumerate() {
+        let type_ = check.parameter(&telescope)?;
+        let variable = check.proof_binder(type_);
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
+        match differing.iter().position(|&at| at == position) {
+            Some(field) => {
+                apart.push((variable, Part::Value(type_), None));
+                call.push(match whole {
+                    Some(whole) => {
+                        Part::Field(Box::new(Part::Value(Value::Local(whole))), field as u32)
+                    }
+                    None => Part::Value(Value::Local(variable)),
+                });
+            }
+            None => {
+                fields.push(ProofStep {
+                    type_: Part::Value(type_),
+                    value: Part::Field(
+                        Box::new(Part::Value(Value::Local(held))),
+                        kept.len() as u32,
+                    ),
+                    names: Some(variable),
+                });
+                kept.push((variable, Part::Value(type_), None));
+                kept_values.push(Part::Value(argument));
+                call.push(Part::Value(Value::Local(variable)));
+            }
+        }
+    }
+    let result = Part::Value(check.result(&telescope)?);
+    let over = match (whole, apart.as_slice()) {
+        (None, [(_, type_, _)]) => type_.clone(),
+        (None | Some(_), _) => Part::TupleType {
+            binders: apart.clone(),
+        },
+    };
+    let argument = match (whole, apart.as_slice()) {
+        (None, [(variable, _, _)]) => *variable,
+        (Some(whole), _) => whole,
+        (None, _) => return Err(luminus_rules::Wrong::malformed().into()),
+    };
+    let body = Part::Apply(Box::new(Part::Value(head)), call);
+    let erased = luminus_rules::terms::Kind::Erased;
+    let [left, right, equal] = ends;
+    if kept.is_empty() {
+        return Ok(Part::Apply(
+            Box::new(Part::Value(lemmas.congruence)),
+            vec![
+                over.clone(),
+                result,
+                Part::Function {
+                    kind: erased,
+                    binders: vec![(argument, over, None)],
+                    body: Box::new(body),
+                },
+                left,
+                right,
+                equal,
+            ],
+        ));
+    }
+    // A part read under the fields of `held`, each named as its binder.
+    let under_held = |part: Part| Part::Sequence {
+        steps: fields.clone(),
+        result: Box::new(part),
+    };
+    let tuple_type = Part::TupleType { binders: kept };
+    let of_held = |part: Part| Part::Function {
+        kind: erased,
+        binders: vec![(held, tuple_type.clone(), None)],
+        body: Box::new(under_held(part)),
+    };
+    Ok(Part::Apply(
+        Box::new(Part::Value(lemmas.congruence_with)),
+        vec![
+            tuple_type.clone(),
+            of_held(over.clone()),
+            of_held(result),
+            Part::Function {
+                kind: erased,
+                binders: vec![
+                    (held, tuple_type.clone(), None),
+                    (argument, under_held(over), None),
+                ],
+                body: Box::new(under_held(body)),
+            },
+            Part::Tuple(kept_values),
+            left,
+            right,
+            equal,
+        ],
+    ))
+}
+
 /// The congruence of a call at the arguments `left`, whose value it is,
 /// and the same call at `right`, whose arguments differ at the positions
 /// of `proofs`.
@@ -3874,26 +3971,12 @@ fn congruence_over(
     proofs: &[(u32, usize)],
 ) -> Stopping<usize> {
     let (import, callee_type, result_type) = (called.import, called.callee, called.result);
+    let head = head_alone(check, left_value, import)?;
     let mut current = left_arguments;
     let mut current_value = left_value;
     let mut chain: Option<usize> = None;
     for (turn, &(position, proof)) in proofs.iter().enumerate() {
         let position = position as usize;
-        // The type of the argument, under the arguments before it.
-        let mut telescope = check.telescope(callee_type)?;
-        for argument in &current[..position] {
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, *argument)?;
-        }
-        let argument_type = check.parameter(&telescope)?;
-        let variable = check.proof_binder(argument_type);
-        let mut over = current.clone();
-        over[position] = Value::Local(variable);
-        let body = luminus_checker_asking::unify::applied(
-            check,
-            luminus_rules::Callee::Member(import),
-            &over,
-        )?
-        .0;
         let mut next = current.clone();
         next[position] = right_arguments[position];
         let next_value = if turn + 1 == proofs.len() {
@@ -3912,21 +3995,18 @@ fn congruence_over(
             &[result_type, current_value, next_value],
         )?
         .0;
-        let value = Part::Apply(
-            Box::new(Part::Value(lemmas.congruence)),
-            vec![
-                Part::Value(argument_type),
-                Part::Value(result_type),
-                Part::Function {
-                    kind: luminus_rules::terms::Kind::Erased,
-                    binders: vec![(variable, Part::Value(argument_type), None)],
-                    body: Box::new(Part::Value(body)),
-                },
+        let value = congruence_of_call(
+            check,
+            lemmas,
+            (head, callee_type),
+            &current,
+            &[position],
+            [
                 Part::Value(current[position]),
                 Part::Value(next[position]),
                 Part::Step(proof),
             ],
-        );
+        )?;
         let step = writing.push(type_, value);
         chain = Some(match chain {
             None => step,
@@ -4408,20 +4488,7 @@ fn cycle_refuted(
             .iter()
             .map(|&node| value_of(reader, node))
             .collect();
-        let mut telescope = check.telescope(callee_type)?;
-        for argument in &values[..position as usize] {
-            luminus_checker_asking::unify::give_fitted(check, &mut telescope, *argument)?;
-        }
-        let argument_type = check.parameter(&telescope)?;
-        let bound = check.proof_binder(argument_type);
-        let mut over = values.clone();
-        over[position as usize] = Value::Local(bound);
-        let body = luminus_checker_asking::unify::applied(
-            check,
-            luminus_rules::Callee::Member(import),
-            &over,
-        )?
-        .0;
+        let head_value = head_alone(check, value_of(reader, constructor), import)?;
         let result_type = reader.nodes[constructor.0 as usize].type_;
         let type_ = luminus_checker_asking::unify::applied(
             check,
@@ -4429,21 +4496,18 @@ fn cycle_refuted(
             &[result_type, value_of(reader, constructor), terms[at]],
         )?
         .0;
-        let value = Part::Apply(
-            Box::new(Part::Value(lemmas.congruence)),
-            vec![
-                Part::Value(argument_type),
-                Part::Value(result_type),
-                Part::Function {
-                    kind: luminus_rules::terms::Kind::Erased,
-                    binders: vec![(bound, Part::Value(argument_type), None)],
-                    body: Box::new(Part::Value(body)),
-                },
+        let value = congruence_of_call(
+            check,
+            lemmas,
+            (head_value, callee_type),
+            &values,
+            &[position as usize],
+            [
                 Part::Value(value_of(reader, field)),
                 Part::Value(next_term),
                 Part::Step(field_proof),
             ],
-        );
+        )?;
         inner = Some(writing.push(type_, value));
     }
     // `x == t0`.

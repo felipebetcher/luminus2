@@ -173,9 +173,10 @@ public cast = function (
 };
 
 // `congruence` under a function that takes a value as its first binder:
-// what it would capture of the scope around it is given to it (lang.md
-// 2.5). The checker writes it where a function it builds would name what a
-// lambda does not capture (lang.md 3.4).
+// what it would capture of the scope around it is given to it (syntax.md,
+// What no lambda captures). The checker writes it for a congruence of a
+// call, with the arguments that do not differ held.
+#[role(congruence_with)]
 public congruence_with = function (
     H: Type = _,
     A: function (held: H) -> Type,

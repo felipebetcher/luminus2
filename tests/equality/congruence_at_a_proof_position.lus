@@ -1,0 +1,20 @@
+//~ RULE proofs.md#decided-equality
+// proofs.md, Decided equality: `nth(items, i, p)` and `nth(items, j, q)`
+// are equal where `i` and `j` are, the proofs being one. The proof of
+// that congruence is over the tuple of the index and of the proposition
+// that reads it, and the arguments that do not differ, the list here,
+// are passed to it, not captured: at a type variable `F`, `Capturable`
+// does not decide the list (syntax.md, What no lambda captures).
+external at: function (F: ghost Type = _, items: List(F), index: Natural, inside: index < length(items)) -> F;
+
+same_index = function (
+    F: ghost Type = _,
+    items: List(F),
+    i: Natural,
+    j: Natural,
+    p: i < length(items),
+    q: j < length(items),
+    same: i == j,
+) -> at(items, i, p) == at(items, j, q) {
+    _
+};
