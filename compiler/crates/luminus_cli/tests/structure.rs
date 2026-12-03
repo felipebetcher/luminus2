@@ -2591,6 +2591,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
         "Stop::Waits",
         &[
             (
+                "luminus_checker_state/src/checker.rs free failing",
+                "a wait out of a part that may fail is no failure: it passes up as it came, with what the walk did kept, since what waits is kept where it stopped and taken up from there (`language/errors.md`, What a run reports)",
+            ),
+            (
                 "luminus_checker/src/meetings.rs free decided_if_read",
                 "the type expected is read for the scrutinee as written where the `match` is read (`language/syntax.md`, Refinement: its occurrences in the expected type, as written, are read as the constructor): what is not known yet holds no occurrence of it",
             ),
