@@ -1,0 +1,57 @@
+// syntax.md, Where paths meet, Logs: a log grows by the monoid its former
+// names, here one of the program's own, counts under addition, whose laws
+// the program proves. A turn that ticks twice regroups by that monoid's law
+// of associativity.
+//~ RULE syntax.md#where-paths-meet/logs
+Count = type { Nought, More(less: Self) };
+add = function (left: Count, right: Count) -> Count {
+    match right {
+        .Nought { left }
+        .More(less) { .More(self(left, less)) }
+    }
+};
+add_nought_left = function (n: Count = _) -> add(.Nought, n) == n {
+    match n {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self()) }
+    }
+};
+add_associative = function (a: Count, b: Count, c: Count)
+    -> add(add(a, b), c) == add(a, add(b, c)) {
+    match c {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self(a, b, less)) }
+    }
+};
+sum = function () -> Monoid(Count) {
+    .(
+        unit = .Nought,
+        join = add,
+        unit_left = function (item) { add_nought_left() },
+        unit_right = function (item) { .Reflexivity },
+        associative = add_associative,
+    )
+};
+#[log(count = sum())]
+external Tally: function (count: Count) -> tracked Type;
+external tick: function (count: Count = _, tally: Tally(count) = _) -> (tally: Tally(add(count, .More(.Nought))));
+Choice = free type { Left, Right };
+// Where paths meet, each path's ticks are taken off.
+met = function (c: Choice, count: ghost Count, tally: Tally(count))
+    -> (tally: Tally(add(count, _)) = _) {
+    match c {
+        .Left { tick(); }
+        .Right { tick(); tick(); }
+    };
+    (tally = _)
+};
+// A monoid whose law is not proved is no monoid: its value is refused.
+unproved = function () -> Monoid(Count) {
+    .(
+        unit = .Nought,
+        join = add,
+        unit_left = function (item) { .Reflexivity }, //~ ERROR LUS2001
+        unit_right = function (item) { .Reflexivity },
+        associative = add_associative,
+    )
+};

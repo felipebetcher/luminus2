@@ -1,0 +1,29 @@
+// syntax.md, Where paths meet, Logs: at a call of a loop and at its exit
+// the trace at the head of the turn is taken off the trace there, which
+// regroups by the law of associativity where the turn called a function
+// whose trace is not known.
+//~ RULE syntax.md#where-paths-meet/logs
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations) = std.threads;
+step = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)) = _) {
+    puts(text = "s");
+    (effects = _)
+};
+// Two calls, then an event, in each turn.
+twice_then_put = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop round unbounded {
+        step();
+        step();
+        puts(text = "r");
+        round()
+    }
+};
+// The exit, after a call, gives the result of the function around.
+exit_after_a_call = function (n: u64, done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, may: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, may = _, result: u64) {
+    loop again unbounded {
+        step();
+        match n == 0 { .No { (result = 1) } .Yes { again() } }
+    }
+};

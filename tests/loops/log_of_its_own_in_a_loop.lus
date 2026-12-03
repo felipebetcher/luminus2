@@ -1,0 +1,49 @@
+// syntax.md, Where paths meet, Logs: the exits of a loop meet as the ends
+// of a `match` do, for a log of a monoid of the program's own, counts under
+// addition, whose laws the program proves: at the exit the count is the one
+// at the entry joined with what the turns added.
+//~ RULE syntax.md#where-paths-meet/logs
+Count = type { Nought, More(less: Self) };
+add = function (left: Count, right: Count) -> Count {
+    match right {
+        .Nought { left }
+        .More(less) { .More(self(left, less)) }
+    }
+};
+add_nought_left = function (n: Count = _) -> add(.Nought, n) == n {
+    match n {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self()) }
+    }
+};
+add_associative = function (a: Count, b: Count, c: Count)
+    -> add(add(a, b), c) == add(a, add(b, c)) {
+    match c {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self(a, b, less)) }
+    }
+};
+sum = function () -> Monoid(Count) {
+    .(
+        unit = .Nought,
+        join = add,
+        unit_left = function (item) { add_nought_left() },
+        unit_right = function (item) { .Reflexivity },
+        associative = add_associative,
+    )
+};
+#[log(count = sum())]
+external Tally: function (count: Count) -> tracked Type;
+external tick: function (count: Count = _, tally: Tally(count) = _) -> (tally: Tally(add(count, .More(.Nought))));
+counting = function (limit: u64, count: ghost Count, tally: Tally(count))
+    -> (tally: Tally(add(count, _)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        tick();
+        tick();
+        mutable counted = counted + 1;
+        again()
+    };
+    (tally = _)
+};
