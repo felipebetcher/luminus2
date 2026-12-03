@@ -17,7 +17,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 754, 28 fail |
+| Programs of the net | 751, 28 fail |
 | Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
