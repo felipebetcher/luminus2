@@ -27,10 +27,12 @@ fields = function (a: Map, b: Map, c: Map, same: Equal(Option.Some(value = a), O
 
 // Two proofs are one, whatever their constructors and fields: the
 // equality of two proofs says nothing of what they hold, and no
-// contradiction.
+// contradiction. `Equal(a, b)` at `Natural` is a goal of decided
+// arithmetic too, whose error is a counterexample (proofs.md, Decided
+// arithmetic, Outcomes).
 Held = proposition type { Holding(n: Natural) };
 held_apart = function (a: Natural, b: Natural, same: Equal(Held.Holding(n = a), Held.Holding(n = b))) -> Equal(a, b) {
-    _ //~ ERROR LUS3002
+    _ //~ ERROR LUS3001
 };
 Either = proposition type { First, Second };
 told_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {

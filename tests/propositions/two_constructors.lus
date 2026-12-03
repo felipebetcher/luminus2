@@ -26,9 +26,9 @@ not_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {
     match same { } //~ ERROR LUS2014
 };
 
-// The hole of a contradiction is refused. The search proposes a `match`
-// with no branch, and the rule of `match` refuses it with its own code
-// (`scratchpad/specification/failing.md`, `equality/decided_errors.lus`).
+// Nor does a hole: the equation is no contradiction (proofs.md,
+// Contradiction: two different constructors made equal, of a type that is
+// no proposition), and `Empty` fails as decided arithmetic does.
 told_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {
-    _ //~ ERROR LUS2014
+    _ //~ ERROR LUS3001
 };

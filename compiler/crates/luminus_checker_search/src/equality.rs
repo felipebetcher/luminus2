@@ -18,7 +18,12 @@
 //! numbers among them.
 //! A constructor states its type and its number, and takes apart each
 //! field whose type reads no other field; `.Class` of a quotient takes
-//! none apart. Its fixed positions are the parameters of its type: the
+//! none apart. A constructor of a proposition is a member as any other:
+//! there `Equal` is `Unit`, so it is neither taken apart nor told from
+//! another. Which of the three a constructor is, is the rules' reading
+//! of its type (`Check::values_at`), the one the rows of `Equal` make,
+//! and a goal whose sides are two proofs of one proposition is
+//! `.Reflexivity`. Its fixed positions are the parameters of its type: the
 //! indices its result reads are those of the type its node is read at,
 //! and a constructor of a `type` with an index has a head for each run of
 //! the nodes of those indices (`head_of`), as CIC^obs reads such a type by
@@ -295,7 +300,6 @@ pub(crate) struct Reader {
     written: Set<Value>,
     /// Each former whose constructors were met, numbered.
     formers: Map<(usize, Member), u32>,
-    quotient: Option<(usize, Member)>,
     /// The proof and the type of each equation given, by its place.
     equations: Vec<Given>,
     /// The proof and the type of each difference given, by its place.
@@ -453,7 +457,7 @@ pub(crate) fn of_atoms(
             );
         }
     }
-    let (reader, matching, exchange) = stepping.parts(check);
+    let (reader, matching, exchange) = stepping.parts();
     let mut nodes = Vec::with_capacity(atoms.len());
     for &(atom, integer) in atoms {
         let Some(type_) = types[usize::from(integer)] else {
@@ -557,11 +561,7 @@ pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
 pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
-pub(crate) fn new_reader(check: &mut Searching<'_>) -> Reader {
-    let quotient = check
-        .state
-        .role(Role::Quotient)
-        .map(|(block, member)| (std::sync::Arc::as_ptr(block) as usize, member));
+pub(crate) fn new_reader() -> Reader {
     Reader {
         closure: Closure::new(),
         nodes: Vec::new(),
@@ -577,7 +577,6 @@ pub(crate) fn new_reader(check: &mut Searching<'_>) -> Reader {
         interned: Map::default(),
         written: Set::default(),
         formers: Map::default(),
-        quotient,
         equations: Vec::new(),
         differences: Vec::new(),
         exclusions: Vec::new(),
@@ -1143,16 +1142,19 @@ fn search(
     rules: (&deciders::Goal<'_>, &mut crate::conditional::Matching),
 ) -> Stopping<Searched> {
     // Two sides that convert are one: `.Reflexivity`, as a proof written
-    // by hand is, whatever the closure reads of them.
-    if let Goal::Equal { left, right, .. } = opened.goal
-        && check.converts_with_parts_open(left, right)?
+    // by hand is, whatever the closure reads of them. So are two proofs of
+    // one proposition, whatever builds them: there `Equal` is `Unit`
+    // (`Check::values_at`), which the rules read `.Reflexivity` at.
+    if let Goal::Equal { of, left, right } = opened.goal
+        && (matches!(check.values_at(of)?, Some(luminus_rules::ValuesAt::One))
+            || check.converts_with_parts_open(left, right)?)
     {
         return Ok(Searched::Found(
             Vec::new(),
             Part::Value(reflexivity(check, lemmas, opened)?),
         ));
     }
-    let mut reader = new_reader(check);
+    let mut reader = new_reader();
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {
             let left = intern(check, &mut reader, left, of)?;
@@ -3105,26 +3107,35 @@ fn read_head<'s>(
             Position::Compared { number }
         });
     }
-    let mut parameters = 0;
+    let parameters = constructor.map_or(0, |(_, _, count)| count);
     let mut kind = Calls::Member(import);
-    let constructor = match constructor {
-        Some((former, number, count)) => {
-            parameters = count;
+    // How two values of its type are one, as the rows of `Equal` read
+    // them (`Check::values_at`): a constructor of a proposition is a
+    // member to the closure, which neither takes it apart nor tells it
+    // from another, since every two proofs are one.
+    let values = match constructor {
+        Some(_) => match check.values_at(result)? {
+            Some(luminus_rules::ValuesAt::Former(values)) => Some(values),
+            Some(luminus_rules::ValuesAt::One) | None => None,
+        },
+        None => None,
+    };
+    let constructor = match (constructor, values) {
+        (Some((former, number, _)), Some(values)) => {
             let former_key = (key.0, former);
             let next = reader.formers.len() as u32;
             let of = *reader.formers.entry(former_key).or_insert(next);
-            let quotient = reader.quotient == Some(former_key);
             // The congruence of two values of a constructor is the row of
-            // their equality where the row is the tuple of their fields: not
-            // of a quotient, whose classes are one by its relation, nor of a
-            // proposition, whose values are one.
-            if !quotient && !check.is_proposition(result)? {
+            // their equality where the row is the tuple of their fields:
+            // not of a quotient, whose classes are one by its relation.
+            let by_constructors = values.by_constructors().is_some();
+            if by_constructors {
                 kind = Calls::Constructor { import, indexed };
             }
             let fields: Vec<bool> = (0..types.len()).map(|at| at >= parameters).collect();
             let mut taken_apart = Vec::with_capacity(types.len());
             for at in 0..types.len() {
-                let apart = !quotient
+                let apart = by_constructors
                     && at >= parameters
                     && !check.names_any_through(types[at], &locals[parameters..at], &[])?;
                 taken_apart.push(apart);
@@ -3136,7 +3147,7 @@ fn read_head<'s>(
                 taken_apart,
             })
         }
-        None => None,
+        (Some(_) | None, _) => None,
     };
     let head = reader.closure.head(HeadForm {
         positions,

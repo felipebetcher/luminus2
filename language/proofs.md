@@ -64,7 +64,9 @@ contradictions are:
   ([Rules](theory.md#rules), rule 5), refuted by the `match` on it, or on
   its field of such a type, down to a type of no constructor;
 - hypotheses that [Decided arithmetic](#decided-arithmetic) refutes;
-- two different constructors made equal;
+- two different constructors made equal, of a type that is no proposition
+  (at a proposition `Equal` is `Unit`:
+  [Conversion and equality](theory.md#conversion-and-equality), Equality);
 - a value made equal to a term that holds it under constructors;
 - a difference whose two sides the closure of
   [Decided equality](#decided-equality) makes equal.
@@ -357,10 +359,11 @@ of a type with a view are split on the equation of their numbers.
 Within the budget of the splits this decides every goal the two theories
 together decide.
 
-**Constructors.** These hold of every `type`, one with an index too: they are
-how `Equal` computes
-([Conversion and equality](theory.md#conversion-and-equality)). A function
-call is not injective, but for the inversion below.
+**Constructors.** These hold of every `type` that is no proposition, one with
+an index too: they are how `Equal` computes
+([Conversion and equality](theory.md#conversion-and-equality)). At a
+proposition `Equal` is `Unit`, so two proofs are one whatever builds them. A
+function call is not injective, but for the inversion below.
 
 - Constructors are injective, except `.Class` of a quotient
   ([Conversion and equality](theory.md#conversion-and-equality)):

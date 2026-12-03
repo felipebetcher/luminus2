@@ -67,6 +67,7 @@ pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};
 pub use luminus_conversion::unify::Equation;
+pub use luminus_conversion::values_of::{ValuesAt, ValuesOf};
 pub use luminus_count::action::{Ran, Reason};
 pub use luminus_count::here::{Beside, Here, Standing};
 pub use luminus_count::layer::Counting;

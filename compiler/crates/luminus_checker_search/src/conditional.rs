@@ -215,7 +215,7 @@ pub(crate) fn steps(
     roots: &[(Value, Value)],
     stepping: &mut Stepping,
 ) -> Stopping<Steps> {
-    let (reader, matching, exchange) = stepping.parts(check);
+    let (reader, matching, exchange) = stepping.parts();
     for &(value, type_) in roots {
         let node = crate::equality::intern(check, reader, value, type_)?;
         exchange.atom_read(node);
@@ -268,15 +268,12 @@ impl Stepping {
     /// what it told the arithmetic.
     pub(crate) fn parts(
         &mut self,
-        check: &mut Searching<'_>,
     ) -> (
         &mut crate::equality::Reader,
         &mut Matching,
         &mut crate::equality::Exchange,
     ) {
-        let reader = self
-            .reader
-            .get_or_insert_with(|| crate::equality::new_reader(check));
+        let reader = self.reader.get_or_insert_with(crate::equality::new_reader);
         (reader, &mut self.matching, &mut self.exchange)
     }
 

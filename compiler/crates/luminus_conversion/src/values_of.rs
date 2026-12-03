@@ -27,7 +27,11 @@
 //!
 //! Time and space: O(1), one lookup of the name the rules know.
 
-use luminus_terms::{Known, Target};
+use luminus_terms::{Declaration, Known, Target};
+use luminus_work::for_rules::WorkForRules;
+use luminus_work::run::Rule;
+
+use crate::value::Value;
 
 use crate::layer::Converting;
 use crate::value::Global;
@@ -74,6 +78,19 @@ impl ByConstructors {
     }
 }
 
+/// How two values of a type are one, as the rows of `Equal` read the
+/// type in their order (`equality.rs`, `row_by_head`): every two are one
+/// at a proposition, the first row, whatever builds them; at a `type`
+/// that is no proposition, as its former says (`values_of`).
+#[derive(Clone, Copy, Debug)]
+pub enum ValuesAt {
+    /// A proposition: its `Equal` is `Unit`, so which constructor built a
+    /// value, and of what, tells no two apart.
+    One,
+    /// A `type` at its arguments that is no proposition.
+    Former(ValuesOf),
+}
+
 impl<'s> Converting<'s> {
     /// How two values of the `type` of a former are one. O(1).
     pub(crate) fn values_of(&self, former: Global) -> ValuesOf {
@@ -81,5 +98,32 @@ impl<'s> Converting<'s> {
             Some(Known::Quotient { equivalent }) => ValuesOf::ByRelation(ByRelation { equivalent }),
             _ => ValuesOf::ByConstructors(ByConstructors { _made_here: () }),
         }
+    }
+
+    /// How two values of a type are one (`ValuesAt`); none for a type
+    /// that is neither a proposition nor a `type` at its arguments. A
+    /// proposer that takes values apart, or tells them apart, by their
+    /// constructors builds that from this answer, so it takes apart
+    /// nothing the rows of `Equal` do not. O(the class of the type, kept
+    /// in its memo).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the head of the type waits on, and the bound of the
+    /// check.
+    pub fn values_at(&mut self, type_: Value) -> Rule<Option<ValuesAt>> {
+        let settled = self.settled_head(type_)?;
+        if self.is_proposition(settled.value())? {
+            return Ok(Some(ValuesAt::One));
+        }
+        let Some(node) = settled.member_applied(self.state().region()) else {
+            return Ok(None);
+        };
+        Ok(match self.state().declaration(self.work(), node.global()) {
+            Some(Declaration::Former { .. }) => {
+                Some(ValuesAt::Former(self.values_of(node.global())))
+            }
+            _ => None,
+        })
     }
 }

@@ -63,4 +63,6 @@ which holds this layer beneath its own.
   indices, the names the rules know, the head of a goal, a new site, and
   whether two values of a `type` are one by their constructors or by a
   relation, whose evidence (`ByConstructors`) every rule that takes
-  values apart holds.
+  values apart holds, and how two values of a type are one as the rows
+  of `Equal` read it, all one at a proposition (`values_at`), which a
+  proposer that takes values apart builds from.

@@ -1,0 +1,21 @@
+//~ RULE proofs.md#decided-equality
+//~ RULE theory.md#conversion-and-equality/equality
+// theory.md, Equality: `Equal(a, b)` at a proposition is `Unit`, the first
+// row, whatever constructors build the two proofs and whatever they hold.
+// So decided equality proves it, and reads no contradiction and no equation
+// of fields in it (proofs.md, Contradiction).
+Either = proposition type { First, Second };
+Held = proposition type { Holding(n: Natural) };
+
+two_constructors = function () -> Equal(Either.First, Either.Second) { _ };
+two_fields = function (a: Natural, b: Natural) -> Equal(Held.Holding(n = a), Held.Holding(n = b)) { _ };
+
+// Inside data, the row of the data's constructor reads the proofs by the
+// row of their proposition.
+inside_data = function () -> Equal(Option.Some(value = Either.First), Option.Some(value = Either.Second)) { _ };
+told_apart_inside = function (same: Equal(Option.Some(value = Either.First), Option.Some(value = Either.Second))) -> Empty {
+    _ //~ ERROR LUS3001
+};
+
+// The data around them is still told apart.
+data_apart = function (same: Equal(Option.Some(value = Either.First), Option(Either).None)) -> Empty { _ };
