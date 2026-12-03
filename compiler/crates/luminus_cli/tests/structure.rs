@@ -2949,9 +2949,15 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
 /// places the text names it for, so a step at none of them cannot force
 /// what it reads, and waits. A new maker fails here until it is listed
 /// with the place of the text it stands at. A boundary made in the crate
-/// that owns `Boundary` is private to it (`claim_read`); the others are
-/// made in `luminus_checker`, which no privacy of another crate can
-/// narrow to one module, so this list keeps them.
+/// that owns `Boundary` is private to it (`claim_read`, and the one of
+/// `decided_for_the_block`); the others are made in `luminus_checker`,
+/// which no privacy of another crate can narrow to one module, so this
+/// list keeps them. Who reads what a statement decides for the rest of
+/// its block through the one door of such a reading,
+/// `decided_for_the_block`, is listed too, each with the decision of the
+/// text it reads: there a wait on what only a later statement fixes is
+/// LUS2002, so a reading that may wait does not pass through it. The
+/// programs `*_fixed_later.lus` of `tests/` show each decision.
 const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
     (
         "Boundary::statement_ends(",
@@ -2999,6 +3005,31 @@ const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker/src/loops.rs free call_loop_at_entry",
                 "the call of a loop at its entry, once every exit is walked, reads the class of the result they fixed",
+            ),
+        ],
+    ),
+    (
+        "decided_for_the_block(",
+        &[
+            (
+                "luminus_checker/src/places.rs free has_cell",
+                "whether a local has a cell, read where the statement that binds it ends (`language/syntax.md`, Unification; `memory.md`, A local with an address)",
+            ),
+            (
+                "luminus_checker/src/places.rs free fields_held",
+                "where a write through a path of a local reaches, read where the write's statement ends (`language/syntax.md`, Unification; Blocks, Writes)",
+            ),
+            (
+                "luminus_checker/src/places.rs free taken",
+                "whether a value indexed in no place has a cell, an array's, read where its statement ends (`language/syntax.md`, Unification; `memory.md`, Paths)",
+            ),
+            (
+                "luminus_checker/src/loops.rs free used_once",
+                "what a loop carries of the locals around it, read where the loop begins (`language/syntax.md`, Unification; `values.md`, `loop`, Tokens)",
+            ),
+            (
+                "luminus_checker/src/statements.rs free statement",
+                "how a binding by a pattern takes its value apart, read where the statement of its value ends (`language/syntax.md`, Unification; `match`, The scrutinee)",
             ),
         ],
     ),

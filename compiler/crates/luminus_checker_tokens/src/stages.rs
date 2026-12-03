@@ -735,6 +735,7 @@ enum Where {
     DefinitionEnds,
     PathsMeet,
     ClaimRead,
+    ForTheBlock,
 }
 
 impl Boundary {
@@ -773,8 +774,31 @@ impl Boundary {
     /// out, LUS2002, as where the definition ends; elsewhere the step
     /// waits on it.
     fn says_what_is_open(self) -> bool {
-        matches!(self.0, Where::DefinitionEnds | Where::PathsMeet)
+        matches!(
+            self.0,
+            Where::DefinitionEnds | Where::PathsMeet | Where::ForTheBlock
+        )
     }
+}
+
+/// What a statement decides for the rest of its block, read where the
+/// statement ends (`language/syntax.md`, Application, Unification):
+/// whether a local, or a value indexed in no place, has a cell, how a
+/// binding by a pattern takes its value apart, where a write through a
+/// path of a local reaches, and, where a loop begins, what it carries.
+/// The rest of the block is read under what the statement decides, so
+/// such a reading cannot wait for a later statement: what it waits on is
+/// pressed, as the end of its statement presses it, and what is still
+/// open is LUS2002 for it (`pressed`). The one door of such a reading:
+/// `read` reads and writes nothing, since it is asked again once what it
+/// waited on is pressed. A reading that may wait for a later statement,
+/// which decides nothing for the rest of the block, waits instead
+/// (`luminus_checker_state`, `Stop`). Time: as `pressed`.
+pub fn decided_for_the_block<'s, L: crate::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
+    read: impl FnMut(&mut L) -> Stopping<T>,
+) -> Stopping<T> {
+    pressed(check, Boundary(Where::ForTheBlock), read)
 }
 
 /// The rows of a `match`, and of a binding by a pattern, take the

@@ -579,6 +579,14 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
                     let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
+                    // How the binding takes its value apart is decided for
+                    // the rest of the block: the head of its type is read
+                    // where its statement ends.
+                    let type_ = walked.get().0.type_();
+                    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+                        check.settled_head(type_)?;
+                        Ok(())
+                    })?;
                     crate::rows::in_block(check, |_, writing| {
                         writing.new_statement();
                         Ok(())

@@ -1,15 +1,21 @@
 //~ RULE syntax.md#application/unification
-// What reads an unknown not fixed yet waits for it, and is read once it is
-// fixed, as where it stands: an exit of a loop whose value is a local of a
-// type the statement after the loop fixes, and a call of a loop that comes
-// back, walked before the exit that makes the loop's type.
+// What a loop carries of the locals around it is read where the loop
+// begins, since its body is read under it: a local of a type only a later
+// statement would fix is LUS2002 for the oldest unknown left. A call of a
+// loop that comes back, walked before the exit that makes the loop's
+// type, waits for it as any reading of an unknown does.
 external make_byte: function (T: Type = _) -> T;
 external make: ghost function (T: Type = _) -> T;
 
 broken_with = function () -> u8 {
-    y = make_byte();
+    y = make_byte(); //~ ERROR LUS2002
     c = loop l { l.break(y) };
     z: u8 = y;
+    c
+};
+broken_with_typed = function () -> u8 {
+    y: u8 = make_byte();
+    c = loop l { l.break(y) };
     c
 };
 broken_nothing_fixes = ghost function () -> Unit {
