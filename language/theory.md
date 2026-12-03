@@ -875,7 +875,12 @@ then `.Nil`. A parameter that appears twice matches where its two values
 convert. A parameter `lhs` does not name is a condition, and its type is a
 proposition. A lemma to `Computes` whose `lhs` is no such call, or with a
 parameter `lhs` does not name whose type is no proposition, states no rule
-(LUS2051). A rule does not fire in evaluation.
+(LUS2051). A rule does not fire in evaluation. The type is read as the
+lemma's statement writes it: a function type whose result is written
+`Computes(...)`, or `Computes(...)` itself. `Computes` is a definition of the
+prelude, so a type written through another name that gives it is a lemma
+and states no rule, as one whose result is the proposition `Computes`
+computes to.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the
@@ -941,7 +946,9 @@ too.
 
 **Rules of a goal.** A definition whose type is a function to `Gives(G)` of
 the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
-and a rule of the goal `G`: a hole ([Decided holes](proofs.md#decided-holes))
+and a rule of the goal `G`, read off its type as written, as a rule of
+computation is: `Gives(G)` is `G`, so through another name it is a lemma
+of `G` and states no rule. A hole ([Decided holes](proofs.md#decided-holes))
 whose type matches `G`, where no decider of its head proves it, is proved by
 the lemma. The head need have no decider: a former a program declares, as
 `external Sorted: function (items: List(u64)) -> proposition Type;`, takes
