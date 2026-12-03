@@ -1519,7 +1519,7 @@ lines after it, which are never reached.
 
 **In a record.** A name held in a field of a constructor or a tuple runs
 nothing (rule 6 of [Rules](theory.md#rules)): a record that holds what may not
-end ends itself, and may be a key. What may not end is followed through the
+end ends itself. What may not end is followed through the
 values that hold it: a definition's value and a function's result hold what
 their bodies write in their fields, at any depth and over all branches, and
 what a call they give back holds.
@@ -1529,7 +1529,9 @@ what a call they give back holds.
   of a field that ends. A projection of a field that may not end, or the
   record anywhere else, is a mention (LUS5003). So with
   `make = function (x: u64) -> Ops { .Ops(forge = forge, size = x) }`,
-  `make(x).size` stands there and `make(x).forge` does not.
+  `make(x).size` stands there and `make(x).forge` does not. The argument of
+  a key is computed as a `constant` is, so such a record given to a key is a
+  mention there.
 - Where it runs, a call through such a field is a call of what may not end.
 - A binding is transparent: a local bound to such a record, or to a
   function that may not end, holds what the value holds, and is read as
