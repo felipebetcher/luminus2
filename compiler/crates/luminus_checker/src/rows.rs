@@ -626,17 +626,33 @@ impl Rows {
         Ok(())
     }
 
+    /// The local a place is a path of, in scope, and the fields read of
+    /// it: a scrutinee mentioned again where a split or a name takes it,
+    /// as the source would write it there. Of a variable, the variable
+    /// alone; of a field of one, a call bound in front among them, the
+    /// variable and its fields. None for any other value.
+    fn mentioned_again(
+        &self,
+        check: &mut Walking<'_>,
+        place: usize,
+    ) -> Stopping<Option<(luminus_rules::Local, Vec<u32>)>> {
+        // As it stands, a suspension computed: a binding is not opened,
+        // so a local is never read as the value it was bound to.
+        let forced = check.force(self.places[place].value)?;
+        Ok(check
+            .path_of(forced)
+            .filter(|(local, _)| check.state.locals().contains_key(local)))
+    }
+
     /// The scrutinee where a split or a name takes it. A scrutinee that
-    /// is a variable is mentioned by its rule at each, and one that
-    /// stood where nothing is counted stands again; any other is taken
-    /// once.
+    /// is a path of a variable is mentioned by its rule at each, and one
+    /// that stood where nothing is counted stands again; any other is
+    /// taken once.
     fn root(&mut self, check: &mut Walking<'_>) -> Stopping<Typed<Inferable>> {
-        if let Some(local) = self.places[0].value.as_it_stands().local()
-            && check.state.locals().contains_key(&local)
-            && self.root.is_none()
+        if self.root.is_none()
+            && let Some((local, fields)) = self.mentioned_again(check, 0)?
         {
-            let variable = check.variable(Fresh::NEW, local)?;
-            return inferred_here(check, variable);
+            return luminus_checker_tokens::checked::path_mentioned(check, local, &fields);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
         self.root = check.again(&root).refused_as_none()?;
@@ -1352,8 +1368,14 @@ impl Rows {
         }
         // The default branch makes the use the `match` made of the
         // scrutinee: a row there that names it takes it from the rule,
-        // and a scrutinee that is a local is mentioned where the name
-        // stands, as the term will be walked there.
+        // and a scrutinee that is a path of a local is mentioned where the
+        // name stands, as the term will be walked there. What the rule
+        // hands back logs no use (`Typing::given_back`), so a path read
+        // there is used by its mention.
+        let path = match place {
+            0 => self.mentioned_again(check, place)?,
+            _ => None,
+        };
         let root = match (self.places[place], offer.given_back) {
             (
                 Place {
@@ -1362,6 +1384,15 @@ impl Rows {
                 },
                 Some(_),
             ) if check.state.locals().contains_key(&local) => {
+                Some((self.root.take(), self.root_is))
+            }
+            (
+                Place {
+                    at: Stands::Root, ..
+                },
+                Some(given_back),
+            ) if path.is_some() && self.address.is_none() => {
+                check.given_up(given_back);
                 Some((self.root.take(), self.root_is))
             }
             // A name of a `match` on an address names the address: the

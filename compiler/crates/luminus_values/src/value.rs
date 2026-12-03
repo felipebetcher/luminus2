@@ -3714,12 +3714,14 @@ impl Region {
         }
     }
 
-    /// The variable a value is a path of: the variable itself, or
-    /// projections of it alone, a field of a field (`language/syntax.md`,
-    /// A `match` on an address). O(the projections).
-    pub fn path_of(&self, value: Value) -> Option<Local> {
+    /// The variable a value is a path of, and the fields read of it, the
+    /// first read first: the variable itself, or projections of it alone,
+    /// a field of a field (`language/syntax.md`, A `match` on an address).
+    /// O(the projections).
+    pub fn path_of(&self, value: Value) -> Option<(Local, Vec<u32>)> {
+        let mut fields = Vec::new();
         let mut at = match value {
-            Value::Local(local) => return Some(local),
+            Value::Local(local) => return Some((local, fields)),
             Value::Neutral(neutral) => neutral,
             Value::Sort(..)
             | Value::FunctionType(_)
@@ -3735,12 +3737,16 @@ impl Region {
         };
         loop {
             let node = self.neutrals[at.0];
-            if !matches!(node.elimination, Some(Elimination::Project(_))) {
+            let Some(Elimination::Project(field)) = node.elimination else {
                 return None;
-            }
+            };
+            fields.push(field);
             match (node.of, node.head) {
                 (Some(of), _) => at = of,
-                (None, Head::Local(local)) => return Some(local),
+                (None, Head::Local(local)) => {
+                    fields.reverse();
+                    return Some((local, fields));
+                }
                 (None, _) => return None,
             }
         }

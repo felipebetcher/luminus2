@@ -3143,10 +3143,6 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
     ),
     (
-        "luminus_checker/src/rows.rs method root",
-        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
-    ),
-    (
         "luminus_checker/src/rows.rs method stood_for",
         "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
     ),

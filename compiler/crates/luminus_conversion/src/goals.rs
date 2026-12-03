@@ -204,6 +204,14 @@ impl<'s> Converting<'s> {
         Some(value)
     }
 
+    /// The variable a value is a path of, and the fields read of it, the
+    /// first read first (`luminus_values`, `Region::path_of`); none for
+    /// any other value. O(the projections).
+    #[must_use]
+    pub fn path_of(&self, value: Value) -> Option<(Local, Vec<u32>)> {
+        self.state().region().path_of(value)
+    }
+
     /// What a binding is bound to; none for a variable.
     #[must_use]
     pub fn local_value(&mut self, local: Local) -> Option<Value> {

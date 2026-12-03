@@ -124,6 +124,27 @@ pub fn inferred_here(check: &mut Tokens<'_>, typed: Typed) -> Stopping<Typed<Inf
     with_its_type(check, typed, began)
 }
 
+/// A path of a local mentioned where the walk stands, as the source
+/// writes it: a subject for each field announced before the local is
+/// walked, the outermost first, and the fields read in order, each of
+/// the value before it (`luminus_checker`, `expression.rs`, `operand`).
+/// So its uses are of that path alone. O(the fields).
+pub fn path_mentioned(
+    check: &mut Tokens<'_>,
+    local: luminus_rules::Local,
+    fields: &[u32],
+) -> Stopping<Typed<Inferable>> {
+    let mut subjects: Vec<luminus_rules::Subject> =
+        fields.iter().map(|_| check.subject()).collect();
+    let mut value = check.variable(Fresh::NEW, local)?;
+    for &field in fields {
+        let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
+        let whole = with_its_type(check, value, subject.began())?;
+        value = check.projection(Fresh::NEW, whole, &subject, field)?;
+    }
+    inferred_here(check, value)
+}
+
 /// The field of that number of a value the checker wrote, with its
 /// type.
 pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
