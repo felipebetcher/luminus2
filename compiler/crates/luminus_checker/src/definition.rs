@@ -826,9 +826,16 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             if let Err(stop) = placed {
                 luminus_checker_report::blame::blamed(check, stop, at_name(name))?;
             }
-            // An instance counts from the declaration on.
-            let outcome = declared.map(|_| ());
-            let outcome = state_instance(check, instance, name, member, outcome);
+            // An instance counts from the declaration on. Where its
+            // attribute does not fit, that is said as above, and the
+            // declaration stands with its type.
+            let outcome = match declared {
+                Ok(_) => match state_instance(check, instance, name, member, Ok(())) {
+                    Ok(()) => Ok(()),
+                    Err(stop) => luminus_checker_report::blame::blamed(check, stop, at_name(name)),
+                },
+                Err(stop) => state_instance(check, instance, name, member, Err(stop)),
+            };
             check.state.name_own(
                 written,
                 Own {

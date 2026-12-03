@@ -11,6 +11,13 @@ shows = function (s: Square) -> u32 { display(item = s) }; //~ RULE tokens.md#tr
 #[instance] //~ ERROR LUS1015
 shown_circle: Shown(Circle) = .(show = function (item) { item.radius });
 
+// The same before a forward declaration is said there once: the
+// declaration stands with its type, and its definition is checked
+// against it (syntax.md, Attributes).
+#[instance] //~ ERROR LUS1015
+shown_circle_ahead: Shown(Circle);
+shown_circle_ahead = Shown(Circle).(show = function (item) { item.radius });
+
 // The program's own former: its module may declare the instance.
 Triangle = free type { (base: u32) };
 #[instance]
