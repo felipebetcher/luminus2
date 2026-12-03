@@ -11,7 +11,9 @@
 //!
 //! The count keeps each capture as the rule of a variable meets it, erased
 //! or not (`Check::captured`), since a fact is mentioned in erased
-//! positions, where the log keeps no use; they are judged here, once the
+//! positions, where the log keeps no use, and in what the checker solved
+//! inside a lambda, read where its hole stood (`luminus_typing`,
+//! `entries.rs`, `read_where_it_stood`); they are judged here, once the
 //! member is whole and its unknowns are solved, each under the refinement
 //! in force where it was met (`Check::refine_to`). A part the walk leaves
 //! open, a variable, an application of one, a call that does not reduce,

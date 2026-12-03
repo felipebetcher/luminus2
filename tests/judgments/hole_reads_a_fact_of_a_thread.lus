@@ -2,7 +2,10 @@
 // syntax.md, What no lambda captures: a mention of a fact of one thread,
 // "in the body or in what the checker solved there", is LUS4028. A hole
 // inside a lambda that the checker solves with a hypothesis `In` captures
-// it, as the same binding written does.
+// it, as the same binding written does. A hole solved by a hypothesis
+// that is objective captures it freely, and so does one in an erased
+// lambda whose result is objective (Capture by the result); a hole in a
+// type position captures nothing.
 (View, In) = std.atomic;
 read = function (f: function (n: u64) -> u64) -> u64 { f(n = 1) };
 
@@ -11,4 +14,16 @@ written = function (v: ghost View, seen: In(v)) -> u64 {
 };
 solved = function (v: ghost View, seen: In(v)) -> u64 {
     read(f = function (n) { held: In(v) = _; n }) //~ ERROR LUS4028
+};
+
+external P: proposition Type;
+objective = function (p: P) -> u64 {
+    read(f = function (n) { held: P = _; n })
+};
+by_the_result = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) {
+    function (p) { held: In(v) = _; no(p) }
+};
+external Kept: function (v: ghost View, seen: In(v)) -> proposition Type;
+in_a_type = function (v: ghost View, seen: In(v), proof: Kept(v, seen)) -> u64 {
+    read(f = function (n) { other: Kept(v, _) = proof; n })
 };

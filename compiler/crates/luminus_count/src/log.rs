@@ -1223,6 +1223,10 @@ pub struct Count {
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
     pub captures: Vec<Capture>,
+    /// Where the count stood at each entry made under a lambda and in no
+    /// type, in the order made: its solution is read there for what it
+    /// captures (`Check::entry_stood`).
+    entries_stood: Vec<(Unknown, CountStood)>,
     /// Where a mention of the static cell stood at the value of a
     /// definition, by the number of events logged before it
     /// (`static_mentioned`): only the value of such a definition is read
@@ -1318,6 +1322,7 @@ pub struct CountMark {
     /// inside an attempt (`lambda_result`).
     results: Vec<(u32, Option<Value>)>,
     captures: usize,
+    entries_stood: usize,
 }
 
 /// A function type that states no kind, read while a `type` of the block
@@ -1385,6 +1390,7 @@ impl Count {
             engine: None,
             demanded: Vec::new(),
             lambdas: Vec::new(),
+            entries_stood: Vec::new(),
             lambda: None,
             begans: 0,
             begun: Vec::new(),
@@ -1535,6 +1541,7 @@ impl Count {
         self.lambdas.clear();
         self.lambda = None;
         self.begun.clear();
+        self.entries_stood.clear();
     }
 
     /// The state of the count to come back to (`Check::checkpoint`):
@@ -1591,6 +1598,7 @@ impl Count {
             begun,
             subjects,
             captures,
+            entries_stood,
             statics_at_value,
         } = self;
         let mut results = Vec::new();
@@ -1638,6 +1646,7 @@ impl Count {
             statics_at_value: statics_at_value.len(),
             results,
             captures: captures.len(),
+            entries_stood: entries_stood.len(),
         }
     }
 
@@ -1748,7 +1757,9 @@ impl Count {
             results,
             // Taken back first, above.
             captures: _,
+            entries_stood,
         } = mark;
+        self.entries_stood.truncate(entries_stood);
         self.statics_at_value.truncate(statics_at_value);
         self.events.truncate(events);
         self.positions = positions;
@@ -1849,6 +1860,91 @@ impl<'s> Counting<'s> {
             main: self.count.main,
             place: self.count.place,
             lambda: self.count.lambda,
+        }
+    }
+
+    /// Where the count stands, for a reading that is taken back: as
+    /// `count_stood`, with no record opened, since nothing it logs is
+    /// kept but what it captures (`captures_kept`). O(1).
+    pub(crate) fn count_standing(&self) -> CountStood {
+        CountStood {
+            splice: None,
+            positions: self.count.positions.stood(),
+            main: self.count.main,
+            place: self.count.place,
+            lambda: self.count.lambda,
+        }
+    }
+
+    /// An entry made where the walk stands: where a mention of a local
+    /// here may be a capture (`may_capture_here`), where the count stands
+    /// is kept, and its solution is read there once it is given
+    /// (`entry_stood`). O(1).
+    pub(crate) fn entry_made_here(&mut self, unknown: Unknown) {
+        if self.may_capture_here() {
+            let stood = self.count_standing();
+            self.count.entries_stood.push((unknown, stood));
+        }
+    }
+
+    /// Where the count stood at an entry made under a lambda, none for
+    /// any other. The entries are kept in the order made, which is the
+    /// order of their numbers. O(log the entries kept).
+    pub(crate) fn entry_stood(&self, unknown: Unknown) -> Option<CountStood> {
+        let stood = &self.count.entries_stood;
+        stood
+            .binary_search_by_key(&unknown.index(), |(made, _)| made.index())
+            .ok()
+            .map(|at| stood[at].1)
+    }
+
+    /// How many captures are noted: a point to take those noted after.
+    /// O(1).
+    pub(crate) fn captures_noted(&self) -> usize {
+        self.count.captures.len()
+    }
+
+    /// The captures noted since `noted`. O(those).
+    pub(crate) fn captures_since(&self, noted: usize) -> Vec<Capture> {
+        self.count
+            .captures
+            .get(noted..)
+            .unwrap_or_default()
+            .to_vec()
+    }
+
+    /// Keeps the captures a reading taken back noted where the count
+    /// stood at `stood`, as captures of the lambda open there: a mention
+    /// in a lambda the reading wrote is the solution's, and so a capture
+    /// of the lambda the solution stands in, of a local made before that
+    /// lambda began. Each is of the scope given, under its refinement, so
+    /// it holds only what was made before the reading: the local, its
+    /// path, where it stood, and that lambda's kind and result. O(the
+    /// captures).
+    pub(crate) fn captures_kept(
+        &mut self,
+        captures: Vec<Capture>,
+        stood: &CountStood,
+        (environment, refinement): (crate::value::Environment, Option<crate::value::Refinement>),
+    ) {
+        let Some(lambda) = stood
+            .lambda
+            .and_then(|number| self.count.lambdas.get(number as usize))
+            .copied()
+        else {
+            return;
+        };
+        for capture in captures {
+            if capture.local.made_since(lambda.locals) {
+                continue;
+            }
+            self.count.captures.push(Capture {
+                environment,
+                refinement,
+                kind: lambda.kind,
+                result: lambda.result,
+                ..capture
+            });
         }
     }
 

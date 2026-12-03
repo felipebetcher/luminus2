@@ -44,8 +44,16 @@
 //! the same frame, so a walk taken up in a scope that closed reads it as
 //! it was.
 //!
+//! A value given with nothing to show its type was read by no rule where
+//! its entry stands. Where the entry was made under a lambda, outside a
+//! type, the count kept where it stood (`entry_made_here`), and the value
+//! is read there once given, aside, keeping only what it captures
+//! (`read_where_it_stood`): a mention "in what the checker solved there"
+//! is a capture (`language/syntax.md`, What no lambda captures).
+//!
 //! Time: O(1) to make, read or give up a row, and to give a value whose
-//! type was shown; a value checked costs the check of the term; a
+//! type was shown; a value checked costs the check of the term, and that
+//! of a value given to an entry made under a lambda once more; a
 //! checkpoint given up costs the rows made and the values given since.
 //! Whether a local is in a scope costs the frames inside the one that
 //! holds its level: the binding forms nested between the two.
@@ -351,9 +359,15 @@ impl<'s> Typing<'s> {
         let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
         let shown = match showing.0 {
             Shows::Nothing => {
-                return self.refined_as(refined, |check| {
+                self.refined_as(refined, |check| {
                     check.checked_given(unknown, value, type_, environment)
-                });
+                })?;
+                return self.read_where_it_stood(
+                    unknown,
+                    value.term(),
+                    type_,
+                    (environment, refined),
+                );
             }
             // A part made under a refinement the entry was not made under
             // may be of its type only where that refinement holds.
@@ -369,6 +383,55 @@ impl<'s> Typing<'s> {
         }
         self.filled(unknown, value);
         Ok(())
+    }
+
+    /// The solution of an entry made under a lambda, read where its hole
+    /// stood and taken back, keeping what it captures and nothing else
+    /// it logged (`language/syntax.md`, What no lambda captures: a mention
+    /// "in what the checker solved there"): the rule of a variable notes
+    /// each capture, standing where the hole stood (`count_resumes`). A
+    /// capture is of the entry's scope, whose facts are the hypotheses of
+    /// the hole. A value given with what shows its type, a part or a type
+    /// a rule gave it, was walked by that rule where it stood, which noted
+    /// its captures; one given with nothing was read by no rule there.
+    /// Nothing for an entry made outside a lambda or in a type
+    /// (`entry_made_here`), or whose value is a type. O(the term), once
+    /// for each such entry.
+    ///
+    /// # Errors
+    ///
+    /// What reading the term refuses but a wait: one that waits keeps
+    /// the captures it noted before.
+    fn read_where_it_stood(
+        &mut self,
+        unknown: Unknown,
+        value: Term,
+        type_: Value,
+        (environment, refined): (Environment, Option<Refinement>),
+    ) -> Result<(), Refusal> {
+        let Some(stood) = self.entry_stood(unknown) else {
+            return Ok(());
+        };
+        // An entry whose value is a type stands where a type is, as the
+        // motive of a `match` the checker finds: a mention there is no
+        // capture.
+        if self.settled_head(type_)?.sort_parts().is_some() {
+            return Ok(());
+        }
+        let noted = self.captures_noted();
+        let trial = self.checkpoint();
+        let resumed = self.count_resumes(&stood);
+        let read = self.refined_as(refined, |check| {
+            check.read_at(value, environment, ReadAs::Checked(type_), false)
+        });
+        self.count_resumed(resumed);
+        let captures = self.captures_since(noted);
+        self.rollback(trial);
+        self.captures_kept(captures, &stood, (environment, refined));
+        match read {
+            Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
+            Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => Err(refusal),
+        }
     }
 
     /// Gives an entry a term its check against the entry's type in the

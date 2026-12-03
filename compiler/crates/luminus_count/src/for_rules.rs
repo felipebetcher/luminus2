@@ -224,6 +224,26 @@ pub trait CountingForRules<'s> {
     fn count_resumed(&mut self, resumed: CountResumed) {
         CountingForRules::counting_for_rules_mut(self).count_resumed(resumed)
     }
+    fn entry_made_here(&mut self, unknown: Unknown) {
+        CountingForRules::counting_for_rules_mut(self).entry_made_here(unknown)
+    }
+    fn entry_stood(&self, unknown: Unknown) -> Option<CountStood> {
+        CountingForRules::counting_for_rules(self).entry_stood(unknown)
+    }
+    fn captures_noted(&self) -> usize {
+        CountingForRules::counting_for_rules(self).captures_noted()
+    }
+    fn captures_since(&self, noted: usize) -> Vec<crate::log::Capture> {
+        CountingForRules::counting_for_rules(self).captures_since(noted)
+    }
+    fn captures_kept(
+        &mut self,
+        captures: Vec<crate::log::Capture>,
+        stood: &CountStood,
+        scope: (crate::value::Environment, Option<crate::value::Refinement>),
+    ) {
+        CountingForRules::counting_for_rules_mut(self).captures_kept(captures, stood, scope)
+    }
     #[must_use]
     fn raised(&self) -> Raised {
         CountingForRules::counting_for_rules(self).raised()

@@ -311,6 +311,9 @@ impl<'s> Typing<'s> {
     pub fn hole(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let type_ = self.asked_at(expected)?;
         let (unknown, term) = self.unknown_here(type_)?;
+        // Under a lambda, its solution is read here for what it captures
+        // (`Check::give_entry`).
+        self.entry_made_here(unknown);
         Ok((unknown, self.written_here(term, type_)))
     }
 
