@@ -331,32 +331,15 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         let began = check.tokens().began();
         let term = walk(check)?;
         let check = check.tokens();
-        let named = match check.value(&term)? {
-            Value::Local(_) => {
-                check.began_unused(began)?;
-                First::Named(term)
-            }
-            _ if apart => {
-                check.began_unused(began)?;
-                First::Named(term)
-            }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => {
-                let stands = node.map(at_node);
-                let local = crate::in_front::bound_as(check, (text, stands), began, term)?
-                    .ok_or(luminus_rules::Wrong::malformed())?;
-                First::Bound(local)
-            }
+        let a_name = check.value(&term)?.as_it_stands().local().is_some();
+        let named = if a_name || apart {
+            check.began_unused(began)?;
+            First::Named(term)
+        } else {
+            let stands = node.map(at_node);
+            let local = crate::in_front::bound_as(check, (text, stands), began, term)?
+                .ok_or(luminus_rules::Wrong::malformed())?;
+            First::Bound(local)
         };
         let mut first = Some(named);
         crate::checked::tupled(check, expected, 2, |check, parameter| {

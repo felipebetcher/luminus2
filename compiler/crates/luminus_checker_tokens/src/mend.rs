@@ -320,25 +320,13 @@ pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec
     };
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
-        tokens.push(match check.read_through(token)? {
-            Value::Local(local)
+        tokens.push(match check.read_through(token)?.as_it_stands().local() {
+            Some(local)
                 if luminus_checker_state::path_index::spent(check, local, &[]).is_none() =>
             {
                 Some(held_local(check, local)?)
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            Some(_) | None => None,
         });
     }
     Ok(tokens)

@@ -3093,6 +3093,14 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a function or a tuple is an operand as it is; any other value, an unknown among them, is walked as a part",
     ),
     (
+        "luminus_checker_tokens/src/mend.rs free named_tokens",
+        "the tokens a shell names, each the local written there: a piece that is no local, an unknown among them, names no token held",
+    ),
+    (
+        "luminus_checker_tokens/src/waiting.rs free place_written",
+        "whether the term a step gave is a name already, as written: any other term, an unknown among them, is bound by a name",
+    ),
+    (
         "luminus_typing/src/typed.rs method value",
         "whether the value kept of a part is still the suspension of its term: a question of the value as kept, not of its head",
     ),
