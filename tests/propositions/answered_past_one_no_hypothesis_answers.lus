@@ -1,0 +1,8 @@
+// syntax.md, Application, A proposition left out: where its type holds an
+// unknown, the hypotheses that unify with it answer in order, and the one
+// taken fixes the unknown. `three` comes first and no hypothesis answers
+// it; `fact` is answered by `f`, which fixes `n`, and then `three` is
+// decided at it.
+Fact = ghost type (n: Natural) { None: Self(.Zero), Some(k: Natural): Self(.Successor(k)) };
+pick = ghost function (n: Natural = _, three: n == 3 = _, fact: Fact(n) = _) -> Natural { n };
+both = ghost function (e: Natural.Zero == .Zero, f: Fact(3)) -> Natural { pick() }; //~ RULE syntax.md#application/a-proposition-left-out

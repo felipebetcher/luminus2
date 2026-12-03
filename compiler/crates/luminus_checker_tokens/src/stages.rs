@@ -437,9 +437,11 @@ pub(crate) fn hypothesis(
 /// hypotheses that unify with each answer it in order, the innermost
 /// first, and the one taken fixes the unknown. Where a later proposition
 /// is then left with no answer, the next is tried (`language/syntax.md`,
-/// A proposition left out). Where no choice answers them all, none is
-/// kept, and what stays open is said where the definition ends. Every
-/// choice is a variable in scope, erased, so none changes what runs.
+/// A proposition left out). One that no hypothesis answers, with no
+/// choice before it to take back, is left to the stages after this one,
+/// which decide it once the others fixed what it reads, and what stays
+/// open is said where the definition ends. Every choice is a variable in
+/// scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
 pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stopping<()> {
@@ -484,9 +486,10 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stoppi
 }
 
 /// Answers each of `open` in order by the hypotheses that unify with it,
-/// innermost first: whether every one is answered. A choice that leaves a
-/// later one with no answer is given up with what it solved, and the next
-/// is tried. The choices made are a stack of their own, one for each
+/// innermost first: whether every one is answered or left. A choice that
+/// leaves a later one with no answer is given up with what it solved, and
+/// the next is tried; one with no answer and no choice before it to take
+/// back is left open. The choices made are a stack of their own, one for each
 /// proposition, so the depth is no nesting.
 pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping<bool> {
     // For each proposition answered so far: what may answer it, the next
@@ -528,8 +531,19 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
                     attempts.give_up_last(check);
                 }
                 let (unknown, type_) = open[choices.len() - 1];
+                let below = choices.len() - 1;
                 let top = choices.last_mut().ok_or(Wrong::malformed())?;
                 let Some(&(value, held)) = top.found.get(top.next) else {
+                    // A proposition no hypothesis answers, with no choice
+                    // before it to take back, is not answered here: it is
+                    // left to the stages after this one, which decide it
+                    // once the others fixed what it reads.
+                    if !choices[..below].iter().any(|choice| choice.tried) {
+                        let top = choices.last_mut().ok_or(Wrong::malformed())?;
+                        top.found.clear();
+                        top.next = 0;
+                        break;
+                    }
                     choices.pop();
                     continue;
                 };
