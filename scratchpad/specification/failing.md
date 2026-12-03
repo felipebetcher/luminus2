@@ -264,7 +264,7 @@ what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `elaboration/nothing_fixes.lus` | nothing; the LUS2002 marked at 29 is the fault's place |
+| `elaboration/nothing_fixes.lus` | no fault now: LUS2002 at 25, the loop, where the program marks 29, its first exit. syntax.md, A loop's type: "When every exit names such a value, it is LUS2002 with the type the first one makes, to declare". The checker presses the loop's type at the call of its entry (`loops.rs`, `call_loop_at_entry`), and the unknown it says is the loop's: the exit that tried to make the type is not kept. A rule not built |
 | `meetings/quotients.lus` | nothing |
 | `memory/field_address_after_the_tag.lus` | nothing; LUS4018 marked at 15 is the fault's place |
 | `memory/filled_in_a_field.lus` | nothing |

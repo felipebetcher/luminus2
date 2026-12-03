@@ -2978,6 +2978,10 @@ const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
                 "luminus_checker/src/root_module.rs free left",
                 "an exit of the body of `main` is a path of the end of its body",
             ),
+            (
+                "luminus_checker/src/loops.rs free call_loop_at_entry",
+                "the call of a loop at its entry, once every exit is walked, reads the class of the result they fixed",
+            ),
         ],
     ),
     (

@@ -1,0 +1,20 @@
+// syntax.md, A loop's type: with no expected type, the first exit whose
+// type names nothing bound inside the loop makes it. A call of the loop
+// walked before that exit reads the type, so it waits for the exit, and
+// is taken up once the exit is walked.
+//~ RULE syntax.md#tuple-types/a-loops-type
+steps_to_zero = function (start: Natural) -> Natural {
+    n = start;
+    steps: Natural = .Zero;
+    counted = loop down {
+        match n {
+            .Successor(p) {
+                mutable n = p;
+                mutable steps = .Successor(steps);
+                down()
+            }
+            .Zero { down.break(steps) }
+        }
+    };
+    counted
+};

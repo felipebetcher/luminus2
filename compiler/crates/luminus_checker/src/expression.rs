@@ -1947,12 +1947,13 @@ pub(crate) fn call<'s>(
     entries: Children<'s>,
 ) -> Stopping<Typed> {
     let function_type = function.type_();
-    // Whether the arguments are counted is the kind of the callee: a
-    // call through a function type whose kind is not found yet waits
-    // for it.
+    // Whether the arguments are counted is the kind of the callee, and
+    // whether the call is an action the classes of its binders and its
+    // result: a call through a function type whose kind or class is not
+    // found yet waits for it.
     let waits = match check.waits_on(function_type)? {
         Some(on) => Some(on),
-        None => check.kind_waits(function_type)?,
+        None => check.verdict_waits(function_type)?,
     };
     if let Some(on) = waits {
         let step = Step::Call {

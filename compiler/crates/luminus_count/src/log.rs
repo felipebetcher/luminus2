@@ -3999,6 +3999,43 @@ impl<'s> Counting<'s> {
         }
     }
 
+    /// The unknown the verdict of a call through a function type waits
+    /// on, if it does: its kind (`kind_waits`), and where it runs the
+    /// class of a binder or of the result, which says whether a call
+    /// takes or gives a value used once (`takes_or_gives_used_once`). A
+    /// driver asks before the rule of a call, and keeps its step where it
+    /// waits. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and what reading the binders refuses.
+    pub fn verdict_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
+        if let Some(unknown) = self.kind_waits(type_)? {
+            return Ok(Some(unknown));
+        }
+        let runs = match self.telescope(type_) {
+            Ok(telescope) => self
+                .telescope_kind(&telescope)
+                .map(|kind| kind == Kind::Runs),
+            Err(refusal) => Err(refusal),
+        };
+        // This question names the wait, which is its answer; what is no
+        // function type is the rule's to refuse.
+        let read = match runs {
+            Ok(true) => self.takes_or_gives_used_once(type_).map(|_| ()),
+            Ok(false) => Ok(()),
+            Err(refusal) => Err(refusal),
+        };
+        match read {
+            Ok(()) => Ok(None),
+            Err(Refusal::Stuck(unknown)) => Ok(Some(unknown)),
+            Err(Refusal::Wrong(Wrong::NotAFunction) | Refusal::Differs(Wrong::NotAFunction, _)) => {
+                Ok(None)
+            }
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    }
+
     /// The unknown the kind of a function type waits on, if it does: a
     /// driver asks before a rule that branches on the kind, and keeps
     /// its step where it waits.

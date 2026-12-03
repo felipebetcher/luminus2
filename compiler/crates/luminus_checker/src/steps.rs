@@ -134,6 +134,17 @@ pub(crate) enum Step<'s> {
         part: Typed,
         expected: Expected,
     },
+    /// A call of a loop with no head, a jump, whose join point's result
+    /// has a class not found yet (`loops.rs`, `jumped`): its join point,
+    /// written variables and what it carries.
+    Jump {
+        node: Node,
+        join: luminus_rules::Local,
+        written: Vec<&'s str>,
+        carried: Vec<luminus_checker_asking::heads::Handed<'s>>,
+        entries: Children<'s>,
+        expected: Expected,
+    },
     /// An operator of two operands walked, one of a type that waits
     /// (`operators.rs`, `waits`).
     Operate {
@@ -170,7 +181,7 @@ pub(crate) fn postpone<'s>(
             Some(*node),
         )),
         Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
-        Step::Meet { .. } | Step::Turn { .. } => None,
+        Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } => None,
     };
     let (typed, postponed) =
         luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
@@ -308,7 +319,10 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         return Err(luminus_rules::Wrong::malformed().into());
     };
     // A call of a loop ends its path: no statement binds what it gives.
-    let jump = matches!(walk.step, Taken::Walk(Step::Turn { .. }));
+    let jump = matches!(
+        walk.step,
+        Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
+    );
 
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
@@ -329,7 +343,8 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             // there, not to where the body of the loop ended.
             let where_requested = matches!(
                 step,
-                Taken::Tokens(TokensStep::Moves(_)) | Taken::Walk(Step::Turn { .. })
+                Taken::Tokens(TokensStep::Moves(_))
+                    | Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
             );
             let take_up = |check: &mut Walking<'s>| {
                 in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed))
@@ -554,6 +569,20 @@ impl<'s> Step<'s> {
                 entries,
                 expected,
             } => crate::loops::turned(check, node, (head, path, Some(entries)), expected),
+            Self::Jump {
+                node,
+                join,
+                written,
+                carried,
+                entries,
+                expected,
+            } => crate::loops::jump_taken_up(
+                check,
+                node,
+                (join, &written, &carried),
+                entries,
+                expected,
+            ),
             Self::Operate {
                 node,
                 spelling,
@@ -573,9 +602,11 @@ impl<'s> Taken<'s> {
     /// The type of a step that ends its path, where it is one.
     fn ends_its_path(&self) -> Option<Expected> {
         match self {
-            Self::Walk(Step::Turn { expected, .. } | Step::Meet { expected, .. }) => {
-                Some(*expected)
-            }
+            Self::Walk(
+                Step::Turn { expected, .. }
+                | Step::Meet { expected, .. }
+                | Step::Jump { expected, .. },
+            ) => Some(*expected),
             Self::Walk(_) | Self::Tokens(_) => None,
         }
     }
@@ -655,6 +686,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         Step::Operate { .. } => Choice::Operate,
         Step::Project { .. }
         | Step::Type { .. }
+        | Step::Jump { .. }
         | Step::Call { .. }
         | Step::Match { .. }
         | Step::Meet { .. }

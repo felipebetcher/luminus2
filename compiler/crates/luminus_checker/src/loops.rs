@@ -41,6 +41,14 @@
 //! for each part (`opened_tuple`), and a call is a path that waits on the
 //! head (`jumped`, `turned`).
 //!
+//! The rule of a call of a loop reads the class of the loop's result,
+//! which, with no type expected, the first exit that names nothing bound
+//! inside makes (`language/syntax.md`, A loop's type). A jump walked
+//! before that exit waits for it, a step that ends its path
+//! (`Step::Jump`, or `Step::Turn` where the loop has a head); the call
+//! at the entry comes once every exit is walked, and presses it where
+//! paths meet (`call_loop_at_entry`).
+//!
 //! **A call that comes back.** Where nothing runs, a call of a loop that
 //! is no jump is the call of its join point at the current values,
 //! opened in front of its statement as the loop's result is
@@ -400,13 +408,64 @@ pub(crate) fn jumped<'s>(
         }
         return Ok(placeholder);
     }
+    // The rule of the call reads the class of the join point's result,
+    // which the meeting of the exits, or an exit walked later, fixes: the
+    // call waits for it, a step that ends its path.
+    let (join, head) = {
+        let in_work = check.frames.get::<InWork>(jump.of);
+        (in_work.join, in_work.head)
+    };
+    let join_type = check.local_type(join);
+    if let Some(on) = check.verdict_waits(join_type)? {
+        let step = match head {
+            Some(head) => crate::steps::Step::Turn {
+                node,
+                head,
+                path: crate::loop_heads::path(check, node, head)?,
+                entries: jump.entries,
+                expected,
+            },
+            None => {
+                let in_work = check.frames.get::<InWork>(jump.of);
+                crate::steps::Step::Jump {
+                    node,
+                    join,
+                    written: in_work.written.clone(),
+                    carried: in_work.carried.clone(),
+                    entries: jump.entries,
+                    expected,
+                }
+            }
+        };
+        return crate::steps::postpone(check, step, Some(expected), on, at_node(node));
+    }
     // A head a call that comes back decided already gives this call its
     // path at once.
-    if let Some(head) = check.frames.get::<InWork>(jump.of).head {
+    if let Some(head) = head {
         let path = crate::loop_heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
+    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+}
+
+/// A jump to a loop kept while the class of its join point's result
+/// waited (`jumped`), taken up: the call of the join point at the current
+/// values, as `call_loop` writes it, at the type expected of the end.
+pub(crate) fn jump_taken_up<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),
+    entries: Children<'s>,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let typed = call_join(
+        check,
+        node,
+        (join, written, carried),
+        (None, Vec::new()),
+        Some(entries),
+    )?;
     luminus_checker_tokens::checked::checked(check, node, typed, expected)
 }
 
@@ -1900,6 +1959,17 @@ fn call_loop_at_entry<'s>(
     entry: &[luminus_rules::Local],
 ) -> Stopping<Typed> {
     let local = join.join;
+    // Every exit is walked: the class of the join point's result the rule
+    // of the call reads is what they fixed, pressed where paths meet, and
+    // LUS2002 where nothing fixes it (`language/syntax.md`, A loop's type).
+    let join_type = check.local_type(local);
+    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
+    luminus_checker_tokens::stages::pressed(check, at, |check| {
+        match check.verdict_waits(join_type)? {
+            Some(on) => Err(luminus_checker_state::checker::waits(on)),
+            None => Ok(()),
+        }
+    })?;
     // The entry gives a value carried with a log cast to `join(t0, unit)`
     // where that does not convert, as a call casts its own.
     let mut answered = Vec::new();
