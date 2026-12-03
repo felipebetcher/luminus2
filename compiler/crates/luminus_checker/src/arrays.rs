@@ -144,16 +144,8 @@ pub(crate) fn repeated(
     let Some(array) = array_type(check, expected.type_())? else {
         return Ok(None);
     };
-    // Where nothing runs, `[e; n]` is the list `replicate(n, e)` of the
-    // cells, seen as the array.
     if erased_here(check) {
-        let cells = cells_type(check, node, array.held)?;
-        let asked = expected_of(check, cells)?;
-        let walked = luminus_rules::Typing::part_apart(check, |check| {
-            let typed = crate::literals::repeated(check, node, item, count)?;
-            luminus_checker_tokens::checked::checked(check, node, typed, asked)
-        })?;
-        return sized(check, node, walked, array).map(Some);
+        return repeated_cells(check, node, item, count, array).map(Some);
     }
     let natural = natural_expected(check, node)?;
     // The count is read for its value, which the type of the array
@@ -193,6 +185,26 @@ pub(crate) fn repeated(
         crate::front::named(check, item, began, typed)
     };
     literal(check, node, array, expected, &words, true, walk).map(Some)
+}
+
+/// `[e; n]` as the list `replicate(n, e)` of the cells, each item a
+/// `Content(T)`, seen as the array of `T` expected, which owes that its
+/// length is the array's: the value where nothing runs, and the content
+/// `[.Uninitialized; n]` gives a cell where code runs (`starts.rs`).
+pub(crate) fn repeated_cells(
+    check: &mut Walking<'_>,
+    node: Node,
+    item: Node,
+    count: Node,
+    array: ArrayType,
+) -> Stopping<Typed> {
+    let cells = cells_type(check, node, array.held)?;
+    let asked = expected_of(check, cells)?;
+    let walked = luminus_rules::Typing::part_apart(check, |check| {
+        let typed = crate::literals::repeated(check, node, item, count)?;
+        luminus_checker_tokens::checked::checked(check, node, typed, asked)
+    })?;
+    sized(check, node, walked, array)
 }
 
 /// The values of an array, at `count` items: where code runs the array

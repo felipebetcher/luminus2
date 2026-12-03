@@ -664,6 +664,36 @@ impl<'file> Expression<'file> {
         }
     }
 
+    /// The item and the count of a value repeated, `[e; n]`, where the
+    /// expression is one.
+    #[must_use]
+    pub fn repeated(self) -> Option<(Node, Node)> {
+        match self {
+            Self::Array { item, count } => Some((item, count)),
+            Self::Name(_)
+            | Self::Literal { .. }
+            | Self::Hole
+            | Self::Sort
+            | Self::SelfValue
+            | Self::SelfType
+            | Self::Constructor { .. }
+            | Self::Marked { .. }
+            | Self::Operand { .. }
+            | Self::TupleType { .. }
+            | Self::Tuple { .. }
+            | Self::List { .. }
+            | Self::Block { .. }
+            | Self::Type { .. }
+            | Self::Function { .. }
+            | Self::FunctionType { .. }
+            | Self::Lambda { .. }
+            | Self::Match { .. }
+            | Self::Loop { .. }
+            | Self::Operation { .. }
+            | Self::Error => None,
+        }
+    }
+
     /// The literal an expression is, with its kind, where it is one.
     #[must_use]
     pub fn literal(self) -> Option<(LiteralKind, Literal)> {

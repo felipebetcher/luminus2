@@ -25,6 +25,11 @@
 //! token as the piece of its field, which the cut of the empty cell did
 //! not give.
 //!
+//! `[.Uninitialized; n]` written into a cell of an array, or bound to a
+//! local, is a start with nothing to store: the cell is asked whole and
+//! emptied, and left so (`emptied`). A field given it is started so in
+//! its own cell.
+//!
 //! A cell of an array is started the same way, at the address of the
 //! element (`places::element_written`): the whole access to the cell is
 //! cut down from the access to the array, and the array is mended from
@@ -50,6 +55,9 @@ pub(crate) fn started(
     at: &Typed,
     value: Node,
 ) -> Stopping<bool> {
+    if let Some(repeated) = empty_array(check.state.statement(), value) {
+        return emptied(check, item, at, value, repeated);
+    }
     let Some((name, entries)) = constructor_entries(check.state.statement(), value) else {
         return Ok(false);
     };
@@ -106,12 +114,46 @@ pub(crate) fn started(
     Ok(true)
 }
 
-/// Whether a value written is a start: a constructor called with an entry
-/// written `.Uninitialized`, or with an entry that is a start itself, at
-/// any depth. A loop over the entries, each read once.
+/// `[.Uninitialized; n]` written into a cell of `Array(T, m)`: the cell
+/// asked whole and emptied, as a write asks it, and left so, its access
+/// in scope; nothing is stored (`language/compilation.md`, What each form
+/// becomes). The literal is read as where nothing runs, the list of `n`
+/// empty cells seen as the array, which owes that `n` is `m`
+/// (`arrays::repeated_cells`); that reading writes no term. False, with
+/// nothing done, where the cell holds no array.
+fn emptied(
+    check: &mut Walking<'_>,
+    item: Node,
+    at: &Typed,
+    value: Node,
+    (empty, count): (Node, Node),
+) -> Stopping<bool> {
+    let Some(of) = check.pointed(at.type_())? else {
+        return Ok(false);
+    };
+    let Some(array) = luminus_checker_asking::library::array_type(check, of)? else {
+        return Ok(false);
+    };
+    luminus_rules::Typing::aside(check, |check| {
+        let cells = crate::arrays::repeated_cells(check, value, empty, count, array)?;
+        check.given_up(cells);
+        Ok::<_, luminus_checker_state::checker::Stop>(())
+    })?;
+    let address = check.value(at)?;
+    whole_empty(check, item, of, address)?;
+    Ok(true)
+}
+
+/// Whether a value written is a start: `[.Uninitialized; n]`, or a
+/// constructor called with an entry written `.Uninitialized`, or with an
+/// entry that is a start itself, at any depth. A loop over the entries,
+/// each read once.
 pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
     let mut values = vec![value];
     while let Some(value) = values.pop() {
+        if empty_array(statement, value).is_some() {
+            return true;
+        }
         let Some((_, entries)) = constructor_entries(statement, value) else {
             continue;
         };
@@ -170,6 +212,14 @@ fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<
     let (primary, entries) = statement.called_once(value)?;
     let name = statement.expression(primary).constructor()?;
     Some((name, entries.collect()))
+}
+
+/// The item and the count of a value written `[.Uninitialized; n]`.
+fn empty_array(statement: Statement<'_>, value: Node) -> Option<(Node, Node)> {
+    statement
+        .expression(value)
+        .repeated()
+        .filter(|&(item, _)| is_uninitialized(statement, item))
 }
 
 /// Whether an entry is written `.Uninitialized`.

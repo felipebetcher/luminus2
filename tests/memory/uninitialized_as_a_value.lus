@@ -11,3 +11,41 @@ listed = function () -> u64 {
     a: Array(u64, 2) = [.Uninitialized, 1]; //~ ERROR LUS2024
     1
 };
+// Its count is the array's, a goal of decided arithmetic as where nothing
+// runs (memory.md, The length of a content).
+counted = function () -> u64 {
+    a: Array(u64, 2) = [.Uninitialized; 3]; //~ ERROR LUS3001
+    1
+};
+// Written into a cell, it empties the cell, as any write asks it empty: a
+// content of class `free` is forgotten first (memory.md, Forgetting).
+(Pointer, Access) = std.memory;
+rewritten = function (p: Pointer(Array(u64, 2)), held: Access(p, [5; 2])) -> (held: Access(p, .Uninitialized)) {
+    mutable p.dereference = [.Uninitialized; 2];
+    (held = _)
+};
+Coin = linear type { Heads, Tails };
+lost = function (p: Pointer(Array(Coin, 1)), cells: ghost Array(Coin, 1), full: Filled(cells), held: Access(p, cells)) -> (held: Access(p, .Uninitialized)) {
+    mutable p.dereference = [.Uninitialized; 1]; //~ ERROR LUS4006
+    (held = _)
+};
+// A field given it is started empty in its own cell (memory.md, A variant
+// in a cell).
+Holder = type { (count: u64, items: Array(u64, 2)) };
+field = function () -> u64 {
+    h: Holder = .(count = 0, items = [.Uninitialized; 2]);
+    mutable h.items[0] = 1;
+    mutable h.items[1] = 2;
+    h.count
+};
+// A cell not written is not full (memory.md, Access).
+unwritten = function () -> u64 {
+    a: Array(u64, 2) = [.Uninitialized; 2];
+    mutable a[0] = 1;
+    a[1] //~ ERROR LUS4005
+};
+// Given where no cell takes it, it is a value in the program.
+sum = function (items: Array(u64, 2)) -> u64 { 1 };
+given = function () -> u64 {
+    sum(items = [.Uninitialized; 2]) //~ ERROR LUS2024
+};
