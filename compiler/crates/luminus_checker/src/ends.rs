@@ -19,6 +19,8 @@
 //! more with two calls of one definition compared by their arguments
 //! (`language/syntax.md`, Unification), under a checkpoint; one the
 //! rules do not discharge is given up, with every unknown it solved.
+//! What those wake is taken up, and the comparisons it makes are asked
+//! so in turn, until a round makes none.
 //! What waits after that is "cannot infer" for the oldest unknown left;
 //! a comparison owed past it is asked once more where the block ends,
 //! by the rules (`Check::block_ends`). A definition that holds a part
@@ -321,8 +323,19 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
             drain(check)?;
         }
     }
-    let every = (0..luminus_checker_state::unknowns::steps(check)).collect();
-    ask_at_last(check, every, true)?;
+    // What a comparison asked at last wakes is taken up, and may make
+    // more, as the branches of a `match` that waited on what it solved:
+    // those are asked in turn, until a round makes none.
+    let mut from = 0;
+    loop {
+        let count = luminus_checker_state::unknowns::steps(check);
+        if from == count {
+            break;
+        }
+        ask_at_last(check, (from..count).collect(), true)?;
+        drain(check)?;
+        from = count;
+    }
     // A type that an unknown fixed since may have one value.
     stages_and_woken(check, Over::made(first), |check, over| {
         stages(check, over, Ending::Definition)

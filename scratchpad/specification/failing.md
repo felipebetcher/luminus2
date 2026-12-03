@@ -320,6 +320,14 @@ below is one defect; "small" is the shortest program that shows it.
   `path_index.rs`) read a use in a branch no value reaches as a use on
   the path after the `match`, where the count joins no such branch.
   `widths.lus` 167. Program: `tokens/used_where_no_value_reaches.lus`.
+- E1. A binding by a pattern whose value's type holds a proof a
+  hypothesis answers once an unknown of its type is fixed, that unknown
+  fixed by an equation of one function as a last step: pressed where
+  the binding ends, the proof was pressed alone and stayed open
+  (LUS2002); and in its `match`, a walk the end of the definition woke
+  was taken up after its last round, so what it made was never asked.
+  `halves.lus` 81, 109. Program:
+  `matching/binding_reads_a_proof_its_statement_answers.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -345,11 +353,10 @@ below is one defect; "small" is the shortest program that shows it.
   `number = memory.address(at); untagged: natural_total_remainder(number,
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
-- E. A call that gives an access back inside a `Result`, taken apart by
-  a `match` or a binding with `else`: the hole `long` of `sum_of` is
-  still open where the binding ends (`stages::decided_for_the_block`,
-  pressed). The same call bound by a plain pattern passes. `halves.lus`
-  81, 109. Not read to the code.
+- E2. `halves.lus` 104, which E1 hid: LUS4020 at the end of the branch
+  `.Error(reason = (back, same = same))` of `threads.spawn`: two
+  tokens, `_` and `_.0`, answer what crosses the meeting. With no call
+  left in the branch it stays. Not read to the code.
 - F. A name of an operation standing unapplied in a written type,
   `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
   Where a later call fixes `T` through an instance binder

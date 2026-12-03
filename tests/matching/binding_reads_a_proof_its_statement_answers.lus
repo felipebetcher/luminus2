@@ -1,0 +1,33 @@
+//~ RULE syntax.md#application/unification
+// A binding by a pattern takes its value apart where its statement ends,
+// once what the statement fixes is fixed. Here the value's type holds the
+// proof `long`, which a hypothesis answers only once `items` is fixed, and
+// `items` is fixed by the equation of the content the token found, one
+// function on both sides, which is unified as a last step: pressed, the
+// unknowns a type holds come before the unknown of that type.
+(Pointer, Access) = std.memory;
+
+sum_of = function (
+    n: Natural = _,
+    items: List(u64) = _,
+    values: Pointer(Array(u64, n)),
+    long: length(items) == n = _,
+    read: Access(values, items) = _,
+) -> Option((total: u64, read: Access(values, items))) {
+    .Some(value = (total = 0))
+};
+
+Half = (
+    values: Pointer(Array(u64, 4)),
+    items: List(u64) = _,
+    long: length(items) == 4 = _,
+    read: Access(values, items) = _,
+);
+
+sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
+    (values) = state;
+    .Some(value = (total)) = sum_of(values) else {
+        .None { .None }
+    };
+    .Some(value = (total, state = (values)))
+};

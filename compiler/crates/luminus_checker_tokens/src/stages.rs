@@ -818,10 +818,45 @@ pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stoppi
 
 /// These unknowns forced where `at` stands: the comparisons that wait on
 /// them asked at last, then their stages given, defaults and all, as at
-/// the end of their statement. One no stage answers stays open.
+/// the end of their statement. Each comes after the unknowns its type
+/// holds, which are pressed so too: a stage answers an unknown by its
+/// type, as a hypothesis of `length(items) == n` answers a proof once
+/// `items` is fixed. One no stage answers stays open.
 pub fn press(check: &mut Tokens<'_>, _: Boundary, unknowns: &[Unknown]) -> Stopping<()> {
-    asked_for(check, unknowns)?;
-    defaults_for(check, unknowns)
+    let unknowns = after_their_types(check, unknowns)?;
+    asked_for(check, &unknowns)?;
+    defaults_for(check, &unknowns)
+}
+
+/// The unknowns, each after the unknowns its type holds, at any depth,
+/// once each. O(the unknowns met, each the unknowns its type holds).
+fn after_their_types(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<Vec<Unknown>> {
+    let mut order = Vec::new();
+    let mut seen: luminus_structures::Set<Unknown> = luminus_structures::Set::default();
+    let mut work: Vec<(Unknown, bool)> = unknowns
+        .iter()
+        .rev()
+        .map(|&unknown| (unknown, false))
+        .collect();
+    while let Some((unknown, its_type_read)) = work.pop() {
+        if its_type_read {
+            order.push(unknown);
+            continue;
+        }
+        if !seen.insert(unknown) {
+            continue;
+        }
+        work.push((unknown, true));
+        let Some(type_) = check.entry_type(unknown) else {
+            continue;
+        };
+        for held in check.unknowns_held(type_)?.into_iter().rev() {
+            if !seen.contains(&held) {
+                work.push((held, false));
+            }
+        }
+    }
+    Ok(order)
 }
 
 /// The comparisons that wait on these unknowns asked at last, as a
