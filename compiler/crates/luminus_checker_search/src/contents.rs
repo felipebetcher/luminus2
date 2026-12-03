@@ -144,11 +144,11 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
         }
     }
     let asked = goal.type_();
-    if let Some(fact) = fact(check, goal, asked)? {
+    if let Some(fact) = goal.hypothesis_of(check, asked)? {
         return Ok(Answer::Proved(Proof::value(fact)));
     }
     if let Some(solid) = library_value(check, Role::Solid, &[held])?
-        && let Some(every) = fact(check, goal, solid)?
+        && let Some(every) = goal.hypothesis_of(check, solid)?
     {
         return Ok(Answer::Proved(Proof::value(
             check.instance(every, &[value])?,
@@ -363,7 +363,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
         }
     }
     let asked = goal.type_();
-    if let Some(fact) = fact(check, goal, asked)? {
+    if let Some(fact) = goal.hypothesis_of(check, asked)? {
         return Ok(Answer::Proved(Proof::value(fact)));
     }
     // An array the program has in hand: `held` of it is `Filled` at the
@@ -605,21 +605,6 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
 fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Value> {
     library_value(check, Role::FilledCells, &[held, cells])?
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
-}
-
-/// A hypothesis of the goal whose type is `asked` as it stands, the
-/// innermost first.
-pub(crate) fn fact(
-    check: &mut Searching<'_>,
-    goal: &Goal<'_>,
-    asked: Value,
-) -> Stopping<Option<Value>> {
-    for (value, type_) in goal.hypotheses(check)?.into_iter().rev() {
-        if check.converts_where_it_stands(type_, asked)? {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
 }
 
 /// The equations that step each `length` read as an atom, one step each,

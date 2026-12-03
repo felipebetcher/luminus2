@@ -571,7 +571,7 @@ pub(crate) fn bounded(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<An
         }
     }
     let asked = goal.type_();
-    if let Some(fact) = contents::fact(check, goal, asked)? {
+    if let Some(fact) = goal.hypothesis_of(check, asked)? {
         return Ok(proved(Vec::new(), fact));
     }
     if let Some(proof) = held_bounded(check, held, value, asked)? {

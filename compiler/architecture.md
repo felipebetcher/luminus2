@@ -939,7 +939,9 @@ as any call.
 A `_` whose type is a goal is decided at the end of its statement by
 one driver (`luminus_checker_search`, `deciders.rs`): a decider is chosen by
 the role of the goal's head, read a step at a time, and answers with a
-proof, a failure, not its goal, or the unknown it waits on. The driver
+proof, a failure, not its goal, or the unknown it waits on; a goal no
+procedure takes, looked for in scope, is a hypothesis of its type, as
+the stage of a proposition left out answers a hole of the statement. The driver
 stands where the hole was made, opens a function type into hypotheses,
 writes the proof through one writer of the rules (`proof.rs`, whose
 `ProofPart` holds a `decided` term too), keeps a wait, asks a

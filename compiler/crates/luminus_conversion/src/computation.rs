@@ -541,6 +541,9 @@ impl<'s> Converting<'s> {
         value: Value,
         classes: Option<&Classes>,
     ) -> Result<Vec<Matched<'s>>, Wrong> {
+        // A value not forced yet, as the type a binding writes, is read
+        // as what it is.
+        let value = self.force(value)?;
         let Some((call, tree)) = self.head_call(value, true) else {
             return Ok(Vec::new());
         };

@@ -18,9 +18,17 @@
 //! for. A goal whose head has no decider is the arithmetic's where the
 //! rules' reading reads it (`decided.rs`), and otherwise one of one
 //! constructor (`one_constructor`). This is the dispatch of Lean's
-//! automation by the head constant under reducible unfolding. Where the
-//! head's decider does not prove the goal, the rules the library states
-//! of the head (`Gives`, `conditional.rs`, `by_rules`) are asked, each
+//! automation by the head constant under reducible unfolding. A goal
+//! looked for in scope that no procedure takes is a hypothesis whose type
+//! is the goal as it stands (`Goal::hypothesis_of`; syntax.md, A
+//! proposition left out), which a decider of a goal form asks first, so
+//! a part and a condition of a rule are answered as a hole of the
+//! statement is by the stage of a proposition left out (Lean's simp
+//! discharges a side goal by `dischargeUsingAssumption?` first,
+//! `Simp/Rewrite.lean`). The arithmetic and the closure read every
+//! hypothesis themselves.
+//! Where the head's decider does not prove the goal, the rules the
+//! library states of the head (`Gives`, `conditional.rs`, `by_rules`) are asked, each
 //! condition a part; a condition neither proved nor refuted is a split
 //! for cases. Lean's `aesop` and Isabelle's introduction rules are such
 //! rules, indexed by the head of the goal.
@@ -941,6 +949,24 @@ impl Goal<'_> {
         Ok(found)
     }
 
+    /// The innermost hypothesis of the goal whose type is `asked` as it
+    /// stands: of those the goal holds (`hypotheses`), every one, since
+    /// one may compute to `asked` under another head, as `Filled(a)` of
+    /// an array to the `FilledCells` of its cells. O(the hypotheses of the
+    /// goal), each one comparison as it stands.
+    pub(crate) fn hypothesis_of(
+        &self,
+        check: &mut Searching<'_>,
+        asked: Value,
+    ) -> Stopping<Option<Value>> {
+        for (proof, type_) in self.hypotheses(check)?.into_iter().rev() {
+            if check.converts_where_it_stands(type_, asked)? {
+                return Ok(Some(proof));
+            }
+        }
+        Ok(None)
+    }
+
     /// The facts whose type has the head `head`, or is a function type
     /// whose result has it, innermost first (`luminus_checker_asking`, `unify.rs`, `facts_of_head`):
     /// the binders opened, then those of the scope.
@@ -1616,7 +1642,9 @@ pub(crate) fn played_at(
 }
 
 /// The answer of the decider of the head, or where there is none, of the
-/// arithmetic, then of one constructor, then of a disjunction.
+/// arithmetic, then of one constructor, then of a disjunction; where none
+/// takes the goal, of a hypothesis of its type; and where none proves
+/// it, of the rules of the head.
 fn asked(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -1634,6 +1662,19 @@ fn asked(
     };
     if !matches!(answer, Answer::Fails(Failure::Refuted(_)) | Answer::NotMine) {
         return Ok(answer);
+    }
+    // A goal no procedure takes, looked for in scope, is a hypothesis of
+    // its type where one is (syntax.md, A proposition left out): a part, a
+    // condition of a rule among them, is answered as a hole of the
+    // statement is by the stage of a proposition left out. A procedure
+    // reads the hypotheses itself, each in its own way: the arithmetic and
+    // the closure read every one, and a decider of a goal form asks this
+    // of its goal first (`Goal::hypothesis_of`).
+    if matches!(answer, Answer::NotMine)
+        && check.found_in_scope(goal.type_()).refused_as_none()? == Some(true)
+        && let Some(proof) = goal.hypothesis_of(check, goal.type_())?
+    {
+        return Ok(Answer::Proved(Proof::value(proof)));
     }
     // Where the head does not prove the goal, the rules the library
     // states of it.

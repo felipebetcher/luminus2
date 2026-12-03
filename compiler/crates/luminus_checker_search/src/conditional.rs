@@ -27,7 +27,9 @@
 //! - Neither: the condition is undecided, and the failure names it, so
 //!   that cases splits on its decision (`cases.rs`).
 //!
-//! **What a condition is decided over.** The hypotheses, by the
+//! **What a condition is decided over.** The hypotheses, one whose type
+//! is the condition where no procedure takes it, as a hole of the
+//! statement takes it (`deciders.rs`, `asked`), and by the
 //! procedures and the rules with no condition, and no instance: while a
 //! condition is asked, no question under it makes instances of its own
 //! (`instances`). The instances of a goal are made once, in its rounds;

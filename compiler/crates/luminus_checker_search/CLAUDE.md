@@ -42,7 +42,9 @@ What is written about a module is in the `//!` header of its file.
   deciders by the role of a goal's head, and the one driver: the
   refinement, a function type opened, the proof found as parts and
   written once (`Goal::part`, `Goal::named_part`, a part of function type
-  under its binders), the rules of the goal's head, the wait, the
+  under its binders), a hypothesis of the goal's type where no procedure
+  takes it (`Goal::hypothesis_of`, which a decider of a goal form asks
+  first), the rules of the goal's head, the wait, the
   contradiction, cases and the failure. A failure is built only there
   (`Failure::refuted`), and the driver takes it as one only where nothing
   its reading met waits on an unknown not solved yet; otherwise it

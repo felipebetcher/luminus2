@@ -1,0 +1,36 @@
+//~ RULE theory.md#conversion-and-equality/rules-of-a-goal
+// theory.md, Rules of a goal: a binder `G` does not name is a condition,
+// decided where the rule is read, as any goal is: a hypothesis whose type is
+// the condition proves it, wherever the hole stands (syntax.md, A
+// proposition left out; proofs.md, Under parameters).
+external Sorted: function (items: List(u64)) -> proposition Type;
+external merge: function (a: List(u64), b: List(u64)) -> List(u64);
+external merge_sorted: function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Sorted(merge(a, b));
+external sorted_or_not: function (items: List(u64)) -> Decision(Sorted(items));
+
+sorted_merge = function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Gives(Sorted(merge(a, b))) {
+    merge_sorted(a, b, sa, sb)
+};
+
+// The conditions are the parameters of a goal of function type.
+under = function (x: List(u64), y: List(u64)) -> Unit {
+    both: function (sx: Sorted(x), sy: Sorted(y)) -> Sorted(merge(x, y)) = _;
+};
+
+// One condition is the proof a branch binds, the other a binder.
+in_a_branch = function (x: List(u64), y: List(u64), sy: Sorted(y)) -> Option(Sorted(merge(x, y))) {
+    match sorted_or_not(items = x) {
+        .Yes(proof = sx) {
+            merged: Sorted(merge(x, y)) = _;
+            .Some(value = merged)
+        }
+        .No { .None }
+    }
+};
+
+// A condition proved by the rule again: the merge of three.
+three = function (x: List(u64), y: List(u64), z: List(u64), sx: Sorted(x), sy: Sorted(y), sz: Sorted(z)) -> Sorted(merge(merge(x, y), z)) { _ };
+
+// A condition nothing in scope states: the rule does not hold, and nothing
+// else answers the hole.
+missing = function (x: List(u64), y: List(u64), sy: Sorted(y)) -> Sorted(merge(x, y)) { _ }; //~ ERROR LUS2002
