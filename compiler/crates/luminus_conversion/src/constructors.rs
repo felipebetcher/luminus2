@@ -7,7 +7,7 @@
 //! whether a type needs a tag, once for each former. Space: the answer of
 //! each former.
 
-use crate::layer::Converting;
+use crate::layer::{Converting, Refined};
 use crate::telescope::Telescope;
 use crate::unify::Equation;
 use crate::unify::Fit;
@@ -66,16 +66,17 @@ impl<'s> Converting<'s> {
             if self.constructor_built(former, number, constructor)? == crate::built::Built::Never {
                 continue;
             }
-            let before = self.state().region().refined();
-            let scrutinee = self.state_mut().values().local(type_);
-            let fits = self.fit::<Refusal>(
-                former,
-                constructor,
-                type_,
-                scrutinee.into(),
-                Environment::EMPTY,
-            );
-            self.refine_to(before);
+            // What the constructor's fit puts in force ends with it.
+            let fits = luminus_structures::setting::with(self, Refined::ByTheWalk, |check| {
+                let scrutinee = check.state_mut().values().local(type_);
+                check.fit::<Refusal>(
+                    former,
+                    constructor,
+                    type_,
+                    scrutinee.into(),
+                    Environment::EMPTY,
+                )
+            });
             if fits?.is_some() {
                 if alone.is_some() {
                     return Ok(None);
@@ -237,19 +238,21 @@ impl<'s> Converting<'s> {
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
-                let before = self.state().region().refined();
-                let one = self.constructed(node, one, crate::value::Environment::EMPTY)?;
-                let other = self.constructed(node, other, crate::value::Environment::EMPTY)?;
-                let Some(left) = self
-                    .settled_head(one.type_)?
-                    .member_applied(self.state().region())
-                else {
-                    return Err(Wrong::ConstructorResult.into());
-                };
-                let left = node.at(left.arguments());
-                let equations = self.index_equations(left, other.type_)?;
-                let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.refine_to(before);
+                // What the unification of the two puts in force ends with it.
+                let pair = Refined::ByTheWalk;
+                let fit = luminus_structures::setting::with(self, pair, |check| -> Rule<Fit> {
+                    let one = check.constructed(node, one, Environment::EMPTY)?;
+                    let other = check.constructed(node, other, Environment::EMPTY)?;
+                    let Some(left) = check
+                        .settled_head(one.type_)?
+                        .member_applied(check.state().region())
+                    else {
+                        return Err(Wrong::ConstructorResult.into());
+                    };
+                    let left = node.at(left.arguments());
+                    let equations = check.index_equations(left, other.type_)?;
+                    check.unify_indices(equations, |_, _, _| {})
+                })?;
                 if let Fit::Fits { .. } = fit {
                     meet = true;
                     break 'pairs;

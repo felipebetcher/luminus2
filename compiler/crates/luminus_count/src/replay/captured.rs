@@ -36,10 +36,8 @@ impl<'s> Counting<'s> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
     pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {
-        let around = self.refinement();
-        let judged = self.judge_each(captures);
-        self.refine_to(around);
-        judged
+        let each = luminus_conversion::layer::Refined::ByTheWalk;
+        luminus_structures::setting::with(self, each, |check| check.judge_each(captures))
     }
 
     fn judge_each(&mut self, captures: Vec<Capture>) -> Rule<()> {

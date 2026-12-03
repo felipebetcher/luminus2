@@ -208,6 +208,34 @@ pub struct Walking {
     pub owed: bool,
 }
 
+luminus_structures::field_setting!(
+    /// The outermost walk an answer leaned on, for the extent of a walk
+    /// (`luminus_structures`, `setting.rs`).
+    pub(crate) Leaned(usize) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    |check| &mut check.converting().walking.leaned
+);
+
+luminus_structures::field_setting!(
+    /// Whether an answer read a `type` that lacks constructors, for the
+    /// extent of a walk (`luminus_structures`, `setting.rs`).
+    pub(crate) Unwhole(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    |check| &mut check.converting().walking.unwhole
+);
+
+luminus_structures::field_setting!(
+    /// Whether the answers of two arguments are being compared, for the
+    /// extent of a walk (`luminus_structures`, `setting.rs`).
+    pub(crate) Comparing(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    |check| &mut check.converting().walking.comparing
+);
+
+luminus_structures::field_setting!(
+    /// Whether a comparison of arguments met a premise of a judgment, for
+    /// the extent of a walk (`luminus_structures`, `setting.rs`).
+    pub(crate) Owed(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    |check| &mut check.converting().walking.owed
+);
+
 impl Default for Walking {
     fn default() -> Self {
         Self::new()
@@ -1075,21 +1103,21 @@ impl<'s> Converting<'s> {
                 }
             }
         }
-        let outer = self.state().region().refined();
-        for &(local, earlier) in &renamed {
-            self.refine_local(local, earlier.into());
-        }
-        let alike = (|| {
+        let defined: Vec<(Local, Value)> = renamed
+            .iter()
+            .map(|&(local, earlier)| (local, earlier.into()))
+            .collect();
+        let defining = crate::layer::Refined::Defining(&defined);
+        let alike = luminus_structures::setting::with(self, defining, |check| {
             for &(local, earlier) in &renamed {
-                let type_ = self.state().region()[local].type_();
-                let earlier_type = self.state().region()[earlier].type_();
-                if !self.conversion(type_, earlier_type)?.is_equal() {
+                let type_ = check.state().region()[local].type_();
+                let earlier_type = check.state().region()[earlier].type_();
+                if !check.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);
                 }
             }
-            self.same_arguments(before, node.arguments(), parameters)
-        })();
-        self.refine_to(outer);
+            check.same_arguments(before, node.arguments(), parameters)
+        });
         Ok(alike?)
     }
 
@@ -1101,16 +1129,20 @@ impl<'s> Converting<'s> {
         property: &mut P,
         argument: Value,
     ) -> Rule<Option<P::Answer>> {
-        let leaned = std::mem::replace(&mut self.walking.leaned, usize::MAX);
-        let unwhole = std::mem::replace(&mut self.walking.unwhole, false);
-        let owed = std::mem::replace(&mut self.walking.owed, false);
-        self.walking.comparing = true;
-        let found = self.walk(property, argument);
-        self.walking.comparing = false;
-        let rests = self.walking.leaned != usize::MAX || self.walking.unwhole || self.walking.owed;
-        self.walking.leaned = leaned;
-        self.walking.unwhole = unwhole;
-        self.walking.owed = owed;
+        // The argument's walk starts with nothing leaned on, read or owed,
+        // and its answer rests on what it left of them.
+        let alone = (
+            Leaned(usize::MAX),
+            Unwhole(false),
+            Owed(false),
+            Comparing(true),
+        );
+        let (found, rests) = luminus_structures::setting::with(self, alone, |check| {
+            let found = check.walk(property, argument);
+            let walking = &check.walking;
+            let rests = walking.leaned != usize::MAX || walking.unwhole || walking.owed;
+            (found, rests)
+        });
         match found {
             Ok(answer) if !rests && property.by_answer(answer) => Ok(Some(answer)),
             Ok(_) | Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(None),

@@ -307,6 +307,31 @@ pub struct Comparisons {
     pub matches_in_work: Vec<[(crate::value::Instance, luminus_terms::Term); 2]>,
 }
 
+/// One more comparison that sets levels aside for the extent of a walk
+/// (`luminus_structures`, `setting.rs`, `Check::levels_aside`): the
+/// count that stood is put back after. The machine of conversion counts
+/// those its rests hold itself, since a rest is no walk on the stack
+/// (`run`). O(1).
+pub struct LevelsAside;
+
+impl<'s, L: crate::layer::ConvertingLayer<'s>> luminus_structures::setting::Setting<L>
+    for LevelsAside
+{
+    /// The count that stood.
+    type Before = u32;
+
+    fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u32 {
+        let comparisons = &mut check.converting().comparisons;
+        let before = comparisons.levels_aside;
+        comparisons.levels_aside = before + 1;
+        before
+    }
+
+    fn put_back(before: u32, check: &mut L, _: luminus_structures::setting::Bracket) {
+        check.converting().comparisons.levels_aside = before;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Definitions are opened as needed, and two calls of one definition

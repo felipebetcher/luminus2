@@ -250,6 +250,49 @@ impl<'s> Layer<'s> for Converting<'s> {
     }
 }
 
+/// The refinement in force for the extent of a walk (`luminus_structures`,
+/// `setting.rs`): each says what it puts in force, and the refinement in
+/// force before is put back after, which ends whatever the walk put in
+/// force too (`refine_to`). O(1) to put, beside the locals defined, and
+/// O(the refinements ended) to put back.
+pub enum Refined<'a> {
+    /// The refinement given, which something kept was made under.
+    As(Option<crate::value::Refinement>),
+    /// A rule of computation in force beside those in force.
+    Rule(crate::value::RuleInForce),
+    /// Each local defined as its value, in order.
+    Defining(&'a [(Local, Value)]),
+    /// Nothing: what the walk puts in force ends with it.
+    ByTheWalk,
+}
+
+impl<'s, L: ConvertingLayer<'s>> luminus_structures::setting::Setting<L> for Refined<'_> {
+    /// The refinement in force before.
+    type Before = Option<crate::value::Refinement>;
+
+    fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> Self::Before {
+        let check = check.converting();
+        let before = check.state().region().refined();
+        match self {
+            Self::As(to) => check.refine_to(to),
+            Self::Rule(rule) => {
+                check.put_in_force(rule);
+            }
+            Self::Defining(defined) => {
+                for &(local, value) in defined {
+                    check.refine_local(local, value);
+                }
+            }
+            Self::ByTheWalk => {}
+        }
+        before
+    }
+
+    fn put_back(before: Self::Before, check: &mut L, _: luminus_structures::setting::Bracket) {
+        check.converting().refine_to(before);
+    }
+}
+
 /// A check at the layer of conversion or above.
 pub trait ConvertingLayer<'s>: Layer<'s> {
     /// The layer of conversion beneath.
@@ -316,21 +359,20 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// Runs a walk and says whether what it answers is final: not where
     /// it read a `type` of the block in work that lacks constructors.
     fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let before = std::mem::replace(&mut self.converting().walking.unwhole, false);
-        let value = walk(self);
-        if std::mem::replace(&mut self.converting().walking.unwhole, before) {
-            Answered::NotFinal(value)
-        } else {
-            Answered::Final(value)
+        let unwhole = crate::walk::Unwhole(false);
+        let (value, unwhole) = luminus_structures::setting::with(self, unwhole, |check| {
+            let value = walk(check);
+            (value, check.converting().walking.unwhole)
+        });
+        match unwhole {
+            true => Answered::NotFinal(value),
+            false => Answered::Final(value),
         }
     }
 
     /// Runs a comparison that reads shapes and no level.
     fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        self.converting().comparisons.levels_aside += 1;
-        let answer = inside(self);
-        self.converting().comparisons.levels_aside -= 1;
-        answer
+        luminus_structures::setting::with(self, crate::convert::LevelsAside, inside)
     }
 
     /// Runs a question whoever drives the rules asks for its answer
@@ -355,12 +397,8 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// waits is not read under it. O(1) beside `run`, and what ending the
     /// refinement forgets.
     fn in_checker<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
-        let outer = self.converting().refinement();
-        self.converting()
-            .put_in_force(crate::value::RuleInForce::AllocationNeverFails);
-        let ran = run(self);
-        self.converting().refine_to(outer);
-        ran
+        let rule = Refined::Rule(crate::value::RuleInForce::AllocationNeverFails);
+        luminus_structures::setting::with(self, rule, run)
     }
 
     /// Runs `inside` under the refinement `to`, and comes back to the one
@@ -372,14 +410,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
         to: Option<crate::value::Refinement>,
         inside: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let from = self.converting().refinement();
-        if from == to {
-            return inside(self);
-        }
-        self.converting().refine_to(to);
-        let answer = inside(self);
-        self.converting().refine_to(from);
-        answer
+        luminus_structures::setting::with(self, Refined::As(to), inside)
     }
 }
 
