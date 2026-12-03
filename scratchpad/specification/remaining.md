@@ -220,7 +220,7 @@ whether the compiler agrees.
 | 22, 7 | Which code, where a failing goal belongs to two procedures | LUS3001, the counterexample of decided arithmetic | proofs.md, Decided equality, Two procedures, "A goal both read"; Decided holes, Failure | `equality/decided_errors.lus` 33, `propositions/proof_at_the_top_level.lus` 7 | yes |
 | 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | no: LUS2029 (`failing.md`, group 20) |
 | 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
-| 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | no: LUS2001, the writer reads no values as no call (`failing.md`, group 21) |
+| 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | yes, built (`failing.md`, group 21) |
 
 ## The waits of the meetings
 

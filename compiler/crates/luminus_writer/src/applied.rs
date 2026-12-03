@@ -129,14 +129,36 @@ impl<'s> Writing<'s> {
         values: &[Value],
     ) -> Result<Fitted<ValueTyped>, Refusal> {
         let mut waits = Vec::new();
-        let answer = self.applied_waiting(callee, values, &mut waits)?;
+        let call = !values.is_empty();
+        let answer = self.applied_waiting(callee, (call, values), &mut waits)?;
         Ok(Fitted::new(answer, waits, true))
     }
 
-    fn applied_waiting(
+    /// The rule of a call over values, a call even of no value: a
+    /// function of no binders called, where `applied` given no value is
+    /// the callee itself. A rule's lemma of no binders is proved by its
+    /// call (`language/theory.md`, Rules of a goal).
+    ///
+    /// # Errors
+    ///
+    /// As `applied`, and `ArgumentCount` where the callee is no
+    /// function.
+    pub fn called_on(
         &mut self,
         callee: Callee,
         values: &[Value],
+    ) -> Result<Fitted<ValueTyped>, Refusal> {
+        let mut waits = Vec::new();
+        let answer = self.applied_waiting(callee, (true, values), &mut waits)?;
+        Ok(Fitted::new(answer, waits, true))
+    }
+
+    /// The callee and its type, called on `values` where `call` holds,
+    /// and as it is where it does not.
+    fn applied_waiting(
+        &mut self,
+        callee: Callee,
+        (call, values): (bool, &[Value]),
         waits: &mut Waits,
     ) -> Result<(Value, Value), Refusal> {
         let (function, type_) = match callee {
@@ -155,7 +177,7 @@ impl<'s> Writing<'s> {
                 (self.field_of(record, field)?, type_)
             }
         };
-        if values.is_empty() {
+        if !call {
             return Ok((function, type_));
         }
         let Some(closure) = self.settled_head(type_)?.function_type() else {

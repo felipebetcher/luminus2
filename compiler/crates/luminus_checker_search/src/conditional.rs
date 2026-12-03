@@ -451,12 +451,20 @@ pub(crate) fn applied<'s>(
         arguments.push(argument);
     }
     let stated = check.result(&telescope)?;
-    let lemma = luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Value(lemma),
-        &arguments,
-    )?
-    .0;
+    // A lemma of no binders is a function all the same: the rule is its
+    // call (`language/theory.md`, Rules of a goal), where a lemma whose
+    // type is the rule's own is the lemma itself.
+    let lemma = match matched.rule.lemma_is_a_function() {
+        true => {
+            luminus_checker_asking::unify::called_on(
+                check,
+                luminus_rules::Callee::Value(lemma),
+                &arguments,
+            )?
+            .0
+        }
+        false => lemma,
+    };
     Ok(Applied::Lemma(lemma, stated))
 }
 

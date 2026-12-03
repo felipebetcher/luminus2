@@ -336,6 +336,21 @@ pub fn applied(
     answered_kept(check, fitted)
 }
 
+/// The callee called on `values`, a call even of none
+/// (`Check::called_on`), as `applied`.
+///
+/// # Errors
+///
+/// As `Check::called_on`.
+pub fn called_on(
+    check: &mut Asking<'_>,
+    callee: luminus_rules::Callee,
+    values: &[Value],
+) -> Result<(Value, Value), Refusal> {
+    let fitted = check.called_on(callee, values)?;
+    answered_kept(check, fitted)
+}
+
 /// A tuple at its tuple type over values (`Check::tuple_at`), as
 /// `applied`.
 ///

@@ -473,20 +473,14 @@ asks it.
 |---|---|---|
 | `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
 
-## 21. A rule of a goal with no binders
+## 21. Closed
 
-Kind: a rule built with a defect. theory.md, Rules of a goal: "A function
-of no binders states a rule too, proved by its call." Decision 29.
-
-`nil_rule = function () -> Gives(Sorted(.Nil)) { nil_sorted };`: a hole of
-`Sorted(.Nil)` is LUS2001. The rule is matched and its lemma applied to no
-value, which the writer reads as the lemma unapplied (`luminus_writer`,
-`applied.rs`, `applied_waiting`: no values is no call), so the proof is
-the function and not its result. Found on `build/decided-holes`.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `computation/rule_of_no_binders.lus` | accepted | LUS2001 at 11 |
+A rule of a goal with no binders is proved by its lemma's call: the
+writer gives a call of no value beside the callee itself
+(`luminus_writer`, `applied.rs`, `called_on`), and the search applies a
+lemma that is a function through it (`luminus_checker_search`,
+`conditional.rs`, `applied`; `Rule::lemma_is_a_function`).
+`computation/rule_of_no_binders.lus` passes.
 
 ## 22. An operator in tracked code
 

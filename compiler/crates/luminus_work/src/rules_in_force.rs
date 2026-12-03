@@ -567,6 +567,19 @@ impl Rule {
         self.rhs.ok_or(crate::run::Wrong::malformed())
     }
 
+    /// Whether the lemma is a function, of any number of binders, none
+    /// among them: its rule is then its call, where a lemma whose type
+    /// is the rule's own is the lemma itself (`language/theory.md`, Rules
+    /// of a goal). Read off the lemma's type as written, as the rule is
+    /// (`stated`). O(1).
+    #[must_use]
+    pub fn lemma_is_a_function(&self) -> bool {
+        matches!(
+            self.lemma.declaration(self.member).and_then(Declaration::definition),
+            Some((type_, _)) if self.lemma.form(type_).function_type().is_some()
+        )
+    }
+
     /// The lemma: its block and its member there.
     #[must_use]
     pub fn lemma(&self) -> (&Arc<Block>, Member) {
