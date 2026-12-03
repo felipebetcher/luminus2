@@ -522,7 +522,7 @@ pub(crate) fn addressed<'s>(
     name: Name,
     local: luminus_rules::Local,
 ) -> Stopping<()> {
-    crate::writes::hiding(check, check.state.statement().text(name), local.into());
+    crate::writes::hiding(check, check.state.statement().text(name), local);
     if !crate::places::has_cell(check, name, local)? {
         return Ok(());
     }

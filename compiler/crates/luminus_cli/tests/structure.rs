@@ -3075,6 +3075,38 @@ fn a_wait_is_named_where_it_is_listed() {
 /// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
 const AS_IT_STANDS: &[(&str, &str)] = &[
     (
+        "luminus_checker/src/expression.rs free expected_kind",
+        "the type a function is walked against, where it is a function type: an unknown expected is none, and the function's own type solves it, as the rule of a function does not wait (`luminus_rules`, a function type holds its kind)",
+    ),
+    (
+        "luminus_checker/src/functions.rs free open_binder",
+        "the type a function is walked against, where it is a function type: an unknown expected is none, and the function's own type solves it, as the rule of a function does not wait (`luminus_rules`, a function type holds its kind)",
+    ),
+    (
+        "luminus_checker/src/expression.rs free taken_out",
+        "the words of a message: whether the type of a field is a type parameter, as it stands",
+    ),
+    (
+        "luminus_checker/src/rows.rs free written",
+        "the value of a scrutinee as it was walked: whether it is a variable with no value is a question of its form, and a part the ends leave different is read back over one (`meetings.rs`, `read_back`)",
+    ),
+    (
+        "luminus_checker/src/rows.rs method alias_bound_first",
+        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
+    ),
+    (
+        "luminus_checker/src/rows.rs method mention",
+        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
+    ),
+    (
+        "luminus_checker/src/rows.rs method root",
+        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
+    ),
+    (
+        "luminus_checker/src/rows.rs method stood_for",
+        "the value of a place of the rows, as made: the scrutinee, the local a binder bound or a field of one; whether it is a local of the scope is a question of its form",
+    ),
+    (
         "luminus_checker_tokens/src/address.rs free at_address",
         "the root an address is kept by, as it stands, as the hypotheses of the scope keep it (`luminus_checker_asking`, `addresses.rs`, `key`)",
     ),
@@ -3373,7 +3405,7 @@ const AS_IT_STANDS_MODULES: &[(&str, &str)] = &[
 fn a_value_is_read_as_it_stands_where_it_is_listed() {
     let (unlisted, gone) = decided(
         ".as_it_stands()",
-        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report|luminus_checker_asking|luminus_checker_search|luminus_checker_tokens",
+        "luminus_typing|luminus_conversion|luminus_count|luminus_writer|luminus_rules|luminus_checker_state|luminus_checker_report|luminus_checker_asking|luminus_checker_search|luminus_checker_tokens|luminus_checker",
         AS_IT_STANDS,
     );
     let unlisted: Vec<String> = unlisted

@@ -130,7 +130,7 @@ pub(crate) fn available(check: &mut Walking<'_>) -> bool {
 pub(crate) fn binder<'s>(
     check: &mut Walking<'s>,
     node: luminus_reduced::Node,
-    binders: &[(Option<&str>, Value)],
+    binders: &[(Option<&str>, luminus_rules::Local)],
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
     let tests = tests_of(check, node);
@@ -206,9 +206,10 @@ pub(crate) fn fueled_type<'s>(
         (None, None),
         |check, position, _| {
             if position == count {
-                let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.state.scope()
+                    [depth..]
                     .iter()
-                    .map(|entry| (entry.name, Value::from(entry.local)))
+                    .map(|entry| (entry.name, entry.local))
                     .collect();
                 let (type_, fuel) = binder(check, node, &binders, count)?;
                 made = Some(fuel);
@@ -503,11 +504,9 @@ fn operand(
 fn candidate(
     check: &mut Walking<'_>,
     name: Option<&str>,
-    local: Value,
+    of: luminus_rules::Local,
 ) -> Stopping<Option<Candidate>> {
-    let Some(of) = local.local() else {
-        return Ok(None);
-    };
+    let local = Value::from(of);
     let name = name.unwrap_or("_");
     let type_ = check.local_type(of);
     let type_ = check.weak_head(type_)?;
@@ -1789,9 +1788,9 @@ fn rewritten<'s>(
                 |check, _, asked| {
                     crate::loops::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                            let locals: Vec<Value> = check.state.scope()[depth..]
+                            let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
                                 .iter()
-                                .map(|entry| Value::from(entry.local))
+                                .map(|entry| entry.local)
                                 .collect();
                             let callee = check.mention(
                                 luminus_rules::Fresh::NEW,
@@ -1805,9 +1804,7 @@ fn rewritten<'s>(
                                 count + 1,
                                 |check, parameter| {
                                     if parameter.position < count {
-                                        let Some(local) = locals[parameter.position].local() else {
-                                            return Err(luminus_rules::Wrong::malformed().into());
-                                        };
+                                        let local = locals[parameter.position];
                                         let typed =
                                             check.variable(luminus_rules::Fresh::NEW, local)?;
                                         return luminus_checker_tokens::checked::checked(

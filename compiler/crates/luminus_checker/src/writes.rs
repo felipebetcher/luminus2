@@ -422,10 +422,7 @@ pub(crate) fn current_local<'s>(
 /// value passes over it, and over what writes it (`current_local`). A
 /// write stands for what it writes (`write`), so a write of the binding
 /// is passed over with it.
-pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, binding: Value) {
-    let Some(local) = binding.local() else {
-        return;
-    };
+pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::Local) {
     let run = &check.below.state;
     let hides = check
         .frames
@@ -621,7 +618,6 @@ pub(crate) fn exit<'s>(
             None => crate::statements::block_value(check, node, None, Some(expected)),
         };
     }
-    let value = value.map(Value::Local);
     if let Some((label, _)) = check.frames.get::<Ends>(ends).label {
         // The end of a label's entry goes on with the rest of its
         // sequence: a call of the label with what the tuple would hold.
@@ -633,10 +629,10 @@ pub(crate) fn exit<'s>(
             });
         }
         let part = match value {
-            Some(Value::Local(local)) => {
+            Some(local) => {
                 luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?
             }
-            _ => {
+            None => {
                 let asked = check.frames.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
@@ -674,7 +670,7 @@ pub(crate) fn exit<'s>(
         let part = if position < written.len() {
             current(check, written[position])?
         } else if position == written.len() {
-            let Some(local) = value.and_then(Value::local) else {
+            let Some(local) = value else {
                 let asked = parameter.expected;
                 return crate::statements::block_value(check, node, None, Some(asked))
                     .map(luminus_checker_tokens::checked::Answer::from);

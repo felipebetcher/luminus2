@@ -1892,7 +1892,7 @@ fn definition_of<'s>(
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();
-        let signature = match check.weak_head(found)?.function_type() {
+        let signature = match check.settled_head(found)?.function_type() {
             Some(_) => check.written_signature(found, awaited)?,
             None => check.written_typed(found)?,
         };

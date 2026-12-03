@@ -496,9 +496,9 @@ pub(crate) fn function_read<'s>(
                 },
                 |check, _, result| {
                     // Its binders are the entries of the scope from `depth` on.
-                    let locals: Vec<Value> = check.state.scope()[depth..]
+                    let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
                         .iter()
-                        .map(|entry| Value::from(entry.local))
+                        .map(|entry| entry.local)
                         .collect();
                     crate::loops::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (result, None), |check| {
@@ -663,7 +663,14 @@ pub(crate) fn open_binder(
     check: &mut Walking<'_>,
     expected: Expected,
 ) -> Stopping<Option<Unknown>> {
-    if check.weak_head(expected.type_())?.function_type().is_none() {
+    // As it stands: an unknown expected is no function type, and the
+    // function's own type solves it.
+    if check
+        .weak_head(expected.type_())?
+        .as_it_stands()
+        .function_type()
+        .is_none()
+    {
         return Ok(None);
     }
     let telescope = check.telescope(expected.type_())?;

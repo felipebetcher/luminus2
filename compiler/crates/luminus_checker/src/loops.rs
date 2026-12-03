@@ -122,7 +122,7 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
     Ok(
         match luminus_checker_tokens::address::access_address(check, type_)? {
             Some(address) => {
-                matches!(check.force(address)?.local(), Some(at) if crate::cells::cell_of(check, at).is_some())
+                matches!(check.settled_forced(address)?.local(), Some(at) if crate::cells::cell_of(check, at).is_some())
             }
             None => false,
         },
@@ -873,11 +873,8 @@ fn join_in<'s>(
     };
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
-    let fuel = if let (Some(made), Some(join)) = (made, Some(binding.name())) {
-        Some(crate::measure::begins(check, join, layout.fuel_at(), made))
-    } else {
-        None
-    };
+    let fuel =
+        made.map(|made| crate::measure::begins(check, binding.name(), layout.fuel_at(), made));
     let (in_work, function) = crate::layer::framed(check, in_work, |check, _| {
         let inside = check.state.scope().len();
         let level = WriterLevel::now(check);
@@ -1176,7 +1173,7 @@ fn parted<'s>(
             // What the turns add starts as the unit.
             let start = log.map_or(argument, |log| log.unit());
             follows.push(followed(check, written, start, of)?);
-            parts.push(check.weak_head(of)?.sort_parts().is_none());
+            parts.push(check.settled_head(of)?.sort_parts().is_none());
             logs.push(log);
         }
         if parts.iter().any(|&part| part) {
@@ -1523,9 +1520,10 @@ fn signature<'s>(
                 })
             }
             Place::Fuel => {
-                let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.state.scope()
+                    [depth..]
                     .iter()
-                    .map(|entry| (entry.name, Value::from(entry.local)))
+                    .map(|entry| (entry.name, entry.local))
                     .collect();
                 let (type_, made) = crate::measure::binder(check, node, &binders, written.len())?;
                 if let Some(slot) = fuel.as_deref_mut() {
@@ -2279,7 +2277,7 @@ pub(crate) fn local_recursion<'s>(
     check: &mut Walking<'s>,
     node: Node,
     label: Option<&'s str>,
-    (type_, names, parameters): (Value, &[Option<&'s str>], &[Value]),
+    (type_, names, parameters): (Value, &[Option<&'s str>], &[luminus_rules::Local]),
     body: Node,
     result: Expected,
 ) -> Stopping<Typed> {
@@ -2298,9 +2296,7 @@ pub(crate) fn local_recursion<'s>(
     let function = check.variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
-        let Some(local) = (*parameter).local() else {
-            return Err(luminus_rules::Wrong::malformed().into());
-        };
+        let local = *parameter;
         let part =
             luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });

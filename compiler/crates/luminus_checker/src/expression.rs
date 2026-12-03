@@ -359,7 +359,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                     true => written_type(check, operand)?,
                     false => infer(check, operand)?,
                 };
-                if check.weak_head(typed.type_())?.sort_parts().is_none() {
+                if check.settled_head(typed.type_())?.sort_parts().is_none() {
                     return Err(holding_out_of_place(check, node));
                 }
                 let type_ = check.value(&typed)?;
@@ -782,7 +782,7 @@ pub(crate) fn unapplied<'s>(
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
     let wanted = expected.type_();
-    if check.waits_on(wanted)?.is_some() || check.weak_head(wanted)?.function_type().is_none() {
+    if check.waits_on(wanted)?.is_some() || check.settled_head(wanted)?.function_type().is_none() {
         return Ok(None);
     }
     let telescope = check.telescope(wanted)?;
@@ -810,7 +810,7 @@ pub(crate) fn unapplied<'s>(
     // name itself; any other is called by the lambda.
     let target = check.rules.import(block, member);
     let declared = check.declared_type_of(target)?;
-    if check.weak_head(declared)?.function_type().is_none() {
+    if check.settled_head(declared)?.function_type().is_none() {
         return Ok(None);
     }
     // Whether it fits is read, and what fitting did is taken back.
@@ -851,9 +851,9 @@ pub(crate) fn unapplied<'s>(
         },
         |check, _, result| {
             // Its binders are the entries of the scope from `depth` on.
-            let locals: Vec<Value> = check.state.scope()[depth..]
+            let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
                 .iter()
-                .map(|entry| Value::from(entry.local))
+                .map(|entry| entry.local)
                 .collect();
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
                 let began = check.began();
@@ -866,9 +866,7 @@ pub(crate) fn unapplied<'s>(
                     if sign.asked != luminus_rules::Asked::Written {
                         continue;
                     }
-                    let Some(local) = local.local() else {
-                        return Err(luminus_rules::Wrong::malformed().into());
-                    };
+
                     let part = luminus_rules::Typing::part_apart(check, |check| {
                         check.variable(Fresh::NEW, local)
                     })?;
@@ -905,7 +903,7 @@ pub(crate) fn computed(
     } else {
         walk(check)?
     };
-    if check.weak_head(typed.type_())?.sort_parts().is_some() {
+    if check.settled_head(typed.type_())?.sort_parts().is_some() {
         return Err(check.state.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
@@ -1294,7 +1292,14 @@ fn lifted_function(
 /// The kind of the function type expected, where one is and its kind is
 /// found: what a function that writes no kind takes.
 fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option<Kind>> {
-    if check.weak_head(expected.type_())?.function_type().is_none() {
+    // As it stands: an unknown expected is no function type, and the
+    // function's own type solves it.
+    if check
+        .weak_head(expected.type_())?
+        .as_it_stands()
+        .function_type()
+        .is_none()
+    {
         return Ok(None);
     }
     Ok(check.telescope(expected.type_())?.kind())
@@ -1891,7 +1896,8 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     }
     // A field whose type is a type parameter is copied where the
     // parameter is declared so.
-    let message = match check.weak_head(field_type)?.local() {
+    // The words of a message: the field's type as it stands.
+    let message = match check.weak_head(field_type)?.as_it_stands().local() {
         Some(_) => Message::new(
             "this field may be used once, as its type is a type parameter, and `{module}` \
              does not export the constructor that holds it: declare the parameter `free \

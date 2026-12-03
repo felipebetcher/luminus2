@@ -223,7 +223,7 @@ pub(crate) fn record_of(
 ) -> Stopping<Typed> {
     let written = check.written_typed(type_)?;
     let expected = check.as_expected(&written)?;
-    if check.weak_head(type_)?.tuple_type().is_some() {
+    if check.settled_head(type_)?.tuple_type().is_some() {
         let mut parts: Vec<Option<Operand>> = parts.into_iter().map(Some).collect();
         let count = parts.len();
         return luminus_checker_tokens::checked::tupled(

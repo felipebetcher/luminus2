@@ -335,7 +335,7 @@ pub(crate) fn written<'s>(
     let (root, value) = walked.walked();
     // A part the ends leave different is read back over a scrutinee that
     // is a variable (`meetings.rs`, `read_back`).
-    if let Some(variable) = value.local()
+    if let Some(variable) = value.as_it_stands().local()
         && check.local_value(variable).is_none()
     {
         crate::meetings::over(check, node, variable);
@@ -467,7 +467,7 @@ impl Rows {
             }
             Stands::Level(_) => {
                 let subject = check.subject();
-                let Some(local) = value.local() else {
+                let Some(local) = value.as_it_stands().local() else {
                     return Err(Wrong::malformed().into());
                 };
                 let variable = check.variable(Fresh::NEW, local)?;
@@ -613,8 +613,7 @@ impl Rows {
         kind: &Kind,
     ) -> Stopping<()> {
         let Place { at, value, .. } = self.places[0];
-        let local =
-            matches!(value.local(), Some(local) if check.state.locals().contains_key(&local));
+        let local = matches!(value.as_it_stands().local(), Some(local) if check.state.locals().contains_key(&local));
         // A `match` of the core hands its default branch the scrutinee
         // back (`branch`), so there a row after the first that names it
         // takes it from the rule; an opening hands nothing back.
@@ -643,7 +642,7 @@ impl Rows {
     /// stood where nothing is counted stands again; any other is taken
     /// once.
     fn root(&mut self, check: &mut Walking<'_>) -> Stopping<Typed<Inferable>> {
-        if let Some(local) = self.places[0].value.local()
+        if let Some(local) = self.places[0].value.as_it_stands().local()
             && check.state.locals().contains_key(&local)
             && self.root.is_none()
         {
@@ -1755,7 +1754,7 @@ impl Rows {
     ) -> Stopping<Vec<Option<luminus_rules::Local>>> {
         let mut stands_for = Vec::with_capacity(names.len() + carried.len());
         for &(_, _, value) in names {
-            stands_for.push(value.local());
+            stands_for.push(value.as_it_stands().local());
         }
         for &handed in carried {
             stands_for.push(Some(luminus_checker_asking::heads::standing(
@@ -2429,7 +2428,7 @@ fn respected(
         if check.converts_where_it_stands(type_, goal)? {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
-        if check.weak_head(type_)?.function_type().is_none() {
+        if check.settled_head(type_)?.function_type().is_none() {
             continue;
         }
         let mut telescope = check.telescope(type_)?;
