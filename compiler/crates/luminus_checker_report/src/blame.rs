@@ -377,6 +377,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
 pub fn open_section(role: &Purpose) -> &'static str {
     match role {
         Purpose::Token { .. } => "tokens.md#the-search-for-tokens",
+        Purpose::LoopValue { .. } => "syntax.md#tuple-types",
         Purpose::Binder { .. }
         | Purpose::Hole
         | Purpose::Late
@@ -407,9 +408,16 @@ pub fn open_message(role: &Purpose) -> Message {
         Purpose::Kind => Message::new(
             "nothing fixes whether this function runs: write the type its result is left to be",
         ),
-        Purpose::Made | Purpose::Part | Purpose::Place { .. } | Purpose::Left => {
+        Purpose::Made
+        | Purpose::Part
+        | Purpose::Place { .. }
+        | Purpose::Left
+        | Purpose::LoopValue { at_exit: false } => {
             Message::new("nothing fixes the type this reads: write it")
         }
+        Purpose::LoopValue { at_exit: true } => Message::new(
+            "this exit makes the loop's type, and it names what is bound inside the loop, as every exit does: declare the type of the loop",
+        ),
     }
 }
 

@@ -607,6 +607,26 @@ pub(crate) fn end_ends<'s>(check: &mut Walking<'s>, kept: PushedFrame<Ends<'s>>)
     Ok(())
 }
 
+/// An exit of a loop whose value's type no exit has made yet: where
+/// nothing makes it, it is said at the first exit that tried
+/// (`language/syntax.md`, A loop's type). O(1).
+pub(crate) fn exit_tried(check: &mut Walking<'_>, node: Node, ends: usize) -> Stopping<()> {
+    let value = check.frames.get::<Ends>(ends).value;
+    let Some(unknown) = check.waits_on(value)? else {
+        return Ok(());
+    };
+    let place = check.state.place(at_node(node));
+    let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
+    if matches!(
+        entry.role,
+        luminus_checker_state::unknowns::Purpose::LoopValue { at_exit: false }
+    ) {
+        entry.role = luminus_checker_state::unknowns::Purpose::LoopValue { at_exit: true };
+        entry.place = place;
+    }
+    Ok(())
+}
+
 /// The tuple a part's end gives: the current value of each name written,
 /// the value, named where the path closed (`paths.rs`), or written where
 /// the rule asks it as a block ends with none, then each name carried.
@@ -617,6 +637,7 @@ pub(crate) fn exit<'s>(
     closed: crate::paths::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
+    exit_tried(check, node, ends)?;
     let value = match closed.given() {
         crate::paths::Given::Named(local) => Some(local),
         crate::paths::Given::Nothing => None,

@@ -1040,7 +1040,8 @@ pub(crate) mod value_open {
                 | Purpose::Part
                 | Purpose::Place { .. }
                 | Purpose::Left
-                | Purpose::Kind => {
+                | Purpose::Kind
+                | Purpose::LoopValue { .. } => {
                     match check.held(None, open.type_, Held::Linear).refused_as_none() {
                         Ok(held) => held == Some(Held::Tracked),
                         Err(super::Stop::Waits(_)) => false,

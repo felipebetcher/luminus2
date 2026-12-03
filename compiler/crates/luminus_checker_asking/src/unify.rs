@@ -589,7 +589,8 @@ fn solved_with(
         | Purpose::Part
         | Purpose::Place { .. }
         | Purpose::Left
-        | Purpose::Kind => false,
+        | Purpose::Kind
+        | Purpose::LoopValue { .. } => false,
     };
     if searched {
         return Ok(Solving::Waits(unknown));

@@ -339,7 +339,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
             | Purpose::Made
             | Purpose::Part
             | Purpose::Place { .. }
-            | Purpose::Left => writer.solution(entry.unknown).is_some(),
+            | Purpose::Left
+            | Purpose::LoopValue { .. } => writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
         let late = check.asking().is_late(entry.unknown);
@@ -373,7 +374,8 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         | Purpose::Token { .. }
         | Purpose::Made
         | Purpose::Left
-        | Purpose::Kind => None,
+        | Purpose::Kind
+        | Purpose::LoopValue { .. } => None,
     };
     let run = &mut check.below.state;
     // The part is read in its own statement, which an unknown of an

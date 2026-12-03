@@ -119,6 +119,12 @@ pub enum Purpose {
     /// mentions it, and the rule that finds kinds answers for it
     /// (`luminus_rules`, `log.rs`, `kind_of`).
     Kind,
+    /// The type of the value of a loop that no type is expected of,
+    /// which its first exit that names nothing bound inside makes
+    /// (`language/syntax.md`, A loop's type): it stands at the loop, and
+    /// at its first exit once one is walked (`at_exit`), where it is said
+    /// that nothing makes it.
+    LoopValue { at_exit: bool },
 }
 
 #[derive(Clone)]

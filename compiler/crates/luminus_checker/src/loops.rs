@@ -378,6 +378,8 @@ pub(crate) fn jumped<'s>(
         at = outer;
     }
     if jump.breaks {
+        // A `break` is said at itself where it makes no type.
+        crate::writes::exit_tried(check, jump.call, gives)?;
         return match check.frames.get::<Ends>(gives).meeting {
             Some(meeting) => {
                 crate::meetings::broken(check, node, (gives, meeting), closed, expected)
@@ -757,6 +759,13 @@ pub(crate) fn loop_<'s>(
                 Some(expected) => expected,
                 None => {
                     let typed = unknown_type(check, at_node(node))?;
+                    let value = check.value(&typed)?;
+                    if let Some(unknown) = check.waits_on(value)? {
+                        luminus_checker_state::checker::unknowns(check)
+                            .entry_mut(unknown)
+                            .role =
+                            luminus_checker_state::unknowns::Purpose::LoopValue { at_exit: false };
+                    }
                     check.as_expected(&typed)?
                 }
             };

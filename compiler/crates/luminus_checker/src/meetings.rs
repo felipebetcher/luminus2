@@ -571,6 +571,7 @@ pub(crate) fn broken<'s>(
     closed: crate::paths::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
+    crate::writes::exit_tried(check, node, ends)?;
     let asked = value_asked(check, ends, meeting)?;
     if decided_with_nothing_crossing(check, meeting).is_some() {
         return crate::writes::exit(check, node, ends, closed, expected);
