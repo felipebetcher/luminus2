@@ -279,8 +279,9 @@ in their order; one with a default whose name the function has not is no
 entry, and stays in scope for the search. So where `function (a: u8, x: u64)
 -> u64` is expected, `take = function (y: u64, a: u8) -> u64` is called as
 `take(y = x, a = a)`. A written binder of the expected type that finds no
-binder left is LUS2008, and a binder of the function that no entry fills is
-left out as Application says. Where the table fills the instance at a number,
+binder left is an entry too many, and a binder of the function that no entry
+fills is left out, each as Application says. Where the table fills the
+instance at a number,
 the name is the definition the instance holds there: `Accessible(Less, m)`
 with `m: Natural` is the accessibility of the order of the naturals. A
 proposition among the binders that nothing fills is LUS2001: `sum` at `u64`
