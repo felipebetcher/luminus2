@@ -785,16 +785,17 @@ fn named_member<'s>(
 /// A name of a function standing unapplied where a function is expected
 /// (`language/values.md`, A name standing unapplied): the lambda over
 /// the binders of the type expected that calls it with every argument,
-/// as a call of the source gives its entries (`language/syntax.md`,
-/// Application): a binder the type expected writes is an entry, under
-/// its name where the function has a binder so named
-/// (`luminus_checker_tokens`, `called.rs`, `binder_names`) and by its
-/// place among the function's written binders otherwise, as
-/// `Accessible(Less, m)` gives `small` and `big` to `a` and `b`; a binder
-/// that writes a default is implicit, given by name where the function
-/// has the name, whatever its place or whether the function writes a
-/// default there, and else in scope and not given, as Agda leaves a
-/// hidden binder it inserts (`Rules/Term.hs`, `tryInsertHiddenLambda`).
+/// a call written in the order of the function's binders and read as
+/// any call (`language/syntax.md`, Application): a binder of the type
+/// expected is the entry of the function's binder of its name
+/// (`luminus_checker_tokens`, `called.rs`, `binder_names`), whatever its
+/// place or whether either writes a default; the written ones whose name
+/// the function has not fill, in the order of the type expected, the
+/// written binders no name took (`call_written`), as
+/// `Accessible(Less, m)` gives `small` and `big` to `a` and `b`; one with
+/// a default whose name the function has not is no entry and stays in
+/// scope, as Agda leaves a hidden binder it inserts (`Rules/Term.hs`,
+/// `tryInsertHiddenLambda`).
 /// Lean keys a named argument by the callee's binder the same way
 /// (`Elab/App.lean`, `addEtaArg`). A binder of the function none fills
 /// is found as at any call. It gives back what the call gives at the
@@ -890,15 +891,13 @@ pub(crate) fn unapplied<'s>(
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
                 let began = check.began();
                 let function = luminus_checker_state::resolve::member(check, block, member)?;
-                // The call is a call of the source over the binders:
-                // a binder the type expected writes is an entry, under
-                // its name where the callee has a binder so named and
-                // by its place among the callee's written binders
-                // otherwise (`call_written`); one that writes a default
-                // is implicit, given by name where the callee has the
-                // name and else in scope. The callee's binders none fills
-                // are found as at any call: a token by the search, among
-                // the binders in scope.
+                // A binder is the entry of the callee's binder of its
+                // name; a written one whose name the callee has not
+                // fills the next written binder no name took
+                // (`call_written`); one with a default whose name the
+                // callee has not stays in scope. The callee's binders
+                // none fills are found as at any call: a token by the
+                // search, among the binders in scope.
                 let own = check.telescope(function.type_())?;
                 let own = check.signature(&own)?;
                 let names = luminus_checker_tokens::called::binder_names(check, &function, &own)?;

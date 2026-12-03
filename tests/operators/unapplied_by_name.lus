@@ -1,11 +1,12 @@
 //~ RULE values.md#operators/a-name-standing-unapplied
 // values.md, A name standing unapplied: the lambda over the binders of the
-// type expected calls the function with every argument, as a call of the
-// source gives its entries (syntax.md, Application). A binder the type
-// expected writes goes to the function's binder of its name, wherever that
-// stands, and by its place where the function has none of that name; one
-// with a default goes by name, and is in scope where the function has no
-// binder so named.
+// type expected calls the function with every argument, a call written in
+// the order of the function's binders and read as any call (syntax.md,
+// Application). A binder of the type expected is the entry of the
+// function's binder of its name; the written ones whose name the function
+// has not fill, in the order of the type expected, the written binders no
+// name took; one with a default whose name the function has not is no
+// entry, and stays in scope.
 
 apply = function (f: function (low: Natural, high: Natural) -> Natural) -> Natural {
     f(low = 2, high = 5)
@@ -22,6 +23,26 @@ span = function (from: Natural, to: Natural, by: Natural = 0) -> Natural {
     truncated_difference(to, from) + by
 };
 by_place: Equal(apply(f = span), 3) = .Reflexivity;
+
+// One name matches and one does not: `a` goes to `a`, and `x` to `y`, the
+// written binder no name took.
+take = function (y: u64, a: u8) -> u64 { y };
+use = function (f: function (a: u8, x: u64) -> u64) -> u64 { f(a = 1, x = 2) };
+mixed = function () -> u64 { use(f = take) };
+
+// Two left of one type: `low` and `high`, in the order of the type
+// expected, fill `from` and `to`, in the order of the function.
+apply_three = function (f: function (a: Natural, low: Natural, high: Natural) -> Natural) -> Natural {
+    f(a = 9, low = 2, high = 5)
+};
+spread = function (from: Natural, a: Natural, to: Natural, by: Natural = 0) -> Natural {
+    truncated_difference(to, from) + by
+};
+in_order: Equal(apply_three(f = spread), 3) = .Reflexivity;
+
+// A written binder of the type expected that finds no binder left.
+use_three = function (f: function (a: u8, x: u64, z: u64) -> u64) -> u64 { f(a = 1, x = 2, z = 3) };
+one_too_many = function () -> u64 { use_three(f = take) }; //~ ERROR LUS2008
 
 // A binder with a default the function has no binder for is not given.
 apply_with = function (f: function (low: Natural, high: Natural, step: Natural = 7) -> Natural) -> Natural {
