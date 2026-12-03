@@ -743,9 +743,11 @@ read off `T` by the walk of
 every part splits:
 
 - a declared former of class `tracked` splits where it has an instance of
-  `Fractional` ([The search for tokens](tokens.md#the-search-for-tokens)), and
-  the arguments its declaration lets the walk enter split. So an `Access` to a
-  cell of `U` splits when `U` does, and a `Prophecy` does not split;
+  `Fractional` ([The search for tokens](tokens.md#the-search-for-tokens))
+  whose premises hold at its arguments: the instance stands in the place of
+  the walk into them ([A declared former](theory.md#what-a-type-is-made-of)).
+  So an `Access` to a cell of `U` splits when `U` does, which its instance
+  asks, and a `Prophecy`, which has none, does not split;
 - a declared former of class `free` or `linear` splits where the arguments
   the walk enters split, as an `Array(T, n)` where `T` does and a `u64`
   always, and one of class `ghost` holds no token and splits
