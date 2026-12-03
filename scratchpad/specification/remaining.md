@@ -35,7 +35,7 @@ that group alone; "with" names the programs that pass once two are done.
 
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
-| 2 | Captures | 2 | | two mechanisms (below): evidence of the facts of a capture, and what the checker solved in a lambda |
+| 2 | Captures | 2 | | what the checker solved in a lambda, read where its hole stood; then the evidence of the facts of a capture, part of the term (below) |
 | 3 | A name standing unapplied | 1 | `flag.lus` (and 4), `arc_shared.lus` (and 9) | one function |
 | 4 | The environment of a lambda its result needs | 1 | `flag.lus` (and 3) | one module |
 | 5 | What a run reports | 2 | `class_errors.lus` (and decision A), `table.lus` (and its fault) | structural: the check of a definition goes on past an error |
@@ -62,29 +62,57 @@ besides its fault.
 
 **2. Captures.** The congruence of a call, and the shortcut `types`
 that dropped a capture in an erased position, are closed on
-`build/captures`. Open, each waiting on a mechanism: 
+`build/captures`. Two causes are open.
 
-- `judgments/objective_in_a_field.lus`, the facts of an environment
-  (proofs.md, `Objective`: "an erased field of a record in scope is
-  one"). Decided: the checker gives the evidence, and the rules check it
-  by lookups. No obligation of the count is answered by the checker: each
-  is judged by the count from the class of a type (`luminus_count/src/log.rs`,
-  `judge`), so the evidence needs a place of its own. Either a part of
-  the term (a lambda, or a mention, holds the paths of the facts each
-  capture with an open part is decided by, which the rule of a lambda
-  checks: a change of the term language, its store, builder, quote and
-  every reader of its forms), or a rule the checker calls with the paths
-  at the mention, kept with the capture in the log (a second channel
-  beside the obligations; it waits where the captured type waits, and a
-  block read from bytes holds no evidence to check).
-- `judgments/hole_reads_a_fact_of_a_thread.lus`, what the checker solved
-  inside a lambda. The count would keep, for each entry made under a
-  lambda outside a type, where it stood (as a walk taken up later keeps
-  it, `CountStood`), and once the member is whole, before its captures
-  are judged, the rules would read each solved entry's term standing
-  there, keeping the captures that reading notes and nothing else. One
-  reading of each solution made in a lambda; the rule of a variable
-  stays the one place a capture is noted.
+What the checker solved inside a lambda
+(`judgments/hole_reads_a_fact_of_a_thread.lus`), decided to build next:
+each solved entry made under a lambda, outside a type, is read where its
+hole stood, and the captures that reading notes are kept; the rule of a
+variable stays the one place a capture is noted. A value given to an
+entry is checked aside today and what that check logged is taken back
+(`luminus_typing/src/entries.rs`, `shown`). What the build needs beyond
+resume and rollback:
+
+- The reading is in `give_entry`, the one function that gives an entry
+  its value, inside its statement: a walk taken up later
+  (`Typing::later`, `resumed`) is refused once its statement has ended
+  (`alive`), so it cannot wait for the member to be whole.
+- Where each entry stood is kept with the entry: a field of its row in
+  the table of entries, given up with it, since an unknown given up in
+  an attempt has its index made again. `count_stood` opens a record of
+  the log where the position is counted, as in tracked code, which a
+  reading that is never spliced must not do.
+- The reading keeps its captures and nothing else. Taken back as
+  `shown` takes it back, it releases the values a capture holds (the
+  type of a field a path narrowed to); kept whole, it logs what a
+  tracked function in the solution counts into the record where the walk
+  stands, not where the hole stood.
+
+The facts held in fields (`judgments/objective_in_a_field.lus`), not
+now. proofs.md, `Objective`: "an erased field of a record in scope is
+one". Decided: the checker gives the evidence and the rules check it by
+lookups, and the evidence is part of the term, not of the log, since a
+block read from bytes must hold what its check needs, as GHC writes the
+evidence its solver found as bindings in Core, which Core Lint checks,
+and Lean and Agda elaborate an instance argument into a written term.
+What was found:
+
+- No obligation of the count goes to the checker: each is judged by the
+  count from the class of a type (`luminus_count/src/log.rs`, `judge`).
+- The facts at a capture include the lambda's own binders and what its
+  body bound before the mention, so the evidence cannot stand in front
+  of the lambda.
+- Kept in the log it would be a second channel beside the obligations,
+  waiting where the captured type waits, and a block read from bytes
+  would hold nothing of it.
+
+Before a form is added to the term language, the session that builds it
+checks whether a form that exists carries it: a statement the checker
+writes at the head of the lambda's body, where its binders are in scope,
+binding the proof of `Capturable(P)` by its path, which the rule of
+capture finds among the lambda's own statements and nowhere else; or a
+premise the checker fills, as a key premise the table fills is written
+where the statement stands.
 
 **3. A name standing unapplied.** Program:
 `operators/unapplied_with_a_linear_state.lus`, after its line 33 is

@@ -38,7 +38,8 @@ the proof passes the arguments that do not differ through
   LUS4028, under every tuning. Read: a value given to an entry is checked
   aside, and what that check logged is taken back
   (`luminus_typing/src/entries.rs`, `shown`), so no path logs its
-  captures. The design is in `remaining.md`. The shortcut that made a
+  captures. What reading it where its hole stood needs is in
+  `remaining.md`. The shortcut that made a
   capture in a solution depend on the tuning (`types`) is fixed on
   `build/captures`.
 
