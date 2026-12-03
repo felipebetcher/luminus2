@@ -1,0 +1,30 @@
+//~ RULE syntax.md#application/unification
+// What reads an unknown not fixed yet waits for it, and is read once it is
+// fixed, as where it stands: an index read of a local, and the cell an
+// address points to, each of a type the statement after it fixes. Where
+// nothing fixes the type, it is LUS2002 for the oldest unknown left.
+(Pointer, Access) = std.memory;
+
+index_read = function () -> u8 {
+    y = [1, 2, 3, 4];
+    c = y[1];
+    z: Array(u8, 4) = y;
+    c
+};
+index_nothing_fixes = function () -> Unit {
+    y = [1, 2, 3, 4]; //~ ERROR LUS2002
+    c = y[1];
+    .()
+};
+
+// `hide` gives its value at a type a later statement fixes; once it is,
+// `same` is `.Reflexivity` and the value is `at`, which `held` is of.
+hide = function (T: Type = _, U: Type = _, value: T, same: T == U = _) -> U {
+    match same { .Reflexivity { value } }
+};
+dereferenced = function (at: Pointer(u64), v: ghost u64, held: Access(at, v, part = _)) -> (got: u64, held = _) {
+    x = hide(value = at);
+    got = x.dereference;
+    z: Pointer(u64) = x;
+    (got = got)
+};

@@ -1,0 +1,13 @@
+//~ RULE syntax.md#application/unification
+// What reads an unknown not fixed yet waits for it: `decide(P)` reads the
+// head of `P`, here a hole the statement after it fixes, and gives the
+// decision the table gives for that head once it is fixed.
+decided_later = ghost function () -> Unit {
+    c = decide(_);
+    k: Decision(Natural.Zero == .Zero) = c;
+    .()
+};
+decided_nothing_fixes = ghost function () -> Unit {
+    c = decide(_); //~ ERROR LUS2002
+    .()
+};

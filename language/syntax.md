@@ -559,7 +559,7 @@ and the constructor exported
 ([Modules and visibility](#modules-and-visibility)). In a pattern the matched
 type gives the type, and only `.name` and `.(...)` stand.
 
-**Unification** is higher-order pattern unification: an unknown applied to
+**Unification.** It is higher-order pattern unification: an unknown applied to
 distinct bound variables is solved, and any other equation waits. An
 unknown of a value in the program is solved only by what holds where it
 stands, not by what a `match` branch taught. Two stuck applications of one

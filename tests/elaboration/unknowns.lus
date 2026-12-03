@@ -113,5 +113,5 @@ at_value = function (sized: Sized(two)) -> Natural {
 // The type of a binder whose own type is a `_` waits for it, as what reads
 // an unknown does: a default of the binder before fixes it, and where
 // nothing does, it is LUS2002 at the `_`.
-fixed_sort = function (S: _ = Natural, given: ghost S) -> Natural { .Zero }; //~ RULE syntax.md#application/a-constructor-with-its-type
+fixed_sort = function (S: _ = Natural, given: ghost S) -> Natural { .Zero }; //~ RULE syntax.md#application/unification
 open_sort = function (S: _ = _, given: ghost S) -> Natural { .Zero }; //~ ERROR LUS2002

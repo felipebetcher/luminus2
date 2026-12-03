@@ -1,0 +1,27 @@
+//~ RULE syntax.md#application/unification
+// What reads an unknown not fixed yet waits for it, and is read once it is
+// fixed, as where it stands. Here the scrutinee of a `match` is a local
+// whose type the statement after the `match` fixes. Where nothing fixes
+// it, it is LUS2002 for the oldest unknown left, and what waited on it
+// says nothing of its own.
+external make: ghost function (T: Type = _) -> T;
+
+// Rows that name constructors, and a default branch alone, which takes
+// nothing apart.
+by_constructors = ghost function () -> Natural {
+    y = make();
+    c = match y { .Zero { Natural.Zero } .Successor(predecessor = p) { p } };
+    z: Natural = y;
+    c
+};
+default_alone = ghost function () -> Natural {
+    y = make();
+    c = match y { other { other } };
+    z: Natural = y;
+    c
+};
+default_nothing_fixes = ghost function () -> Unit {
+    y = make(); //~ ERROR LUS2002
+    c = match y { other { Natural.Zero } };
+    .()
+};

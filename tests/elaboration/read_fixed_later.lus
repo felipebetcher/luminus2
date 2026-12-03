@@ -1,0 +1,54 @@
+//~ RULE syntax.md#application/unification
+// What reads an unknown not fixed yet waits for it, and is read once it is
+// fixed, as where it stands: each form here reads a local whose type the
+// statement after it fixes. Where nothing fixes it, it is LUS2002 for the
+// oldest unknown left, and what waited on it says nothing of its own.
+Pair = type { (left: Natural, right: Natural) };
+external make: ghost function (T: Type = _) -> T;
+
+// A field read.
+field = ghost function () -> Natural {
+    y = make();
+    c = y.left;
+    z: Pair = y;
+    c
+};
+field_nothing_fixes = ghost function () -> Unit {
+    y = make(); //~ ERROR LUS2002
+    c = y.left;
+    .()
+};
+
+// A call.
+called = ghost function () -> Natural {
+    y = make();
+    c = y(n = .Zero);
+    z: function (n: Natural) -> Natural = y;
+    c
+};
+called_nothing_fixes = ghost function () -> Unit {
+    y = make(); //~ ERROR LUS2002
+    c = y(n = Natural.Zero);
+    .()
+};
+
+// A constructor, a number and a lambda, against a type a later statement
+// fixes.
+constructed = ghost function () -> Unit {
+    y = make();
+    mutable y = .(left = .Zero, right = .Zero);
+    z: Pair = y;
+    .()
+};
+numbered = ghost function () -> Unit {
+    y = make();
+    mutable y = 3;
+    z: Natural = y;
+    .()
+};
+lambda = ghost function () -> Natural {
+    y = make();
+    mutable y = function (n) { n };
+    z: function (n: Natural) -> Natural = y;
+    z(n = .Zero)
+};
