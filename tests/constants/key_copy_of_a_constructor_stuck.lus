@@ -1,0 +1,13 @@
+//~ RULE values.md#constants-and-keys
+// values.md, Keys: a key's argument stuck only at keys of the definition is
+// computed in each copy, and is LUS2029 at a copy where it stays stuck. The
+// call of `pick` stands in a field of a constructor, which a copy walks as
+// code; only the parameters of the constructor's `type` are no argument.
+Flag = free type { Yes, No };
+external input: function () -> Flag;
+pick = function (flag: constant Flag) -> Flag { flag };
+wrapped = function (k: constant Flag) -> Option(Flag) {
+    .Some(value = pick(flag = match k { .Yes { .No } .No { input() } }))
+};
+call_yes = function () -> Option(Flag) { wrapped(k = .Yes) };
+call_no = function () -> Option(Flag) { wrapped(k = .No) }; //~ ERROR LUS2029 call="input()"

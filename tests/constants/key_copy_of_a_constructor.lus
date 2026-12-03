@@ -1,0 +1,24 @@
+//~ RULE values.md#constants-and-keys
+// values.md, Keys: a call is compiled once per value of its keys, and `T:
+// Type` is a key without the word. syntax.md, Application, Constructors:
+// the parameters of a constructor's `type` come from that type, so they are
+// no argument of the call and no copy computes them. `Option`'s type below
+// names `tag`, which is no key, and each copy of `make` stands.
+Box = type (T: Type, tag: Natural) { (value: u64) };
+
+make = function (T: free Type, tag: ghost Natural = 0, item: T) -> Option(Box(T, tag)) { //~ RULE syntax.md#application/constructors
+    .Some(value = .(value = 1))
+};
+
+// A copy of a copy: `twice` at `u64` demands `make` at `u64`.
+twice = function (U: free Type, item: U) -> Option(Box(U, 1)) {
+    make(T = U, tag = 1, item)
+};
+
+user = function (x: u64) {
+    // `T` is fixed by `item`, an argument after it.
+    first = make(item = x);
+    match first { .Some(value) { } .None { } };
+    second = twice(item = x);
+    match second { .Some(value) { } .None { } };
+};

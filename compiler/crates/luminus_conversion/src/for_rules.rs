@@ -120,6 +120,20 @@ pub trait ConvertingForRules<'s> {
     fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).chosen_at_compile_time(type_)
     }
+    fn computed_argument(
+        &mut self,
+        kind: Option<luminus_terms::Kind>,
+        binder: &luminus_terms::Binder,
+        type_: Value,
+    ) -> Result<bool, Wrong> {
+        ConvertingForRules::converting_for_rules_mut(self).computed_argument(kind, binder, type_)
+    }
+    fn constructor_parameters(
+        &mut self,
+        member: crate::value::Global,
+    ) -> Result<Option<u32>, Wrong> {
+        ConvertingForRules::converting_for_rules_mut(self).constructor_parameters(member)
+    }
     fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
         ConvertingForRules::converting_for_rules_mut(self).chooses_at_compile_time(closure)
     }

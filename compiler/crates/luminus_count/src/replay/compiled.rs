@@ -327,7 +327,7 @@ impl<'s> Counting<'s> {
             }
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            if binder.constant || self.chosen_at_compile_time(type_)? {
+            if self.computed_argument(telescope.kind(), &binder, type_)? {
                 match self.stuck_at(argument, Some(type_)) {
                     Ok(None) if !self.names_a_constant(argument)? => {}
                     Ok(_) => return Ok(None),

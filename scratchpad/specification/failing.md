@@ -46,9 +46,7 @@ waited on them say now, checked as the net checks them:
 - `examples/flag.lus`: 74 and 156 are gone; LUS4019 at 161, which they
   hid (group 16).
 - `examples/arc_shared.lus`: 79 is gone. 40 passes (groups 9 to 11
-  below); LUS2029 at 61, `arc.new(T = u64, value = 7)`, a constant stuck in the
-  copy at its keys, as group 7 says of `array_list.new`; and `arc.lus` 948,
-  which it rests on.
+  below); 61 is gone (group 7); `arc.lus` 948.
 - `library/arc.lus`: 667 is gone; the rest as group 16 says.
 
 `luminus check` checks no file as a build, so there `main` is given no
@@ -139,17 +137,20 @@ loop's exit.
 `library/system.lus` 1675, 1713 (kept out) were read as this group's
 before; not run again.
 
-## 7. The copy of `array_list.new` at its keys
+## 7. Closed
 
-`luminus_rules/src/copies.rs` and `luminus_count`, `constant.rs`. Kind: a
-rule built with a defect. values.md, Constants and keys. The copy at
-`A = memory.malloc` computes a constant stuck at `_`, "a variable that is
-no key" (LUS2029). Not read further.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `constants/key_copy_of_a_library_call.lus` | accepted | LUS2029 at 10 |
-| `examples/heap.lus` | built | LUS2029 at 15 |
+Closed on `build/keys-and-copies`. The walk of a copy (`copies.rs`,
+`copy_call`) asked every binder of a constructor for a key's argument,
+its former's parameters too, which the rule of the call gives where
+nothing runs (syntax.md, Application, Constructors: "The parameters of its
+`type` come from that type"). So `.Some` in a copy of `array_list.new`
+computed `Option`'s `T`, `ArrayList(..., instance = instance)`, and found
+it stuck at `instance`, no key. Which argument of a call the checker
+computes is now one reading (`luminus_conversion`, `checked.rs`,
+`computed_argument` and `constructor_parameters`), which the rule, the
+copy demanded, the cycles of instance binders and the walk of a copy ask.
+`constants/key_copy_of_a_library_call.lus` and `examples/heap.lus` pass;
+`arc_shared.lus` 61 is gone.
 
 ## 8. A fact of a branch in a lambda's hole
 
@@ -192,9 +193,8 @@ What the files named there say now:
 
 - `examples/arc_shared.lus`: 40 passes. LUS4001 at 41,
   `arc.drop(arc = handle)`: "`_.state` is used once, and a path ends
-  without using it", which the error at 40 hid; not read. Then 61
-  (group 7), and `arc.lus` 723 and 1253, reached from it
-  (group 16).
+  without using it", which the error at 40 hid; not read. 61 is gone
+  (group 7); `arc.lus` 723 and 1253 stay (group 16).
 - `library/array_list.lus`: 160, 431 and 599 no longer say LUS2011.
   - 160, `get`: LUS4005. The cell read is in `append(contents(items),
     [.Uninitialized; ...])` below the length of `items`, and the rule

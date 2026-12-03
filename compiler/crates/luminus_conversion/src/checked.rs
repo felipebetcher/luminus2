@@ -149,6 +149,44 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// Whether the argument of a binder at a call that is compiled is a
+    /// value the checker computes (`language/values.md`, Keys, and
+    /// Functions the checker runs): a key, written `constant` or chosen
+    /// at compile time, and each argument in the program of a function
+    /// the checker runs. `kind` is the callee's. A parameter of the
+    /// former of a constructor is no such argument: it is given where
+    /// nothing runs (`constructor_parameters`). The one reading of it:
+    /// the rule of a call, the copy a call demands, the cycles of
+    /// instance binders and the walk of a copy ask it. O(the binders of
+    /// the family of the type).
+    pub(crate) fn computed_argument(
+        &mut self,
+        kind: Option<luminus_terms::Kind>,
+        binder: &luminus_terms::Binder,
+        type_: Value,
+    ) -> Result<bool, Wrong> {
+        let checked = kind == Some(luminus_terms::Kind::Checked)
+            && !matches!(
+                binder.mark,
+                Some(luminus_terms::Class::Ghost | luminus_terms::Class::Tracked)
+            );
+        Ok(binder.constant || checked || self.chosen_at_compile_time(type_)?)
+    }
+
+    /// How many first binders of a callee are the parameters of the
+    /// former of the constructor it names: a value of a constructor holds
+    /// its fields and no parameter, so a parameter is given where nothing
+    /// runs. None where the member is no constructor. O(1).
+    pub(crate) fn constructor_parameters(
+        &mut self,
+        member: crate::value::Global,
+    ) -> Result<Option<u32>, Wrong> {
+        let Some(former) = self.evaluating(|machine, work| machine.former_of(work, member)) else {
+            return Ok(None);
+        };
+        Ok(Some(self.state().parameters(self.work(), former)?))
+    }
+
     /// Whether a function type of the closure has what is chosen at
     /// compile time: a key, or a binder whose type is a sort or a family
     /// of types. O(the binders, and those of each family).

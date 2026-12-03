@@ -19,7 +19,10 @@
 //!
 //! - a `constant` statement, and the argument of a key or of a `Type`
 //!   binder at a call, computes to a value form (`constant.rs`,
-//!   `stuck_at`), and so does a call of a function the checker runs;
+//!   `stuck_at`), and so does a call of a function the checker runs.
+//!   Which arguments those are is the rule of the call's reading
+//!   (`computed_argument`), and a parameter of a constructor's former is
+//!   none: it comes from the type, given where nothing runs;
 //! - a binder that runs, held `linear` or `free` at the copy, and the
 //!   result of the copy where it is held so, has a layout (`layout.rs`);
 //! - a call of a declared function: no binder in the program as declared
@@ -722,20 +725,30 @@ impl<'s> Check<'s> {
             // A call of an erased or a tracked function is no code.
             Some(Kind::Erased | Kind::Tracked) => return Ok(None),
         }
+        // A parameter of the former of a constructor is given where
+        // nothing runs, as the rule of the call gives it.
+        let parameters = match mention {
+            Some(mention) => self.constructor_parameters(mention.global())?.unwrap_or(0),
+            None => 0,
+        };
+        let kind = telescope.kind();
         for (position, &value) in values.iter().enumerate() {
             if telescope.given() >= telescope.count() {
                 break;
             }
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            if binder.constant || self.chosen_at_compile_time(type_)? {
+            let runs = position as u32 >= parameters;
+            if runs && self.computed_argument(kind, &binder, type_)? {
                 if let Some(stuck) = self.stuck_at(value, Some(type_))? {
                     return Ok(Some(CopyFails::Stuck(stuck)));
                 }
-            } else if matches!(
-                self.held(binder.mark, type_, Held::Linear)?,
-                Held::Linear | Held::Free
-            ) {
+            } else if runs
+                && matches!(
+                    self.held(binder.mark, type_, Held::Linear)?,
+                    Held::Linear | Held::Free
+                )
+            {
                 parts.push(at(arguments[position]));
             }
             self.give(&mut telescope, value)?;

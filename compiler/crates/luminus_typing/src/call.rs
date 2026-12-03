@@ -151,7 +151,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Binder, Class, Declaration, Inferable, Kind, Known, Term};
+use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
@@ -1293,9 +1293,9 @@ impl<'s> Typing<'s> {
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
-            let constant = self.next_binder(&telescope)?.constant;
+            let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            if constant || self.chosen_at_compile_time(type_)? {
+            if self.computed_argument(telescope.kind(), &binder, type_)? {
                 instances.push((position, value));
             }
             self.give(&mut telescope, value)?;
@@ -1316,14 +1316,10 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let global = rigid.global();
+        if let Some(parameters) = self.constructor_parameters(global)? {
+            return Ok(Some(Builds::Constructor { parameters }));
+        }
         Ok(match self.state().declaration(self.work(), global) {
-            Some(Declaration::Constructor { .. }) => {
-                let former = self
-                    .evaluating(|machine, work| machine.former_of(work, global))
-                    .ok_or(Wrong::malformed())?;
-                let parameters = self.state().parameters(self.work(), former)?;
-                Some(Builds::Constructor { parameters })
-            }
             Some(Declaration::Former { .. }) => Some(Builds::Former),
             _ => None,
         })
@@ -1418,7 +1414,7 @@ impl<'s> Typing<'s> {
     /// left out, each binder left out that the type of one given last
     /// reads but a proposition, and each binder left out whose type reads
     /// one given last,
-    /// but none the call computes (`computed_binder`) and none that a
+    /// but none the call computes (`computed_argument`) and none that a
     /// binder given in its turn reads. Its first step walks the
     /// telescope once and asks the driver which of the binders left out
     /// it searches for (`GivenLast::asked`, `GivenLast::answer`). A walk
@@ -1447,7 +1443,7 @@ impl<'s> Typing<'s> {
             let position = locals.len();
             let binder = self.next_binder(&walk)?;
             let type_ = self.parameter(&walk)?;
-            computed.push(compiled && self.computed_binder(&walk, &binder, type_)?);
+            computed.push(compiled && self.computed_argument(walk.kind(), &binder, type_)?);
             // A token, or a binder whose type may be one where the call
             // fixes it, as a variable of `tracked Type`: its driver reads
             // what it is once the other arguments are walked.
@@ -1495,7 +1491,7 @@ impl<'s> Typing<'s> {
         let mut computed = None;
         if erased {
             self.enter_erased();
-        } else if compiled && self.computed_binder(telescope, &binder, expected)? {
+        } else if compiled && self.computed_argument(telescope.kind(), &binder, expected)? {
             computed = Some(self.enter_constant(expected, Computes::Always));
         } else {
             self.enter_held(expected, mark, to)?;
@@ -1510,21 +1506,6 @@ impl<'s> Typing<'s> {
             last: false,
         };
         Ok((parameter, self.raised(), computed))
-    }
-
-    /// Whether the argument of a binder is a value the checker computes
-    /// where its call is compiled: a key, written `constant` or chosen at
-    /// compile time, and each argument in the program of a function the
-    /// checker runs (`language/values.md`, Functions the checker runs).
-    fn computed_binder(
-        &mut self,
-        telescope: &Telescope,
-        binder: &Binder,
-        expected: Value,
-    ) -> Result<bool, Wrong> {
-        let checked = telescope.kind() == Some(Kind::Checked)
-            && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
-        Ok(binder.constant || checked || self.chosen_at_compile_time(expected)?)
     }
 
     /// The end of an argument. What a call that is no term gives has a

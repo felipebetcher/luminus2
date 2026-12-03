@@ -18,8 +18,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 752, 26 fail since groups 9, 10 and 11 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
-| Groups of `failing.md` | 9 of one cause each (2, 5 to 8, 12 to 15), and one of single errors of the library and the examples |
+| Programs of the net | 758, 22 fail since groups 6 and 7 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Groups of `failing.md` | 8 of one cause each (2, 5, 6, 8, 12 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -39,7 +39,6 @@ that group alone; "with" names the programs that pass once two are done.
 | 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
 | 6 | A log whose join takes apart what was added, at a loop's exit | 1 | | a question of values: what a stuck `match` takes apart |
-| 7 | The copy of `array_list.new` at its keys | 2 | | not read |
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
 | 12 | A rule of a goal with conditions | 1 | | not read to its site |
 | 13 | Decided equality at a proposition | 1 | | two deciders |
@@ -357,8 +356,9 @@ the library and the examples), `59f8ec609` (3 programs, 13 errors) and
 | Decision open | 2 | A and B |
 | Not read to a cause | 29 | groups 7, 8, 12, `held_apart`, `trace_after_a_call`, and 21 of group 16 |
 
-Group 7 (3 errors, "a constant stuck at `_`") may be P1; groups 8 and 12
-(3) may be P2. Neither was read.
+Group 7 is closed since (`build/keys-and-copies`): a second reader, the
+walk of a copy, took a constructor's parameters for arguments of the call
+(pattern 2). Groups 8 and 12 (3) may be P2; neither was read.
 
 Group 6's three are closed since (`build/traces`), and each read to its
 cause: `trace_at_an_exit`, the door kept a part a probe met where the
