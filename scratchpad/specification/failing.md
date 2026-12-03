@@ -252,17 +252,18 @@ not read.
 `propositions/two_constructors.lus` marks today's LUS2014 at `told_apart`;
 the session that closes this changes that mark too.
 
-## 14. A `match` where a type is written
+## 14. Closed
 
-`luminus_checker/src/expression.rs`, `written_type` and `type_form`. Kind:
-a rule built with a defect. syntax.md, Inductive types, Under a `match`
-that does not reduce. A type written with no type expected takes the sort
-of the `match`'s first branch, so a branch of another sort is LUS2019. The
-checker must walk it at a sort to find, as theory.md, The class, says.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `inductive/self_under_a_stuck_match.lus` | LUS5004 at 9 | LUS2019 at 9 too |
+Closed on `build/keys-and-copies`. A `match` written where a type is
+written was inferred: its motive an unknown its first branch fixed, so a
+branch of a sort of another class was LUS2019. It is now checked against
+some sort of any class (`luminus_checker`, `expression.rs`, `type_form`),
+as theory.md, The class, says: "Where a sort is expected, a `match` is
+checked branch by branch against it". `inductive/self_under_a_stuck_match.lus`
+passes, and `usage/stuck_match_written.lus` is added. It rests on no
+decision: `Bad` puts `Self` in the scrutinee, which Under a `match` that
+does not reduce refuses (LUS5004), and decision 10 is about an argument of
+a former of the cycle.
 
 ## 15. An instance declared ahead, read before its definition
 

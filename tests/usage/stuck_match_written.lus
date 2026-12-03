@@ -1,0 +1,7 @@
+// theory.md, The class: where a sort is expected, a `match` is checked
+// branch by branch against it, so a `match` written as a type may give types
+// of two classes. It counts as `linear` where they differ.
+Kind = ghost type { A, B };
+Coin = linear type { Heads, Tails };
+kept = function (k: constant Kind, x: match k { .A { u64 } .B { Unit } }) -> (y: match k { .A { u64 } .B { Unit } }) { (y = x) }; //~ RULE theory.md#the-class
+twice = function (k: constant Kind, x: match k { .A { u64 } .B { Coin } }) -> (a: match k { .A { u64 } .B { Coin } }, b: match k { .A { u64 } .B { Coin } }) { (a = x, b = x) }; //~ ERROR LUS4001

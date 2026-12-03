@@ -226,6 +226,13 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
                 })
                 .map_err(|stop| blame(check, stop, at_node(node)))
         }
+        // Where a sort is expected, a `match` is checked branch by
+        // branch against it (`language/theory.md`, The class): some sort,
+        // of any class, so its branches need not share one.
+        None if statement.expression(node).is_match() => {
+            let expected = check.any_type()?;
+            check_against(check, node, expected)
+        }
         Some(OperationForm::Arithmetic(_)) | None => {
             let typed = infer(check, node)?;
             sort_waits(check, node, typed)

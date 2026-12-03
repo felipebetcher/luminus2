@@ -18,8 +18,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 758, 22 fail since groups 6 and 7 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
-| Groups of `failing.md` | 8 of one cause each (2, 5, 6, 8, 12 to 15), and one of single errors of the library and the examples |
+| Programs of the net | 759, 21 fail since groups 6, 7 and 14 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Groups of `failing.md` | 7 of one cause each (2, 5, 6, 8, 12, 13, 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -42,7 +42,6 @@ that group alone; "with" names the programs that pass once two are done.
 | 8 | A fact of a branch in a lambda's hole | 2 | | not read to its site |
 | 12 | A rule of a goal with conditions | 1 | | not read to its site |
 | 13 | Decided equality at a proposition | 1 | | two deciders |
-| 14 | A `match` where a type is written | 1 | | one walk |
 | 15 | An instance declared ahead | 1 | | after decision B |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
@@ -352,7 +351,7 @@ the library and the examples), `59f8ec609` (3 programs, 13 errors) and
 | P1 | 1 | `arc.lus` 414, a binding by a pattern |
 | P2 | 3 | `decided_errors` `told_apart`; `table` 38; `array_list` LUS9003 |
 | N | 10 | group 5 (7, 3 of them in `table`), groups 2, 6 (`server_after_calls`), 11 |
-| D | 11 | groups 9, 10, 14; `trace_at_an_exit`; `tagged` |
+| D | 11 | groups 9, 10, 14 (closed); `trace_at_an_exit`; `tagged` |
 | Decision open | 2 | A and B |
 | Not read to a cause | 29 | groups 7, 8, 12, `held_apart`, `trace_after_a_call`, and 21 of group 16 |
 
