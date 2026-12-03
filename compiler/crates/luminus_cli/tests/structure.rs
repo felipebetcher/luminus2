@@ -3070,10 +3070,24 @@ fn a_wait_is_named_where_it_is_listed() {
 /// the opening that passes the wait up makes, so a "no" there is a "no"
 /// under every solution. Reading the value as it stands says "no" of an
 /// unknown not solved yet: each reader that does is listed with why the
-/// value as it is now is the answer. The crates of the rules not moved to
-/// `Settled` yet still ask the old questions of `Value`, which say so
-/// (`#[deprecated]`, allowed at their roots); `luminus_typing` asks none.
+/// value as it is now is the answer.
 const AS_IT_STANDS: &[(&str, &str)] = &[
+    (
+        "luminus_checker/src/ends.rs free finished",
+        "the words of an error where a statement ends: a type expected that is an unknown at its head gives none",
+    ),
+    (
+        "luminus_checker_search/src/contents.rs free by_fields",
+        "the record `rep` gives, at its weak head: a value that is no tuple is not this decider's (a finding: where it is an unknown the decider could wait)",
+    ),
+    (
+        "luminus_checker_tokens/src/moves.rs free value_operand",
+        "a function or a tuple is an operand as it is; any other value, an unknown among them, is walked as a part",
+    ),
+    (
+        "luminus_typing/src/typed.rs method value",
+        "whether the value kept of a part is still the suspension of its term: a question of the value as kept, not of its head",
+    ),
     (
         "luminus_checker/src/expression.rs free expected_kind",
         "the type a function is walked against, where it is a function type: an unknown expected is none, and the function's own type solves it, as the rule of a function does not wait (`luminus_rules`, a function type holds its kind)",
@@ -5681,9 +5695,10 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
 /// the modules of its enum, with the question that answers it. Every
 /// variant is listed of `Elimination`, `LiteralNode`, `RowNode`,
 /// `EliminationShape`, `Form`, `SequenceStatement`, `Declaration` and the
-/// enums of the reduced form; of `Value`, the `Head` of values, `Shape`,
+/// enums of the reduced form; of the `Head` of values, `Shape`,
 /// `HeadShape` and `LiteralShape` only some, and a test for another of
-/// their variants passes here. The third column names
+/// their variants passes here. Every variant of `Value` is read from its
+/// enum (`VALUE_OWNERS`). The third column names
 /// those modules, and the crates where the name means another enum; the
 /// driver of a finished term reads a form by a pattern that names every
 /// part (`the_driver_names_every_part_of_a_form`). The
@@ -5691,31 +5706,6 @@ fn a_name_is_one_method_along_the_chain_of_layers() {
 /// (`luminus_conversion`, `weak_head.rs`, `Settled`); the view of a value
 /// as it stands has two (`AsItStands`).
 const QUESTIONS: &[(&str, &str, &[&str])] = &[
-    (
-        "Value::Local(",
-        "Settled::local, or AsItStands::local",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Value::Neutral(",
-        "Settled::neutral, or AsItStands::neutral",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Value::Sort(",
-        "Settled::sort_parts, or AsItStands::sort_parts",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Value::FunctionType(",
-        "Settled::function_type, or AsItStands::function_type",
-        &["luminus_values/src/value.rs"],
-    ),
-    (
-        "Value::TupleType(",
-        "Settled::tuple_type, or AsItStands::tuple_type",
-        &["luminus_values/src/value.rs"],
-    ),
     (
         "Head::Local(",
         "Head::local",
@@ -6206,14 +6196,74 @@ fn tested_patterns(text: &str) -> Vec<(usize, &str)> {
     found
 }
 
+/// The crates that own values, where a variant of `Value` is tested for
+/// by its pattern: the values themselves, and the one maker of a
+/// `Settled`, which reads the head of a value to say whether it waits.
+const VALUE_OWNERS: &[&str] = &["luminus_values/", "luminus_conversion/src/weak_head.rs"];
+
+/// The variants of `Value`, read from its enum: a variant added is
+/// tested for where `QUESTIONS` tests the others.
+fn value_variants() -> Vec<String> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../luminus_values/src/value.rs");
+    let text = strip(&std::fs::read_to_string(file).expect("the values are read"));
+    let start =
+        text.find("pub enum Value {").expect("the enum of values") + "pub enum Value {".len();
+    let mut depth = 1;
+    let mut variants = Vec::new();
+    let mut word = String::new();
+    for character in text[start..].chars() {
+        match character {
+            '{' | '(' | '[' | '<' => depth += 1,
+            '>' if depth > 1 => depth -= 1,
+            '}' | ')' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        if depth == 1 && (character.is_alphanumeric() || character == '_') {
+            word.push(character);
+        } else if depth >= 1 && !word.is_empty() {
+            if word.starts_with(char::is_uppercase) {
+                variants.push(std::mem::take(&mut word));
+            }
+            word.clear();
+        }
+    }
+    variants
+}
+
 #[test]
 fn a_value_is_asked_by_its_questions() {
+    let values: Vec<(String, &str, &[&str])> = value_variants()
+        .into_iter()
+        .map(|variant| {
+            (
+                format!("Value::{variant}("),
+                "a question of `Settled`, or of `AsItStands`",
+                VALUE_OWNERS,
+            )
+        })
+        .collect();
+    assert!(
+        values.len() > 10,
+        "the variants of `Value` are read: {values:?}"
+    );
     let mut found = BTreeSet::new();
     for file in sources() {
         let name = name_of(&file);
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         for (at, pattern) in tested_patterns(&text) {
-            for (variant, question, allowed) in QUESTIONS {
+            let questions =
+                QUESTIONS
+                    .iter()
+                    .map(|&(variant, question, allowed)| (variant, question, allowed))
+                    .chain(values.iter().map(|(variant, question, allowed)| {
+                        (variant.as_str(), *question, *allowed)
+                    }));
+            for (variant, question, allowed) in questions {
                 if !allowed.iter().any(|prefix| name.starts_with(prefix))
                     && pattern.contains(variant)
                 {

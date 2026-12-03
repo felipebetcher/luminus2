@@ -806,7 +806,9 @@ impl<'s> Typing<'s> {
     ///
     /// `Bound` where the number cannot be held.
     pub fn natural_of(&mut self, of: Value, words: &[u32]) -> Result<Option<Value>, Wrong> {
-        let Ok(Value::Rigid(rigid)) = self.evaluating(|machine, work| machine.force(work, of))
+        let Ok(Some(rigid)) = self
+            .evaluating(|machine, work| machine.force(work, of))
+            .map(|forced| forced.as_it_stands().rigid())
         else {
             return Ok(None);
         };
@@ -1709,7 +1711,7 @@ impl<'s> Typing<'s> {
                     machine.evaluate(work, closure.instance(), value.term(), inside)
                 })?;
                 let value = self.force(value)?;
-                if let Value::Tuple(_) = value {
+                if value.as_it_stands().tuple().is_some() {
                     // A tuple has no type to be found by, so it is not
                     // written as the value a statement opens.
                     for field in 0..names.len() {

@@ -1,9 +1,6 @@
 //! The rules through its public interface: the rules run by someone who
 //! has unknowns.
 
-// The questions of the head of a value asked as it stands, until this
-// crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
-#![allow(deprecated)]
 use luminus_levels::LeastRanks;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,
@@ -331,10 +328,17 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one.term());
     let chosen = value_of(&mut check, chosen.term());
-    assert!(check.weak_head(chosen).unwrap().neutral().is_some());
+    assert!(
+        check
+            .weak_head(chosen)
+            .unwrap()
+            .as_it_stands()
+            .neutral()
+            .is_some()
+    );
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
     let opened = check.weak_head(chosen).unwrap();
-    assert!(opened.neutral().is_none());
+    assert!(check.settled_head(opened).unwrap().neutral().is_none());
     assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
 }
 
@@ -640,7 +644,7 @@ fn a_part_walked_is_taken_or_given_up() {
             .map(|typed| typed.type_())
     })
     .unwrap();
-    assert!(sort.sort_parts().is_some());
+    assert!(check.settled_head(sort).unwrap().sort_parts().is_some());
     assert!(settled(&mut check).is_ok());
 }
 

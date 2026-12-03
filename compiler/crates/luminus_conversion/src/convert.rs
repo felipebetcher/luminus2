@@ -2891,8 +2891,10 @@ impl<'s> Converting<'s> {
             // it does not show them one, since the unknown may drop what
             // differs.
             if left_unknown == right_unknown {
-                if let (Value::Unknown(left), Value::Unknown(right)) = (left, right)
-                    && self.one_reading(left, right)
+                if let (Some(left), Some(right)) = (
+                    left.as_it_stands().unknown(),
+                    right.as_it_stands().unknown(),
+                ) && self.one_reading(left, right)
                 {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -2960,7 +2962,7 @@ impl<'s> Converting<'s> {
         }
         // A row type against a function type, or another row type: binder
         // by binder, then the two results.
-        if matches!(left, Value::Over(_)) || matches!(right, Value::Over(_)) {
+        if left.as_it_stands().over().is_some() || right.as_it_stands().over().is_some() {
             return Ok(match (self.binders_of(left)?, self.binders_of(right)?) {
                 (Some(one), Some(other)) => self.telescopes_begin(rests, one, other, true, mode)?,
                 _ => Step::Answer(self.different()),
@@ -3049,13 +3051,13 @@ impl<'s> Converting<'s> {
                 return self.binders_begin(rests, left, right, mode, false);
             }
             Value::Function(left) => {
-                let Value::Function(right) = right else {
+                let Some(right) = right.as_it_stands().function() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 return self.compare_functions(left, right, mode);
             }
             Value::Tuple(left) => {
-                let Value::Tuple(right) = right else {
+                let Some(right) = right.as_it_stands().tuple() else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let (left, right) = (
@@ -3227,8 +3229,8 @@ impl<'s> Converting<'s> {
         };
         // A value that waits against a number above it, with nothing
         // dropped and no unknown to solve, is another value.
-        let waits = |check: &Self, value| {
-            !matches!(value, Value::Literal(_)) && check.state().flexible(value).is_none()
+        let waits = |check: &Self, value: Value| {
+            value.as_it_stands().literal().is_none() && check.state().flexible(value).is_none()
         };
         Ok(Some(
             if !dropped
@@ -3635,7 +3637,9 @@ impl<'s> Converting<'s> {
     fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value; 2]) -> bool {
         skipped.is_some_and(|start| {
             self.conversion_memos.skipped_positions[(start + position) as usize]
-                && !pair.iter().any(|value| matches!(value, Value::Unknown(_)))
+                && !pair
+                    .iter()
+                    .any(|value| value.as_it_stands().unknown().is_some())
         })
     }
 

@@ -195,7 +195,7 @@ impl<'s> Converting<'s> {
     /// Whether a computed call holds a field left to the call it was
     /// computed for.
     fn leaves_to_call(&self, computed: Computed) -> bool {
-        let Value::Tuple(tuple) = computed.value else {
+        let Some(tuple) = computed.value.as_it_stands().tuple() else {
             return false;
         };
         let count = self.state().region()[tuple].fields().count();
@@ -205,7 +205,7 @@ impl<'s> Converting<'s> {
     /// Whether the field of that number of a computed call is that field
     /// of the call it was computed for: one its equation leaves to it.
     fn left_to_call(&self, computed: Computed, field: u32) -> bool {
-        let Value::Tuple(tuple) = computed.value else {
+        let Some(tuple) = computed.value.as_it_stands().tuple() else {
             return false;
         };
         let fields = self.state().region()[tuple].fields();

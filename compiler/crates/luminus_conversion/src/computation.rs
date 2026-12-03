@@ -360,7 +360,7 @@ impl<'s> Converting<'s> {
     /// it stands, and a `Natural` through every layer of it, however it
     /// is written. O(the layers, each costing its words).
     fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
-        if let Value::Literal(literal) = value
+        if let Some(literal) = value.as_it_stands().literal()
             && let Some((_, negative, magnitude)) = self.state().region()[literal].word()
         {
             let words = self.state().region().words(magnitude).to_vec();

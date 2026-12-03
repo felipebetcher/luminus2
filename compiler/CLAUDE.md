@@ -210,9 +210,8 @@ why nothing can.
   spells out variants names those a line of `DECIDERS` looks for, and
   is listed there. A value headed by a member is read through a
   question written once that names every variant (`luminus_values`,
-  `Value::member_applied`, `constructor_applied`, `application`), so a
-  `let` or `matches!` on `Value::Rigid` is left only where a former's
-  handle is kept. A constructor applied is a value of its own
+  `AsItStands::member_applied`, `constructor_applied`, `application`, and
+  the same of `Settled`). A constructor applied is a value of its own
   (`luminus_values`, `ConstructedNode`), which only the maker that reads
   the declaration makes (`State::member_at`, `constructed`): the rules
   have no maker of a rigid value, and the shape of a value keeps the
@@ -221,7 +220,7 @@ why nothing can.
   reads the node's number, parameters and fields. What a review still
   refuses there: a rigid value of a constructor's mention made by
   `bare` or `rigid_member`, a reader of every member applied alike
-  (`Value::application`, `Shape::member_applied`) that reads what kind
+  (`AsItStands::application`, `Shape::member_applied`) that reads what kind
   it found, and a reader that asks a declaration whether a member is a
   constructor where the value's shape says it. Each other question
   asked of a value is
@@ -245,11 +244,11 @@ why nothing can.
   (`luminus_conversion`, `weak_head.rs`), has a third answer, not known
   yet, which `?` passes up, and a `match` on its head (`SettledHead`) has
   no arm for an unknown; a reader of a value as it stands
-  (`Value::as_it_stands`, and in the crates not moved yet the old views
-  of `Value`, deprecated) reads an unknown at the head as "no". `if let`,
+  (`Value::as_it_stands`) reads an unknown at the head as "no". `if let`,
   `let ... else` and `matches!`, which the lints do not
   read, fail the structure test on those variants outside the module of
-  their enum (`QUESTIONS`); the driver of a finished term keeps the
+  their enum (`QUESTIONS`), and on every variant of `Value`, read from
+  its enum, outside the crates that own values (`VALUE_OWNERS`); the driver of a finished term keeps the
   patterns of forms that name every part
   (`the_driver_names_every_part_of_a_form`). What a review still
   refuses: such a test on another variant or another enum; a `match`

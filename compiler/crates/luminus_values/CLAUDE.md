@@ -104,12 +104,12 @@ one another.
 - A value headed by a member is read by the question its reader asks,
   each one `match` that names every kind of value, so a kind added is
   read in each: the head of a type or a call of a member with no body
-  (`Value::member_applied`); the constructor a value is written with as
-  it stands, its node (`Value::constructor_applied`), or with a number or
+  (`AsItStands::member_applied`); the constructor a value is written with as
+  it stands, its node (`AsItStands::constructor_applied`), or with a number or
   a list read as its constructor (`State::constructor_of`, and `taken`,
   its number and its fields); and every member applied alike, for a
   reader that writes the value again or walks its parts
-  (`Value::application`). A reader of a constructor reads its number,
+  (`AsItStands::application`). A reader of a constructor reads its number,
   its parameters and its fields off the node, and asks no declaration.
 - Every other question asked of a value is a method beside `Value` too,
   a view of the value as it stands (`AsItStands`, which
@@ -117,7 +117,11 @@ one another.
   `luminus_conversion`, `weak_head.rs`), one `match` that names every
   variant: the local it is (`local`), its neutral (`neutral`), the parts
   of a sort (`sort_parts`), the binders of a function type
-  (`function_type`), the fields of a tuple type (`tuple_type`). How a
+  (`function_type`), the fields of a tuple type (`tuple_type`), the
+  closure of a function (`function`), a tuple (`tuple`), a member at
+  its arguments (`rigid`), a literal (`literal`), the equality of two
+  types of one shape (`over`), an unknown (`unknown`) and a term not
+  forced yet (`suspended`). How a
   value stands is a grouping (`blocking`, `Blocking`): whole, on a
   variable (with the variable or the neutral, `StuckOn`), on an
   unknown, not forced; a reader matches it naming each

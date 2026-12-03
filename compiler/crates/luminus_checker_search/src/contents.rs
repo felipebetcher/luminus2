@@ -243,7 +243,7 @@ fn by_fields(
         asked,
     )? == luminus_checker_asking::shapes::Kind::TupleType
     {
-        let Value::Tuple(_) = reps else {
+        if reps.as_it_stands().tuple().is_none() {
             return Ok(Err(Answer::NotMine));
         };
         let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, asked)? else {

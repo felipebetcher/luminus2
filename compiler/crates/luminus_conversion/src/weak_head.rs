@@ -19,10 +19,9 @@
 //! `Settled` or a value a reader read as it stands and says so. This is Agda's `Blocked` and `NotBlocked` (`Reduce.hs`,
 //! `ifBlocked`). A reader of a value as it stands
 //! (`Value::as_it_stands`) has two answers, and reads an unknown at the
-//! head as "no": in `luminus_typing` each such reader is listed with its
-//! reason (`luminus_cli/tests/structure.rs`, `AS_IT_STANDS`); the crates
-//! not moved yet still ask the old views of `Value`, which are
-//! deprecated.
+//! head as "no": each such reader of the rules and the checker is
+//! listed with its reason (`luminus_cli/tests/structure.rs`,
+//! `AS_IT_STANDS`).
 //!
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.
@@ -323,6 +322,31 @@ impl<O> Settled<O> {
     #[must_use]
     pub fn function(self) -> Option<Closure> {
         self.value().as_it_stands().function()
+    }
+
+    /// The fields of a tuple (`AsItStands::tuple`).
+    #[must_use]
+    pub fn tuple(self) -> Option<Tuple> {
+        self.value().as_it_stands().tuple()
+    }
+
+    /// A member at its arguments that is no constructor applied
+    /// (`AsItStands::rigid`).
+    #[must_use]
+    pub fn rigid(self) -> Option<Rigid> {
+        self.value().as_it_stands().rigid()
+    }
+
+    /// A literal (`AsItStands::literal`).
+    #[must_use]
+    pub fn literal(self) -> Option<Literal> {
+        self.value().as_it_stands().literal()
+    }
+
+    /// The equality of two types of one shape (`AsItStands::over`).
+    #[must_use]
+    pub fn over(self) -> Option<Over> {
+        self.value().as_it_stands().over()
     }
 
     /// The fields of a tuple type (`AsItStands::tuple_type`).

@@ -461,7 +461,7 @@ impl<'s> Converting<'s> {
         let mut telescope = self.telescope_of(closure)?;
         self.bind(&mut telescope)?;
         let result = self.result(&telescope)?;
-        let Value::Rigid(layout) = self.weak_head(result)? else {
+        let Some(layout) = self.weak_head(result)?.as_it_stands().rigid() else {
             return Ok(None);
         };
         let shapes = LayoutNode::<Value>::SHAPES;
@@ -1417,8 +1417,10 @@ impl<'s> Converting<'s> {
 
     /// The number of a literal of a fixed integer type at or above zero.
     fn word_number(&mut self, value: Value) -> Result<Option<i128>, Wrong> {
-        let Value::Literal(literal) =
-            self.evaluating(|machine, work| machine.force(work, value))?
+        let Some(literal) = self
+            .evaluating(|machine, work| machine.force(work, value))?
+            .as_it_stands()
+            .literal()
         else {
             return Ok(None);
         };

@@ -396,7 +396,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 let typed = match expected {
                     Some(expected) => {
                         let weak = check.weak_head(expected)?;
-                        (!matches!(weak, Value::Unknown(_))).then_some(expected)
+                        weak.as_it_stands().unknown().is_none().then_some(expected)
                     }
                     None => None,
                 };

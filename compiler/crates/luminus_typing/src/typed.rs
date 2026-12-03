@@ -576,13 +576,14 @@ impl<'s> Typing<'s> {
             // since, and a suspension where its node is still the closure
             // of the term.
             let kept = found == now
-                || matches!(value, Value::Suspended(suspended)
-                if self.state().region().still(suspended).is_some_and(|node| {
-                    let closure = node.closure();
-                    closure.term() == typed.term.into()
-                        && closure.environment() == typed.made.environment
-                        && closure.instance() == root
-                }));
+                || value.as_it_stands().suspended().is_some_and(|suspended| {
+                    self.state().region().still(suspended).is_some_and(|node| {
+                        let closure = node.closure();
+                        closure.term() == typed.term.into()
+                            && closure.environment() == typed.made.environment
+                            && closure.instance() == root
+                    })
+                });
             if kept {
                 return Ok(value);
             }

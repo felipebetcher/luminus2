@@ -766,7 +766,10 @@ pub(crate) fn token_walked(check: &mut Tokens<'_>, held: &Held) -> Stopping<Type
 /// tuple has no type of its own, so it is written back where the binder
 /// that takes it stands, at the binder's type (`Operand::Value`).
 pub fn value_operand(check: &mut Tokens<'_>, node: Node, value: Value) -> Stopping<Operand> {
-    if matches!(check.force(value)?, Value::Function(_) | Value::Tuple(_)) {
+    // A function or a tuple is an operand as it is; any other value, an
+    // unknown among them, is walked as a part.
+    let forced = check.force(value)?.as_it_stands();
+    if forced.function().is_some() || forced.tuple().is_some() {
         return Ok(Operand::Value { node, value });
     }
     let part = luminus_rules::Typing::part_apart(check, |check| {

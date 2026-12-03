@@ -213,87 +213,6 @@ impl Value {
     pub fn as_it_stands(self) -> AsItStands {
         AsItStands(self)
     }
-
-    /// `AsItStands::type_by_its_form`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn type_by_its_form(self) -> bool {
-        self.as_it_stands().type_by_its_form()
-    }
-
-    /// `AsItStands::local`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn local(self) -> Option<Local> {
-        self.as_it_stands().local()
-    }
-
-    /// `AsItStands::neutral`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn neutral(self) -> Option<Neutral> {
-        self.as_it_stands().neutral()
-    }
-
-    /// `AsItStands::sort_parts`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn sort_parts(self) -> Option<(Option<Class>, Found)> {
-        self.as_it_stands().sort_parts()
-    }
-
-    /// `AsItStands::function_type`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn function_type(self) -> Option<Closure> {
-        self.as_it_stands().function_type()
-    }
-
-    /// `AsItStands::tuple_type`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn tuple_type(self) -> Option<Closure> {
-        self.as_it_stands().tuple_type()
-    }
-
-    /// `AsItStands::member_applied`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
-        self.as_it_stands().member_applied(region)
-    }
-
-    /// `AsItStands::constructor_applied`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
-        self.as_it_stands().constructor_applied(region)
-    }
-
-    /// `AsItStands::application`, kept for the crates not yet moved to
-    /// `Settled` (`luminus_conversion`, `weak_head.rs`) or to
-    /// `as_it_stands`.
-    #[deprecated = "a question of the head asked of a value as it stands: ask it of `Settled`, or say so by `as_it_stands`"]
-    #[must_use]
-    pub fn application(self, region: &Region) -> Option<RigidNode> {
-        self.as_it_stands().application(region)
-    }
 }
 
 /// A value read as it stands: the questions of its head, each one
@@ -433,6 +352,126 @@ impl AsItStands {
             | Value::Unknown(_)
             | Value::Neutral(_)
             | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// The fields of a tuple, where the value is one. O(1).
+    #[must_use]
+    pub fn tuple(self) -> Option<Tuple> {
+        match self.0 {
+            Value::Tuple(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// A member at its arguments that is no constructor applied, where the value is one: a former, or a member declared with no body. O(1).
+    #[must_use]
+    pub fn rigid(self) -> Option<Rigid> {
+        match self.0 {
+            Value::Rigid(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// A literal, where the value is one: a number or a list. O(1).
+    #[must_use]
+    pub fn literal(self) -> Option<Literal> {
+        match self.0 {
+            Value::Literal(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => None,
+        }
+    }
+
+    /// The equality of two types of one shape, where the value is one. O(1).
+    #[must_use]
+    pub fn over(self) -> Option<Over> {
+        match self.0 {
+            Value::Over(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// The unknown the value is, where it is one not solved yet, read in its environment. O(1).
+    #[must_use]
+    pub fn unknown(self) -> Option<Flexible> {
+        match self.0 {
+            Value::Unknown(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
+        }
+    }
+
+    /// A term in an environment not forced yet, where the value is one. O(1).
+    #[must_use]
+    pub fn suspended(self) -> Option<Suspended> {
+        match self.0 {
+            Value::Suspended(node) => Some(node),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Constructed(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
             | Value::Over(_)
             | Value::Literal(_) => None,
         }

@@ -276,7 +276,7 @@ impl<'s> Converting<'s> {
                 )?))
             }
             Value::Tuple(one) => {
-                let Value::Tuple(other) = right else {
+                let Some(other) = right.as_it_stands().tuple() else {
                     return Ok(Step::Waits);
                 };
                 let Some(closure) = self.settled_head(equation.left_type)?.tuple_type() else {
