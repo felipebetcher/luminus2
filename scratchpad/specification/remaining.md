@@ -18,7 +18,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 776, 21 fail: the 15 of the groups still open, and 6 that state a decision the compiler does not follow yet (`failing.md`, groups 19 to 24) |
+| Programs of the net | 778 on `build/decisions-built`, 19 fail: the 15 of the line and 4 that state a decision the compiler does not follow yet (`failing.md`, groups 19, 20, 22, 23), each with what it needs |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |

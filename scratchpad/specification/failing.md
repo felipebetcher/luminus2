@@ -456,6 +456,33 @@ names another section than the rule that asked the check.
 
 The program `two` is the one that fails in the net.
 
+
+Read on `build/decisions-built`, not built. The four LUS2001 pairs are
+one cause: the blame of a refusal names Conversion and equality for every
+`Wrong::Mismatch` (`luminus_checker_report`, `blame.rs`), whatever rule
+asked the comparison, and the loop's two name Equal types, the decider of
+the cast its comparison wrote (`luminus_checker_search`, `deciders.rs`).
+The structure that serves all of them: the rule that asks a comparison
+of its own names itself where it asks, and the blame reads it only for a
+refusal at that part. A setting of the walk (`luminus_structures`,
+`setting.rs`), the node and the section, put by the driver around the
+one comparison: `declaration_converts` and the signature against the
+declared type (`definition.rs`, `define_ahead`), the rebinding write
+(`writes.rs`), the kind a mark asks (`functions.rs`), a written variable
+at a call and a kept part (`loops.rs`, `loop_heads.rs`); a refusal
+elsewhere in the part keeps its own section. Not a section held for the
+whole walk of the part, which would name the definition for a mismatch
+inside its body. LUS2012 at a loop is the maker of a block with no value
+(`luminus_checker_tokens`, `called.rs`, 697), which names Blocks, where
+LUS2027 at a loop names the loop (`luminus_checker`, `paths.rs`, 449): the
+same setting, put by the jump. LUS2018 of a `free type` is the count's
+`MarkDoesNotFit` (`usage.rs`, `section`), which knows no type statement:
+a fault kind of its own for a mark of a `type` statement. The search's
+LUS2002 (`two`): the request `Allocation(at, by, part = same(_))` is
+answered by joining the two allocations and cutting the sum, where the
+text answers by a token as it stands; the budget passed is in that move,
+not read to the function.
+
 ## 20. A type argument that mentions a variable of the program
 
 Kind: a rule built otherwise than the text. values.md, Keys: "The
@@ -472,6 +499,30 @@ asks it.
 | Program | Marks | Compiler |
 |---|---|---|
 | `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
+
+
+Read on `build/decisions-built`, not built: a mechanism that does not
+exist. The argument of a binder chosen at compile time stands in a
+constant standing of the count (`luminus_typing`, `call.rs`, 1495;
+`computed_argument`), whose end asks it closed (`luminus_count`,
+`replay/closed.rs`, `stuck_at`): a variable of the program in it is
+`Stuck`. To accept it three things change together, and none alone:
+
+1. The closedness of an argument whose type is a sort or a family of
+   types reads a variable of the program inside it as erased, not stuck.
+2. The copy the call demands is at the value with each such variable
+   abstracted, so that two calls that differ only in one demand one
+   copy (`replay/compiled.rs`, `Demanded`; `luminus_rules`, `copies.rs`):
+   a copy at `Box(u64, tag)` walks a body where `tag` is out of scope.
+3. The copy asks the layout of each binder that runs at that value, and
+   where the layout reads an abstracted variable it has none: LUS6002,
+   with a program (`Array(u64, natural(n))` given for `T`).
+
+Options: (a) abstract at the demand, a new variable of the copy per
+variable of the program, read as a key the copy does not know, which the
+layout leaves stuck (LUS6002 as a type stuck on an erased value); (b)
+keep the call out of the copies and read the layout at the call, which
+loses "one copy per instance". (a) is the text's.
 
 ## 21. Closed
 
@@ -504,6 +555,24 @@ the table gives. Not read to the function that writes the operator.
 |---|---|---|
 | `operators/erased_in_tracked_code.lus` | accepted | LUS4001 at 11, 26 (twice) |
 
+
+Read on `build/decisions-built`, not built: a mechanism that does not
+exist. The operator is written as the call of the instance's operation
+(`luminus_checker`, `operators.rs`, `arithmetic`, `call_written`), and the
+rule of a call holds an argument erased only where its callee is erased
+or the position around is (`luminus_typing`, `call.rs`, `erased`): the
+machine's operation runs, and tracked code is no erased position, so the
+`ghost` operand is a value that must exist. What "computed" is: the call
+of the operation standing in an erased position, as in a `ghost`
+function, its result held `ghost`. Options: (a) a rule of the call that
+the driver may ask to stand erased where `code_runs_here` is false and
+the position is tracked, its arguments entered erased, its value a term
+(the machine's operations are terms); (b) a statement in front, bound
+`ghost`, whose value is the call, which the binding's rule already puts
+in an erased position; the operator is its name. (b) uses forms that
+exist; (a) is one bit of the rule of a call. The comparison of
+`compared` is the same cause with the decision the table gives.
+
 ## 23. A function inside a value of no written type
 
 Kind: a rule built with a defect (a wait not kept). values.md, What runs:
@@ -521,6 +590,20 @@ waiting for it. Not read to the function.
 | Program | Marks | Compiler |
 |---|---|---|
 | `operators/beside_a_constant_of_no_type.lus` | LUS2016 at 18 | LUS2016 at 14 too |
+
+
+Read on `build/decisions-built`, not built. A definition whose type is
+found from its value stands in a constant standing with no type
+(`luminus_count`, `layer.rs`, `found_definition_begins`, `Beside::Found`),
+so `code_waits` has no unknown to wait on and `code_runs_here` reads the
+body as code. The wait needs an unknown for the type: the checker's
+driver of a definition of no type makes it before the walk
+(`luminus_checker`, `definition.rs`), the rules' bracket
+(`luminus_typing`, `brackets.rs`, `found_definition`) puts it in the
+standing, `Beside::Of(unknown)`, and the checker unifies it with the type
+found after the walk, which wakes the operator's step (`steps.rs`,
+`Step::Operate`, already kept). Every other reader of `code_runs_here`
+reads an unknown type as now, the code that owes the most. Not built.
 
 ## 24. Closed
 
