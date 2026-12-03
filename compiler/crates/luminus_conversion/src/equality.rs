@@ -1222,7 +1222,7 @@ impl<'s> Converting<'s> {
         if !matches!(self.known_name(read), Some(Known::ViewOf { .. })) {
             return Err(Wrong::NoRule);
         }
-        let given = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = node.given();
         // The instance at the arguments of the former, and its type,
         // `View(T, N)`.
         let mention = match instance {

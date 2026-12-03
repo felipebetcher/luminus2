@@ -1042,6 +1042,13 @@ impl ClosureNode {
     }
 }
 
+/// A member that does not unfold, alone or applied. Alone and applied to
+/// an empty run are two values: a member of a function type of no
+/// binders alone is the function, and applied to nothing its call, of
+/// its result type. Conversion, the shape of a value, quote and the
+/// machine tell them apart; a reader to whom they are alike, as one of
+/// the head of a type, whose former alone is applied to no parameter,
+/// asks `given`.
 #[derive(Clone, Copy, Debug)]
 pub struct RigidNode {
     pub(crate) mention: Mention,
@@ -1064,10 +1071,19 @@ impl RigidNode {
         Self { arguments, ..self }
     }
 
+    /// The run it is applied to; none where it stands alone. O(1).
     #[inline]
     #[must_use]
     pub fn arguments(&self) -> Option<Arguments> {
         self.arguments
+    }
+
+    /// The run it is applied to, an empty run where it stands alone: the
+    /// two alike. O(1).
+    #[inline]
+    #[must_use]
+    pub fn given(&self) -> Arguments {
+        self.arguments.unwrap_or(Arguments::NONE)
     }
 
     #[inline]

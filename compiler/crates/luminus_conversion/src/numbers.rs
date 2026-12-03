@@ -3,7 +3,6 @@
 //! Time: O(1). Space: none.
 
 use crate::layer::Converting;
-use crate::value::Arguments;
 use crate::value::Value;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
@@ -24,7 +23,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(Numeric::Other);
         };
-        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        let arguments = node.given();
         Ok(match self.known_name(node.global()) {
             Some(Known::Natural) => Numeric::Natural,
             Some(Known::Integer { .. }) => Numeric::Integer,

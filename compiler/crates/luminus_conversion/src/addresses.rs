@@ -231,7 +231,7 @@ impl<'s> Converting<'s> {
             if self.known_name(node.global()) == Some(Known::StaticAddress) {
                 return Ok(Some(Allocation::ReadOnly));
             }
-            if node.arguments().is_none_or(|given| given.count() == 0)
+            if node.given().count() == 0
                 && self
                     .state()
                     .declaration(self.work(), node.global())
@@ -340,7 +340,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if node.arguments().is_some_and(|given| given.count() > 0) {
+        if node.given().count() > 0 {
             return Ok(None);
         }
         let global = node.global();

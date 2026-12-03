@@ -13,7 +13,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::typed::{Expected, Typed};
-use crate::value::{Arguments, Value};
+use crate::value::Value;
 use luminus_conversion::numbers::Numeric;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Refusal;
@@ -44,7 +44,7 @@ impl<'s> Typing<'s> {
         ) {
             return Ok(None);
         }
-        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        let arguments = node.given();
         for position in 0..arguments.count() {
             let argument = self
                 .state()

@@ -11,7 +11,6 @@ use crate::layer::{Converting, Refined};
 use crate::telescope::Telescope;
 use crate::unify::Equation;
 use crate::unify::Fit;
-use crate::value::Arguments;
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Local;
@@ -151,7 +150,7 @@ impl<'s> Converting<'s> {
         constructed_type: Value,
     ) -> Rule<Vec<Equation>> {
         let parameters = self.state().parameters(self.work(), former.global())?;
-        let given = former.arguments().unwrap_or(Arguments::NONE);
+        let given = former.given();
         if given.count() == parameters {
             return Ok(Vec::new());
         }
@@ -161,7 +160,7 @@ impl<'s> Converting<'s> {
         else {
             return Err(Wrong::ConstructorResult.into());
         };
-        let other = other.arguments().unwrap_or(Arguments::NONE);
+        let other = other.given();
         if other.count() != given.count() {
             return Err(Wrong::ConstructorResult.into());
         }
@@ -272,7 +271,7 @@ impl<'s> Converting<'s> {
         constructor: Mention,
     ) -> Result<(Option<Telescope>, Value), Wrong> {
         let parameters = self.state().parameters(self.work(), former.global())?;
-        let given = former.arguments().unwrap_or(Arguments::NONE);
+        let given = former.given();
         if given.count() < parameters {
             return Err(Wrong::FieldCount);
         }
@@ -313,7 +312,7 @@ impl<'s> Converting<'s> {
         environment: Environment,
     ) -> Result<Constructed, Wrong> {
         let parameters = self.state().parameters(self.work(), former.global())?;
-        let of_type = former.arguments().unwrap_or(Arguments::NONE);
+        let of_type = former.given();
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope
             .as_ref()

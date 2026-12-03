@@ -317,10 +317,7 @@ impl<'s> Converting<'s> {
             return Written::Other;
         };
         if let Some(node) = value.as_it_stands().application(self.state().region()) {
-            return Written::Applied(
-                self.symbol(node.global()),
-                node.arguments().unwrap_or(Arguments::NONE),
-            );
+            return Written::Applied(self.symbol(node.global()), node.given());
         }
         match value {
             Value::Neutral(neutral) => {

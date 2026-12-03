@@ -719,7 +719,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let parameters = of.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let parameters = of.given();
         if parameters.count() != 1 {
             return Ok(None);
         }
@@ -924,7 +924,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let given = float.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = float.given();
         let precision = self
             .state()
             .region()
@@ -981,7 +981,7 @@ impl<'s> Converting<'s> {
                     self.state_mut().values().local(field).into()
                 }
             };
-            let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
+            let given = former.given();
             let mut arguments = Vec::with_capacity(parameters as usize + 1);
             for position in 0..parameters {
                 arguments.push(

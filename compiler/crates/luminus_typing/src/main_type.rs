@@ -272,7 +272,7 @@ impl Typing<'_> {
         else {
             return Ok(None);
         };
-        if rigid.arguments().is_some_and(|given| given.count() > 0) {
+        if rigid.given().count() > 0 {
             return Ok(None);
         }
         let global = rigid.global();
@@ -305,8 +305,7 @@ impl Typing<'_> {
         else {
             return Ok(false);
         };
-        Ok(self.state().same_global(rigid.global(), global)
-            && rigid.arguments().is_none_or(|given| given.count() == 0))
+        Ok(self.state().same_global(rigid.global(), global) && rigid.given().count() == 0)
     }
 
     /// Whether the body of `main` may leave a token of this type at an

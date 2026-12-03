@@ -658,7 +658,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(false);
         };
-        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = rigid.given();
         let count = given.count();
         if !self.state().same_global(rigid.global(), former) || count != binders {
             return Ok(false);

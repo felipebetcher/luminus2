@@ -136,7 +136,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let given = node.given();
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(

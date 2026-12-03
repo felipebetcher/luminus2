@@ -194,7 +194,7 @@ impl<'s> Check<'s> {
         if !same_block || head.member() != former.member() {
             return Ok(false);
         }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         if arguments.count() as usize != arity as usize {
             return Ok(false);
         }
@@ -222,7 +222,7 @@ impl<'s> Check<'s> {
         if self.known_name(node.global()) != Some(Known::Fractional) {
             return Ok(None);
         }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         if arguments.count() != 1 {
             return Ok(None);
         }
@@ -379,7 +379,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
-        let given = trait_.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = trait_.given();
         if !self.state().same_global(trait_.global(), view) || given.count() != 2 {
             return Ok(false);
         }
@@ -390,7 +390,7 @@ impl<'s> Check<'s> {
         if !self.state().same_global(node.global(), former) {
             return Ok(false);
         }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let arguments = node.given();
         if arguments.count() as usize != arity as usize {
             return Ok(false);
         }
@@ -1915,7 +1915,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
-        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let given = rigid.given();
         if !self.state().same_global(rigid.global(), former)
             || given.count() as usize != arguments.len()
         {

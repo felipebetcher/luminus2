@@ -256,7 +256,7 @@ impl<'s> Converting<'s> {
                 }
             }
         };
-        let seen_at = to.arguments().unwrap_or(Arguments::NONE);
+        let seen_at = to.given();
         let (Some(at_from), Some(at_to)) = (
             self.state()
                 .constructor_mention(self.work(), from.mention(), number),

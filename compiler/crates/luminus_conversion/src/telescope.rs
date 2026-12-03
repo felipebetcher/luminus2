@@ -145,7 +145,7 @@ impl<'s> Converting<'s> {
         };
         // A `type` with an index has no eta: which constructor a value
         // is of says what its indices are.
-        if former.arguments().map_or(0, |given| given.count()) != parameters {
+        if former.given().count() != parameters {
             return Ok(None);
         }
         let [mention] = self

@@ -321,7 +321,7 @@ impl<'s> Writing<'s> {
             (RecordOf::Constructor { former, number, .. }, Some(_)) => {
                 let (former, number) = (*former, *number);
                 let parameters = self.state().parameters(self.work(), former.global())?;
-                let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
+                let given = former.given();
                 let mut arguments = Vec::with_capacity(parameters as usize + record.given.len());
                 for position in 0..parameters {
                     arguments.push(

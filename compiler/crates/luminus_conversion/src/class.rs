@@ -514,14 +514,10 @@ impl<'s> Converting<'s> {
     /// Whether the first `count` arguments of two runs convert.
     pub(crate) fn same_arguments(
         &mut self,
-        left: Option<Arguments>,
-        right: Option<Arguments>,
+        left: Arguments,
+        right: Arguments,
         count: u32,
     ) -> Result<bool, Wrong> {
-        let (left, right) = (
-            left.unwrap_or(Arguments::NONE),
-            right.unwrap_or(Arguments::NONE),
-        );
         if left.count().min(count) != right.count().min(count) {
             return Ok(false);
         }
