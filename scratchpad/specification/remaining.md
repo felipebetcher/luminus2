@@ -17,14 +17,14 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 751, 28 fail |
+| Programs of the net | 752, 29 fail: `loops/address_and_part.lus` marks the search group 5 reads no path for |
 | Groups of `failing.md` | 12 of one cause each (2, 5 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Programs whose decision is made and not built | 1: `traits/declared_ahead.lus` (decision B, group 15) |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | `rules_have_programs` | 5 rules |
-| `sections_have_refusals` | 31 pairs: `theory.md#rules` LUS4001 came only from `class_errors.lus` 52, which rests on LUS2019 now |
+| `sections_have_refusals` | 30 pairs |
 | Decisions open | 21: B, which was decision 15, and the other 20 listed at `fbd24043f`; A is built |
 
 ## The groups in order

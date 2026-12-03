@@ -67,25 +67,38 @@ argument holds it as its type does. `errors_apart.lus`,
 `local_with_an_address.lus` and, with decision A, `class_errors.lus`
 pass.
 
-One cause remains. Kind: a rule not built. errors.md, What a run reports:
-"What needs more of a part that failed than the type it declares, its
-value [...], rests on it and is not checked." What reads the value of a
-definition that failed is checked: a failed definition is written as an
-`external` (`luminus_terms/src/builder.rs`, `assume`), which nothing tells
-from a declaration, so a comparison that reads its call answers apart
-(read). `examples/table.lus` 43, 48 and 60 say LUS2029 and LUS4005 after
-the fault at 38; a program `uses: Equal(bad(w = w), 1) = .Reflexivity`
-over a `bad` that failed says LUS2001 (probed). Two ways: a declaration
-of its own for a definition that failed, which conversion reads as a part
-that waits, so what reads its value rests as what reads a failed
-statement does (every reader of `Declaration`); or the question rustc and
-Lean ask at each error that prints values (`references_error`,
-`hasSyntheticSorry`), whether the values mention a member that failed,
-where a mismatch, a decider's failure and a constant stuck are said.
+Two causes remain.
 
-The rule of searches is coarse: it does not read paths. In
-`loops/address_and_part.lus` the LUS4008 of the search at 61, on the path
-after the one that failed at 60, is not said, where the text says it.
+**What reads the value of a definition that failed.** Kind: a rule not
+built. errors.md, What a run reports: "What needs more of a part that
+failed than the type it declares, its value [...], rests on it and is not
+checked." A failed definition is written as an `external`
+(`luminus_terms/src/builder.rs`, `assume`), which nothing tells from a
+declaration, so a comparison that reads its call answers apart (read).
+`examples/table.lus` 43, 48 and 60 say LUS2029 and LUS4005 after the
+fault at 38; `uses: Equal(bad(w = w), 1) = .Reflexivity` over a `bad`
+that failed says LUS2001 (probed). Decided: a declaration of its own for
+a definition that failed, holding the evidence that an error was said,
+which conversion reads as a part that waits and is never said. What it
+needs beside the 31 matches on `Declaration` (21 files): conversion
+waits only on an open entry of the check (`Refusal::Stuck`), and a member
+failed in another block has none, so each check would make one entry for
+each failed member it reads, never solved, and the reading of a neutral
+headed by it would count it as met, so that `different_after` answers
+blocked; the evidence would be made by the rules' `ErrorsSaid` where an
+error was noted. Not built: more than a day.
+
+**A search on another path than the part that failed.** Kind: a rule
+built coarse. The question of what rests on a failure
+(`luminus_checker_state`, `unknowns.rs`, `a_part_failed`) reads the
+errors said in the statement, not the path each stood on, so a search
+that fails on a path the failure was not on is not said.
+`loops/address_and_part.lus`, `started`: LUS4008 at 63, on the path that
+goes on, is not said beside the one at 62, on the path that leaves. By
+path would need each error said to keep the refinement in force where it
+was said, and the question to ask whether that refinement is in force
+where the search stands (`Converting::in_force`); an error said keeps
+only its place now.
 
 ## 6. Traces taken off a log
 
