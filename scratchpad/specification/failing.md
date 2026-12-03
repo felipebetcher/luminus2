@@ -35,12 +35,12 @@ the proof passes the arguments that do not differ through
   have, the options in `remaining.md`.
 - What the checker solved inside a lambda is not judged as a capture of
   it: `held: In(v) = _` is accepted where `held: In(v) = seen` is
-  LUS4028. Probed. Under the tuning with no shortcut, no collection and
-  the smallest stacks it is: a hole inside a lambda with the goal
-  `pick(a1, b) == pick(a2, b)` at a type variable that no fact answers
-  says LUS4028 at `b` there, and nothing by default. So the reading of a
-  solution logs its mentions as captures under one tuning and not the
-  other; where is not read.
+  LUS4028, under every tuning. Read: a value given to an entry is checked
+  aside, and what that check logged is taken back
+  (`luminus_typing/src/entries.rs`, `shown`), so no path logs its
+  captures. The design is in `remaining.md`. The shortcut that made a
+  capture in a solution depend on the tuning (`types`) is fixed on
+  `build/captures`.
 
 | Program | Marks | Compiler |
 |---|---|---|

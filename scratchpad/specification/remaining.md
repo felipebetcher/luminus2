@@ -16,7 +16,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 737, 43 fail on `build/captures` (group 2 opened two and added one that fails) |
+| Programs of the net | 739, 43 fail on `build/captures` |
 | Groups of `failing.md` | 14 of one cause each (2 to 15), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 6 of the 13, with another session; 7 no longer fault, 4 of them pass |
 | Programs that wait on a decision of the owner | 2: `traits/declared_ahead.lus` (decision B), `usage/class_errors.lus` (decision A) |
@@ -35,7 +35,7 @@ that group alone; "with" names the programs that pass once two are done.
 
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
-| 2 | Captures | 1 | | the reader of the facts of an environment, a choice (below); and what the checker solved in a lambda, not read |
+| 2 | Captures | 2 | | two mechanisms (below): evidence of the facts of a capture, and what the checker solved in a lambda |
 | 3 | A name standing unapplied | 1 | `flag.lus` (and 4), `arc_shared.lus` (and 9) | one function |
 | 4 | The environment of a lambda its result needs | 1 | `flag.lus` (and 3) | one module |
 | 5 | What a run reports | 2 | `class_errors.lus` (and decision A), `table.lus` (and its fault) | structural: the check of a definition goes on past an error |
@@ -60,36 +60,31 @@ besides its fault.
 
 ### The first five, to start
 
-**2. Captures.** The congruence of a call is closed on
-`build/captures`. Open: `judgments/objective_in_a_field.lus`, whose
-cause needs a choice, and `judgments/hole_reads_a_fact_of_a_thread.lus`
-(`failing.md`, 2). Text: proofs.md, `Objective`, "an erased field of a
-record in scope is one". The rule of a capture reads the facts among the
-locals of its environment (`luminus_count/src/replay/captured.rs`,
-`JudgedFacts::Among`; `luminus_conversion/src/judgment.rs`,
-`facts_among`), again for each capture that meets an open part, and no
-field. The checker's reader of the hypotheses of a hole reads every
-binder of the scope once, and its fields at any depth, by the head of
-their type (`luminus_checker_asking/src/unify.rs`, `Hypotheses`,
-`entered_scope`); the rules cannot call it. The options:
+**2. Captures.** The congruence of a call, and the shortcut `types`
+that dropped a capture in an erased position, are closed on
+`build/captures`. Open, each waiting on a mechanism: 
 
-- `facts_among` reads the erased fields of each record local too. A few
-  dozen lines; each capture that meets an open part pays the locals of
-  its environment and all their fields. This is the one the map refused.
-- The facts of each frame of an environment read once, the fields
-  included, kept for the judgment of the captures of one member by the
-  frame and the refinement it was read under; a capture pays the frames
-  of its environment and the facts of the judgment it asks. A structure
-  of its own in the count, with a second reader of erased fields at any
-  depth beside the checker's.
-- The checker gives the evidence: a capture whose walk leaves a part open
-  is an obligation its stages answer from `Hypotheses`, as a hole of
-  `Capturable` is (`luminus_checker_search/src/judgment.rs`), written as
-  the paths of the facts used; the rule checks that each is a path of the
-  capture's environment and walks the type with them as the facts, as
-  the rule of `decided` does. One reader of the facts in scope, and the
-  rules search nothing; a new kind of obligation from the replay to the
-  stages, with the scope of each capture kept until the member is whole.
+- `judgments/objective_in_a_field.lus`, the facts of an environment
+  (proofs.md, `Objective`: "an erased field of a record in scope is
+  one"). Decided: the checker gives the evidence, and the rules check it
+  by lookups. No obligation of the count is answered by the checker: each
+  is judged by the count from the class of a type (`luminus_count/src/log.rs`,
+  `judge`), so the evidence needs a place of its own. Either a part of
+  the term (a lambda, or a mention, holds the paths of the facts each
+  capture with an open part is decided by, which the rule of a lambda
+  checks: a change of the term language, its store, builder, quote and
+  every reader of its forms), or a rule the checker calls with the paths
+  at the mention, kept with the capture in the log (a second channel
+  beside the obligations; it waits where the captured type waits, and a
+  block read from bytes holds no evidence to check).
+- `judgments/hole_reads_a_fact_of_a_thread.lus`, what the checker solved
+  inside a lambda. The count would keep, for each entry made under a
+  lambda outside a type, where it stood (as a walk taken up later keeps
+  it, `CountStood`), and once the member is whole, before its captures
+  are judged, the rules would read each solved entry's term standing
+  there, keeping the captures that reading notes and nothing else. One
+  reading of each solution made in a lambda; the rule of a variable
+  stays the one place a capture is noted.
 
 **3. A name standing unapplied.** Program:
 `operators/unapplied_with_a_linear_state.lus`, after its line 33 is
