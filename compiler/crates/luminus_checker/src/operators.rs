@@ -28,7 +28,11 @@
 //!
 //! **Where nothing runs** (`language/values.md`, Where an operator
 //! stands): in erased or tracked code, in what the checker computes and
-//! in a function the checker runs, the operation is erased, and at a type
+//! in a function the checker runs, a function written inside what it
+//! computes among them unless the value computed may hold it (What runs),
+//! as the count says where the walk stands (`Check::code_runs_here`,
+//! which an operator waits on where the type computed is not known yet,
+//! `code_waits`), the operation is erased, and at a type
 //! that is no number of the table an operator is the operation of the
 //! instance the table gives the former of its operands' type, its field
 //! applied to them, as the fix of LUS2016 writes the call where code runs
@@ -511,7 +515,13 @@ fn arithmetic<'s>(
         let operands = [left, right];
         if domain.is_none()
             && !forced
-            && let Some(on) = an_operand_waits(check, &operands)?
+            && let Some(on) = an_operand_waits(check, &operands)?.or(
+                // Where code runs is not known yet either.
+                match other {
+                    Some(_) => code_waits(check)?,
+                    None => None,
+                },
+            )
         {
             let operated = Operated::Arithmetic {
                 operation,
@@ -530,7 +540,7 @@ fn arithmetic<'s>(
             // hides; wherever nothing runs it is erased, and is the
             // instance's operation (`language/values.md`, Where an
             // operator stands).
-            if check.position_here().compiled_code() {
+            if check.code_runs_here()? {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
                     check,
@@ -649,6 +659,17 @@ fn an_operand_waits(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stoppin
         }
     }
     Ok(waits)
+}
+
+/// The unknown whether code runs where the walk stands waits on: the
+/// type of the part the checker computes that a function around is
+/// written in, where it is not known yet (`Check::code_runs_here`).
+/// O(1).
+fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
+    match check.position_here().beside() {
+        Some(luminus_rules::Beside::Of(type_)) => Ok(check.waits_on(type_)?),
+        Some(luminus_rules::Beside::Found) | None => Ok(None),
+    }
 }
 
 /// An operator kept on the unknown `on` until it is solved, then taken
@@ -1004,10 +1025,11 @@ fn compared<'s>(
     if an_address(check, &operands)? {
         return addresses(check, node, relation, spelling, operands, proposition);
     }
-    // An equation waits as an order does.
+    // An equation waits as an order does, and on where code runs where
+    // that is not known yet.
     if !forced
         && sums.iter().all(Option::is_none)
-        && let Some(on) = an_operand_waits(check, &operands)?
+        && let Some(on) = an_operand_waits(check, &operands)?.or(code_waits(check)?)
     {
         let operated = Operated::Comparison {
             relation,
@@ -1107,9 +1129,10 @@ fn compared<'s>(
     // runs, a decision at a type that is no number is a call the operator
     // would hide (below).
     let here = check.position_here();
+    let code_runs = check.code_runs_here()?;
     let former = match domain {
         Some(domain) => role_key(check, domain.former()),
-        None if proposition || !here.compiled_code() => match type_of_operands(&operands) {
+        None if proposition || !code_runs => match type_of_operands(&operands) {
             Some(type_) => former_of(check, type_)?,
             None => None,
         },
@@ -1141,7 +1164,7 @@ fn compared<'s>(
         // no number: a call the operator would hide.
         if !proposition
             && domain.is_none()
-            && here.compiled_code()
+            && code_runs
             && let Some(type_) = type_of_operands(&operands)
         {
             let trait_ = match relation {

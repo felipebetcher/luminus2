@@ -37,7 +37,11 @@
 //!   `compiled_code`): code that runs, the body of a tracked function or
 //!   of one inside it, which emits nothing and counts its tokens, or the
 //!   body of a function the checker runs, whose own lambdas are code
-//!   where the value it computes holds them;
+//!   where the value it computes holds them; and the part the checker
+//!   computes a function around is written in (`beside`), whose body is
+//!   code only where the type of that part holds a code address, which
+//!   the replay owes there (`replay/compiled.rs`) and a reader that
+//!   decides at once asks of the count (`Check::code_runs_here`);
 //! - what the checker computes around it (`computes`, `computed`,
 //!   `uses_counted`): a key, a constant, or the value of a definition at
 //!   the top level, its type written or found from it, which is where only
@@ -92,10 +96,26 @@ pub enum Standing {
     /// Given to a name whose type is found from the value, so that
     /// nothing says yet how it is held.
     Untyped,
-    /// Computed by the checker: the argument of a key, the value of a
-    /// constant, or that of a definition at the top level, which is not
-    /// computed where its type is `ghost` (`computes`).
-    Constant { computes: Computes },
+    /// Computed by the checker, of this type: the argument of a key, the
+    /// value of a constant, or that of a definition at the top level,
+    /// which is not computed where its type is `ghost` (`computes`). The
+    /// type is none for the value of a definition whose type is found
+    /// from it, while the walk is inside it.
+    Constant {
+        computes: Computes,
+        type_: Option<Value>,
+    },
+}
+
+/// The part the checker computes that a function is written in
+/// (`Here::beside`).
+#[derive(Clone, Copy, Debug)]
+pub enum Beside {
+    /// A part of this type.
+    Of(Value),
+    /// The value of a definition whose type is found from it, which the
+    /// walk inside it does not know.
+    Found,
 }
 
 /// What a position is. Only `Positions::here` makes one.
@@ -122,6 +142,9 @@ struct Counted {
     /// What the checker computes of the part around, the nearest before
     /// the body of a function.
     computes: Option<Computes>,
+    /// The outermost part the checker computes that a function around
+    /// stands in (`beside`).
+    beside: Option<Beside>,
 }
 
 impl Here {
@@ -193,6 +216,20 @@ impl Here {
     #[must_use]
     pub fn compiled_code(&self) -> bool {
         self.compiled() && !self.computed()
+    }
+
+    /// The outermost part the checker computes that a function around
+    /// the walk is written in, as the replay reads it (`replay.rs`,
+    /// `Frame::beside`): that function is run by the checker as the part
+    /// is computed, and its body is code only where the type of the part
+    /// holds a code address, so that the value computed may hold it
+    /// (`language/values.md`, What runs). Where the function is the
+    /// whole value, its type is that of the part, which holds it. None
+    /// where no function around stands in such a part, and where nothing
+    /// is counted.
+    #[must_use]
+    pub fn beside(&self) -> Option<Beside> {
+        self.counted.and_then(|counted| counted.beside)
     }
 
     /// Whether a value the checker computed leaves its memory here: it is
@@ -279,6 +316,9 @@ struct Around {
     /// How many positions where something is counted stood where it
     /// began: what the checker computes around it is read no further.
     flows: u32,
+    /// The outermost part the checker computes that it, or a function
+    /// around it, stands in (`Here::beside`).
+    beside: Option<Beside>,
     /// The erased positions it set aside, given back where it ends.
     set_aside: u32,
 }
@@ -320,6 +360,7 @@ impl Positions {
             in_tracked: around.is_some_and(|around| around.tracked),
             in_checked: around.is_some_and(|around| around.checked),
             computes: self.computes(),
+            beside: around.and_then(|around| around.beside),
         });
         Here {
             counted,
@@ -479,12 +520,25 @@ impl Positions {
             Kinded::Is(_) => 0,
         };
         let around = self.functions.last();
+        // The outermost part the checker computes it stands in: that of
+        // the function around, or the first since it began.
+        let beside = around.and_then(|around| around.beside).or_else(|| {
+            self.since_function()
+                .iter()
+                .find_map(|(standing, _)| match standing {
+                    Standing::Constant { type_, .. } => {
+                        Some(type_.map_or(Beside::Found, Beside::Of))
+                    }
+                    Standing::Held { .. } | Standing::Result { .. } | Standing::Untyped => None,
+                })
+        });
         self.functions.push(Around {
             tracked: kind == Kinded::Is(Kind::Tracked)
                 || around.is_some_and(|around| around.tracked),
             checked: kind == Kinded::Is(Kind::Checked)
                 || around.is_some_and(|around| around.checked),
             flows: self.flows.len() as u32,
+            beside,
             set_aside,
         });
         set_aside

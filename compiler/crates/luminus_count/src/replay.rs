@@ -1259,7 +1259,10 @@ impl<'s> Counting<'s> {
             return Ok(());
         }
         let computes = self.computes_of(type_, computes)?;
-        paths.positions.enter(Standing::Constant { computes });
+        paths.positions.enter(Standing::Constant {
+            computes,
+            type_: Some(type_),
+        });
         let at = match computes {
             Computes::Never => Some(At::Unheld),
             Computes::Always | Computes::WhereFree | Computes::Content => {

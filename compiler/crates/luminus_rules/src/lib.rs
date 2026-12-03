@@ -68,7 +68,7 @@ pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};
 pub use luminus_conversion::unify::Equation;
 pub use luminus_count::action::{Ran, Reason};
-pub use luminus_count::here::{Here, Standing};
+pub use luminus_count::here::{Beside, Here, Standing};
 pub use luminus_count::layer::Counting;
 pub use luminus_count::log::{
     Began, Computes, Fault, Faults, FoundFor, Logged, MarkInside, Nowhere, StatementDepth, StuckAt,

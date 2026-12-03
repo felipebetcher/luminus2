@@ -1,0 +1,26 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// values.md, Where an operator stands, and What runs: a function written
+// inside what the checker computes that is not the whole of it is run by
+// the checker as the value is computed, so an operator in its body is the
+// instance's operation, erased. Where the type computed holds a function,
+// the value may hold this one: its body is then code, where an operator
+// at a type that is no number hides a call.
+Fixed = free type { Of(raw: u32) };
+#[instance]
+addition_of_fixed: Addition(Fixed) = .(sum = function (a, b) { a });
+Mark = free type { Only };
+#[instance]
+equality_of_mark: DecidableEquality(Mark) = .(
+    decide = function (a, b) { match a { .Only { match b { .Only { .Yes } } } } },
+    differ = function (a, b) { match a { .Only { match b { .Only { .No } } } } },
+);
+one: Fixed = .Of(raw = 1);
+
+summed: Fixed = { meeting = function () -> Fixed { one + one }; meeting() };
+decided: Decision(Mark.Only == Mark.Only) = { meeting = function () -> Decision(Mark.Only == Mark.Only) { Mark.Only == Mark.Only }; meeting() };
+// The value holds the function: its body is code.
+held_sum: function () -> Fixed = { meeting = function () -> Fixed { one + one }; meeting }; //~ ERROR LUS2016
+held_decision: function () -> Decision(Mark.Only == Mark.Only) = {
+    meeting = function () -> Decision(Mark.Only == Mark.Only) { Mark.Only == Mark.Only }; //~ ERROR LUS2016
+    meeting
+};

@@ -153,6 +153,7 @@ impl<'s> Counting<'s> {
         if counted {
             self.count.positions.enter(crate::here::Standing::Constant {
                 computes: crate::log::Computes::WhereFree,
+                type_: None,
             });
         }
         counted

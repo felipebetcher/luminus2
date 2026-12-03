@@ -101,7 +101,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
-use crate::here::{Here, Positions, Standing};
+use crate::here::{Beside, Here, Positions, Standing};
 use crate::layer::Counting;
 use crate::value::{Global, Holding, ListItems, Local, Origin, Value};
 use luminus_conversion::class::{Answered, Held};
@@ -2787,6 +2787,27 @@ impl<'s> Counting<'s> {
         self.count.positions.here()
     }
 
+    /// Whether code runs where the walk stands, for a reader that decides
+    /// it now and cannot owe it to the replay: what stands here is
+    /// compiled as code (`Here::compiled_code`), and, in a function
+    /// written inside a part the checker computes, the type of that part
+    /// holds a code address (`Here::beside`), as the replay owes the body
+    /// of such a function (`replay/compiled.rs`). O(1), and the walk of
+    /// that type.
+    ///
+    /// # Errors
+    ///
+    /// The unknown that type waits on, and the bound of the check.
+    pub fn code_runs_here(&mut self) -> Rule<bool> {
+        let here = self.position_here();
+        match here.beside() {
+            Some(Beside::Of(type_)) if here.compiled_code() => self.holds_code(type_),
+            // A type found from the value is not known inside it: the
+            // body is read as code, which owes the most.
+            Some(Beside::Of(_) | Beside::Found) | None => Ok(here.compiled_code()),
+        }
+    }
+
     /// Enters a position that is not known to be erased.
     fn flow(&mut self, standing: Standing) {
         self.count.positions.enter(standing);
@@ -3091,7 +3112,10 @@ impl<'s> Counting<'s> {
             computes,
             place,
         });
-        self.flow(Standing::Constant { computes });
+        self.flow(Standing::Constant {
+            computes,
+            type_: Some(type_),
+        });
         entry
     }
 
