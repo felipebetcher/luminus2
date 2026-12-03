@@ -366,6 +366,23 @@ names another section than the rule that asked the check.
 
 The program `two` is the one that fails in the net.
 
+## 20. A type argument that mentions a variable of the program
+
+Kind: a rule built otherwise than the text. values.md, Keys: "The
+argument of a `Type` binder or of a binder of a family of types is a
+type, and a variable of the program it mentions is erased in it [...]
+instances that differ only in them are one". Decision 23.
+
+`pass(T = Box(u64, tag), x = b)`, `tag` a parameter of the caller, is
+LUS2029, "stuck at `tag`, a variable that is no key": the argument is
+asked closed as a key's is, the count's fault `Stuck`
+(`luminus_checker_report`, `usage.rs`). Not read further to the rule that
+asks it.
+
+| Program | Marks | Compiler |
+|---|---|---|
+| `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
+
 ## The faults of the compiler, LUS9003
 
 Thirteen programs faulted. Nine pass now, and two more fail for what

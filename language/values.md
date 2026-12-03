@@ -847,8 +847,14 @@ written at a call as any binder is ([Application](syntax.md#application)).
   checker runs. A tracked function is counted and emits no code: a call of
   it is not compiled. Stuck, the argument is LUS2029.
   Mentioning a variable of the caller it is LUS2030: "`n` is a key: give it a
-  constant", listing the instances in scope for an instance. At the call a key
-  is erased.
+  constant", listing the instances in scope for an instance. The argument of
+  a `Type` binder or of a binder of a family of types is a type, and a
+  variable of the program it mentions is erased in it
+  ([Classes](theory.md#classes), Counting): it is computed up to those
+  variables, instances that differ only in them are one
+  ([Instances](compilation.md#instances)), and where the layout reads one the
+  type has no layout ([Layout](compilation.md#layout)). At the call a key is
+  erased.
 - At a call that is not compiled, its argument is an erased argument as any
   other, neither computed nor asked to be closed.
 - Inside the body a key is a closed value of its type, an immediate. A call
