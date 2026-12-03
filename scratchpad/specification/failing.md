@@ -276,10 +276,10 @@ what else each says.
 | `memory/filled_in_a_field.lus` | nothing |
 | `memory/mend_of_a_cell_half_written.lus` | nothing; LUS4005 marked at 12 is the fault's place |
 | `tokens/opened_not_full.lus` | nothing; LUS4005 marked at 10 is the fault's place |
-| `memory/padding_read.lus` | LUS2001 at 11: the bytes of a `Packed` cell read back at its type are read as the record of `from_numbers` of its bytes, not `v` (proofs.md, The bytes of a value); not read further |
+| `memory/padding_read.lus` | no fault now: LUS4005 at 14 as marked. LUS2001 at 11: the bytes of a `Packed` cell read back at its type are read as the record of `from_numbers` of its bytes, not `v` (proofs.md, The bytes of a value); not read further |
 | `termination/measure_with_a_part_left_out.lus` | LUS2016 at 7, on the walk again with a fuel, which names binders by place (`measure.rs`); it goes with that walk |
 | `traits/operator_before_its_instance.lus` | nothing; the LUS2001 marked at 7 is said |
-| `examples/table.lus` | LUS2029 at 43, LUS4005 at 48, 60, each resting on the fault at 38 (group 5) |
+| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here (`luminus_checker_search`, `contents.rs` and `conditional.rs`), not read further. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | groups 4 and 16 |
 | `library/array_list.lus` | groups 10 and 16 |
 | `library/linked_list.lus` | group 16 |
