@@ -18,7 +18,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 764, 16 fail since groups 6, 7, 8, 12, 13, 14 and 15 closed; `loops/address_and_part.lus` marks the search group 5 reads no path for |
+| Programs of the net | 775, 23 fail: the 16 since groups 6, 7, 8, 12, 13, 14 and 15 closed, and 7 that state a decision the compiler does not follow yet (`failing.md`, groups 18 to 24); `loops/address_and_part.lus` marks the search group 5 reads no path for |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |
