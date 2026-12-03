@@ -272,8 +272,10 @@ stand. When the search cuts and mends is
 ## The cells of the fields
 
 A field **mentions** a field, or a parameter of
-its type left out, that occurs in its type after evaluation with definitions
-folded, directly or through a field it mentions. The cell of a field that
+its type left out, that occurs in its type as the declaration writes it,
+directly or through a field it mentions: the cells follow from the
+declaration alone, and a mention that computes away costs only a check at
+the mend. The cell of a field that
 mentions others has its type with those left out, a some-type
 ([Some value of a type](syntax.md#application)) that leaves out, in order,
 the parameters left out and the fields mentioned, then holds the field. So
