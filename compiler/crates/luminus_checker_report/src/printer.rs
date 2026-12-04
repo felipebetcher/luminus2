@@ -54,7 +54,7 @@ use luminus_structures::Set;
 
 /// A check a message is written over (`Reads`): the one in work, or one
 /// that ended (`Judged`), whose walk is done.
-pub trait Says<'s>: Reads<'s> + Sized {
+pub trait Says<'s>: Reads<'s> + luminus_checker_state::path_index::OnThePath<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
     /// the scope a term reads a field of or takes apart (`local_names`).
     fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;

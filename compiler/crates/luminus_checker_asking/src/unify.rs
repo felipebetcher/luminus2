@@ -2260,7 +2260,10 @@ pub fn owed_at_last(check: &mut Asking<'_>, owed: Owed) -> Result<AtLast, Wrong>
 /// of the statement failed, it may rest on that part, and is not said
 /// (`a_part_failed`).
 pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
-    if luminus_checker_state::unknowns::a_part_failed(check) {
+    if luminus_checker_state::unknowns::a_part_failed(
+        check,
+        luminus_checker_state::unknowns::Asked::WherePathsMeet,
+    ) {
         return Stop::Reported;
     }
     let Some(entry) = luminus_checker_state::checker::unknowns(check)

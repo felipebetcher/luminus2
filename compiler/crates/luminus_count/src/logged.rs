@@ -228,4 +228,11 @@ impl<'s> Counting<'s> {
         let first = self.count.records[record as usize].first;
         (first != NONE).then_some(first)
     }
+
+    /// The last event of a record, none where it holds none yet.
+    #[must_use]
+    pub fn record_last(&self, record: u32) -> Option<u32> {
+        let last = self.count.records[record as usize].last;
+        (last != NONE).then_some(last)
+    }
 }

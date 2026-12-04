@@ -37,6 +37,11 @@
 //!   record it is placed in was read past its place: their uses still
 //!   count after the `match`. No part walked later ends a path.
 //!
+//! A part that failed and was walked past keeps where it stood (`Point`),
+//! the last event of its record before it, and is asked of as a use
+//! there: what a search answers rests on it only where it stands on the
+//! path to the search (`unknowns.rs`, `a_part_failed`).
+//!
 //! A use stands where the count reads it: one of a part walked later, as
 //! the moves of a request that waited (`waiting.rs`), stands where that
 //! part was marked, before where a later search stands though it was
@@ -840,6 +845,57 @@ pub fn opened_into_names(check: &mut Checker<'_>, local: Local) -> bool {
 /// token counts there (`luminus_checker_tokens`, `waiting.rs`).
 pub fn on_the_path(check: &mut Checker<'_>, at: u32) -> bool {
     asked(check, |index, check| index.on_the_path(check, (at, at)))
+}
+
+/// Where the walk stands on the log, kept for a part that failed there
+/// (`checker.rs`, `failing`): the record it writes, and the last event
+/// of that record before it, none at the record's start. A point is no
+/// event: what comes after it on the log is logged after its part was
+/// taken back.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    record: u32,
+    after: Option<u32>,
+}
+
+/// Where the walk stands on the log now. O(1).
+pub fn here(check: &Checker<'_>) -> Point {
+    let record = check.record_writing();
+    Point {
+        record,
+        after: check.record_last(record),
+    }
+}
+
+/// Where a check stands, as the question of what rests on a part that
+/// failed reads it (`unknowns.rs`, `failed_before`).
+pub trait OnThePath<'s>: luminus_rules::Reads<'s> + Sized {
+    /// Whether a point stands on the path to where the search stands.
+    fn reaches(check: &mut Checker<'s, Self>, point: Point) -> bool;
+}
+
+/// A check in work stands where its search stands: a point stands on
+/// the path to it as a use there would, after the event before it, or,
+/// at the start of a record, where that record is placed. One of a record
+/// placed nowhere yet may stand on any path. O(as a use, `on_the_path`).
+impl<'s> OnThePath<'s> for luminus_rules::Check<'s> {
+    fn reaches(check: &mut Checker<'s, Self>, point: Point) -> bool {
+        let Some(at) = point.after.or_else(|| check.record_placed(point.record)) else {
+            return true;
+        };
+        asked(check, |index, check| {
+            let stands = stands_for_later(check, at).unwrap_or(at);
+            index.on_the_path(check, (at, stands))
+        })
+    }
+}
+
+/// A check that ended stands on no path: every point may reach what it
+/// says.
+impl<'s> OnThePath<'s> for luminus_rules::Judged<'s> {
+    fn reaches(_: &mut Checker<'s, Self>, _: Point) -> bool {
+        true
+    }
 }
 
 /// Marks where a part stands that is walked later (`Check::later`), and

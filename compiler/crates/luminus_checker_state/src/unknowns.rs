@@ -677,32 +677,67 @@ pub(crate) fn told(check: &mut Checker<'_>) {
     }
 }
 
-/// Whether a part of the top-level statement in work failed: an error
-/// was said in it, or its walk logged one where it stood
-/// (`Counting::logged_an_error`), which its end says. What the stages and
-/// the search then fail to fill, and what is left open where the
-/// definition ends, may rest on it and is not said, as Lean says no hole
-/// left unfilled in a declaration that logged an error
-/// (`Term.logUnassignedUsingErrorInfos`). O(what the block said), asked
-/// only where something failed.
-pub fn a_part_failed<'s, C: luminus_rules::Reads<'s>>(check: &mut Checker<'s, C>) -> bool {
+/// Where a question of what rests on a part that failed is asked
+/// (`a_part_failed`).
+#[derive(Clone, Copy, Debug)]
+pub enum Asked {
+    /// By a search, of the tokens on the path to where it stands
+    /// (`path_index.rs`, `StandingAt`): a part that failed on a path that
+    /// does not lead there changed none of them.
+    WhereTheSearchStands,
+    /// Where paths meet, or of what is still open where a statement or
+    /// a definition ends: what is read there comes of several paths, or
+    /// of any part after it that could have fixed it, so a part that
+    /// failed anywhere in the statement may hold it.
+    WherePathsMeet,
+}
+
+/// Whether a part of the top-level statement in work failed where the
+/// question is asked (`Asked`): an error was said in it, or its walk
+/// logged one where it stood (`Counting::logged_an_error`), which its end
+/// says. What the stages and the search then fail to fill, and what is
+/// left open where the definition ends, may rest on it and is not said,
+/// as Lean says no hole left unfilled in a declaration that logged an
+/// error (`Term.logUnassignedUsingErrorInfos`). A part that failed and was
+/// walked past keeps where it stood (`checker.rs`, `failing`): asked
+/// where a search stands, one on a path that does not lead there, in a
+/// branch before this one of a `match` still walked or in one whose path
+/// never returned, holds nothing there (`language/errors.md`, What a run
+/// reports: what does not follow a part that failed needs nothing of
+/// it). An error said at no point kept, one that stopped its statement or
+/// one the walk went on past, may stand on any path. O(what the block
+/// said, and for each part that failed, as a use, `path_index.rs`),
+/// asked only where something failed.
+pub fn a_part_failed<'s, C: crate::path_index::OnThePath<'s>>(
+    check: &mut Checker<'s, C>,
+    asked: Asked,
+) -> bool {
     let said = check.state.said().len();
-    failed_before(check, said)
+    failed_before(check, said, asked)
 }
 
 /// As `a_part_failed`, of what was said before the first `before`
 /// diagnostics: for a stage that asks once it said its own error.
-pub fn failed_before<'s, C: luminus_rules::Reads<'s>>(
+pub fn failed_before<'s, C: crate::path_index::OnThePath<'s>>(
     check: &mut Checker<'s, C>,
     before: usize,
+    asked: Asked,
 ) -> bool {
     if check.rules.logged_an_error() {
         return true;
     }
     let statement = check.state.statement_index();
-    check.state.said()[..before].iter().any(|said| {
-        said.code.severity() == luminus_diagnostics::Severity::Error
-            && said.place.statement() == statement
+    (0..before).any(|said| {
+        let error = &check.state.said()[said];
+        if error.code.severity() != luminus_diagnostics::Severity::Error
+            || error.place.statement() != statement
+        {
+            return false;
+        }
+        match (asked, check.state.failed_at(said)) {
+            (Asked::WhereTheSearchStands, Some(at)) => C::reaches(check, at),
+            (Asked::WhereTheSearchStands, None) | (Asked::WherePathsMeet, _) => true,
+        }
     })
 }
 

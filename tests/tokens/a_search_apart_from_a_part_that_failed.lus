@@ -1,0 +1,49 @@
+//~ RULE errors.md#what-a-run-reports
+// errors.md, What a run reports: a part that failed is taken back with the
+// tokens it would leave and take, and stands for what follows it. A search
+// on a path the part is not on, a branch beside it or after a branch that
+// leaves, needs nothing of it: its error is a mistake of its own, and is
+// said. A search that follows the part on its path, or where paths meet
+// with its own, rests on it and is not said.
+external Token: tracked Type;
+external spend: function (token: Token = _);
+external make: function (n: u64) -> (token: Token);
+Word = free type { (bits: u64) };
+
+// Two branches of a `match`, each a search none answers: neither is on the
+// path of the other, and both are said.
+beside = function (b: Bool) {
+    match b {
+        .Yes { spend(); } //~ ERROR LUS4018
+        .No { spend(); } //~ ERROR LUS4018
+    };
+};
+
+// The branch after `else` leaves: the search after the binding is on the
+// path that goes on, apart from the one that failed in it.
+after_a_branch_that_leaves = function (b: Bool) {
+    .Yes = b else { .No { spend(); } }; //~ ERROR LUS4018
+    spend(); //~ ERROR LUS4018
+};
+
+// `make` failed and gave no token: the search after it on its path finds
+// none, which rests on it.
+follows = function (w: Word) {
+    make(n = w); //~ ERROR LUS2001
+    spend();
+};
+
+// The same in the branch that leaves.
+follows_in_a_branch_that_leaves = function (b: Bool, w: Word) {
+    .Yes = b else { .No { make(n = w); spend(); } }; //~ ERROR LUS2001
+};
+
+// A branch that failed meets the other: the tokens they leave, and the
+// search after them, rest on it.
+met = function (b: Bool, w: Word) {
+    match b {
+        .Yes { make(n = w); } //~ ERROR LUS2001
+        .No { make(n = 1); }
+    };
+    spend();
+};

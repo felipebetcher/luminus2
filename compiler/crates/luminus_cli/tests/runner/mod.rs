@@ -102,7 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 11] = [
+pub const OWED: [(&str, Taken, &str); 10] = [
     (
         "examples/lend.lus",
         Taken::Failing(&[Differs::Said("library/array_list.lus", 811, "LUS2002")]),
@@ -117,15 +117,6 @@ pub const OWED: [(&str, Taken, &str); 11] = [
         "library/array_list.lus",
         Taken::Failing(&[Differs::Said("library/array_list.lus", 811, "LUS2002")]),
         "the body of `step` reads the type of `Give`, whose `part` left out is given its default only where the statement of `trade.make` ends (U11) (group 16)",
-    ),
-    (
-        "loops/address_and_part.lus",
-        Taken::Failing(&[Differs::NotSaid(
-            "loops/address_and_part.lus",
-            63,
-            "LUS4008",
-        )]),
-        "what rests on a failure is read by statement, not by path (group 5)",
     ),
     (
         "library/rounding.lus",

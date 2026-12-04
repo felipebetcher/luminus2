@@ -3,8 +3,11 @@
 //! was taken back (`luminus_checker_state`, `failing`), the tokens it
 //! would leave and take are not known: a request none answers, several
 //! do, or one at an address in doubt (`address.rs`, `in_doubt`) rests on
-//! it and is not said (`rests_on_a_failure`). This does not read paths:
-//! a failure on one path of a `match` takes the search on another too.
+//! it and is not said (`rests_on_a_failure`), where that part stood on
+//! the path to where the search stands: one on another path, a branch
+//! before this one or one that left, changed no token here. A search a
+//! stage answers after what it waited on is asked again by the stage
+//! (`stages.rs`), since a part after it could have fixed that.
 //!
 //! Time: on the way to an error, O(the tokens of the former in scope) to
 //! name them, and O(the scope) to name a binder held `ghost`.
@@ -66,10 +69,13 @@ pub(crate) fn missing(
 }
 
 /// Whether what the search answers here may rest on a part that failed
-/// before it in the statement, which was taken back with the tokens it
-/// would leave and take (`language/errors.md`, What a run reports).
+/// before it on its path, which was taken back with the tokens it would
+/// leave and take (`language/errors.md`, What a run reports).
 pub(crate) fn rests_on_a_failure(check: &mut Tokens<'_>) -> bool {
-    luminus_checker_state::unknowns::a_part_failed(check)
+    luminus_checker_state::unknowns::a_part_failed(
+        check,
+        luminus_checker_state::unknowns::Asked::WhereTheSearchStands,
+    )
 }
 
 /// The error of several tokens that answer one request, naming them:

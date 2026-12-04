@@ -1746,6 +1746,20 @@ impl<'s> CheckerState<'s> {
         self.logs.diagnostics.push(diagnostic);
     }
 
+    /// Where the part that failed and said the diagnostic at `said`
+    /// stood on the log, none where no part that failed said it: such
+    /// an error stopped its statement, or was said where the walk went
+    /// on past it, at no point kept. O(the parts that failed in the
+    /// block in work since its last statement ended).
+    pub fn failed_at(&self, said: usize) -> Option<crate::path_index::Point> {
+        self.logs
+            .failed
+            .iter()
+            .rev()
+            .find(|failed| failed.said.contains(&said))
+            .map(|failed| failed.at)
+    }
+
     /// Notes that what was said since the first `from` diagnostics rests
     /// on an error said before it in its statement, which was taken back
     /// by none: it is withdrawn where the statement ends
@@ -1756,8 +1770,10 @@ impl<'s> CheckerState<'s> {
     }
 
     /// Withdraws what rests on an error said before it (`rests_since`),
-    /// where a top-level statement ends. O(what was said).
+    /// where a top-level statement ends, and forgets where its parts that
+    /// failed stood, which no question reads after it. O(what was said).
     pub fn withdraw_resting(&mut self) {
+        self.logs.failed.clear();
         let resting: Set<usize> = self.logs.resting.take().into_iter().collect();
         if resting.is_empty() {
             return;
@@ -1781,8 +1797,10 @@ impl<'s> CheckerState<'s> {
     /// Takes back what was said since the first `from` diagnostics, for
     /// whoever says again those it keeps (`say`). An error taken back
     /// stays noted (`ErrorsSaid`), which only an attempt given up takes
-    /// back.
+    /// back. A part that failed and said one of them is forgotten, and
+    /// what is said again stood at no point kept.
     pub fn take_said_since(&mut self, from: usize) -> Vec<Diagnostic<Place>> {
+        self.logs.failed.retain(|failed| failed.said.end <= from);
         self.logs.diagnostics.split_off(from)
     }
 
@@ -2126,6 +2144,14 @@ pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
 #[derive(Clone, Copy, Debug)]
 pub struct Failed(());
 
+/// A part that failed, as the question of what rests on it reads it
+/// (`unknowns.rs`, `failed_before`): the errors it said, by their places
+/// among those said, and where on the log it stood.
+pub(crate) struct FailedPart {
+    said: std::ops::Range<usize>,
+    at: crate::path_index::Point,
+}
+
 /// Walks a part that may fail (`language/errors.md`, What a run
 /// reports): what it gives where it stands, or, where its walk stopped
 /// at an error it said, `Failed`, with what the walk did taken back as
@@ -2154,7 +2180,12 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
         {
             let said = check.checker().state.said()[before..].to_vec();
             give_up(check, trial);
-            check.checker().state.say_all(said);
+            let checker = check.checker();
+            let at = crate::path_index::here(checker);
+            let from = checker.state.said().len();
+            checker.state.say_all(said);
+            let said = from..checker.state.said().len();
+            checker.state.logs.failed.push(FailedPart { said, at });
             Ok(Err(Failed(())))
         }
         Err(stop @ Stop::Waits(_)) => {

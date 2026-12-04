@@ -1175,7 +1175,10 @@ fn kept_most(
 /// statement failed, which was taken back with the tokens it would leave
 /// and take, so what the paths leave may rest on it (`a_part_failed`).
 fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> Stop {
-    if luminus_checker_state::unknowns::a_part_failed(check) {
+    if luminus_checker_state::unknowns::a_part_failed(
+        check,
+        luminus_checker_state::unknowns::Asked::WherePathsMeet,
+    ) {
         return Stop::Reported;
     }
     check.state.error_found_by(

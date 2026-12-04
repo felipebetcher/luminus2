@@ -67,7 +67,7 @@ argument holds it as its type does. `errors_apart.lus`,
 `local_with_an_address.lus` and, with decision A, `class_errors.lus`
 pass.
 
-Two causes remain.
+One cause remains.
 
 **What reads the value of a definition that failed.** Kind: a rule not
 built. errors.md, What a run reports: "What needs more of a part that
@@ -89,17 +89,20 @@ error was noted. Not built: more than a day. The owner decided it is
 not built now: no failing program rests on it alone, and this write-up
 stays as the starting point.
 
-**A search on another path than the part that failed.** Kind: a rule
-built coarse. The question of what rests on a failure
-(`luminus_checker_state`, `unknowns.rs`, `a_part_failed`) reads the
-errors said in the statement, not the path each stood on, so a search
-that fails on a path the failure was not on is not said.
-`loops/address_and_part.lus`, `started`: LUS4008 at 63, on the path that
-goes on, is not said beside the one at 62, on the path that leaves. By
-path would need each error said to keep the refinement in force where it
-was said, and the question to ask whether that refinement is in force
-where the search stands (`Converting::in_force`); an error said keeps
-only its place now.
+Closed on `fix/error-on-another-path`: a search on another path than
+the part that failed. The question of what rests on a failure read the
+errors said in the statement, not the path each stood on, so in
+`loops/address_and_part.lus`, `started`, LUS4008 at 63, on the path
+that goes on, was held back by the one at 62, on the path that leaves.
+A part that failed and was walked past now keeps the point of the
+count's log where it stood (`checker.rs`, `failing`), and the question
+takes where it is asked (`unknowns.rs`, `Asked`): a search asks whether
+that point is on the path to where it stands, read by the index of the
+path as a use is (`path_index.rs`, `Point`); a meeting and what is
+open where a statement ends read several paths, or what any later part
+could fix, and rest on every part that failed in the statement.
+`tests/tokens/a_search_apart_from_a_part_that_failed.lus` holds both
+sides.
 
 ## 6. Closed
 

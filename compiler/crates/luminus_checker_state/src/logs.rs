@@ -182,6 +182,9 @@ logs! {
     /// error said before them in their statement: withdrawn where the
     /// statement ends (`CheckerState::withdraw_resting`).
     resting: Appended<usize>,
+    /// The parts that failed and were walked past, each with the errors
+    /// it said and where it stood (`checker.rs`, `failing`).
+    failed: Appended<crate::checker::FailedPart>,
     /// The externals of the block that cross to C (`luminus_checker_asking`, `crossing.rs`).
     symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.

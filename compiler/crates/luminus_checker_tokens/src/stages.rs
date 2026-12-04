@@ -130,7 +130,11 @@ pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<(
                     // said is withdrawn where the statement ends
                     // (`a_part_failed`).
                     Err(Stop::Reported)
-                        if luminus_checker_state::unknowns::failed_before(check, said) =>
+                        if luminus_checker_state::unknowns::failed_before(
+                            check,
+                            said,
+                            luminus_checker_state::unknowns::Asked::WherePathsMeet,
+                        ) =>
                     {
                         check.state.rests_since(said);
                         return Err(Stop::Reported);

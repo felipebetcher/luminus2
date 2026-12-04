@@ -381,7 +381,10 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     };
     // What is left open where an error was said in the statement may
     // rest on it.
-    if luminus_checker_state::unknowns::a_part_failed(check) {
+    if luminus_checker_state::unknowns::a_part_failed(
+        check,
+        luminus_checker_state::unknowns::Asked::WherePathsMeet,
+    ) {
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
     let entry = luminus_checker_state::checker::unknowns(check)
