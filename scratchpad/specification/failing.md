@@ -602,15 +602,30 @@ which `no_value` reads too. A `free type` with a field used once is a
 fault kind of its own (`FreeTypeFieldUsedOnce`), in Inductive types.
 
 What is left: `tokens.md#the-search-for-tokens LUS2002`, the program
-`tokens/answered_where_the_statement_ends.lus`, `two`, which passes the
-budget `stack` at any size (400 MB too). The walk that does not end is
-quote: `Quote::value`, `of_shape`, `of_neutral`, `sequence_from`,
-`branches_written`, `body`, `value` again. Who asks it: `printer::printed`
-(`quote_settled`) of the case a refuted branch fails in, or of its
-variable or motive, in `cases::split_variable`, inside a proof by cases
-four splits deep (`deciders::proved`, `cases::split`), which the
-request asks to compare its part `same(x = _)` with a token's
-(`request::same_argument`, `compared_same`, `decided`). Not read further.
+`tokens/answered_where_the_statement_ends.lus`, `two`, which says LUS4019:
+the request is answered at its call by the sum of the two allocations.
+The text has it wait for the end of its statement, since its part
+`same(x = _)` mentions an unknown that is no open argument of its call,
+and there be LUS2002, since two tokens as they stand answer it.
+
+The code leaves a request to the end of its statement in two cases
+only: the head of its type is a binder its call gives last
+(`luminus_checker_tokens`, `lib.rs`, `requests`,
+`token_requests::head_given_last`), or its address holds an unknown
+(`address.rs`, `at_open_address`, `holds_unknown`). An unknown in
+another argument, here the part, is searched at the call: `by_address`
+finds both tokens at `at`, mends them (`taken`), and the comparison of
+the part (`request::same_argument`) solves `_` to the sum.
+
+What the rule needs is more than one cause: the test of `at_open_address`
+read of every argument of the request, not only its address; and at the
+end of the statement a count of the tokens that answer as they stand.
+`answer_at_end` asks `find` with no move, where `by_address` refuses
+several tokens at one address with `no_room` before any part is
+compared. Each candidate must be compared in an attempt taken back,
+since the comparison of the first solves `_`, and the second is then
+compared with `same(p)`, not `same(_)`. Exactly one answers: its
+comparison is kept. None or several: LUS2002, said by this section.
 
 ## 20. Closed, but one copy per instance
 
