@@ -883,7 +883,7 @@ request, and fixes what it can reach. Each is a cause of its own.
   - The map from `1d1707ec3`, each step written by hand in a copy and the
     check run again until `array_list.lus` and `examples/lend.lus`
     pass: three things had to be written, one of each kind. U11 is
-    closed; U12 and U13 are what `lend` says now, the lines of `OWED`.
+    and U12 are closed; U13 is what `lend` says now, the lines of `OWED`.
   - U11, defaults. Closed. 811, LUS2002 at the body of `step`; `part =
     1` written on `Give` took it off. Read to its cause, it was no
     error said early. `Give` and `Get` each leave `part` to its default.
@@ -910,17 +910,22 @@ request, and fixes what it can reach. Each is a cause of its own.
     still leave that entry unsolved (the owed comparison of the entry
     with the raised value waits on the entry alone, `unify.rs`,
     `owed_compared`); no program shows one.
-  - U12, the judgment of a capture: 811, LUS4028, `held` captured by
-    `step`. The part not decided is `A.Owned(instance, buffer, 1)` of
-    the field `allocation` of `ArrayList`, under the binder `buffer` of
-    its tuple type. `A.objective` (a field of the record `A`) and
-    `owned_objective` answer it, but each is a fact over parameters,
-    and `facts_among` (`luminus_conversion`, `judgment.rs`) gives every
-    fact it finds `over: false`, so a fact of function type answers
-    nothing. The checker's own search reads such a fact over its
+  - U12, the judgment of a capture. Closed. 811, LUS4028, `held`
+    captured by `step`. The part not decided was `A.Owned(instance,
+    buffer, 1)` of the field `allocation` of `ArrayList`, under the
+    binder `buffer` of its tuple type. `A.objective` (a field of the
+    record `A`) and `owned_objective` answer it, each a fact over
     parameters. proofs.md, Objective: "on ... an application of a
     variable or a projection ... a fact `Objective` in scope answers".
-    Probed by marking a fact of function type `over`: the error goes.
+    Read to its cause: each giver of facts marked whether a fact was
+    over parameters, and the facts of a lambda's scope (`facts_among`)
+    were all marked over none, so a fact of function type answered
+    nothing there, while the checker's index marked them by its own
+    lookup. The mark is gone: a fact is given by its type alone, and
+    the one reader of facts (`judgment.rs`, `fact_answering`) reads off
+    the type whether it is over parameters, as Lean and Rocq read a
+    local instance of Π type by its type. Program:
+    `judgments/capture_by_a_fact_over_parameters.lus`.
   - U13, the cut by range: 806 and 815, LUS4001, `_._._` and
     `(element).right`, each an empty range left over. `right` asks the
     range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells; the tail from

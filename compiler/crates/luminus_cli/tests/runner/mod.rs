@@ -99,7 +99,6 @@ impl Differs {
 /// example that reaches it.
 const LEND: &[Differs] = &[
     Differs::Said("library/array_list.lus", 806, "LUS4001"),
-    Differs::Said("library/array_list.lus", 811, "LUS4028"),
     Differs::Said("library/array_list.lus", 815, "LUS4001"),
 ];
 
@@ -114,12 +113,12 @@ pub const OWED: [(&str, Taken, &str); 9] = [
     (
         "examples/lend.lus",
         Taken::Failing(LEND),
-        "the errors of `library/array_list.lus` its `main` reaches, 806 to 815 (U12, U13) (group 16)",
+        "the errors of `library/array_list.lus` its `main` reaches, 806 and 815 (U13) (group 16)",
     ),
     (
         "library/array_list.lus",
         Taken::Failing(LEND),
-        "`lend`: a fact over parameters does not answer for a capture (811, U12), and a range is cut where decided arithmetic proves it ends at the edge asked, leaving an empty range (806, 815, U13) (group 16)",
+        "`lend`: a range is cut where decided arithmetic proves it ends at the edge asked, leaving an empty range (806, 815, U13) (group 16)",
     ),
     (
         "library/rounding.lus",

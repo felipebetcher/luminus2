@@ -21,7 +21,9 @@
 //! the capture stands in: its locals whose type is one, and the fields of
 //! its records at any depth whose type is one, as the hypotheses of a
 //! hole there are (`language/proofs.md`, `Objective`), read once for each
-//! capture that meets such a part.
+//! capture that meets such a part. A fact over parameters among them, a
+//! function type whose result is one, answers at the part its result
+//! matches, as it does in a hole (`judgment.rs`, `fact_answering`).
 //!
 //! The type of a capture is read off the local's where it is judged, along
 //! its path (`captured_type`): the capture keeps the path and no type, so

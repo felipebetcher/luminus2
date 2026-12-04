@@ -552,8 +552,9 @@ impl<'s> Converting<'s> {
 
     /// The facts among the locals of an environment, the hypotheses of a
     /// hole there (`language/proofs.md`, Decided arithmetic, Hypotheses):
-    /// each local whose type is a judgment or a proposition, and each
-    /// field of a record in scope at any depth whose type is one, read
+    /// each local whose type is a judgment or a proposition, a function
+    /// type to one among them, and each field of a record in scope at any
+    /// depth whose type is one, each by its type alone, read
     /// through the one reading of a record (`record`), as the checker's
     /// index of the scope reads it. A record met again on the way down is
     /// not entered again. O(the locals and the fields of their records).
