@@ -389,6 +389,9 @@ below is one defect; "small" is the shortest program that shows it.
   `.Error(reason = (back, same = same))` of `threads.spawn`: two
   tokens, `_` and `_.0`, answer what crosses the meeting. With no call
   left in the branch it stays. Not read to the code.
+  Where it is said: `luminus_checker_tokens`, `errors.rs`, `several`,
+  called from `request.rs` (217, 251), `address.rs` (195) and `lib.rs`
+  (896); which of the four is not read.
 - F. A name of an operation standing unapplied in a written type,
   `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
   Where a later call fixes `T` through an instance binder
@@ -478,6 +481,13 @@ below is one defect; "small" is the shortest program that shows it.
   `Pointer(Vec)`, written through `mutable vector.buffer[index] =
   value;`, asked at `Access(vector, after)` with `after: ghost
   Vec(set_nth(held.items, index, value)) = _`.
+  Where to start: the mend asks the content in `luminus_checker_tokens`,
+  `mend.rs`, and `pieces.rs`, `record_of_cell`, takes the packed
+  parameters from the shell's content. The asked content is a bare
+  unknown there, so `check.waits_on(content)` gives it, and the step
+  would pass `Stop::Waits` on it up to the existing keeper (tokens.md, "A
+  request that mentions an unknown that is no open argument of its call
+  waits for the end of its statement"). Not tried.
 - L3. `linked_list.lus` 597 and 678, which L1 uncovered (`add_last`
   stands now, so the `cast` that reads its proofs is checked): LUS2029,
   "a `constant` is stuck ... at `instance`, a variable that is no key",
@@ -500,9 +510,35 @@ below is one defect; "small" is the shortest program that shows it.
   (`luminus_conversion`, `judgment.rs`, `waiting`). Needed: the rule's
   reading of a part through the key's sibling field, which the search
   then builds from. Not built.
+  Begun, not pushed: the local branch `j3-field-instance-wip` (8f07adbd8,
+  on this branch's tip, in the shared repository). The rule reads it:
+  `luminus_typing`, `cells.rs`, `instances_at_field(function)`, the fields
+  of `r` whose type past its binders is a former at one family headed by
+  `r.f`; `part_position` takes a spine `r.f` through it (`token_call`),
+  and `piece_stands` compares a scaled spine token by its head and
+  arguments. The search asks the same function (`moves.rs`,
+  `field_instance`), and `pieces.rs`, `token_type`, reads the arguments
+  of a spine (`token_requests::headed`). With it `array_list.lus` 108
+  passes; 160 says LUS4005 (a read of a cell not full) and 492 LUS2001
+  (the content of `grow`'s access, `take(natural(bigger), ...)` against
+  the `append` asked). Not run: the nets, and whether `judgment.rs`,
+  `waiting`, should read `Splits` of a projection through the same
+  function. Small (the LUS2022 at `read = _` is the program's own; at the
+  base it also says LUS4019 at `vector.count`):
+  `(Access, Allocator, Pointer, Part) = std.memory;`
+  `Held = type (A: Allocator, instance: A.Instance, at: Pointer(u64)) {
+  (count: u64, allocation: A.Owned(instance, at, 1) = _) };`
+  `size = function (A: ghost Allocator = _, instance: A.Instance = _, at:
+  Pointer(u64) = _, vector: Pointer(Held(A, instance, at)), held: ghost
+  Held(A, instance, at) = _, part: Part = _, read: Access(vector, held,
+  part = part) = _) -> (count: u64, read = _) { (count = vector.count) };`
 - `arc.lus` 948 and `j2`: a call that leaves out `A` and asks a token
   of type `A.Owned(...)` says LUS2001 "a type is expected here", the
   message of 948. Not confirmed to be one cause.
+  The `j2` program was in `/tmp` and is not kept; rebuild it from that
+  sentence. Where to start: the binder `some: ghost { 0 < natural(guess)
+  }` of the loop at 948, whose block type is read where `guess` is a part
+  of the loop's head (`luminus_checker_asking`, `heads`).
 - `array_list.lus` 671 (`clear`) is K2: the mend packs the shell's
   `items` where `after: ArrayList(.Nil)` asks `.Nil`.
 - `arc.lus` 948: a loop's binder whose type is written as a block,
