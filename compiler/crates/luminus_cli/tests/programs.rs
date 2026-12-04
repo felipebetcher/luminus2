@@ -268,8 +268,11 @@ fn main() -> ExitCode {
         }
     }
 
-    runner::COSTS.write();
-    let mut passed = !broken.contains(&true);
+    let twice = runner::COSTS.write();
+    for failure in &twice {
+        eprintln!("{failure}");
+    }
+    let mut passed = !broken.contains(&true) && twice.is_empty();
     let checked = programs
         .iter()
         .filter(|(name, _)| !name.starts_with("syntax/") && !runner::beside(name))

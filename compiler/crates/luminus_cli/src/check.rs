@@ -18,7 +18,9 @@
 //! module is a fact of its text, its name and the modules below it.
 //! That is what lets a `Base`, modules checked once, stand under later
 //! runs: a file that is a module of the base, with the same text and
-//! each path reaching the same module, is taken from it.
+//! each path reaching the same module, is taken from it, and a module a
+//! run over a base checks that no path of the run names is kept in the
+//! base for the runs after it.
 //!
 //! A file checked is grouped into its blocks, each checked_block in an
 //! order in which it stands after the blocks it mentions; when its
@@ -50,9 +52,11 @@
 //!
 //! Time: the order of the modules, the check of the blocks over
 //! the threads, the admissions's check of each, O(the text and the paths) of
-//! a module taken from the base, O(the blocks that failed and what they
-//! mention) for what a root says, and the sort of what is reported.
-//! Space: the blocks of the run, and one region for each thread.
+//! a module taken from the base and O(its blocks) to stand on what it
+//! admitted where a run over the base checked it, O(the blocks that
+//! failed and what they mention) for what a root says, and the sort of
+//! what is reported. Space: the blocks of the run, one region for each
+//! thread, and in a base each module a run over it reached.
 
 use luminus_checker::check_block;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
@@ -61,7 +65,7 @@ use luminus_names::{
 };
 use luminus_rules::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Sources;
 use crate::order::{Order, order};
@@ -115,7 +119,8 @@ impl Report {
     }
 
     /// The modules the run checked itself and reached only through its
-    /// roots, each by its name, in the order their checks ended.
+    /// roots, each by its name, in the order their checks ended: those
+    /// a base keeps once checked, which a later run over it takes.
     #[must_use]
     pub fn reached_checked(&self) -> &[String] {
         &self.reached
@@ -253,25 +258,113 @@ pub fn check_with(sources: &Sources, admissions: &Admissions, base: &Base) -> Re
 /// reaching the same module. A module's check reads nothing else of its
 /// run (`luminus_checker`, `Header`), so the key is inductive, each
 /// module by the identity of those below it, as a build system keys an
-/// action by its inputs. Each module is checked within the bounds of
-/// the base, and its blocks are admitted beneath every run over it.
+/// action by its inputs (Bazel's action cache, Shake's rules). Each
+/// module is checked within the bounds of the base.
+///
+/// The modules of the base's own run are admitted beneath every run over
+/// it. Beside them the base keeps each module a run over it checks that
+/// no path of that run names, the modules it reaches through its roots,
+/// with the blocks its check admitted (`Admissions::own`): a later run
+/// whose file is the same takes it and stands on those blocks
+/// (`Admissions::stand_on`), so a module of a library is checked once for
+/// each set of limits however many runs reach it, as a library compiled
+/// once is imported (Lean's `.olean`). A run that asks for a module
+/// another run is checking waits for it, and checks none twice. Only
+/// what a run reaches is kept: the base grows with what is asked of it.
 pub struct Base {
     limits: Limits,
     admitted: AdmittedBlocks,
-    /// Each module, by its name.
+    /// Each module of the base's own run, by its name.
     modules: Map<String, Kept>,
+    /// Each module the runs over the base checked and no path of theirs
+    /// named, by its name: one for each text and modules below it.
+    reached: Mutex<Map<String, Vec<Arc<Kept>>>>,
 }
 
-/// A module of a base and what it was checked from.
+/// A module of a base and what it was checked from, once it is checked.
 struct Kept {
     text: String,
     /// Each path its file writes and the module it reaches, in the
     /// order of the file's edges.
     edges: Vec<(String, Arc<Module>)>,
-    module: Arc<Module>,
-    /// What its file reported, at its number in the run of the base.
-    found: Found,
+    made: OnceLock<Made>,
 }
+
+/// What the check of a module of a base gave.
+struct Made {
+    module: Arc<Module>,
+    /// What its file reported, at its number in the run that checked it.
+    found: Found,
+    /// The blocks its check admitted, which a run that takes it stands
+    /// on; none for a module of the base's own run, whose blocks are
+    /// beneath every run.
+    own: AdmittedBlocks,
+}
+
+impl Kept {
+    /// Whether a file of a run is this module: its text, and each path
+    /// it writes reaching the same module. O(its text and its paths).
+    fn is(&self, sources: &Sources, file: File, reached: &[Arc<Module>]) -> bool {
+        let edges = sources.edges(file);
+        self.text == sources.reduced(file).text()
+            && edges.len() == self.edges.len()
+            && edges.iter().zip(reached).zip(&self.edges).all(
+                |((edge, reached), (path, module))| {
+                    *path == edge.path && Arc::ptr_eq(reached, module)
+                },
+            )
+    }
+}
+
+impl Made {
+    /// What its file reported, at its number in a run. O(what it
+    /// reported).
+    fn found_at(&self, file: File) -> Found {
+        let kept = &self.found;
+        Found {
+            diagnostics: kept
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    diagnostic
+                        .clone()
+                        .map_places(|place| Location { file, ..place })
+                })
+                .collect(),
+            not_checked: kept
+                .not_checked
+                .iter()
+                .map(|left| NotChecked {
+                    file,
+                    ..left.clone()
+                })
+                .collect(),
+            symbols: kept
+                .symbols
+                .iter()
+                .map(|symbol| Symbol {
+                    place: Location {
+                        file,
+                        ..symbol.place
+                    },
+                    ..symbol.clone()
+                })
+                .collect(),
+            failed: kept
+                .failed
+                .iter()
+                .map(|failed| Failed {
+                    at: Location { file, ..failed.at },
+                    ..failed.clone()
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What a file of a run gives: what it reported, its module, and whether
+/// it was taken from a base, checking nothing.
+type Given = (Found, Arc<Module>, bool);
 
 impl Base {
     /// No module, and checks within these bounds.
@@ -281,6 +374,7 @@ impl Base {
             limits,
             admitted: AdmittedBlocks::default(),
             modules: Map::default(),
+            reached: Mutex::default(),
         }
     }
 
@@ -311,8 +405,11 @@ impl Base {
             let kept = Kept {
                 text: sources.reduced(file).text().to_owned(),
                 edges,
-                module: Arc::clone(module),
-                found: run.found[file.index()].clone(),
+                made: OnceLock::from(Made {
+                    module: Arc::clone(module),
+                    found: run.found[file.index()].clone(),
+                    own: AdmittedBlocks::default(),
+                }),
             };
             modules.insert(sources.module(file).to_owned(), kept);
         }
@@ -320,6 +417,7 @@ impl Base {
             limits,
             admitted: admissions.finish(),
             modules,
+            reached: Mutex::default(),
         };
         (base, run.report(sources))
     }
@@ -343,70 +441,73 @@ impl Base {
         check_with(sources, &self.admissions(), self)
     }
 
-    /// The module a file is, where it is one of the base: what its file
-    /// reported, at its number in this run. `reached` is the module each
-    /// path of the file reaches. O(its text and its paths).
-    fn taken(
+    /// The module a file of a run is: taken from the base where the base
+    /// holds it, or checked by `check` and kept where no path of the run
+    /// names the file. `reached` is the module each path of the file
+    /// reaches. O(its text and its paths), and what `check` costs where
+    /// it runs; a run that asks for a module another run is checking
+    /// waits for that check.
+    fn module(
         &self,
         sources: &Sources,
         file: File,
         reached: &[Arc<Module>],
-    ) -> Option<(Found, Arc<Module>)> {
-        let kept = self.modules.get(sources.module(file))?;
-        let edges = sources.edges(file);
-        let same = kept.text == sources.reduced(file).text()
-            && edges.len() == kept.edges.len()
-            && edges.iter().zip(reached).zip(&kept.edges).all(
-                |((edge, reached), (path, module))| {
-                    *path == edge.path && Arc::ptr_eq(reached, module)
-                },
-            );
-        if !same {
-            return None;
+        admissions: &Admissions,
+        check: impl FnOnce() -> (Found, Arc<Module>, AdmittedBlocks),
+    ) -> Given {
+        let name = sources.module(file);
+        if let Some(kept) = self.modules.get(name)
+            && kept.is(sources, file, reached)
+        {
+            let made = kept.made.get().expect("a module of the base is checked");
+            return (made.found_at(file), Arc::clone(&made.module), true);
         }
-        let found = Found {
-            diagnostics: kept
-                .found
-                .diagnostics
+        let kept = {
+            let mut kept = self.reached.lock().expect("no check panics under the lock");
+            let variants = kept.entry(name.to_owned()).or_default();
+            match variants
                 .iter()
-                .map(|diagnostic| {
-                    diagnostic
-                        .clone()
-                        .map_places(|place| Location { file, ..place })
-                })
-                .collect(),
-            not_checked: kept
-                .found
-                .not_checked
-                .iter()
-                .map(|left| NotChecked {
-                    file,
-                    ..left.clone()
-                })
-                .collect(),
-            symbols: kept
-                .found
-                .symbols
-                .iter()
-                .map(|symbol| Symbol {
-                    place: Location {
-                        file,
-                        ..symbol.place
-                    },
-                    ..symbol.clone()
-                })
-                .collect(),
-            failed: kept
-                .found
-                .failed
-                .iter()
-                .map(|failed| Failed {
-                    at: Location { file, ..failed.at },
-                    ..failed.clone()
-                })
-                .collect(),
+                .find(|variant| variant.is(sources, file, reached))
+            {
+                Some(variant) => Some(Arc::clone(variant)),
+                None if sources.named(file) => None,
+                None => {
+                    let variant = Arc::new(Kept {
+                        text: sources.reduced(file).text().to_owned(),
+                        edges: sources
+                            .edges(file)
+                            .iter()
+                            .map(|edge| edge.path.clone())
+                            .zip(reached.iter().cloned())
+                            .collect(),
+                        made: OnceLock::new(),
+                    });
+                    variants.push(Arc::clone(&variant));
+                    Some(variant)
+                }
+            }
         };
-        Some((found, Arc::clone(&kept.module)))
+        let Some(kept) = kept else {
+            let (found, module, _) = check();
+            return (found, module, false);
+        };
+        let mut check = Some(check);
+        let made = kept.made.get_or_init(|| {
+            let check = check.take().expect("a module is checked once");
+            let (found, module, own) = check();
+            Made { module, found, own }
+        });
+        match check {
+            // This run checked it, and its blocks are its own.
+            None => (made.found_at(file), Arc::clone(&made.module), false),
+            Some(_) if admissions.stand_on(&made.own) => {
+                (made.found_at(file), Arc::clone(&made.module), true)
+            }
+            Some(check) => {
+                let (found, module, _) = check();
+                (found, module, false)
+            }
+        }
     }
 }
 
@@ -648,21 +749,19 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         }
     };
     let work = |taken: Taken| {
+        let Taken {
+            file,
+            header,
+            program,
+            reached,
+        } = taken;
         // A root module is checked for its `main`, which no base was.
-        let from_base = base
-            .filter(|_| !taken.header.root_module)
-            .zip(taken.reached.as_deref())
-            .and_then(|(base, reached)| base.taken(sources, taken.file, reached));
-        match from_base {
-            Some((found, module)) => (found, module, true),
+        let base = base.filter(|_| !header.root_module);
+        let check = move || check_file(sources, file, header, &program, admissions);
+        match base.zip(reached.as_deref()) {
+            Some((base, reached)) => base.module(sources, file, reached, admissions, check),
             None => {
-                let (found, module) = check_file(
-                    sources,
-                    taken.file,
-                    taken.header,
-                    &taken.program,
-                    admissions,
-                );
+                let (found, module, _) = check();
                 (found, module, false)
             }
         }
@@ -874,13 +973,16 @@ pub(crate) fn bytes_of(
     }
 }
 
+/// Checks one file into its module: what it reported, its module, and
+/// the blocks its check admitted (`Admissions::own`), which a run that
+/// takes the module from a base stands on.
 fn check_file(
     sources: &Sources,
     file: File,
     header: Header,
     program: &Program,
     admissions: &Admissions,
-) -> (Found, Arc<Module>) {
+) -> (Found, Arc<Module>, AdmittedBlocks) {
     let limits = admissions.limits();
     let reduced = sources.reduced(file);
     let at = |bytes: std::ops::Range<u32>| Location {
@@ -1018,5 +1120,6 @@ fn check_file(
             Message::new("the root module of a build defines `main`, which the program runs"),
         ));
     }
-    (found, names.finish())
+    let own = admissions.own();
+    (found, names.finish(), own)
 }

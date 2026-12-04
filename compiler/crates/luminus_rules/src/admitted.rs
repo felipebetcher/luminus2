@@ -15,13 +15,19 @@
 //! an `Admitted`, which nothing else makes: what reads only blocks that
 //! stood takes an `Admitted`.
 //!
+//! The admissions of one module keep apart what they admitted, and the
+//! shapes they took from the run (`Admissions::own`), so a later run that
+//! takes the module checked stands on its blocks as admitted
+//! (`Admissions::stand_on`) and walks none of them again.
+//!
 //! Time: O(1) expected for each import, to see that its block stood,
 //! O(the rows asked) for what the block states it read, the check of
 //! its table, and for each lemma that states a rule what `rule_stands`
 //! costs, which reads the rules on the heads its sides name and the
 //! rank of each member they name, never the blocks it imports whole;
-//! nothing costs in how many blocks stood before. Space: one entry for
-//! each block admitted and each shape.
+//! nothing costs in how many blocks stood before; O(the blocks and the
+//! shapes) of a module to stand on it. Space: one entry for each block
+//! admitted and each shape, and again in the admissions of its module.
 
 use std::sync::{Arc, Mutex};
 
@@ -294,6 +300,19 @@ pub struct Admissions {
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
     limits: Limits,
+    /// What these admissions alone admitted, and each shape they took
+    /// from the run, which the blocks they admitted may mention: what a
+    /// later run stands on where it takes the module these were the
+    /// admissions of (`own`, `stand_on`).
+    own: Own,
+}
+
+/// The blocks and the shapes one admissions of a run admitted or took
+/// from the run.
+#[derive(Default)]
+struct Own {
+    blocks: Map<usize, Arc<Block>>,
+    shapes: Shapes,
 }
 
 impl Admissions {
@@ -312,11 +331,12 @@ impl Admissions {
             shapes: Arc::default(),
             beneath: beneath.clone(),
             limits,
+            own: Own::default(),
         }
     }
 
     /// The admissions of another thread of the run: they admit into the
-    /// same set of blocks.
+    /// same set of blocks, and keep apart what they admit (`own`).
     #[must_use]
     pub fn beside(&self) -> Self {
         Self {
@@ -324,7 +344,47 @@ impl Admissions {
             shapes: Arc::clone(&self.shapes),
             beneath: self.beneath.clone(),
             limits: self.limits,
+            own: Own::default(),
         }
+    }
+
+    /// What these admissions alone admitted, frozen, with each shape they
+    /// took from the run: every block the blocks they admitted mention
+    /// that is not beneath the run or in the modules below theirs. O(the
+    /// blocks and the shapes).
+    #[must_use]
+    pub fn own(&self) -> AdmittedBlocks {
+        AdmittedBlocks {
+            blocks: Arc::new(self.own.blocks.clone()),
+            shapes: Arc::new(self.own.shapes.clone()),
+        }
+    }
+
+    /// Stands the run on blocks an earlier run admitted (`own`): they are
+    /// admitted in this run from here on, as they were in theirs. Refused,
+    /// and nothing changed, where a shape they hold is another block's in
+    /// this run, since a shape is one block in a run (`admit_shape`).
+    /// O(the blocks and the shapes given).
+    #[must_use]
+    pub fn stand_on(&self, earlier: &AdmittedBlocks) -> bool {
+        let mut shapes = self.shapes.lock().expect("no admission panics");
+        let one = earlier.shapes.iter().all(|(key, block)| {
+            let held = self.beneath.shapes.get(key).or_else(|| shapes.get(key));
+            held.is_none_or(|held| Arc::ptr_eq(held, block))
+        });
+        if !one {
+            return false;
+        }
+        for (key, block) in earlier.shapes.iter() {
+            shapes
+                .entry(key.clone())
+                .or_insert_with(|| Arc::clone(block));
+        }
+        let mut admitted = self.admitted.lock().expect("no admission panics");
+        for (key, block) in earlier.blocks.iter() {
+            admitted.entry(*key).or_insert_with(|| Arc::clone(block));
+        }
+        true
     }
 
     /// What these admissions, those beside them and the blocks beneath
@@ -400,11 +460,18 @@ impl Admissions {
     /// names of its constructors among it: the block that is the shape's.
     /// O(the words of the block), to read and compare its shape.
     #[must_use]
-    pub(crate) fn held_shape(&self, block: &Block) -> Option<Shown> {
+    pub(crate) fn held_shape(&mut self, block: &Block) -> Option<Shown> {
         let key = block.shape();
         let held = match self.beneath.shapes.get(&key) {
             Some(held) => Arc::clone(held),
-            None => Arc::clone(self.shapes.lock().expect("no admission panics").get(&key)?),
+            None => {
+                let held = Arc::clone(self.shapes.lock().expect("no admission panics").get(&key)?);
+                self.own
+                    .blocks
+                    .insert(Arc::as_ptr(&held) as usize, Arc::clone(&held));
+                self.own.shapes.insert(key, Arc::clone(&held));
+                held
+            }
         };
         Some(Shown {
             block: Arc::clone(&held),
@@ -443,9 +510,14 @@ impl Admissions {
         let mut shapes = self.shapes.lock().expect("no admission panics");
         let kept = Arc::clone(
             shapes
-                .entry(key)
+                .entry(key.clone())
                 .or_insert_with(|| Arc::clone(&shown.block)),
         );
+        drop(shapes);
+        self.own
+            .blocks
+            .insert(Arc::as_ptr(&kept) as usize, Arc::clone(&kept));
+        self.own.shapes.insert(key, Arc::clone(&kept));
         Shown {
             block: Arc::clone(&kept),
             admitted: Ok(Admitted { block: kept }),
@@ -522,6 +594,7 @@ impl Admissions {
         let admitted = stated.map(|()| {
             let mut admitted = self.admitted.lock().expect("no admission panics");
             admitted.insert(known(&block), Arc::clone(&block));
+            self.own.blocks.insert(known(&block), Arc::clone(&block));
             Admitted {
                 block: Arc::clone(&block),
             }

@@ -80,9 +80,12 @@ program that reached it (`language/errors.md`, What a run reports). The
 root with no path, what every run loads (the modules bare in every file
 and the modules of roles, with what they reach), is checked once a run
 for each set of limits a program is checked under, and each program
-takes its modules from that check (`luminus_cli::Base`); a module no
-role module reaches is checked in the run of each program that reaches
-it, and a program with a `std` of its own checks its own.
+takes its modules from that check (`luminus_cli::Base`). A module no
+role module reaches is checked by the first program that reaches it,
+once for each set of limits, and kept in that base for every program
+after it; a program with a `std` of its own checks its own. The run
+says how many times each module of the library was checked so, and a
+module checked twice within one set of limits fails it.
 
 **The library and the examples.** Each file of `library/` and of
 `examples/` is a program of the suite too, checked whole, named by its

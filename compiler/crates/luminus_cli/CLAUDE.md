@@ -41,7 +41,8 @@ The program `luminus`, and the library it is made of.
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
-  rest. `dump_core` is a check that writes each file the paths name as
+  rest, and the base keeps each of those no path of the run names,
+  with the blocks its check admitted, for the runs after it. `dump_core` is a check that writes each file the paths name as
   the core holds it, through the checker's printer
   (`luminus_checker::dump_core`). Once every module is checked, the run reads the externals each
   kept, in the order it reports, and a symbol whose C type differs
@@ -81,8 +82,9 @@ the two is one queue over the threads.
 is to a run, one check of it, the tunings each is checked again
 under, the base of the library for each set of limits, made once
 a run, which every program is checked over: what every run loads of
-`library/`, the modules bare in every file and the modules of roles;
-and what the run cost (`Costs`).
+`library/`, the modules bare in every file and the modules of roles,
+and each other module of it once a program reached it; and what the
+run cost (`Costs`).
 `tests/structure.rs` holds the recursions that pass no guard, the
 integer constants, and the places that decide a question
 (`DECIDERS`), each with its reason. `check_with` checks with

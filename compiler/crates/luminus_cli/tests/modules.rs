@@ -9,7 +9,9 @@
 //! - the order of a report: a module after those it reaches, and ties
 //!   by path;
 //! - a run over a base takes each module of it that is the same, and
-//!   checks again a module that changed and every module above it.
+//!   checks again a module that changed and every module above it;
+//! - a module a run over a base reaches through a root is kept in the
+//!   base, and another run that reaches it takes it.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -216,6 +218,53 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
         luminus_cli::check_with(&sources, &admissions, &base).taken(),
         0
     );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_module_reached_through_a_root_is_checked_once_over_a_base() {
+    const LENGTH: usize = 40;
+    const CHANGED: usize = 25;
+    let folder = folder("reached");
+    chain(&folder, LENGTH);
+    let last = LENGTH - 1;
+    let base = Base::none(Limits::default());
+    // The first run checks each link it reaches, and the base keeps it.
+    write(
+        &folder.join("first.lus"),
+        &format!("top: lib.link_{last}.Flag = lib.link_{last}.value;\n"),
+    );
+    let first = load(&folder, "first.lus");
+    let report = base.check(&first);
+    assert_eq!(report.taken(), 0);
+    assert_eq!(report.reached_checked().len(), LENGTH);
+    // Another program that reaches the same links takes each, and stands
+    // on the blocks its check admitted: it says what a run alone says.
+    write(
+        &folder.join("second.lus"),
+        &format!("other: lib.link_{last}.Flag = .Down;\nsame = lib.link_{last}.value;\n"),
+    );
+    let second = load(&folder, "second.lus");
+    let report = base.check(&second);
+    assert_eq!(report.taken(), LENGTH);
+    assert!(report.reached_checked().is_empty());
+    assert_eq!(report.diagnostics(), check(&second).diagnostics());
+    // A link that changed is checked again, and each link above it; the
+    // base keeps those too, beside the first.
+    write(
+        &folder.join(format!("lib/link_{CHANGED}.lus")),
+        &format!(
+            "public Flag = lib.link_{}.Flag;\n\npublic value: Flag = .Down;\n",
+            CHANGED - 1
+        ),
+    );
+    let changed = load(&folder, "first.lus");
+    let report = base.check(&changed);
+    assert_eq!(report.taken(), CHANGED);
+    assert_eq!(report.reached_checked().len(), LENGTH - CHANGED);
+    assert_eq!(report.diagnostics(), check(&changed).diagnostics());
+    let report = base.check(&load(&folder, "second.lus"));
+    assert_eq!(report.taken(), LENGTH);
     let _ = std::fs::remove_dir_all(&folder);
 }
 

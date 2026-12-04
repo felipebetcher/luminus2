@@ -213,10 +213,11 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// first use. A thread that asks while it is made waits for it. It is
 /// the root `std` with no path, so it holds what every run loads, the
 /// modules bare in every file and the modules of roles with what they
-/// reach; a program that reaches more checks it in its own run. Every
-/// program is checked over it, and takes a module of it where the
-/// module is the same (`luminus_cli::Base`); a program with a library of
-/// its own takes none.
+/// reach. Every program is checked over it, and takes a module of it
+/// where the module is the same (`luminus_cli::Base`); a module of the
+/// library beyond those is checked by the first program that reaches
+/// it and kept in the base for the programs after it. A program with a
+/// library of its own takes none.
 pub fn base(limits: Limits) -> Arc<Base> {
     type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Arc<Base>>>)>>;
     static BASES: Bases = Mutex::new(Vec::new());
@@ -324,8 +325,10 @@ impl Costs {
 
     /// Writes the costs of the run: how many times the modules of the
     /// library were checked, the most checked first, and the costliest
-    /// pieces of work, with the time of all of them.
-    pub fn write(&self) {
+    /// pieces of work, with the time of all of them. Gives each module a
+    /// run checked more than once within one set of limits, which a base
+    /// keeps once checked (`luminus_cli::Base`): each is a failure.
+    pub fn write(&self) -> Vec<String> {
         let counted = self.modules.lock().expect("no count panics");
         let mut modules: Vec<(&String, usize)> = counted
             .iter()
@@ -353,6 +356,17 @@ impl Costs {
         for (took, named) in work.iter().take(COSTS_WRITTEN) {
             eprintln!("  {:>6.1} s  {named}", took.as_secs_f64());
         }
+        counted
+            .iter()
+            .filter(|(_, counts)| counts.iter().any(|count| *count > 1))
+            .map(|(module, counts)| {
+                format!(
+                    "FAILED {module}\n  checked {} times within one set of limits: a base keeps \
+                     a module once checked\n",
+                    counts.iter().max().copied().unwrap_or_default()
+                )
+            })
+            .collect()
     }
 }
 
