@@ -514,6 +514,30 @@ below is one defect; "small" is the shortest program that shows it.
     its type; the type in the value of the `ap`; or the proof bound in
     front as a local of its own, which `by_value` writes back), a choice
     of the structure of terms and values.
+    Decided: the third, with the first as its guard. Tried and not kept:
+    `proved` (`proof_casts.rs`) binds the tuple in front as a `ghost`
+    name at that `Equal` (`in_front.rs`, `bound_ghost`, its binding
+    without the walk after it, and the value walked apart,
+    `Typing::part_apart`), and the `ap` takes a variable of it, made where
+    the proof part stands; `cast_over` takes the node of its cast. The
+    check of `set` and of what reaches 417 then says LUS9003 "the checker
+    gave a rule a part walked in another place", at 417, 584 and 680 and
+    at `memory.lus` 1936, 1951 and 1963 through 417, and LUS9003 "this
+    reads what is not known yet" at 516. `proved` runs inside the cast
+    the search is writing in front (`address.rs`, `cast_in_front`,
+    `write_in_front`, then `opened`), so the proof's statement is written
+    in front from inside another statement being written in front, and
+    the count reads a part out of its place. Not read further. What it
+    needs: the proof bound before the cast's statement begins, as a step
+    of `cast_in_front` or of the plan of `cast_where_equal`, not from
+    inside the part of the `ap`. The guard is not built either: `Form::Ap`
+    keeping `proof: Inferable` touches `luminus_terms` (`Form::Ap`,
+    `store.rs` reading `Tag::Ap`, `TermBuilder::ap`, `Form::ap`), the rule
+    of `ap` (`luminus_typing`, `equality.rs`, `here_inferred` of the
+    proof), the driver of a finished term (`forms.rs`, `infer_ap`) and
+    quote's arm for an `ap` (`quote.rs`, `inferring`), and no byte of a
+    block; alone, it moves the refusal of the tuple to where `proved`
+    gives it, which shows nothing more until the proof is a name.
   - 671 (`clear`): LUS3002. Where the content asked packs other
     parameters than the shell's, each `tracked` field is now asked as a
     request (`mend.rs`, `mended_at`; `pieces.rs`,
