@@ -1574,7 +1574,12 @@ reach it are checked in every run. `loops/server_read.lus` passes.
 
 - `library/stream.lus`: LUS2002 at 455, "nothing fixes the type this
   reads", at the binder `access: Access(buffer, now)` of the loop of
-  `copy`. Not read. Its LUS4008 at 262 and 315 were the program: a read
+  `copy`. Probed: the unknown left open is one the checker made
+  (`Purpose::Made`), said by `unify.rs`, `cannot_infer`, where a
+  meeting presses what waits (`meetings.rs`, `pressed`), inside the
+  turn that reads through `R.read` into a slice of the buffer. It stays
+  with the write of the turn taken out, and with the exit at
+  `count == 0` taken out. Not read further. Its LUS4008 at 262 and 315 were the program: a read
   of a field of the cell of places cut its access, and `Held` asked the
   whole access back, a mend that asks every other access in scope proved
   apart from it. Those of the array and the buffer are of other types at
