@@ -736,6 +736,9 @@ pub enum FaultKind {
     CalledThroughMayNotEnd,
     /// A mark the type cannot have.
     MarkDoesNotFit,
+    /// A `free type` with a field used once (`language/syntax.md`,
+    /// Inductive types, The class of a `type`).
+    FreeTypeFieldUsedOnce,
     /// A mark written inside a type, or at the head of a result, that
     /// changes its class (`Check::mark_inside`). It leaves no trace in
     /// the term, so only a checker finds it.

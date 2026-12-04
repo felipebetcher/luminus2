@@ -195,7 +195,7 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// `MarkDoesNotFit`, and what `class_of` refuses.
+    /// `FreeTypeFieldUsedOnce`, and what `class_of` refuses.
     pub(crate) fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
         let Some((type_, _, _)) = self
             .work()
@@ -213,7 +213,7 @@ impl<'s> Typing<'s> {
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         if self.fields_used_once(global, telescope.as_ref())? {
-            return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
+            return Err(Wrong::Fault(FaultKind::FreeTypeFieldUsedOnce).into());
         }
         Ok(())
     }

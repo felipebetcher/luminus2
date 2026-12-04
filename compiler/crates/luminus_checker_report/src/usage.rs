@@ -41,7 +41,9 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::NoTermWhereNothingRuns
         | FaultKind::CalledThroughNotKnown
         | FaultKind::LookedNotHeld => Code::CallIsNoTerm,
-        FaultKind::MarkDoesNotFit | FaultKind::MarkInsideChangesClass => Code::MarkDoesNotFit,
+        FaultKind::MarkDoesNotFit
+        | FaultKind::MarkInsideChangesClass
+        | FaultKind::FreeTypeFieldUsedOnce => Code::MarkDoesNotFit,
         FaultKind::FieldNotObjective => Code::FieldNotObjective,
         FaultKind::DataOutOfProof => Code::DataTakenOutOfProof,
         FaultKind::QuotientRead => Code::ClassTakenApartWithoutBranch,
@@ -97,6 +99,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::TrackedOnFree
         | FaultKind::CountedInGhostFunction => "theory.md#where-marks-are-written",
         FaultKind::QuotientRead => "syntax.md#match",
+        FaultKind::FreeTypeFieldUsedOnce => "syntax.md#inductive-types",
         FaultKind::ClassDoesNotBelong => "theory.md#the-class",
         FaultKind::BareType | FaultKind::DeclaredValueNothingGives => "syntax.md#definitions",
         FaultKind::DefaultWhereItRuns
@@ -184,6 +187,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "the type of the function calls through this binder: give it a definition or a function that runs no action"
         }
         FaultKind::MarkDoesNotFit => "the type cannot have this mark",
+        FaultKind::FreeTypeFieldUsedOnce => "a `free type` holds no field used once",
         FaultKind::MarkInsideChangesClass => {
             "a mark inside a type holds a value as the class of the type does, and this one changes it"
         }
@@ -313,6 +317,7 @@ fn note(kind: FaultKind) -> &'static str {
         | FaultKind::CalledThroughMayNotEnd
         | FaultKind::MarkDoesNotFit
         | FaultKind::MarkInsideChangesClass
+        | FaultKind::FreeTypeFieldUsedOnce
         | FaultKind::FieldNotObjective
         | FaultKind::DataOutOfProof
         | FaultKind::QuotientRead
@@ -483,6 +488,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     | FaultKind::CalledThroughNotKnown
                     | FaultKind::CalledThroughMayNotEnd
                     | FaultKind::MarkInsideChangesClass
+                    | FaultKind::FreeTypeFieldUsedOnce
                     | FaultKind::FieldNotObjective
                     | FaultKind::DataOutOfProof
                     | FaultKind::QuotientRead
@@ -568,6 +574,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                 | FaultKind::CalledThroughMayNotEnd
                 | FaultKind::MarkDoesNotFit
                 | FaultKind::MarkInsideChangesClass
+                | FaultKind::FreeTypeFieldUsedOnce
                 | FaultKind::FieldNotObjective
                 | FaultKind::DataOutOfProof
                 | FaultKind::QuotientRead
