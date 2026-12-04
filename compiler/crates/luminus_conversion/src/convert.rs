@@ -4403,8 +4403,9 @@ impl<'s> Converting<'s> {
         Ok(Some((locals, body)))
     }
 
-    /// The type of a value that waits: a variable, a neutral, or what a
-    /// declared member gives; none where it is not found. An unknown
+    /// The type of a value that waits: a variable, a neutral, whose head
+    /// may be an unknown read where it was made, or what a declared
+    /// member gives; none where it is not found. An unknown
     /// solved is read through, so the answer is the same whether or not
     /// a collection has written its solution in its place.
     ///
@@ -4549,7 +4550,24 @@ impl<'s> Converting<'s> {
                         })?;
                         (type_, Value::Neutral(neutral))
                     }
-                    Head::Unknown(_) | Head::Ap(_) => return Ok(None),
+                    // An unknown read where it was made is of the type it
+                    // was made at, whatever it comes to: so is each
+                    // elimination of it, as `A.Owned` of an allocator `A`
+                    // not found yet.
+                    Head::Unknown(flexible) => {
+                        let node = self.state().region()[flexible];
+                        let unknown = node.unknown();
+                        match self.entries().type_of(unknown) {
+                            Some(type_)
+                                if self.entries().environment(unknown)
+                                    == Some(node.environment()) =>
+                            {
+                                (type_, Value::Unknown(flexible))
+                            }
+                            _ => return Ok(None),
+                        }
+                    }
+                    Head::Ap(_) => return Ok(None),
                 },
             };
             let after = match node.elimination() {

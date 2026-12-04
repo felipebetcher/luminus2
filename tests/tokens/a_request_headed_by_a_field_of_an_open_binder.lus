@@ -1,0 +1,23 @@
+//~ RULE syntax.md#application/unification
+//~ RULE tokens.md#the-search-for-tokens/the-search
+// tokens.md, The search: the head of `owned: A.Owned(instance, at, 1)` is
+// a projection of `A`, which the call leaves out. Its type is fixed by the
+// type of `A`, `Allocator`, whatever `A` comes to, so it is a token, a
+// request. `B.Owned` answers it only once `A` is `B`, and syntax.md,
+// Unification, solves no equation `A.Owned == B.Owned` with `A` open: it
+// is no pattern, and the search never guesses. So `A` is not inferred,
+// whether the token is found or named, and writing `A = B` fixes it.
+(Pointer, Allocator) = std.memory;
+keep = function (A: ghost Allocator = _, instance: A.Instance = _, at: Pointer(u64), owned: A.Owned(instance, at, 1) = _) -> (owned: A.Owned(instance, at, 1)) { (owned = _) };
+
+found = function (B: ghost Allocator, i: B.Instance, at: Pointer(u64), owned: B.Owned(i, at, 1)) -> (owned: B.Owned(i, at, 1)) {
+    keep(at) //~ ERROR LUS2002
+};
+
+named = function (B: ghost Allocator, i: B.Instance, at: Pointer(u64), owned: B.Owned(i, at, 1)) -> (owned: B.Owned(i, at, 1)) {
+    keep(at, owned = owned) //~ ERROR LUS2002
+};
+
+written = function (B: ghost Allocator, i: B.Instance, at: Pointer(u64), owned: B.Owned(i, at, 1)) -> (owned: B.Owned(i, at, 1)) {
+    keep(A = B, at)
+};

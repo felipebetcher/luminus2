@@ -14,7 +14,6 @@ use crate::quote::Target;
 use crate::quote::quote_naming;
 use crate::typed::Expected;
 use crate::typed::Typed;
-use crate::value::Elimination;
 use crate::value::Environment;
 use crate::value::LiteralNode;
 use crate::value::Value;
@@ -202,35 +201,6 @@ impl<'s> Typing<'s> {
                 let unknown = self.state().region()[flexible].unknown();
                 self.entries().type_of(unknown)
             }
-            // An unknown applied to values: the result of its type, a
-            // function type, at them.
-            Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
-                let (Some(flexible), None, Some(given)) = (
-                    node.head().unknown(),
-                    node.of(),
-                    node.elimination().and_then(Elimination::arguments),
-                ) else {
-                    return Ok(None);
-                };
-                let unknown = self.state().region()[flexible].unknown();
-                let Some(type_) = self.entries().type_of(unknown) else {
-                    return Ok(None);
-                };
-                let Some(closure) = self.settled_head(type_)?.function_type() else {
-                    return Ok(None);
-                };
-                let mut telescope = self.telescope_of(closure)?;
-                for position in 0..given.count() {
-                    let argument = self
-                        .state()
-                        .region()
-                        .argument(given, position)
-                        .ok_or(Wrong::malformed())?;
-                    self.give(&mut telescope, argument)?;
-                }
-                Some(self.result(&telescope)?)
-            }
             Value::Literal(literal) => Some(match self.state().region()[literal] {
                 LiteralNode::Natural { of, .. }
                 | LiteralNode::Offset { of, .. }
@@ -239,9 +209,10 @@ impl<'s> Typing<'s> {
             }),
             // A function, a tuple, a function type or a tuple type: its
             // type is not on its head. A function is checked against a
-            // type, never inferred (`fitted`). A member applied is read
-            // above.
+            // type, never inferred (`fitted`). A member applied, a local
+            // and a neutral are read above (`type_of_waiting`).
             Value::Rigid(_)
+            | Value::Neutral(_)
             | Value::Constructed(_)
             | Value::FunctionType(_)
             | Value::Function(_)

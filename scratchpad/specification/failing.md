@@ -616,7 +616,24 @@ request, and fixes what it can reach. Each is a cause of its own.
   motive (`Elab/App.lean`). Program:
   `tokens/a_written_entry_reads_a_binder_a_token_fixes.lus`.
   `array_list.lus` 520 passes.
-- O, a head that is a field of an open binder: the three parts below.
+- O, a head that is a field of an open binder. The type of
+  `A.Owned(...)`, `A` left out, was read by no one: `type_of_waiting`
+  (`luminus_conversion`, `convert.rs`) read no head that is an unknown,
+  and the typing layer read one only under one application
+  (`luminus_typing`, `writes.rs`). So the class of `owned` was not known,
+  it was no request, and the deciders asked `as_type` of its type at the
+  end (LUS2001 "a type is expected here"). Closed: `type_of_waiting`
+  reads an unknown read where it was made at the type it was made at,
+  through every elimination, the one reader of both. `owned` is then a
+  request whose head `A.Owned` waits on `A`, and syntax.md, Unification,
+  solves no `A.Owned == B.Owned` with `A` open: no pattern, and the
+  search never guesses (Lean's `isDefEqProj` would unify `A` with `B`,
+  a first-order guess). So the text's answer is LUS2002 "cannot infer
+  `A`", found or named, and `A = B` passes. The second and third parts
+  read before are not needed: `as_type` no longer meets such a value
+  where it was made, and the search is asked no head the text does not
+  answer. Program:
+  `tokens/a_request_headed_by_a_field_of_an_open_binder.lus`.
 
 **Open, each with its small program.**
 
@@ -757,42 +774,6 @@ request, and fixes what it can reach. Each is a cause of its own.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
-- O. A call that leaves out `A` and asks a token of type
-  `A.Owned(...)` says LUS2001 "a type is expected here". It is no block
-  and no mark: the request's type is a field of an unknown record. It
-  passes where the call writes `A = B`. Not read to the code. Small:
-
-  ```
-  (Pointer, Allocator) = std.memory;
-  keep = function (A: ghost Allocator = _, instance: A.Instance = _, at: Pointer(u64), owned: A.Owned(instance, at, 1) = _) -> (owned: A.Owned(instance, at, 1)) { (owned = _) };
-  use = function (B: ghost Allocator, i: B.Instance, at: Pointer(u64), owned: B.Owned(i, at, 1)) -> (owned: B.Owned(i, at, 1)) {
-      keep(at)
-  };
-  ```
-
-  Written `keep(at, owned = owned)`, it is LUS2002 "cannot infer `A`".
-  Not M's cause. Read to the code: the error is said where the statement
-  ends, by the deciders (`deciders.rs`, `asked_and_written`), which ask
-  `Typing::as_type` of `A.Owned(instance, at, 1)` with `A` open, and
-  `type_of_value` finds no type for it: a neutral whose head is an
-  unknown is read only where one application follows the unknown
-  (`luminus_typing`, `writes.rs`, `type_of_value`), and conversion's
-  `type_of_waiting` reads none (`Head::Unknown`). Three parts, in order:
-  - The type of `A.Owned(...)` is fixed by the type of `A`, `Allocator`,
-    whatever `A` comes to: the walk of the eliminations from a head of
-    known type (`type_of_waiting`) should serve an unknown's head with the
-    type it was made at, once, for every chain of eliminations. Then the
-    class of `owned` is known, `tracked`, and it is a request.
-  - `as_type` refuses a value whose type it does not find (`NotAType`)
-    where the type waits on an unknown: it should wait on it, as
-    `selected_class` (`class.rs`) does.
-  - The request's head is `A.Owned`, a projection of a binder the call
-    leaves out. tokens.md, The search, finds what a request leaves open
-    by unifying it with the candidate; the search waits where the head is
-    not known (`token_requests::head_waits`). `B.Owned(i, at, 1)` would
-    answer, `A` fixed to `B` by unifying the two projections, as Lean
-    unifies `?a.1` with `b.1` through `?a` with `b`. B's fix did this for a
-    request whose whole type is the open binder (`type_left_open`).
 - R. A record opened into names before a loop whose body reads it
   whole: the loop is handed its names and the record too, by name, as a
   binder of its type, so the entry gives a token twice (LUS4018). The
