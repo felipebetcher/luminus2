@@ -873,7 +873,11 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
             // values.md`, The carried type): a candidate that cannot be
             // written there is none, and the part follows the next.
             Err(luminus_rules::Escape::Waits(_))
-            | Err(luminus_rules::Escape::OutOfScope | luminus_rules::Escape::Occurs) => false,
+            | Err(
+                luminus_rules::Escape::OutOfScope
+                | luminus_rules::Escape::Occurs
+                | luminus_rules::Escape::OtherType,
+            ) => false,
             Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
         },
     )

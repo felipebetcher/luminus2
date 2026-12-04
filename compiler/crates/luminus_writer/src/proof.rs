@@ -337,9 +337,10 @@ impl<'s> Writing<'s> {
                 self.rollback(trial);
                 return match escape {
                     Escape::Wrong(wrong) => Err(wrong.into()),
-                    other @ (Escape::OutOfScope | Escape::Occurs | Escape::Waits(_)) => {
-                        Ok(Err(other))
-                    }
+                    other @ (Escape::OutOfScope
+                    | Escape::Occurs
+                    | Escape::Waits(_)
+                    | Escape::OtherType) => Ok(Err(other)),
                 };
             }
         };

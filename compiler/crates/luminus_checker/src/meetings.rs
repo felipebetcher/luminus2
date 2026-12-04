@@ -1570,7 +1570,11 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             // Where the solution cannot be written, the two are compared,
             // which waits where it must.
             Err(luminus_rules::Escape::Waits(_))
-            | Err(luminus_rules::Escape::OutOfScope | luminus_rules::Escape::Occurs) => {
+            | Err(
+                luminus_rules::Escape::OutOfScope
+                | luminus_rules::Escape::Occurs
+                | luminus_rules::Escape::OtherType,
+            ) => {
                 luminus_checker_asking::woken::fits(check, decided, result.type_(), at_node(node))?;
             }
             Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),

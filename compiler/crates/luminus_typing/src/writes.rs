@@ -133,7 +133,10 @@ impl<'s> Typing<'s> {
                 Ok(term)
             }
             Err(Escape::Wrong(wrong)) => Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::malformed().into()),
+            // Quote gives no entry: no type is checked here.
+            Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                Err(Wrong::malformed().into())
+            }
         }
     }
 

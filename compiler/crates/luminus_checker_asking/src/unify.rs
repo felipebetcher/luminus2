@@ -30,6 +30,16 @@
 //! table pruned out of a lambda is found by the table. Solving costs the size of the solution and nothing
 //! in the scope. Anything else waits on the unknown.
 //!
+//! The solution is given through the check of its type, as Lean assigns
+//! a metavariable only once the types of the two agree
+//! (`checkTypesAndAssign`). A value of one type may stand where another
+//! is read, an array where the list of its cells is
+//! (`luminus_conversion`, `array_as_cells`), so a pair may meet the
+//! unknown at a type other than its own: the value it offers is of
+//! another type (`Escape::OtherType`), solves nothing, and the pair
+//! waits on the unknown, until a pair of its own type solves it or the
+//! definition ends with it open (LUS2002).
+//!
 //! An unknown read in another environment than that of its scope, as the
 //! result type of a function type whose binder was since given a variable,
 //! is solved by inverting what differs: where each binder whose value
@@ -652,7 +662,9 @@ fn solved_with(
                 match check.solve_to_spine(unknown, type_, &spine, other, restricts)? {
                     Ok(()) => Solving::Solved,
                     Err(Escape::Waits(on)) => Solving::Waits(on),
-                    Err(Escape::OutOfScope | Escape::Occurs) => Solving::Waits(unknown),
+                    Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                        Solving::Waits(unknown)
+                    }
                     Err(Escape::Wrong(wrong)) => return Err(wrong),
                 },
             );
@@ -679,7 +691,7 @@ fn solved_with(
         return Ok(match check.solve_to(unknown, other, Some(renaming))? {
             Ok(()) => Solving::Solved,
             Err(Escape::Waits(on)) => Solving::Waits(on),
-            Err(Escape::OutOfScope | Escape::Occurs) => Solving::Waits(unknown),
+            Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => Solving::Waits(unknown),
             Err(Escape::Wrong(wrong)) => return Err(wrong),
         });
     }
@@ -704,6 +716,9 @@ fn solved_with(
         Ok(()) => Ok(Solving::Solved),
         Err(Escape::Wrong(wrong)) => Err(wrong),
         Err(Escape::Waits(on)) => Ok(Solving::Waits(on)),
+        // A pair at two types solves nothing: it stays owed, and is asked
+        // again once a pair of the unknown's type solves it.
+        Err(Escape::OtherType) => Ok(Solving::Waits(unknown)),
         Err(Escape::OutOfScope | Escape::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
@@ -723,7 +738,7 @@ fn solved_with(
 fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Result<bool, Wrong> {
     Ok(match check.solve_to(found, flexible, None)? {
         Ok(()) => true,
-        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs) => false,
+        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => false,
         Err(Escape::Wrong(wrong)) => return Err(wrong),
     })
 }

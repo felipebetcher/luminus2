@@ -1546,7 +1546,7 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 
 ## Kept out of every run
 
-`OWED` (`luminus_cli/tests/runner`) keeps out seven programs that pass a
+`OWED` (`luminus_cli/tests/runner`) keeps out four programs that pass a
 budget of the default limits (`Taken::KeptOut`); the net leaves them out
 unless a filter names one. Not run here. Each cause is the one written
 in `OWED`.
@@ -1555,9 +1555,6 @@ in `OWED`.
 |---|---|
 | `library/rounding.lus` | 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, finds a few equalities a round over a tableau made anew at each node |
 | `examples/error.lus` | reaches `rounding.lus` |
-| `library/system.lus` | 489 and 1550 say LUS9003: unification gives `after`, an array, the list a pair at a list of its cells offers |
-| `library/stream.lus` | reaches `system.lus`; says LUS4008 at 262 and 315 and LUS2002 at 448, not read |
-| `loops/server_read.lus` | reaches `system.lus` |
 | `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
 
@@ -1567,8 +1564,22 @@ certificate does not refute what it reads", the hole `clear:
 sign_bit(precision, b) == 0 = _` of `quotient_top_zero`: that definition
 stopped at 3737 before (LUS2024, the lambda read before its binder was
 fixed), so the fault is reached now and was not before; not read. 3737
-and 5057 say nothing. `system.lus` 1675 and 1713 were read as group 6
-before.
+and 5057 say nothing.
+
+## What reached `system.lus`
+
+`library/system.lus` passes, and the two programs kept out because they
+reach it are checked in every run, each failing at the lines `OWED`
+lists (`Taken::Failing`).
+
+- `library/stream.lus`: LUS4008 at 262 and 315, "two addresses neither
+  the same nor apart: the two are not of one type", and LUS2002 at 448,
+  "nothing fixes the type this reads". Not read.
+- `loops/server_read.lus`: LUS2002 at 52 and 78, "cannot infer
+  `thread`", at `system.read_into(file, waits = .NonBlocking, ...)`.
+  `May(.NonBlocking, thread)` computes to `Unit`, so nothing at the call
+  fixes `thread`, and syntax.md, What is left out, refuses it: "What is
+  still open is LUS2002". The program is owed its `thread`.
 
 ## Refused where the text accepts, with no program yet
 

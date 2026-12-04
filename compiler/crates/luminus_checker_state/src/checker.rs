@@ -2376,6 +2376,8 @@ pub fn escaped(escape: Escape) -> Stop {
     match escape {
         Escape::Waits(unknown) => Stop::Waits(unknown),
         Escape::Wrong(wrong) => wrong.into(),
+        // A value a proposer gives at another type than the unknown's.
+        Escape::OtherType => luminus_rules::Wrong::Given(luminus_rules::Given::Type).into(),
         Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::malformed().into(),
     }
 }

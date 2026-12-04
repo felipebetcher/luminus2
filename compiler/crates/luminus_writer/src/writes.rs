@@ -33,7 +33,7 @@ use luminus_typing::termination::AwaitedSignature;
 use luminus_typing::typed::{Expected, Typed};
 use luminus_typing::waiting::Fitted;
 use luminus_work::entries::Verdict;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_work::run::{Given, Refusal, Wrong};
 
 /// A binder of the goal of a decided term. The function type is erased,
 /// and nothing in it counts what it closes over: each binder is held
@@ -65,6 +65,7 @@ fn escaped(escape: Escape) -> Refusal {
     match escape {
         Escape::Waits(on) => Refusal::Stuck(on),
         Escape::Wrong(wrong) => wrong.into(),
+        Escape::OtherType => Wrong::Given(Given::Type).into(),
         Escape::OutOfScope | Escape::Occurs => Wrong::malformed().into(),
     }
 }
@@ -150,7 +151,10 @@ impl<'s> Writing<'s> {
     /// unknown's type where the driver of a finished term only checks it, what it
     /// mentions of the block in work logged, and given through the check
     /// of its type (`Check::give_entry`). `mentions` is how many
-    /// mentions of the block in work quote had written before it.
+    /// mentions of the block in work quote had written before it. A term
+    /// of another type is `Escape::OtherType`, which whoever offered it
+    /// weighs: a pair of unification at two types solves nothing, and a
+    /// value a stage proposes at another type is a fault.
     fn give_written(&mut self, unknown: Unknown, term: Term, mentions: u64) -> Result<(), Escape> {
         let type_ = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
         let term = self.solution_of(unknown, term, type_)?;
@@ -161,7 +165,11 @@ impl<'s> Writing<'s> {
             let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
             self.written_read(term.term(), home)?;
         }
-        Ok(self.give_entry(unknown, term, Showing::nothing())?)
+        match self.give_entry(unknown, term, Showing::nothing()) {
+            Ok(()) => Ok(()),
+            Err(Refusal::Wrong(Wrong::Given(Given::Type))) => Err(Escape::OtherType),
+            Err(refusal) => Err(refusal.into()),
+        }
     }
 
     /// The decided term (`language/proofs.md`, The `decided` term),

@@ -115,6 +115,13 @@ pub enum Escape {
     /// It holds an unknown that is not read in its own scope, or whose
     /// scope is another: it is written once that unknown is solved.
     Waits(Unknown),
+    /// It is written, and is of another type than the unknown's: the
+    /// pair that offered it met the unknown where a value of its type
+    /// stands at another, as an array at the list of its cells
+    /// (`luminus_conversion`, `array_as_cells`), so the two sides of the
+    /// pair are of two types and it solves nothing. Only the gift of a
+    /// solution says it (`luminus_writer`, `writes.rs`, `give_written`).
+    OtherType,
     Wrong(Wrong),
 }
 

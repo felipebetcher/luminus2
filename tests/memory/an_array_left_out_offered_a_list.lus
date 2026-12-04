@@ -1,0 +1,63 @@
+// syntax.md, Unification, and memory.md, Arrays: an array fits the list
+// of its cells, so an array left out, `after`, meets a list in two
+// equations. In the type of `prefix` it stands as the list `take` reads,
+// and the list there is of no array type: that equation solves nothing,
+// and waits. The access `read` gives is at the array, its cells seen as
+// it with their length owed, and solves it; the first then holds.
+// Without the second, nothing fixes `after` (LUS2002).
+//~ RULE syntax.md#application/unification
+//~ RULE memory.md#arrays
+(Pointer, Access) = std.memory;
+
+external read: function (
+    n: Natural = _,
+    at: Pointer(Array(u8, n)),
+    before: ghost Array(u8, n) = _,
+    access: Access(at, before) = _,
+) -> (
+    fresh: List(u8),
+    within: length(fresh) <= n,
+    access: Access(at, append(contents(fresh), drop(length(fresh), before))),
+);
+
+the_prefix = function (fresh: List(u8), rest: List(Content(u8)))
+    -> take(length(fresh), append(contents(fresh), rest)) == contents(fresh) {
+    cast(
+        Family = function (k) { take(k, append(contents(fresh), rest)) == contents(fresh) },
+        value = taking_left_length_gives_left(rest),
+        equal = contents_keep_length(fresh),
+    )
+};
+
+reads = function (
+    n: Natural = _,
+    buffer: Pointer(Array(u8, n)),
+    before: ghost Array(u8, n) = _,
+    access: Access(buffer, before) = _,
+) -> (
+    fresh: List(u8),
+    after: ghost Array(u8, n) = _,
+    access: Access(buffer, after) = _,
+    prefix: take(length(fresh), after) == contents(fresh),
+) {
+    (fresh = fresh) = read(at = buffer);
+    prefix = the_prefix(fresh, drop(length(fresh), before));
+    (fresh, prefix)
+};
+
+prefix_alone = function (
+    n: Natural = _,
+    buffer: Pointer(Array(u8, n)),
+    before: ghost Array(u8, n) = _,
+    access: Access(buffer, before) = _,
+) -> (
+    fresh: List(u8),
+    within: length(fresh) <= n = _,
+    access: Access(buffer, append(contents(fresh), drop(length(fresh), before))) = _,
+    after: ghost Array(u8, n) = _,
+    prefix: take(length(fresh), after) == contents(fresh),
+) {
+    (fresh = fresh) = read(at = buffer);
+    prefix = the_prefix(fresh, drop(length(fresh), before));
+    (fresh, prefix) //~ ERROR LUS2002
+};
