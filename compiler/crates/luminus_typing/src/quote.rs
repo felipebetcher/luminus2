@@ -1472,31 +1472,33 @@ impl Quote {
     fn of_neutral<'s>(&mut self, check: &mut Typing<'s>, neutral: Neutral) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
         // A case that waited where it was made may compute where it is
-        // written, under the refinements in force: its scrutinee reads a
-        // variable an arm has since learned the constructor of. It is
-        // written as what it computes to, since the rule of a case would
+        // written, under the refinements in force: what it takes apart
+        // reads a variable an arm has since learned the constructor of.
+        // It is written as the arm it takes, since the rule of a case would
         // read its scrutinee as that constructor and ask of each branch
-        // hypotheses other than those it was typed with. Only where it
-        // takes an arm: a weak head that is the same case over its
-        // scrutinee opened a step took none, and writing that would open
-        // a definition that calls itself once for each branch it writes.
-        // In a message, a number is written by its layers
+        // hypotheses other than those it was typed with. Only what it
+        // takes apart is opened, to its weak head, and the case then takes
+        // its arm one step, as evaluation gives it: what the arm gives is
+        // written as any value, a call left as written. Its weak head
+        // would go on into the definition the arm calls, and one that
+        // calls itself on a variable would be opened again in each branch
+        // written, without end. Where what it takes apart has no
+        // constructor yet, the case takes no arm and is written as it
+        // stands. In a message, a number is written by its layers
         // (`settled_number`); a call still stuck is written as the call.
-        if let Some((closure, cursor)) = shape.elimination.and_then(EliminationShape::case) {
-            let now = check.weak_head(Value::Neutral(neutral))?;
-            let again = check
-                .shape(now)?
-                .0
-                .neutral()
-                .and_then(|now| check.neutral(now).elimination)
-                .and_then(EliminationShape::case);
-            let same_case = again.is_some_and(|(again, at)| {
-                let region = check.state().region();
-                let (was, is) = (region[closure], region[again]);
-                (was.term(), was.environment(), cursor) == (is.term(), is.environment(), at)
-            });
-            if !same_case {
-                return self.value(check, now);
+        let node = check.state().region()[neutral];
+        if let Some(elimination) = node.elimination().filter(|it| it.case().is_some())
+            && let Some(taken) = node.eliminated()
+        {
+            let opened = check.weak_head(taken)?;
+            if check
+                .evaluating(|machine, work| machine.taken(work, opened))?
+                .is_some()
+            {
+                let arm = check.evaluating(|machine, work| {
+                    machine.eliminate_value(work, opened, elimination)
+                })?;
+                return self.value(check, arm);
             }
         }
         if self.settled

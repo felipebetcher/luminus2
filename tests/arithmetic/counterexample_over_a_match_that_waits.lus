@@ -1,0 +1,19 @@
+//~ RULE proofs.md#decided-arithmetic/outcomes
+// proofs.md, Decided arithmetic, Outcomes: a hole that does not follow from
+// the hypotheses is a counterexample, LUS3001, which names its goal. Here the
+// goal holds a `match` that waits on a remainder of part bounds. Where the
+// search splits the parts into their constructors, the remainder computes
+// and the `match` takes an arm, whose product calls itself on a variable.
+// The message writes that call as it stands; opened once for each branch
+// written, the message never ended.
+(Part, part_top, part_bottom) = std.memory;
+
+same = function (x: Natural) -> Natural { x };
+
+remainder_is_zero = function (p: Part, q: Part)
+    -> same(x = match natural_total_remainder(part_top(p) * part_bottom(q), part_bottom(q) * part_bottom(p)) {
+        .Zero { 0 }
+        .Successor(r) { 1 }
+    }) == 0 {
+    _ //~ ERROR LUS3001
+};
