@@ -491,16 +491,41 @@ below is one defect; "small" is the shortest program that shows it.
   it, and must.
   Left:
   - 597 (`push`), and 492 (`grow`, J4 before it): LUS2001 "a tuple
-    stands where no tuple type is expected". The mend of a some-type's
-    cell now gives a record packed as a tuple, and where an unknown is
-    solved to it the solution is inferred (`luminus_checker_asking`,
-    `unify.rs`, `solved_with`), which a tuple cannot be. Read at 492,
-    at a meeting of `grow`; 597 not read.
-  - 671 (`clear`): LUS2001 at the record built. At `.Nil` the record
-    asks the field `buffer_access` with every cell empty, and the token
-    the shell names there, which still holds the old items, is taken as
-    it is (`mend.rs`, `mended_at`, `named_tokens`), where memory.md,
-    Forgetting, has the cells of a `free` type forgotten. Not built.
+    stands where no tuple type is expected", one cause, read at both.
+    The search proves the token at `buffer_access` the same by decided
+    equality and casts it in front (`proof_casts.rs`, `cast_over`):
+    `cast(F(a), F(b), ap(F, a, b, proof), token)`, bound to a local with
+    no name. Where `proved` writes the proof out, "as the tuple of the
+    equalities of the fields of two values of one constructor ... which
+    has no type of its own", it is checked at the `Equal` of the sides
+    and given to the `ap` as its proof. The rule of `ap` infers its proof
+    (`luminus_typing`, `equality.rs`, `Ap::Right`, `PartAt::Any`), but the
+    form holds it as a plain `Term` (`luminus_terms`, `Form::Ap`), where
+    the proof of a `cast` and the family of an `ap` are `Inferable`. The
+    record mended reads the token through the local's value, so `after`
+    is solved to a record that holds that cast, and writing the record
+    back (`solve_to`, quote) writes the tuple bare where the driver of a
+    finished term infers it (`infer_ap`). Quote binds a value that only
+    checks with its type at a local with a value (`by_value`) and at the
+    family of an `ap` (`family`); for the proof of an `ap` no type is at
+    hand, since the rules cannot name `Equal` but from a type that holds
+    it. Not built: it asks where the type of a proof written out is kept
+    once it is a value (the proof of an `ap` an `Inferable`, bound with
+    its type; the type in the value of the `ap`; or the proof bound in
+    front as a local of its own, which `by_value` writes back), a choice
+    of the structure of terms and values.
+  - 671 (`clear`): LUS3002. Where the content asked packs other
+    parameters than the shell's, each `tracked` field is now asked as a
+    request (`mend.rs`, `mended_at`; `pieces.rs`,
+    `packs_other_parameters`), so the token at `buffer_access` is
+    compared with the cells `.Nil` asks: `.Initialized(append(contents(
+    .Nil), replicate(capacity - 0, .Uninitialized)))`, every cell empty
+    spelled as its cells. The search forgets first only a content asked
+    `.Uninitialized` whole (`moves.rs`, `content_taken`, `is_empty`), and
+    has no question of whether a content spelled as cells asks each of
+    them empty; with it, the token would be forgotten (`forgotten`) and
+    spread to its cells (`sliced.rs`, `spread_whole`), then compared.
+    Not built. Program: `memory/mend_asks_the_cells_empty.lus`.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.

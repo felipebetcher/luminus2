@@ -18,7 +18,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 0 failed and 13 owed on `fix/mend-waits-for-its-statement` (`OWED`) |
+| Programs of the net | 0 failed and 14 owed on `fix/mend-record-in-a-cell` (`OWED`) |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`OWED`, `Taken::KeptOut`) | 7 |
