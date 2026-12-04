@@ -28,8 +28,7 @@
 //! range (`ranges`); of each that is the number of an address in hand,
 //! its bound by `held_bounded` (`in_hand_bounds`); the facts of the
 //! tokens whose parts and addresses are read (`token_facts.rs`,
-//! `of_atoms`); the bounds of a `depth`
-//! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
+//! `of_atoms`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
 //! (`contents.rs`, `length_steps`); and what the rules with a condition
 //! prove of the atoms (`conditional.rs`, `steps`): their instances are

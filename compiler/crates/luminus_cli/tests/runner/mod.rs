@@ -77,7 +77,7 @@ pub const OWED: [(&str, Taken, &str); 14] = [
     (
         "examples/lend.lus",
         Taken::Failing,
-        "the error of `library/array_list.lus` its `main` reaches, 806 (U10) (group 16)",
+        "the errors of `library/array_list.lus` its `main` reaches, 492 and 811 (U11) (group 16)",
     ),
     (
         "examples/tagged.lus",
@@ -92,7 +92,7 @@ pub const OWED: [(&str, Taken, &str); 14] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "806, LUS3006: `shallow` of `trade.make`, `depth(Rest(..)) < .Successor(depth(T))`, reads `depth(Rest(..))` as an atom (U10) (group 16)",
+        "492, LUS4008 in `resize_to` since `2e30274d7`, not read; 811, LUS2002: the body of `step` reads the type of `Give`, whose `part` left out is given its default only where the statement of `trade.make` ends (U11) (group 16)",
     ),
     (
         "library/logical.lus",

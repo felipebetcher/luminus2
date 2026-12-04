@@ -721,19 +721,24 @@ In a goal or a hypothesis of [Decided arithmetic](#decided-arithmetic),
 read as nested maxima, and `0` where it reaches none; whoever checks the
 certificate computes the bounds again. So `depth(P) < level`, what
 the level of an invariant owes, holds where each bound is below the level, by
-one certificate. A bound that is a binder inside `P`, or a `Mask` at `.Top`,
-leaves `depth(P)` an atom.
+one certificate. A bound that names a binder inside `P`, and that no fact
+bounds as below, or a `Mask` at `.Top`, leaves `depth(P)` an atom.
 
 A part of `P` that nothing computes, a type variable, an application of a
 variable, a call that does not reduce, is one more bound, `depth` of that part,
-unless a fact in scope bounds it: `depth(P) <= depth(Q)`,
-`depth(P) < depth(Q) + 1`, or a function type that ends in
-one, which holds at each part its result matches, its parameters as unknowns.
-The part then reaches what `Q` reaches. The decided term holds each such fact.
-So the law `shallow` of an allocator bounds `A.Owned(…)` by its type
-([Traits and instances](tokens.md#traits-and-instances)), and a generic
-declaration takes `deep: depth(P) < level`. When it fails the error
-is LUS3006, with the `Mask` reached and where.
+which a fact in scope bounds: `depth(X) <= e` or `depth(X) < e`, as
+`depth(P) <= depth(Q)`, or a function type that ends in one, which holds at
+each part its `X` matches, its parameters found by the match. A fact bounds a
+part from above and says nothing of how deep it is, so `depth(P)` stays the
+largest of its bounds. The decided term holds each such fact. A part under a
+binder inside `P`, as the type of a field that names a field before it, is
+bounded by a function type alone, and only where its `e` reads to numbers that
+name no binder inside `P`: the part is then `depth` of it at one value of the
+binder, below `e` at every value. So the law `shallow` of an allocator bounds
+`A.Owned(…)` by its type ([Traits and instances](tokens.md#traits-and-instances)),
+in a record that holds the address too, and a generic declaration takes
+`deep: depth(P) < level`. When it fails the error is LUS3006, with the `Mask`
+reached and where.
 
 ## `Splits`
 

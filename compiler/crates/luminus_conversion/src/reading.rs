@@ -105,7 +105,15 @@
 //! `natural_maximum`: `b + (a - b)`, the difference truncated. A goal
 //! `depth(P) < level` is then refuted case by case, each bound below the
 //! level. Where `P` reaches only itself, a mask at `.Top`, or a bound that
-//! names a binder inside `P`, it is an atom.
+//! names a binder inside `P`, it is an atom. A part a fact over parameters
+//! bounds, a hypothesis read before (`Reader::depth_facts`), is the atom
+//! of its `depth` too, and what the fact proves of it at the part is
+//! stated, at the fact's place, once the reading of that atom made it
+//! (`Reader::bounded`): the term then holds the fact. A part that names
+//! a binder inside `P` is `depth` of it at a value of the binder, and is
+//! read so only where its bound reads to atoms that name no binder
+//! inside `P` (`free_of`): every value of the binder is then below that
+//! bound, so the largest of them is too.
 //!
 //! A value that meets an unknown of whoever runs the rules is not read:
 //! the hypothesis that holds it states nothing (`Unread`), so what is
@@ -168,10 +176,10 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::atom_keys::{AtomKey, AtomKeys};
 use crate::goals::GoalHead;
-use crate::judgment::Bound;
+use crate::judgment::{Bound, Fact, Reached};
 use crate::layer::{Aside, Converting};
 use crate::undecided::Conversion;
-use crate::value::{Elimination, Global, Head, Value};
+use crate::value::{Elimination, Global, Head, Local, Value};
 use luminus_structures::Map;
 use luminus_values::numbers::Computed;
 use luminus_values::shape::Shapes;
@@ -294,6 +302,7 @@ struct HeldMark {
     made: usize,
     fractions: usize,
     positive: usize,
+    depth_facts: usize,
     hypotheses: usize,
 }
 
@@ -350,6 +359,7 @@ impl HeldReading {
             made: reader.made.len(),
             fractions: reader.fractions.len(),
             positive: reader.positive.len(),
+            depth_facts: reader.depth_facts.len(),
             hypotheses: self.hypotheses,
         }
     }
@@ -381,6 +391,8 @@ impl HeldReading {
         reader.made.truncate(mark.made);
         reader.fractions.truncate(mark.fractions);
         reader.positive.truncate(mark.positive);
+        reader.depth_facts.truncate(mark.depth_facts);
+        reader.depth_sources.truncate(mark.depth_facts);
         self.hypotheses = mark.hypotheses;
     }
 }
@@ -556,6 +568,17 @@ struct Reader {
     /// every new atom of their sort is compared with.
     keyed: ByShape<u32>,
     unkeyed: Vec<u32>,
+    /// The hypotheses read that are facts over parameters bounding a
+    /// `depth`, each with where it was read: the facts the walk of a
+    /// `depth` asks at a part nothing computes (`read_depth`).
+    depth_facts: Vec<Fact>,
+    depth_sources: Vec<Source>,
+    /// How many readings of a number are open (`read_number`).
+    level: u32,
+    /// What a fact proves of a `depth` read as an atom, at the level of
+    /// the reading that makes the atom, which states it once the atom
+    /// is made.
+    bounded: Vec<(u32, Value, Source)>,
 }
 
 /// What a reading found of each value it met, by the shape of the value
@@ -654,6 +677,10 @@ impl Reader {
             keys: Box::default(),
             keyed: ByShape::default(),
             unkeyed: Vec::new(),
+            depth_facts: Vec::new(),
+            depth_sources: Vec::new(),
+            level: 0,
+            bounded: Vec::new(),
         }
     }
 }
@@ -1376,6 +1403,22 @@ impl<'s> Converting<'s> {
         held.hypotheses += 1;
         if let Ok(said) = self.proposition(reader, hypothesis)? {
             reader.say(said);
+        }
+        // A fact over parameters that bounds a `depth` states nothing
+        // alone: the walk of a `depth` asks it at each part.
+        match self.bounds_depth_over(hypothesis) {
+            Ok(true) => {
+                reader.depth_facts.push(Fact {
+                    type_: hypothesis,
+                    over: true,
+                });
+                reader.depth_sources.push(reader.source);
+            }
+            Ok(false) | Err(luminus_work::run::Refusal::Stuck(_)) => {}
+            Err(
+                luminus_work::run::Refusal::Wrong(wrong)
+                | luminus_work::run::Refusal::Differs(wrong, _),
+            ) => return Err(wrong),
         }
         Ok(())
     }
@@ -3481,9 +3524,12 @@ impl<'s> Converting<'s> {
     /// `depth(P)` (`language/proofs.md`, Depth): the largest of the
     /// bounds `P` reaches, read as nested `natural_maximum`, `0` where it
     /// reaches none; each bound a part reaches is `depth` of that part,
-    /// an atom. None where the value is no `depth`, or where it is one
-    /// that stays an atom: `P` reaches only itself, a mask at `.Top`, or a
-    /// bound that names a binder inside `P`.
+    /// an atom, and what a fact over parameters proves of it where one
+    /// bounds it is stated once the atom is made. None where the value
+    /// is no `depth`, or where it is one that stays an atom: `P` reaches
+    /// only itself, a mask at `.Top`, or a bound that names a binder
+    /// inside `P`, but for a part a fact bounds by a number that names
+    /// none.
     fn read_depth(
         &mut self,
         reader: &mut Reader,
@@ -3505,8 +3551,8 @@ impl<'s> Converting<'s> {
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
-        let bounds = match self.reach_of(of) {
-            Ok(Some(bounds)) => bounds,
+        let Reached { bounds, inside } = match self.reach_of(of, &reader.depth_facts) {
+            Ok(Some(reached)) => reached,
             // A bound under a binder of `P`: an atom, and still a `depth`.
             Ok(None) => {
                 reader.reading.depth = true;
@@ -3526,10 +3572,30 @@ impl<'s> Converting<'s> {
                 Bound::Number(number) => {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
-                Bound::Part(part) => {
+                Bound::Part(part) | Bound::Bounded { part, .. } => {
                     let one = self.state().region().argument(arguments, 0);
                     if bounds_itself(self, one, part)? {
+                        if let Bound::Bounded { fact, proved, .. } = bound {
+                            let source =
+                                *reader.depth_sources.get(fact).ok_or(Wrong::malformed())?;
+                            if !reader.bounded.contains(&(reader.level, proved, source)) {
+                                reader.bounded.push((reader.level, proved, source));
+                            }
+                        }
                         return Ok(None);
+                    }
+                    // A part that names a binder inside `P` is `depth` of
+                    // it at a value of the binder, which is no more than
+                    // the bound its fact proves, where that bound names
+                    // no binder inside `P`: the largest over every value.
+                    if let Bound::Bounded { bound: higher, .. } = bound
+                        && self.may_name_any(part, &inside)?
+                    {
+                        match self.nested(|check| check.free_of(reader, higher, &inside))? {
+                            Ok(true) => {}
+                            Ok(false) => return Ok(None),
+                            Err(unread) => return Ok(Some(Err(unread))),
+                        }
                     }
                     let run = self.values(&[part]);
                     let part_depth = self
@@ -3550,6 +3616,36 @@ impl<'s> Converting<'s> {
             None => Polynomial::default(),
             Some(largest) => polynomial_of(reader, &largest),
         })))
+    }
+
+    /// Whether a number, read, is over atoms that name none of `locals`:
+    /// an unknown a call stands for, or a product, is not. O(the terms
+    /// of the number read, and a walk of each atom for each local).
+    fn free_of(
+        &mut self,
+        reader: &mut Reader,
+        number: Value,
+        locals: &[Local],
+    ) -> Result<Result<bool, Unread>, Wrong> {
+        let read = match self.read_number(reader, number, Sort::Natural)? {
+            Ok(read) => read,
+            Err(unread) => return Ok(Err(unread)),
+        };
+        for unknown in read.keys().flatten() {
+            let atom = match reader.reading.unknowns.get(*unknown as usize) {
+                Some(
+                    StandsFor::Natural(atom)
+                    | StandsFor::Above(atom)
+                    | StandsFor::Below(atom)
+                    | StandsFor::Fraction(atom),
+                ) => *atom,
+                Some(StandsFor::Made | StandsFor::Product(_)) | None => return Ok(Ok(false)),
+            };
+            if self.may_name_any(atom, locals)? {
+                return Ok(Ok(false));
+            }
+        }
+        Ok(Ok(true))
     }
 
     /// What was found of a value met before, among the values of its
@@ -3584,9 +3680,40 @@ impl<'s> Converting<'s> {
         if let Some((_, read)) = reader.read.of((shape, sort)).into_iter().next() {
             return Ok(read);
         }
-        let read = self.read_number_once(reader, met, sort)?;
+        reader.level += 1;
+        let read = self.read_number_once(reader, met, sort);
+        reader.level -= 1;
+        let read = read?;
         reader.read.push((shape, sort), met, read.clone());
+        self.state_bounded(reader)?;
         Ok(read)
+    }
+
+    /// States what the facts prove of the `depth`s this reading made
+    /// atoms of (`Reader::bounded`), each where its fact was read: the
+    /// atom is read now, so reading the statement reads it as met.
+    fn state_bounded(&mut self, reader: &mut Reader) -> Result<(), Wrong> {
+        let mut pending = Vec::new();
+        while let Some(&(level, proved, source)) = reader.bounded.last()
+            && level > reader.level
+        {
+            reader.bounded.pop();
+            pending.push((proved, source));
+        }
+        for (proved, source) in pending.into_iter().rev() {
+            let around = std::mem::replace(&mut reader.source, source);
+            let stated = match self.proposition(reader, proved) {
+                Ok(Ok(said)) => {
+                    reader.say(said);
+                    Ok(())
+                }
+                Ok(Err(Unread)) => Ok(()),
+                Err(wrong) => Err(wrong),
+            };
+            reader.source = around;
+            stated?;
+        }
+        Ok(())
     }
 
     fn read_number_once(

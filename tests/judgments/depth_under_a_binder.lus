@@ -1,0 +1,22 @@
+//~ RULE proofs.md#depth
+// proofs.md, Depth: a part under a binder inside the type is bounded by a
+// fact of function type, where its bound names no binder inside the type.
+// A record that holds an address and the token of a key at that address
+// is bounded by the law of the key, as an ArrayList is by `A.shallow`
+// (`lend` of `array_list.lus`).
+(Pointer, Part) = std.memory;
+
+Pool = type { (Owned: function (T: Type = _, at: Pointer(T), part: Part) -> tracked Type) };
+
+Held = type (T: Type, P: ghost Pool) { (at: Pointer(T), owned: P.Owned(at, 1) = _) };
+
+held = function (T: Type, P: ghost Pool, shallow: function (T: Type = _, at: Pointer(T), part: Part) -> depth(P.Owned(at, part)) < .Successor(depth(T))) -> depth(Held(T, P)) < .Successor(depth(T)) { _ };
+
+// The same of a tuple type whose field names the field before it.
+tuple = function (P: ghost Pool, shallow: function (at: Pointer(u64), part: Part) -> depth(P.Owned(at, part)) < 3) -> depth((at: Pointer(u64), owned: P.Owned(at, 1))) < 3 { _ };
+
+// A bound that names the binder bounds no value of it.
+named = function (G: function (n: Natural) -> Type, shallow: function (n: Natural) -> depth(G(n)) <= n) -> depth((n: Natural, held: G(n))) < 5 { _ }; //~ ERROR LUS3006
+
+// A fact bounds from above, and says nothing of how deep a part is.
+lower = function (T: Type, U: Type, bounded: function (x: Unit) -> depth(T) <= depth(U)) -> depth(U) <= depth(T) { _ }; //~ ERROR LUS3006

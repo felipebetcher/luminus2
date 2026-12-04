@@ -892,12 +892,34 @@ request, and fixes what it can reach. Each is a cause of its own.
     passed for `allocation`, which the rule of the mend then refused
     (LUS2001 at 811, with no types). Program:
     `memory/mend_named_by_a_field.lus`.
-  - U10. Then 806, LUS3006: `shallow: depth(Kept) < .Successor(bound)` of
-    `trade.make` fails, `depth(Rest(vector, held, index, in_bounds))`
-    read as an atom (the counterexample gives it 1 and `depth(T)` 0).
-    `Rest` is a definition whose body is a tuple type of accesses, a
-    shell and `A.Owned`, which `owned_shallow` (`A.shallow`, a fact of
-    function type over `A.Owned`) bounds. Not read yet.
+  - U10. Closed. Then 806, LUS3006: `shallow: depth(Kept) < .Successor(bound)`
+    of `trade.make` read `depth(Rest(..))` as an atom. Not the matcher of
+    a fact over a field call (that one matched): the shell of `Rest` is
+    over an `ArrayList`, whose field `allocation: A.Owned(instance,
+    buffer, 1)` names the field `buffer`, a binder inside the type, and
+    the reach made the whole `depth` an atom at any bound that names
+    one. The facts that bound a part were applied by a second reader in
+    the search (`depth_bounds`), only to atoms outside the type. The walk
+    of a `depth` now asks the facts over parameters at each part nothing
+    computes, through the one matcher of facts (`over_answers`), and the
+    reading states what the fact proves there; a part under a binder is
+    read so where its bound reads to atoms that name no binder inside
+    (proofs.md, Depth). Program: `judgments/depth_under_a_binder.lus`.
+  - U11. Then 811, LUS2002 "nothing fixes the type this reads" at the
+    body of `step`. With `part = 1` written on `Give` it goes, so it is
+    the default of `part` left out of `Give`, given only where the
+    statement of `trade.make` ends, read by the body of `step` before:
+    one more of the kind of U4 (the default and the request whose type
+    holds it), at a lambda's body where U4 was at a request. With it
+    written by hand a third error shows at 806: LUS4001, the field
+    `right` of the kept part (and one more `_._._`) used once and left
+    unused on the path, so the kept part is not all taken into `kept`.
+    Not read further.
+  - Beside it, not of `lend`: since `2e30274d7` (the mend takes a token
+    that converts with the one the shell names), 492 in `resize_to`,
+    which J4 says passes, says LUS4008 again ("two addresses neither the
+    same nor apart ... not of one type"); at `06307e358` it passes. Not
+    read.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
   failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
   since V and X; `arc_shared.lus` at 41 and,

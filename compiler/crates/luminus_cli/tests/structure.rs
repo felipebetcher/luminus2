@@ -685,6 +685,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_conversion/src/judgment.rs method premise",
                 "the walk asks a premise of an instance",
             ),
+            (
+                "luminus_conversion/src/judgment.rs method bound_of_part",
+                "the walk of a `depth` asks a part nothing computes",
+            ),
         ],
     ),
     // Whether a type has one value is the walk of the judgment
@@ -819,10 +823,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_asking/src/shapes.rs free member_called",
                 "the member a value is a call of at its weak head, rigid or waiting",
-            ),
-            (
-                "luminus_checker_asking/src/unify.rs free result_called",
-                "the member the result of a function type is a call of as it stands, the key of the facts that end in it",
             ),
             (
                 "luminus_checker_asking/src/token_requests.rs free called",
@@ -1269,11 +1269,6 @@ const DECIDERS: &[Decider] = &[
                 "a fit tried and given up: whether a premise asks the goal of an instance \
                  above it on the chain of the table",
             ),
-            (
-                "luminus_checker_search/src/judgment.rs free bound_at",
-                "a fit tried and given up: whether a fact of function type bounds the depth \
-                 of a part, its binders the unknowns the fit solves",
-            ),
         ],
     ),
     (".convert_fit(", "luminus_checker", &[]),
@@ -1497,8 +1492,7 @@ const DECIDERS: &[Decider] = &[
     // (`Goal::facts_of_head`, `function_facts`, `hypotheses`), which reads
     // what a branch or a part holds before the scope: the lookups of the
     // scope take an `Own`, and only these make one (units 18, 20, 32 met
-    // a decider that read the walk's scope; `judgment::depth_bounds`
-    // did until unit 62).
+    // a decider that read the walk's scope).
     (
         "in_own_scope(",
         "luminus_checker",
@@ -1966,10 +1960,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_report/src/printer.rs free signs_of",
                 "waits on an unknown head where the fields of a type are asked",
-            ),
-            (
-                "luminus_checker_search/src/judgment.rs free bound_at",
-                "a rule's reading of the bounded side of an order, which answers a refusal",
             ),
             (
                 "luminus_checker/src/local.rs free held",
@@ -2765,16 +2755,8 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a proof the rules refuse for what it waits on is not written where the hole stands: the driver asks the decider of the head",
             ),
             (
-                "luminus_checker_search/src/judgment.rs free bound_at",
-                "a bound read as it stands bounds nothing where it waits: the decider asks the next fact",
-            ),
-            (
                 "luminus_checker_search/src/judgment.rs free refused",
                 "the walk of a judgment that waits answers the driver of deciders, which weighs it among the deciders (`deciders.rs`, `Answer`)",
-            ),
-            (
-                "luminus_checker_search/src/judgment.rs free stopped",
-                "a stop of a walk that reads no source, as the rules' refusal: a wait is `Refusal::Stuck` again",
             ),
             (
                 "luminus_checker_state/src/checker.rs free escaped",
@@ -2926,16 +2908,8 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "the unknown a probe of a constructor meets is the answer of the question the walk asks before the rule of a `match`, which then waits on it",
             ),
             (
-                "luminus_checker_search/src/judgment.rs free bound_at",
-                "a bound read as it stands bounds nothing where it waits: the decider asks the next fact",
-            ),
-            (
                 "luminus_checker_report/src/blame.rs free blame",
                 "the refusal of a `Refused`, which is never a wait",
-            ),
-            (
-                "luminus_checker_search/src/judgment.rs free stopped",
-                "a stop of a walk that reads no source, as the rules' refusal: a wait is the rules' wait again",
             ),
             (
                 "luminus_checker_state/src/checker.rs method from",
@@ -3370,6 +3344,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
     (
         "luminus_conversion/src/judgment.rs method facts_among",
         "a variable in scope, the local its binder made",
+    ),
+    (
+        "luminus_conversion/src/judgment.rs method depth_bound",
+        "the call of `<=` a fact's result reads to a step at a time, and its lower side at its weak head: one that waits on an unknown bounds no `depth`, and the reading, which states nothing of what waits, asks it of no part",
     ),
     (
         "luminus_conversion/src/known.rs method stated_mention",
@@ -5299,10 +5277,6 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_checker_asking/src/unify.rs Hypotheses by_result_head",
-        "an answer read again, as `by_head`",
-    ),
-    (
-        "luminus_checker_asking/src/unify.rs Hypotheses by_proposition_result",
         "an answer read again, as `by_head`",
     ),
     (

@@ -8,16 +8,19 @@
 //! checker runs to search and the rules run to check a decided hole
 //! (`decided.rs`, `reading.rs`).
 //!
-//! The reach reads the same parts with no facts: a proposition, a sort
-//! and a function type that runs reach nothing; an erased or tracked
-//! function type what its binders and its result reach; a declared
-//! former the level of the binder its declaration names
-//! (`#[depth(binder)]`, a `Mask` its bound, a `Trade` its number), and
-//! what its arguments the walk enters reach, but one of class `ghost`,
-//! whose values are facts and hold no token (an `Invariant` reaches
-//! nothing); a part nothing computes `depth` of itself. A
-//! `type` met again at the same parameters adds nothing, and at other
-//! parameters is read again.
+//! The reach reads the same parts: a proposition, a sort and a function
+//! type that runs reach nothing; an erased or tracked function type what
+//! its binders and its result reach; a declared former the level of the
+//! binder its declaration names (`#[depth(binder)]`, a `Mask` its bound,
+//! a `Trade` its number), and what its arguments the walk enters reach,
+//! but one of class `ghost`, whose values are facts and hold no token (an
+//! `Invariant` reaches nothing); a part nothing computes `depth` of
+//! itself, bounded by the first fact over parameters given whose result
+//! is an order `depth(X) <= e` or `depth(X) < e` at an `X` matched with
+//! the part (`Bound::Bounded`), which the reading of numbers states. A
+//! fact decides no part of a reach: it bounds one from above, and says
+//! nothing of how deep it is. A `type` met again at the same parameters
+//! adds nothing, and at other parameters is read again.
 //!
 //! Each part of the type is asked of the facts first, the whole type
 //! first of all: a fact that holds at a part decides it before the rules
@@ -214,6 +217,18 @@ pub enum FactAsked {
     /// Whether a fact of a proposition holds: a premise of an instance
     /// that is no judgment, as `0 < size(T)`.
     Premise(Value),
+    /// Whether a fact over parameters bounds the `depth` of a part:
+    /// its result an order whose lower side is `depth(X)`, at an `X`
+    /// that converts with the part.
+    Depth(Value),
+}
+
+/// What a fact over parameters is asked of a part: a judgment of it,
+/// or a bound of its `depth`.
+#[derive(Clone, Copy, Debug)]
+enum Subject {
+    Judged(Judgment),
+    Depth,
 }
 
 /// A bound of a mask a type reaches.
@@ -224,8 +239,25 @@ pub enum Bound {
     Number(Value),
     /// What a part nothing computes reaches: `depth` of that part.
     Part(Value),
+    /// A part nothing computes that a fact over parameters bounds:
+    /// `depth` of it, of which the fact at `fact`, among those given,
+    /// proves `proved`, an order whose higher side is `bound`.
+    Bounded {
+        part: Value,
+        fact: usize,
+        proved: Value,
+        bound: Value,
+    },
     /// A mask at `.Top`, above every level.
     Top,
+}
+
+/// What a type reaches (`Converting::reach_of`): its bounds, in the
+/// order of the type, and the variables the walk made for the binders
+/// inside it, which a part a fact bounds may name and its bound may not.
+pub(crate) struct Reached {
+    pub(crate) bounds: Vec<Bound>,
+    pub(crate) inside: Vec<Local>,
 }
 
 /// The judgment of a walk, the facts it reads, what it read, and the
@@ -399,18 +431,21 @@ impl<'s> Converting<'s> {
     }
 
     /// The bounds of a mask a type reaches, in the order of the type
-    /// (`language/proofs.md`, Depth); none where one of them names a
-    /// binder inside the type, so that `depth` of it is an atom.
+    /// (`language/proofs.md`, Depth), a part nothing computes asked of
+    /// `facts` first; none where one of them names a binder inside the
+    /// type, so that `depth` of it is an atom. A part a fact bounds may
+    /// name one: the reader reads its bound, which must name none
+    /// (`Reached::inside`).
     ///
     /// # Errors
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub(crate) fn reach_of(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
+    pub(crate) fn reach_of(&mut self, type_: Value, facts: &[Fact]) -> Rule<Option<Reached>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,
-            facts: &mut JudgedFacts::Given(&[]),
+            facts: &mut JudgedFacts::Given(facts),
             premises: Premises::Fail,
             read: &mut read,
             bounds: Vec::new(),
@@ -419,19 +454,37 @@ impl<'s> Converting<'s> {
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
-        let inside = self.walking.made.split_off(made);
+        let inside: Vec<Local> = self
+            .walking
+            .made
+            .split_off(made)
+            .into_iter()
+            .map(|(local, _)| local)
+            .collect();
         found?;
         for bound in &judging.bounds {
-            let (Bound::Number(value) | Bound::Part(value)) = bound else {
+            let (Bound::Number(value) | Bound::Part(value)) = *bound else {
                 continue;
             };
-            for &(local, _) in &inside {
-                if self.names_local(*value, local)? {
-                    return Ok(None);
-                }
+            if self.may_name_any(value, &inside)? {
+                return Ok(None);
             }
         }
-        Ok(Some(judging.bounds))
+        Ok(Some(Reached {
+            bounds: judging.bounds,
+            inside,
+        }))
+    }
+
+    /// Whether a value names one of `locals`, or waits on an unknown and
+    /// may. O(the locals), a walk of the value each.
+    pub(crate) fn may_name_any(&mut self, value: Value, locals: &[Local]) -> Result<bool, Wrong> {
+        for &local in locals {
+            if self.names_local(value, local)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The first fact that answers what the walk asks: a fact `J(X)` of
@@ -464,7 +517,7 @@ impl<'s> Converting<'s> {
         for (place, &fact) in given.iter().enumerate() {
             let read = match (asked, fact.over) {
                 (FactAsked::Part(judgment, part), true) => self
-                    .over_answers(judgment, fact.type_, part)?
+                    .over_answers(Subject::Judged(judgment), fact.type_, part)?
                     .map(|(binders, type_)| FactRead::Fact {
                         place,
                         binders,
@@ -484,7 +537,16 @@ impl<'s> Converting<'s> {
                         type_: fact.type_,
                     })
                 }
-                (FactAsked::Premise(_), true) => None,
+                (FactAsked::Depth(part), true) => self
+                    .over_answers(Subject::Depth, fact.type_, part)?
+                    .map(|(binders, type_)| FactRead::Fact {
+                        place,
+                        binders,
+                        type_,
+                    }),
+                // A bound of no parameter is a statement of the
+                // arithmetic over the atom of the part.
+                (FactAsked::Depth(_), false) | (FactAsked::Premise(_), true) => None,
                 (FactAsked::Premise(premise), false) => self
                     .converts_as_it_stands(fact.type_, premise)?
                     .then(|| FactRead::Fact {
@@ -537,7 +599,7 @@ impl<'s> Converting<'s> {
     /// the nodes of the part matched).
     fn over_answers(
         &mut self,
-        judgment: Judgment,
+        subject: Subject,
         fact: Value,
         part: Value,
     ) -> Rule<Option<(Vec<Value>, Value)>> {
@@ -553,12 +615,9 @@ impl<'s> Converting<'s> {
             binders.push(local);
         }
         let result = self.result(&telescope)?;
-        let Some((answering, of)) = self.judgment_goal(result)? else {
+        let Some(of) = self.subject_of(subject, result)? else {
             return Ok(None);
         };
-        if !judgment.answered_by(answering) {
-            return Ok(None);
-        }
         let mut found = vec![None; binders.len()];
         if !self.matched(of, part, &binders, &mut found)? {
             return Ok(None);
@@ -571,12 +630,108 @@ impl<'s> Converting<'s> {
             self.give(&mut telescope, value)?;
         }
         let proved = self.result(&telescope)?;
-        let Some((_, of)) = self.judgment_goal(proved)? else {
+        let Some(of) = self.subject_of(subject, proved)? else {
             return Ok(None);
         };
         Ok(self
             .converts_as_it_stands(of, part)?
             .then_some((values, proved)))
+    }
+
+    /// Whether a fact is over parameters and its result bounds a
+    /// `depth` (`depth_bound`), so that the walk of a `depth` asks it.
+    /// O(the binders and the steps to the head of the result).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the fact's type waits on, and the bound of the check.
+    pub(crate) fn bounds_depth_over(&mut self, fact: Value) -> Rule<bool> {
+        if self.settled_head(fact)?.function_type().is_none() {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(fact)?;
+        while telescope.given() < telescope.count() {
+            let type_ = self.parameter(&telescope)?;
+            let local = self.state_mut().values().local(type_);
+            self.give(&mut telescope, local)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(self.depth_bound(result)?.is_some())
+    }
+
+    /// What the result of a fact says its subject is: `X` of a judgment
+    /// `J(X)` that answers for the one asked, or of an order whose lower
+    /// side is `depth(X)`. None for any other result. O(the steps to
+    /// their heads).
+    fn subject_of(&mut self, subject: Subject, result: Value) -> Rule<Option<Value>> {
+        Ok(match subject {
+            Subject::Judged(judgment) => match self.judgment_goal(result)? {
+                Some((answering, of)) if judgment.answered_by(answering) => Some(of),
+                Some(_) | None => None,
+            },
+            Subject::Depth => self.depth_bound(result)?.map(|(of, _)| of),
+        })
+    }
+
+    /// `X` and `e` of an order `depth(X) <= e` or `depth(X) < e`, read a
+    /// step at a time to a call of `<=` of the `Natural`, as the reading
+    /// of numbers reads an order, successors on the lower side taken
+    /// off. None for any other proposition. O(the steps to its head and
+    /// the successors).
+    pub(crate) fn depth_bound(&mut self, order: Value) -> Result<Option<(Value, Value)>, Wrong> {
+        let read =
+            self.goal_head::<_, Wrong>(order, &mut |_, _| Ok(None), &mut |check, head| {
+                let Some(neutral) = head.as_it_stands().neutral() else {
+                    return Ok(None);
+                };
+                let Some(call) =
+                    check.evaluating(|machine, work| machine.computed_call(work, neutral))
+                else {
+                    return Ok(None);
+                };
+                if !matches!(
+                    call.computed(),
+                    luminus_values::numbers::Computed::Operation(
+                        luminus_terms::Operation::LessOrEqual { .. }
+                    )
+                ) {
+                    return Ok(None);
+                }
+                Ok(Some((
+                    check.state().operand(&call, 0)?,
+                    check.state().operand(&call, 1)?,
+                )))
+            })?;
+        let (low, high) = match read {
+            GoalHead::Stopped(sides, _) => sides,
+            GoalHead::Waits(_) | GoalHead::Result(_) => return Ok(None),
+        };
+        let low = self.weak_head(low)?;
+        let layer = self.evaluating(|machine, work| machine.layer(work, low));
+        let low = match layer.of() {
+            Some(_) => match layer.rest() {
+                Some(rest) => self.weak_head(rest)?,
+                None => return Ok(None),
+            },
+            None => low,
+        };
+        let Some(node) = low.as_it_stands().member_applied(self.state().region()) else {
+            return Ok(None);
+        };
+        let (Some(Known::Depth { .. }), Some(arguments)) =
+            (self.known_name(node.global()), node.arguments())
+        else {
+            return Ok(None);
+        };
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        let of = self
+            .state()
+            .region()
+            .argument(arguments, 0)
+            .ok_or(Wrong::malformed())?;
+        Ok(Some((of, high)))
     }
 
     /// Whether `pattern`, a value over the variables `binders`, matches
@@ -1046,7 +1201,8 @@ impl<'s> Judging<'_, '_> {
             ),
             Judgment::Depth => {
                 if class != Some(Class::Proposition) {
-                    self.bounds.push(Bound::Part(type_));
+                    let bound = self.bound_of_part(check, type_)?;
+                    self.bounds.push(bound);
                 }
                 true
             }
@@ -1065,6 +1221,33 @@ impl<'s> Judging<'_, '_> {
             return self.premises_hold(check, premises, type_);
         }
         Ok(Some(Some(type_)))
+    }
+
+    /// What a part nothing computes reaches: `depth` of it, bounded by
+    /// the first fact over parameters whose result bounds it
+    /// (`fact_answering`), which the walk reads.
+    fn bound_of_part(&mut self, check: &mut Converting<'s>, part: Value) -> Rule<Bound> {
+        let Some(read) = check.fact_answering(FactAsked::Depth(part), self.facts)? else {
+            return Ok(Bound::Part(part));
+        };
+        let FactRead::Fact {
+            place,
+            type_: proved,
+            ..
+        } = read
+        else {
+            return Err(Wrong::malformed().into());
+        };
+        let Some((_, bound)) = check.depth_bound(proved)? else {
+            return Err(Wrong::malformed().into());
+        };
+        self.read.push(read);
+        Ok(Bound::Bounded {
+            part,
+            fact: place,
+            proved,
+            bound,
+        })
     }
 
     /// A declared former: as the block states it, by the arguments the

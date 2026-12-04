@@ -1109,11 +1109,6 @@ pub(crate) struct Hypotheses {
     /// judgment read off a type, `function (n: Natural) ->
     /// Splits(F(n))` (`language/proofs.md`, Proofs).
     by_result_head: Map<(usize, u32), Vec<Hypothesis>>,
-    /// The facts of function type to a proposition, by the member their
-    /// result is a call of (`result_called`): a fact that bounds, as
-    /// `function (n: Natural) -> NaturalLess(depth(F(n)), 3)`, found by
-    /// the order of the bound it gives (`function_facts_ending_in`).
-    by_proposition_result: Map<(usize, u32), Vec<Hypothesis>>,
     /// The binders of a type no constructor of which can be built: each
     /// is a contradiction (`language/proofs.md`, Contradiction).
     never_built: Vec<Hypothesis>,
@@ -1570,20 +1565,6 @@ fn entered_scope(
                     .entry(head)
                     .or_default()
                     .push(found);
-                // A function type to a proposition is found by the head of
-                // what it gives, as a bound is.
-                if head.is_none()
-                    && let read = result_called(check, type_)
-                    && let Some(result) = stuck_on(check, place, read)?.flatten()
-                {
-                    check
-                        .logs
-                        .hypotheses
-                        .by_proposition_result
-                        .entry(result)
-                        .or_default()
-                        .push(found);
-                }
                 // A function type to a proposition that is a judgment, as
                 // `NoSize` is, is a fact of that judgment too.
                 if head.is_none()
@@ -2168,35 +2149,6 @@ fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
     head_of(check, result)
 }
 
-/// The member the result of a function type is a call of, by the
-/// address of its block and its place, as the result stands and before
-/// its definition opens: a bound
-/// `NaturalLess(depth(P), 3)` is a call of `NaturalLess`. None for any
-/// other type. O(the binders), beside the weak head of the result.
-pub fn result_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
-    if check.settled_head(type_)?.function_type().is_none() {
-        return Ok(None);
-    }
-    let mut telescope = check.telescope(type_)?;
-    while telescope.given() < telescope.count() {
-        check.bind(&mut telescope)?;
-    }
-    let result = check.result(&telescope)?;
-    // Read as the call it is, not as what the order's definition says
-    // (`shapes.rs`, `stuck`), as the bound is read.
-    let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, result)?
-    else {
-        return Ok(None);
-    };
-    let called = luminus_checker_state::roles::called(check, neutral);
-    Ok(called.map(|(block, member, _)| {
-        (
-            luminus_checker_state::checker::address(block).unwrap_or(0),
-            member.index() as u32,
-        )
-    }))
-}
-
 /// A fact of the scope: its value, its type, and whether it is of
 /// function type.
 pub type Fact = (Value, Value, bool);
@@ -2228,41 +2180,6 @@ pub fn facts_of_head(check: &mut Asking<'_>, own: &Own, head: (usize, u32)) -> S
     Ok(found
         .into_iter()
         .map(|(_, value, type_, over)| (value, type_, over))
-        .collect())
-}
-
-/// The facts in scope of function type whose result is a call of one of
-/// `heads` (`result_called`), or of a former of one of them, innermost
-/// first: each value and type. O(the facts that end in those heads),
-/// beside entering those not entered yet.
-pub fn function_facts_ending_in(
-    check: &mut Asking<'_>,
-    own: &Own,
-    heads: &[(usize, u32)],
-) -> Stopping<Vec<(Value, Value)>> {
-    enter_hypotheses(check, own)?;
-    let hypotheses = &check.logs.hypotheses;
-    let indexed = &hypotheses.indexed;
-    let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
-    let mut found: Vec<Hypothesis> = heads
-        .iter()
-        .flat_map(|head| {
-            let over = hypotheses.by_result_head.get(head).into_iter().flatten();
-            over.chain(
-                hypotheses
-                    .by_proposition_result
-                    .get(head)
-                    .into_iter()
-                    .flatten(),
-            )
-        })
-        .filter(|fact| stands(fact))
-        .copied()
-        .collect();
-    found.sort_by_key(|fact| (std::cmp::Reverse(fact.position), fact.order));
-    Ok(found
-        .into_iter()
-        .map(|fact| (fact.value, fact.type_))
         .collect())
 }
 

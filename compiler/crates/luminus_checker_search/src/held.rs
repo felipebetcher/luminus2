@@ -226,7 +226,6 @@ impl Held {
             )?);
             let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
-            made.extend(crate::judgment::depth_bounds(check, goal, &new)?);
             let stepped = &mut self.stepped;
             made.extend(crate::contents::length_steps(check, &new, stepped)?);
             if let Some(stepping) = rules.as_deref_mut() {
