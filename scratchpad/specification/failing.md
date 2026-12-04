@@ -536,9 +536,10 @@ below is one defect; "small" is the shortest program that shows it.
   of type `A.Owned(...)` says LUS2001 "a type is expected here", the
   message of 948. Not confirmed to be one cause.
   The `j2` program was in `/tmp` and is not kept; rebuild it from that
-  sentence. Where to start: the binder `some: ghost { 0 < natural(guess)
-  }` of the loop at 948, whose block type is read where `guess` is a part
-  of the loop's head (`luminus_checker_asking`, `heads`).
+  sentence. Not read to the code: the binder `some: ghost { 0 <
+  natural(guess) }` of the loop at 948 reads `guess`, a part of the loop's
+  head, so `luminus_checker_asking`, `heads`, is a guess at where to
+  start.
 - `array_list.lus` 671 (`clear`) is K2: the mend packs the shell's
   `items` where `after: ArrayList(.Nil)` asks `.Nil`.
 - `arc.lus` 948: a loop's binder whose type is written as a block,
