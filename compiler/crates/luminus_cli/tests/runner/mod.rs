@@ -77,7 +77,7 @@ pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
-        "LUS4001 at 41, and what `library/arc.lus` says at 723 and 1253 (group 16)",
+        "41, LUS4001: `drop` holds `Heap(arc.name)`, the `instance` of its `Heap` filled by the innermost `Name` in scope before its default (Z); and what `library/arc.lus` says at 724 and 1257 (group 16)",
     ),
     (
         "examples/lend.lus",
@@ -97,7 +97,7 @@ pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "library/arc.lus",
         Taken::Failing,
-        "413, 723, 1103, 1126, 1253: a token's open argument the search leaves open; and others not read (group 16)",
+        "414, LUS2002: `1 < n` read as never built, so the scope contradicts and the search fixes no open argument (V); 724, LUS4001: a use of a field does not spend its record for the search (W); 1105, 1128, LUS4001: a move in a tracked function logs its instance as a value (X); 1257, LUS3001: a hypothesis that reaches a scrutinee by unfolding is not read over its variable (Y) (group 16)",
     ),
     (
         "library/array_list.lus",

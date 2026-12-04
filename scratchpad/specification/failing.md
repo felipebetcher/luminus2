@@ -602,6 +602,14 @@ library. Extensionality would answer all three by one question at a
 fresh index, but proofs.md, Decided equality, says nothing of `List`
 is built in, so it is not taken here.
 
+- Q. `arc.lus` 948: `clone` entered an `unbounded` loop and held no
+  `Obligations` (LUS4018). syntax.md, May not end: "a function that
+  enters one takes the `Obligations` of its thread with nothing owed as
+  a binder, `= _`". The library was wrong: `clone` takes
+  `obligations: Obligations(thread, .Nil) = _` and gives it back, and
+  its callers leave it out (`2735f3652`). Nothing moved behind it: the
+  other lines of `arc.lus` say what they said, four lines down.
+
 **Open, each with its small program.**
 
 - D. The rule of a decided hole types its closed goal where no local is
@@ -807,14 +815,6 @@ is built in, so it is not taken here.
   };
   ```
 
-- Q. `arc.lus` 948, which 1004 hid (a failure in a loop's body hides
-  what the loop owes): LUS4018, `clone` enters an `unbounded` loop and
-  holds no `Obligations`. syntax.md, May not end: "a function that
-  enters one takes the `Obligations` of its thread with nothing owed as
-  a binder, `= _`". The library is what is wrong; the fix is a binder of
-  `clone`, which its callers then give. Not done.
-- `arc.lus` 1103, 1126: constructors in the result of the tracked
-  lambda `step`, said erased where a value must exist. Not reduced.
 - U2. `array_list.lus` 797, which U1 hid: LUS2001 with no types. In
   the tuple `trade.make` leaves out, `Kept`, the search for a token
   casts one in front (`address.rs`, `cast_to`, `cast_in_front`;
@@ -823,8 +823,236 @@ is built in, so it is not taken here.
   held.self.1), natural(index)), 1)))`, the range `right` of `Rest`, and
   the rules refuse the family it proposes (`family_of`); the mismatch
   leaves the attempt as an error, bare. Not read further.
-- Not read in this round beyond the leads: `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
-  its own 41.
+- `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
+  fails at 414, 724, 1105, 1128 and 1257; `arc_shared.lus` at 41 and,
+  through the root, at 724 and 1257. Each line was reduced to a small
+  program and read to the function that says it. Every line is accepted
+  by the text: none is a correction of the library.
+  - V. 414 (`dropping_handle_decrements_count`), LUS2002 "cannot infer
+    `q`": `weigh(count)` leaves out `handle: Handle(id, q)` and `q`, and
+    the handle in scope would answer with `q` fixed by unifying the two
+    (tokens.md, The search). The hypothesis `more: 1 < handles` is
+    what differs: the scope reads it as a contradiction. `1 < n` is
+    `NaturalLessOrEqual(2, n)`, a `match` on `n` whose `.Zero` is `Empty`
+    and whose `.Successor(n1)` unfolds to the same `match` of the same
+    body, at `n1`. The walk of what can be built (`luminus_conversion`,
+    `walk.rs`, `branch_answer`, and `walk_branches`, `again`) takes an
+    arm that is a case of the same term at the same cursor for "the same
+    case again" and drops it; `same_term` compares the term and its
+    block, not the environment, so the recursion at another argument is
+    dropped, and `across` over the arm left, `Empty`, says `Never`. The
+    index of hypotheses keeps the binder as never built (`unify.rs`,
+    `never_built`), the search answers `Found::Refuted(None)` in one
+    lookup (`find_among`), which takes no token and fixes no open
+    argument, and `q` stays open. theory.md, Rules, rule 5: "a type that
+    waits on [a variable] alone is not shown to have no value"; here it
+    waits on `n`, a binder, and the answer should be `Waits`. Any bound
+    that needs two unfoldings shows it (`2 <= n`, `1 < n`, `3 <= n`);
+    one does not (`1 <= n`, `0 < n`). With a real contradiction in
+    scope the request passes. Small, accepted by the text, LUS2002 at
+    `take()`:
+
+    ```
+    external Tok: function (q: Natural) -> tracked Type;
+    external take: tracked function (q: Natural = _, t: Tok(q) = _) -> (t: Tok(q));
+    f = tracked function (n: Natural, more: 2 <= n, q: Natural, t: Tok(q)) -> (t: Tok(q)) {
+        take()
+    };
+    ```
+
+    The same answer makes the rules accept what the text refuses. The
+    count reads a path that holds a value of a type never built as ended
+    (rule 5), so a token used once is dropped and nothing is said: `f`
+    passes and `g` is LUS4001, though `2 <= n` holds at `n = 2`:
+
+    ```
+    Tok = tracked type { Made };
+    f = tracked function (n: Natural, more: 2 <= n, t: Tok) -> Unit {
+        .()
+    };
+    g = tracked function (n: Natural, more: 1 <= n, t: Tok) -> Unit {
+        .()
+    };
+    ```
+
+    The `match` on `more` with no branch is LUS2013 still: that rule
+    reads the constructors, not this walk. 440 and 453 call `weigh` the
+    same way and pass only because a later statement fixes `q` (`same =
+    all`, the `cut` at `.Units(0, q)`). Not O: O is a projection of an
+    open binder that no reader types (LUS2001); here the request is
+    never searched.
+  - W. 724 (`get`), LUS4001 "`_` is used once, and is used here
+    again": `arc.block.value` cuts the access to `arc` by field, and the
+    shell's piece `Parts(...)` comes into scope with no name, `_`. The
+    read of `value` takes its field `_.1`, the access to the value, and
+    gives it back as a new local; the mend of the access at the end of
+    the statement then asks `Parts(...)` and takes `_` whole. tokens.md,
+    Candidates, and Building: a value one of whose fields a use took is
+    no candidate whole, its other fields are, and the tuple is built
+    from `_.0` and the access the read gave back. The search's index of
+    the path (`luminus_checker_state`, `path_index.rs`, `spent_after`)
+    reads a use as spending the asked path only where the fields it read
+    are a prefix of that path (`read.len() <= path.len()`), so a use of
+    `_.1` does not spend `_` asked whole; the count reads it as a use of
+    `_`, and refuses the second. Read with `luminus dump core` on the
+    small program. With the access alone in the tuple, the same read
+    says LUS4018 at the result instead; not read. Small, accepted by the
+    text, LUS4001 at 13:
+
+    ```
+    (Pointer, Access, Part) = std.memory;
+    (Seen) = std.atomic;
+    (Name) = std.logical;
+    Pair = type { (count: u64, value: u64) };
+    Parts = function (block: Pointer(Pair), id: Name, value: u64, q: Part) -> tracked Type {
+        (seen: Seen(block.count.pointer, id, q), access: Access(block.value.pointer, value, part = q))
+    };
+    Handle = type (value: u64) {
+        (block: Pointer(Pair), id: Name = _, q: Part = _, parts: Parts(block, id, value, q) = _),
+    };
+    get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+        -> (got: u64, access = _) {
+        (got = h.block.value)
+    };
+    ```
+
+  - X. 1105 and 1128, one cause, in the tracked lambda `step` of
+    `one_less`: LUS4001 "`.Last` is erased" and "`.Dropped(rest = mine
+    + before)` is erased, and is used here where a value must exist".
+    Each is in the arm `.Dropped`, where the constructor's `parts` is
+    the join of the piece at `rest` with the gift at `mine`; the arm
+    `.Whole` beside it needs no join and passes. A join or a split the
+    search writes in a tracked function fails so (an `Access` split into
+    two halves too), and passes in a function that runs. The move is a
+    call through
+    the field `join` of the instance of `Fractional` at the token's
+    former (`luminus_checker_tokens`, `moves.rs`, `moved_through`): the
+    instance is bound in front, then its field is written
+    (`checked.rs`, `field_written`) and called (`called.rs`,
+    `call_written`). The subject of the call is announced only in
+    `call_written`, after the callee was written, so the use of the
+    instance is logged under no callee and the count reads it as a
+    value (`luminus_count`, `replay/uses.rs`, `used`). In a tracked
+    function every binder of the body is held as a field of a `tracked`
+    value (theory.md, Functions, "is tracked"), so the instance, of a
+    `free` type, is held `ghost`, and a value held `ghost` used where a
+    value must exist is `ErasedUsed`. Outside a tracked function it is
+    held `free` and passes. Written by hand, `joins.join(...)`, it
+    passes: the walk announces the callee's subject before it walks the
+    callee. The same text says a tracked function held `ghost` is still
+    called ("a value of it is called where code runs"). Small, accepted
+    by the text, LUS4001 at 4:
+
+    ```
+    (Pointer, Access, Part) = std.memory;
+    f = tracked function (at: Pointer(u64), v: u64, mine: Part, rest: Part, piece: Access(at, v, part = rest), gift: Access(at, v, part = mine))
+        -> (got: Access(at, v, part = mine + rest)) {
+        (got = _)
+    };
+    ```
+
+  - Y. 1257 (`drop`), LUS3001 on `count_rule_is_never_held: function
+    (any: u64) -> rule(any) != .Held`, asked of `count_rule`. proofs.md,
+    Decided equality, Inversion: `phase_of` is "a definition whose body
+    is a `match` on one parameter, each branch giving a distinct head",
+    so `phase_of(e) == .Held` is refuted; and `count_rule(x)` converts
+    with `phase_of(x == 0)`. `phase_of(x == 0) == .Held` is proved, by
+    cases on `decide_fixed_integer_equal(x, 0)` taken over by a variable
+    (`luminus_checker_search`, `cases.rs`, `generalized`).
+    `count_rule(x) == .Held` is not: the walk for what to split (`waited`)
+    finds the same scrutinee through the weak head of `count_rule(x)`,
+    but the hypothesis is read over the variable by quote
+    (`luminus_writer`, `proof.rs`, `over_variable`), where `count_rule(x)`
+    stays a call and holds no occurrence, so nothing is read over the
+    variable and the split is not taken. The arithmetic is then asked
+    `Empty` and fails. The hypotheses `0 < natural(count)` the message
+    names are not read by it. Small, accepted by the text, LUS3001 at the
+    `_`; with `h: phase_of(x == 0) == .Held` it passes:
+
+    ```
+    (Phase) = std.atomic;
+    phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+        match zero {
+            .Yes { .Final }
+            .No { .Open }
+        }
+    };
+    count_rule = function (value: u64) -> Phase {
+        phase_of(value == 0)
+    };
+    f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };
+    ```
+
+  - Z. `arc_shared.lus` 41, LUS4001 "`_.state` is used once, and a path
+    ends without using it": `arc.drop` gives back a `Heap` that nothing
+    takes, and `close_heap` takes the one `open_heap` gave. `drop`
+    declares `state: Heap = _`, which memory.lus means as
+    `Heap(heap_instance)`, its default; the checker holds it as
+    `Heap(arc.name)` (`luminus dump core`). So the `Heap` in scope does
+    not answer the request at the call, and the search builds one
+    (`Found::Built`). The `instance: Name` the type leaves out is filled
+    by the hypothesis stage (`luminus_checker_tokens`, `stages.rs`,
+    `hypothesis`) with the innermost `Name` in scope, before its
+    default. syntax.md, A proposition left out: "A type that takes no
+    value, as `Natural` or `List(T)`, is data and never searched";
+    `Name` is `external Name: ghost Type` and takes no value. Two readers
+    of one question disagree: `is_fact` (`luminus_conversion`,
+    `equality.rs`) asks that a declared former take a value, so `Name` is
+    no fact, and the fact's route, with its LUS4020, is not taken;
+    `found_in_scope` (same file) takes every `external` of class `ghost`
+    as looked for in scope, so the stage reads `Name` as a proposition
+    and takes the innermost that converts, without error where two
+    differ. Small, accepted by the text, LUS4001 at `pass(r = r)`; any
+    binder `n: Name` beside `state: Heap = _` gives `Heap(n)`:
+
+    ```
+    (Heap) = std.memory;
+    (Name) = std.logical;
+    (Event, Effects, open_heap, close_heap) = std.effects;
+    R = type { (name: Name, x: u64) };
+    pass = function (r: R, state: Heap = _) -> (state = _) {
+        (state = _)
+    };
+    g = function (done: List(Event), effects: Effects(done), r: R) -> (effects: Effects(append(_, done)) = _) {
+        open_heap();
+        pass(r = r);
+        close_heap();
+        (effects = _)
+    };
+    ```
+
+    `luminus check` says LUS4018 at 61 too, and the net does not: the
+    command checks no build, so `main` holds no `Mask` of its thread
+    (`luminus_typing`, `main_type.rs`), and `new` finds none. The net
+    builds an example, and is the authority.
+
+  **The grouping.** No two of the five causes are one: X is two lines of
+  one cause, and each other line is a cause alone.
+
+  - One question read by two readers, one narrower or wider than the
+    other: W (the path index and the count, whether a use of a field
+    spends the whole; the family of A and P before it, both in
+    `path_index.rs`), Y (`waited` and `over_variable`, where a
+    hypothesis reads a scrutinee) and Z (`is_fact` and
+    `found_in_scope`, whether a `ghost` external is looked for in
+    scope). Three lines, three pairs of readers, three fixes.
+  - A step that meets what it cannot follow and gives a default in
+    place of a wait: V, the arm met again dropped where it should answer
+    `Waits`. One line. Its answer is unsound beside it: a token dropped
+    under such a hypothesis is accepted.
+  - Alone: X, the moves of the search write a call in another order than
+    the walk writes one, so the count reads the instance as a value. Two
+    lines. Kin to the first family, but a writer, not a reader.
+
+  None is a request whose open argument is not unified with the token
+  found: at 414 the request is never searched, so O stays a cause of its
+  own. None is a part read late that stands as a new value (M2).
+
+  To take first: V, since the rules accept a program the text refuses,
+  and the fix is in one walk of the rules (`walk.rs`), which every
+  property of a type reads, so it may move other programs. Then X: one
+  cause, two lines, and every join or split the search writes in a
+  tracked function meets it; the fix is local to `moved_through`.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those
