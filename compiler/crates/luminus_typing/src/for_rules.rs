@@ -106,6 +106,10 @@ pub trait TypingForRules<'s> {
         TypingForRules::typing_for_rules_mut(self).decided(node, locals, certificate)
     }
 
+    fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal> {
+        TypingForRules::typing_for_rules_mut(self).decided_goal(term)
+    }
+
     // declarations.rs
     fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
         TypingForRules::typing_for_rules_mut(self).stated_class_fits(former)

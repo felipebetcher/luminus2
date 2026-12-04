@@ -139,23 +139,20 @@ impl Proof {
         }
     }
 
-    /// A decided term: the goal, the hypotheses it names with the types
-    /// it read them at, the words of its certificate, closed over the
-    /// locals it reads.
+    /// A decided term: its goal, closed (`Check::closed_goal`), the
+    /// hypotheses it names, at the types the goal holds, and the words of
+    /// its certificate.
     pub(crate) fn decided(
-        goal: Value,
-        (hypotheses, types): (Vec<Value>, Vec<Value>),
+        goal: luminus_rules::ClosedGoal,
+        hypotheses: Vec<Value>,
         certificate: Vec<u32>,
-        closed_over: Vec<Local>,
     ) -> Self {
         Self {
             steps: Vec::new(),
             result: ProofPart::Decided(Box::new(DecidedPart {
                 goal,
                 hypotheses,
-                types,
                 certificate,
-                closed_over,
             })),
         }
     }
@@ -1986,8 +1983,9 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
                 work.extend(binders.iter().map(|(_, type_, _)| type_));
             }
             ProofPart::Decided(decided) => {
+                values.push(decided.goal.goal());
+                values.extend(decided.goal.applied());
                 values.extend(&decided.hypotheses);
-                values.extend(&decided.types);
             }
             ProofPart::Cast {
                 from,

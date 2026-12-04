@@ -9,10 +9,12 @@
 //! back, the problem is searched
 //! (`luminus_decide`), and where it is refuted the proof is the `decided`
 //! term of the goal, of the hypotheses the certificate names and of the
-//! certificate (`ProofPart::Decided`). The hypotheses it names are read
-//! again alone and searched again, so the term holds what its evidence
-//! reads and its certificate is over that reading, which the rules
-//! make too. Where the problem has a solution, the error is that
+//! certificate (`ProofPart::Decided`). The goal of that term is written
+//! over the hypotheses it names before it is searched again
+//! (`Check::closed_goal`), and what is searched is what the rule reads
+//! of it (`Typing::decided_reading`): the one reading of a decided hole,
+//! so the certificate is over the problem the rule checks it against,
+//! whatever the scope reads. Where the problem has a solution, the error is that
 //! counterexample (LUS3001); where a product of unknowns is in play and
 //! the solution breaks it even with the facts of products
 //! (`luminus_decide`, `products.rs`), the goal is not decided (LUS3008);
@@ -62,7 +64,9 @@
 //! applied to them and to the hypotheses at its site. A proof is read by
 //! its type alone and is a binder whatever its value; any other local
 //! with a value is written where it is mentioned
-//! (`compiler/architecture.md`, Decided holes).
+//! (`compiler/architecture.md`, Decided holes). The goal so written is
+//! the one the term holds (`ClosedGoal`), and the judgments
+//! (`judgment.rs`) write theirs the same way (`closed_goal`).
 //!
 //! **A goal that reads an unknown** not solved yet is no answer yet: the
 //! goal waits on it, and the driver keeps it (`deciders.rs`). A local
@@ -70,8 +74,8 @@
 //! term, a binder, as one with no value does.
 //!
 //! Time: the reading of the goal and of every hypothesis in scope, each
-//! once (`held.rs`), the search, then the reading and the search again
-//! over what was used. Space: the problem.
+//! once (`held.rs`), the search, then for each round over what was used
+//! the goal written, read and searched again. Space: the problem.
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use crate::held::{Asked, Held, Solved};
@@ -194,16 +198,28 @@ fn from_hypotheses(
     }
     let hypotheses = held.hypotheses();
     match answer {
-        Asked::Refuted(named) => {
-            // The hypotheses the certificate names, read alone and
-            // searched again, until the certificate names each of them:
-            // the term holds those and no other (`Reading::named`). Each
-            // round only drops, so it ends.
-            let mut used: Vec<(Value, Value)> =
-                named.into_iter().map(|place| hypotheses[place]).collect();
-            let words = loop {
+        Asked::Refuted(named_places) => {
+            // The hypotheses the certificate names, closed into the goal
+            // of the term and read as the rule reads it, searched again
+            // until the certificate names each of them: the term holds
+            // those and no other (`Reading::named`), and its certificate
+            // is over the problem the rule checks it against. Each round
+            // only drops, so it ends.
+            let mut used: Vec<(Value, Value)> = named_places
+                .into_iter()
+                .map(|place| hypotheses[place])
+                .collect();
+            let conditions = std::mem::take(&mut held.conditions);
+            let named: Vec<luminus_rules::Local> =
+                conditions.iter().filter_map(|step| step.names).collect();
+            let (closed, words) = loop {
                 let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
-                let Some(alone) = check.read_hole(&types, type_)? else {
+                let closed = match closed_goal(check, goal, &types, &named)? {
+                    Ok(closed) => closed,
+                    Err(answer) => return Ok(answer),
+                };
+                let locals = closed.locals()?;
+                let Some(alone) = check.decided_reading(closed.goal(), locals)? else {
                     return Err(fault(check, goal.at()));
                 };
                 // Searched again within what the question has left: where
@@ -223,19 +239,15 @@ fn from_hypotheses(
                 };
                 let named = alone.named(&read);
                 if named.len() == used.len() {
-                    break certificate.to_words();
+                    break (closed, certificate.to_words());
                 }
                 used = named.into_iter().map(|place| used[place]).collect();
             };
-            let (values, types): (Vec<Value>, Vec<Value>) = used.into_iter().unzip();
-            let conditions = std::mem::take(&mut held.conditions);
-            let named: Vec<luminus_rules::Local> =
-                conditions.iter().filter_map(|step| step.names).collect();
-            let locals = read_locals(check, goal, &types, &named)?;
+            let values: Vec<Value> = used.into_iter().map(|(value, _)| value).collect();
             // The proofs of the conditions the hypotheses made rest on,
             // each a step before it.
             let mut steps = conditions;
-            let result = Proof::decided(type_, (values, types), words, locals).placed(&mut steps);
+            let result = Proof::decided(closed, values, words).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Asked::Holds(solved) => {
@@ -585,6 +597,27 @@ pub(crate) fn read_locals(
         order.push(scope[binders[at]]);
     }
     Ok(order)
+}
+
+/// The goal of the decided term of `goal` over hypotheses of `types`,
+/// closed over the locals they read (`read_locals`), written and typed as
+/// the rule types it (`Check::closed_goal`): what the term holds and what
+/// its evidence is read off. Where writing it waits on an unknown other
+/// than the hole, the goal waits on it; where it escapes otherwise, the
+/// goal is not this decider's, as a proof that cannot be written where
+/// the hole stands is not.
+pub(crate) fn closed_goal(
+    check: &mut Searching<'_>,
+    goal: &Goal<'_>,
+    types: &[Value],
+    before: &[luminus_rules::Local],
+) -> Stopping<Result<luminus_rules::ClosedGoal, Answer>> {
+    let locals = read_locals(check, goal, types, before)?;
+    Ok(match check.closed_goal(goal.type_(), types, &locals)? {
+        Ok(closed) => Ok(closed),
+        Err(luminus_rules::Escape::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
+        Err(_) => Err(Answer::NotMine),
+    })
 }
 
 /// Which message a counterexample says: the goal reads a `depth`

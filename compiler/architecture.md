@@ -983,8 +983,12 @@ atom read once, and each goal, and each pair of numbers the closure asks
 of, stated after a mark and taken back, as an incremental solver pushes
 and pops; a pair is first looked at in a solution of the problem kept
 while the problem does not change. The certificate of a goal refuted is
-then found again over the hypotheses it names, read alone, which is the
-reading the rule makes.
+then found again over the hypotheses it names: the checker writes the
+goal of the term over them, typed as the rule types it
+(`luminus_writer`, `Check::closed_goal`), and searches what the rule
+reads of that goal (`luminus_typing`, `decided_reading`), the one
+reading of a decided hole. The term holds that goal, so its certificate
+is over the problem the rule checks, whatever the scope read.
 
 The hole is a `decided` term, closed, applied at its site: its goal is
 a function type of a binder for each local it reads and one for each

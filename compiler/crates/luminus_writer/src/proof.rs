@@ -124,17 +124,15 @@ pub struct TakenOver {
 /// its mark.
 pub type PartBinder = (Local, ProofPart, Option<Class>);
 
-/// A decided hole (`typing/decided.rs`): its goal, its hypotheses with the
-/// type the reading read each at, the words of its certificate, and the
-/// locals the term is closed over, each after those its type reads
-/// (`Check::closed_decided`).
+/// A decided hole (`typing/decided.rs`): its goal, closed, with what it
+/// is applied to before its hypotheses (`Check::closed_goal`), the
+/// hypotheses at the types the goal holds, and the words of its
+/// certificate (`Check::closed_decided`).
 #[derive(Clone, Debug)]
 pub struct DecidedPart {
-    pub goal: Value,
+    pub goal: crate::writes::ClosedGoal,
     pub hypotheses: Vec<Value>,
-    pub types: Vec<Value>,
     pub certificate: Vec<u32>,
-    pub closed_over: Vec<Local>,
 }
 
 /// A branch of a proof by cases: the number of its constructor, a new

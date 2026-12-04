@@ -2957,6 +2957,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a proof whose solution waits on another unknown is written once that is solved; one that waits on its own hole is refused",
             ),
             (
+                "luminus_checker_search/src/decided.rs free closed_goal",
+                "the goal of a decided term is written before it is searched: where writing it waits on another unknown, the hole waits on it, as a proof that waits does in `written`",
+            ),
+            (
                 "luminus_checker_state/src/checker.rs free escaped",
                 "an escape of a solution that waits is a wait",
             ),

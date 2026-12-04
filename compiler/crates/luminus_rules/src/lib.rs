@@ -168,7 +168,7 @@ pub use luminus_writer::layer::Writing;
 pub use luminus_writer::proof::{
     DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
 };
-pub use luminus_writer::writes::{Late, Reserved};
+pub use luminus_writer::writes::{ClosedGoal, Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
 pub use value::{
     Addressed, Arguments, Blocking, Closure, Environment, Flexible, Instance, Local, MetMark,

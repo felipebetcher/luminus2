@@ -39,8 +39,11 @@ use crate::asked::Asked;
 use crate::layer::Typing;
 use crate::parts::{PartAt, PartStep, Parts};
 use crate::typed::Typed;
+use crate::value::Environment;
 use crate::value::Value;
 use luminus_conversion::judgment::{FactRead, JudgedFacts, Judgment, Premises};
+use luminus_conversion::reading::Reading;
+use luminus_terms::Term;
 use luminus_work::builder::Fresh;
 use luminus_work::certificate::refutes;
 use luminus_work::run::{Refusal, Wrong};
@@ -50,6 +53,21 @@ use luminus_work::run::{Refusal, Wrong};
 struct Closed {
     hypotheses: Vec<Value>,
     proved: Value,
+}
+
+/// A closed goal read (`Typing::closed_read`): a judgment at a part, with
+/// the types of the hypotheses, or a goal of arithmetic, its reading
+/// (none where it reads none) and how many hypotheses it has.
+enum ClosedRead {
+    Judged {
+        judgment: Judgment,
+        part: Value,
+        hypotheses: Vec<Value>,
+    },
+    Arithmetic {
+        reading: Option<Box<Reading>>,
+        hypotheses: usize,
+    },
 }
 
 impl<'s> Typing<'s> {
@@ -73,10 +91,10 @@ impl<'s> Typing<'s> {
     }
 
     /// What the evidence of a decided term reads, checked: its goal
-    /// `goal`, closed, its binders opened, the hypotheses read as facts and
-    /// refuted by `certificate` with what is proved, or a judgment read off
-    /// the type with them as the facts, every hypothesis read. A writer
-    /// that writes a decided term into another block reads it there too
+    /// `goal`, closed, read (`closed_read`), and the hypotheses refuted by
+    /// `certificate` with what is proved, or a judgment read off the type
+    /// with them as the facts, every hypothesis read. A writer that writes
+    /// a decided term into another block reads it there too
     /// (`writer/quote.rs`), so the block states the rules and the
     /// instances the reading reads, as every reading of its check does.
     ///
@@ -89,32 +107,101 @@ impl<'s> Typing<'s> {
         locals: u32,
         certificate: &[u32],
     ) -> Result<(), Refusal> {
-        let Closed {
-            hypotheses: types,
-            proved,
-        } = self.closed_binders(goal, locals)?;
-        let read = match self.judgment_goal(proved)? {
-            Some((judgment, part)) => {
+        let (read, hypotheses) = match self.closed_read(goal, locals)? {
+            ClosedRead::Judged {
+                judgment,
+                part,
+                hypotheses,
+            } => {
                 if !certificate.is_empty() {
                     return Err(Wrong::NotRefuted.into());
                 }
-                self.judged(judgment, part, &types)?
-                    .ok_or(Wrong::NotRefuted)?
+                let read = self
+                    .judged(judgment, part, &hypotheses)?
+                    .ok_or(Wrong::NotRefuted)?;
+                (read, hypotheses.len())
             }
-            None => {
-                let reading = self.read_hole(&types, proved)?.ok_or(Wrong::NotRefuted)?;
+            ClosedRead::Arithmetic {
+                reading,
+                hypotheses,
+            } => {
+                let reading = reading.ok_or(Wrong::NotRefuted)?;
                 let read = Certificate::from_words(certificate)
                     .and_then(|read| refutes(&reading.problem, &read).ok())
                     .ok_or(Wrong::NotRefuted)?;
-                reading.named(&read)
+                (reading.named(&read), hypotheses)
             }
         };
         // Every hypothesis is one the evidence read.
-        let mut asked = Asked::new(types.len());
+        let mut asked = Asked::new(hypotheses);
         for place in read {
             asked.ask(place)?;
         }
         Ok(asked.whole()?)
+    }
+
+    /// The problem of arithmetic a closed goal is read as, the one reading
+    /// of a decided hole: what the rule checks a certificate against, and
+    /// what the checker searches, so a certificate is found for the
+    /// problem it is checked against. None where what the goal proves is
+    /// a judgment read off a type, no goal form, or meets an unknown.
+    ///
+    /// # Errors
+    ///
+    /// As `decided`, where the goal is no function type of at least
+    /// `locals` binders.
+    pub fn decided_reading(
+        &mut self,
+        goal: Value,
+        locals: u32,
+    ) -> Result<Option<Reading>, Refusal> {
+        Ok(match self.closed_read(goal, locals)? {
+            ClosedRead::Arithmetic { reading, .. } => reading.map(|reading| *reading),
+            ClosedRead::Judged { .. } => None,
+        })
+    }
+
+    /// A closed goal read: its binders opened, and what it proves either a
+    /// judgment with the types of the hypotheses as its facts, or a goal
+    /// of arithmetic read with them (`read_hole`).
+    fn closed_read(&mut self, goal: Value, locals: u32) -> Result<ClosedRead, Refusal> {
+        let Closed { hypotheses, proved } = self.closed_binders(goal, locals)?;
+        Ok(match self.judgment_goal(proved)? {
+            Some((judgment, part)) => ClosedRead::Judged {
+                judgment,
+                part,
+                hypotheses,
+            },
+            None => ClosedRead::Arithmetic {
+                reading: self.read_hole(&hypotheses, proved)?.map(Box::new),
+                hypotheses: hypotheses.len(),
+            },
+        })
+    }
+
+    /// The value of the goal of a decided term, `term`, typed as the rule
+    /// types it: where no local is visible and nothing runs, a type. The
+    /// checker writes a goal so before it searches it, and the rule's part
+    /// is taken so (`Decided::taken`).
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse of the term, and `NotAType` where it is none.
+    pub(crate) fn decided_goal(&mut self, term: Term) -> Result<Value, Refusal> {
+        self.enter_erased();
+        let typed = self
+            .infer_written(term, Environment::EMPTY)
+            .and_then(|goal| self.goal_typed(&goal).map(|()| goal));
+        self.leave();
+        Ok(self.value(&typed?)?)
+    }
+
+    /// The goal of a decided term, typed where nothing runs, taken: a
+    /// type.
+    fn goal_typed(&mut self, goal: &Typed) -> Result<(), Refusal> {
+        self.take(goal)?;
+        self.is_sort(goal.type_())?;
+        Ok(())
     }
 
     /// The binders of a closed goal opened, each a new variable: the types
@@ -224,8 +311,7 @@ impl Parts for Decided {
             locals,
             certificate,
         } = *self;
-        check.take(&goal)?;
-        check.is_sort(goal.type_())?;
+        check.goal_typed(&goal)?;
         check.leave();
         let goal_value = check.value(&goal)?;
         check.decided_reads(goal_value, locals, &certificate)?;

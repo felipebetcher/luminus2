@@ -111,10 +111,12 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
             let types: Vec<Value> = used.iter().map(|(_, type_)| *type_).collect();
             let named: Vec<luminus_rules::Local> =
                 steps.iter().filter_map(|step| step.names).collect();
-            let locals = crate::decided::read_locals(check, goal, &types, &named)?;
+            let closed = match crate::decided::closed_goal(check, goal, &types, &named)? {
+                Ok(closed) => closed,
+                Err(answer) => return Ok(answer),
+            };
             // The proofs of the premises the term holds, each a step before it.
-            let result =
-                Proof::decided(type_, (values, types), Vec::new(), locals).placed(&mut steps);
+            let result = Proof::decided(closed, values, Vec::new()).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Ok(Some(failing)) => Ok(Answer::Fails(fails(judgment, (part, failing)))),
