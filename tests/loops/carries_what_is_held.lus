@@ -1,0 +1,55 @@
+// A loop carries the tokens held where it begins, each field of a record
+// a token of its own: a field taken before the loop is not carried
+// again, and one taken and given back inside it is found at each call.
+A = tracked type { Made };
+B = tracked type { Made };
+C = tracked type { Made };
+external touch: function (a: A = _) -> (a: A);
+
+// The field is taken before the loop: the loop carries `b` and the `A`
+// given back, not `both` whole.
+before = function (both: (a: A, b: B), limit: u64) -> (a: A, b: B) { //~ RULE values.md#loop/tokens
+    touch();
+    i: u64 = 0;
+    loop turn {
+        .Yes = i < limit else { .No { (a = _, b = _) } };
+        touch();
+        mutable i = i + 1;
+        turn()
+    }
+};
+
+// The field is taken only inside the loop.
+inside = function (both: (a: A, b: B), limit: u64) -> (a: A, b: B) {
+    i: u64 = 0;
+    loop turn {
+        .Yes = i < limit else { .No { (a = _, b = _) } };
+        touch();
+        mutable i = i + 1;
+        turn()
+    }
+};
+
+// A record of records: the field taken is two levels down.
+nested = function (all: (inner: (a: A, b: B), c: C), limit: u64) -> (a: A, b: B, c: C) {
+    touch();
+    i: u64 = 0;
+    loop turn {
+        .Yes = i < limit else { .No { (a = _, b = _, c = _) } };
+        touch();
+        mutable i = i + 1;
+        turn()
+    }
+};
+
+// What the loop takes comes back after it with no name: the record named
+// after it is used again, and what the loop gave back is left.
+named_after = function (both: (a: A, b: B), limit: u64) -> (both: (a: A, b: B)) {
+    i: u64 = 0;
+    loop turn { //~ ERROR LUS4001
+        .Yes = i < limit else { .No { } };
+        mutable i = i + 1;
+        turn()
+    };
+    (both = both) //~ ERROR LUS4001
+};

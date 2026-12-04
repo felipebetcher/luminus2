@@ -1866,36 +1866,21 @@ pub fn facts_here(check: &mut Asking<'_>, head: (usize, u32)) -> Stopping<Vec<(V
 /// The locals of the scope where the walk stands that hold a token no use
 /// on the path to here spent, each once with its place in the scope,
 /// innermost last: what a join point, a label or a loop is handed, since
-/// the search may take any of them inside it (`luminus_checker_tokens`). O(the tokens
-/// in scope).
+/// the search may take any of them inside it (`luminus_checker_tokens`).
+/// They are the locals of what is held (`live_held`), the one reading of
+/// what a path holds, which a meeting reads too: a name a statement gave
+/// the field of a record that a use by the path spent is spent with it.
+/// A local with a value is read through the locals its value names. O(the
+/// tokens in scope).
 pub fn live_tokens(check: &mut Asking<'_>) -> Stopping<Vec<(usize, luminus_rules::Local)>> {
-    enter_scope(check)?;
-    let indexed = &check.logs.hypotheses.indexed;
-    let mut found: Vec<(usize, luminus_rules::Local, Vec<u32>)> = check
-        .logs
-        .hypotheses
-        .by_token_head
-        .values()
-        .flatten()
-        .filter(|token| standing(indexed, token.position, token.entered))
-        .map(|token| (token.position as usize, token.local, token.path.clone()))
-        .collect();
-    found.sort_by_key(|&(position, _, _)| position);
     let mut live: Vec<(usize, luminus_rules::Local)> = Vec::new();
-    for (position, local, path) in found {
-        let origin = check.state.origin_of(local);
-        let innermost = check
-            .state
-            .standing_for(origin)
-            .is_none_or(|(_, standing)| standing == local);
-        if live.last().is_some_and(|&(_, last)| last == local)
-            || !innermost
-            || check.local_value(local).is_some()
-            || luminus_checker_state::path_index::spent(check, local, &path).is_some()
+    for (position, held) in live_held(check)? {
+        if live.last().is_some_and(|&(_, last)| last == held.local)
+            || check.local_value(held.local).is_some()
         {
             continue;
         }
-        live.push((position, local));
+        live.push((position, held.local));
     }
     Ok(live)
 }

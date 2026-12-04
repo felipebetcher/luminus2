@@ -779,7 +779,9 @@ pub(crate) fn loop_<'s>(
             bound.push(statement.text(name));
         }
     }
-    let mut carried = carried(check, body, &bound)?;
+    let named = named_in(check, body, &bound);
+    opened_at_entry(check, &named)?;
+    let mut carried = handed_locals(check, named, &[], &bound, true)?;
     if let Some(entry) = &entry {
         carried
             .retain(|handed| handed.origin != entry.whole && !entry.found.contains(&handed.origin));
@@ -2172,6 +2174,57 @@ pub(crate) fn handed_type<'s>(
     Ok((type_, mark))
 }
 
+/// Each local that holds a token at a field, opened in front of the loop
+/// into names (`in_front::opened_local`), as a pattern takes it apart
+/// (`language/tokens.md`, Opening): the pieces of a record are tokens
+/// of their own, so the loop carries each field still held as a whole
+/// local, and none that a use spent before it, whose name is spent with
+/// it (`live_held`). The local is then the constructor of those names.
+/// A field that holds a record of tokens in turn is opened by the next
+/// pass. Where no statement stands in front, or the local is a cell, has
+/// a value or is of a `type` whose constructor this module does not see,
+/// it is handed as it stands; and so where the body reads it by name,
+/// since the body would read it as the constructor of the names outside
+/// and not of the loop's binders (`named`). Time: O(the tokens held) for each depth of
+/// fields opened, beside the fields written.
+fn opened_at_entry(check: &mut Walking<'_>, named: &[&str]) -> Stopping<()> {
+    let mut tried: Vec<luminus_rules::Local> = Vec::new();
+    loop {
+        let mut opened = false;
+        for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+            let local = held.local;
+            if held.path.is_empty() || tried.contains(&local) {
+                continue;
+            }
+            tried.push(local);
+            if check.local_value(local).is_some()
+                || crate::cells::cell_of(check, local).is_some()
+                || named
+                    .iter()
+                    .any(|name| local_of(check, name).is_some_and(|(at, _)| at == local))
+            {
+                continue;
+            }
+            let type_ = check.local_type(local);
+            let weak = check.weak_head(type_)?;
+            if luminus_checker_asking::unify::private_constructor(check, weak)? {
+                continue;
+            }
+            let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)
+                .refused_as_none()?
+                .flatten()
+            else {
+                continue;
+            };
+            opened |= luminus_checker_tokens::in_front::opened_local(check, local, fields.count)?
+                .is_some();
+        }
+        if !opened {
+            return Ok(());
+        }
+    }
+}
+
 /// What a loop or a join point carries of the locals around it that its
 /// body names and does not write (`handed_locals`): each as a binder and in its
 /// result.
@@ -2180,6 +2233,14 @@ pub(crate) fn carried<'s>(
     body: Node,
     written: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
+    let named = named_in(check, body, written);
+    handed_locals(check, named, &[], written, true)
+}
+
+/// The names of the locals around a part that its body reads and does
+/// not write, each once, in the order they are read. O(the names of the
+/// body).
+fn named_in<'s>(check: &Walking<'s>, body: Node, written: &[&'s str]) -> Vec<&'s str> {
     let statement = check.state.statement();
     let mut named = Vec::new();
     luminus_names::blocks::walk_from(
@@ -2193,7 +2254,7 @@ pub(crate) fn carried<'s>(
             false
         },
     );
-    handed_locals(check, named, &[], written, true)
+    named
 }
 
 /// What a join point, a label or a loop is handed of the locals around

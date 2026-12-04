@@ -410,6 +410,20 @@ below is one defect; "small" is the shortest program that shows it.
   the binder's type under the binders before it", where `guess` is the
   loop's own; the line leaves it out, found at the entry. Program:
   `loops/invariant_written_as_a_block.lus`.
+- P. A loop carried a token of a record whole after a field of it was
+  taken (`arc.lus` 1004: the `Stake` of `Parts` taken by an `open`
+  before `clone`'s loop came in twice and was joined, `mine + mine`). A
+  loop is now handed the locals of what is held (`live_tokens` reads
+  `live_held`, the meeting's reading), and at its entry each local
+  holding a token at a field is opened into names in front of it, as a
+  pattern takes it apart (`loops.rs`, `opened_at_entry`), so each field
+  still held is carried whole and none spent; but a local the body reads
+  by name, which is carried as it stands (R). The search's index read
+  a name bound out of a record as spent only by uses since the binding;
+  a use before it that read that field took what the pattern bound
+  (`path_index.rs`, `spent`), which straight code showed two levels
+  down. Programs: `loops/carries_what_is_held.lus`,
+  `tokens/a_field_taken_before_its_record_is_opened.lus`.
 
 **Open, each with its small program.**
 
@@ -567,52 +581,31 @@ below is one defect; "small" is the shortest program that shows it.
   ```
 
   Written `keep(at, owned = owned)`, it is LUS2002 "cannot infer `A`".
-- P. A loop carries a token of a record whole after a field of it
-  was taken. `arc.lus` 1004, which 948 hid: LUS2001 at the call
-  `exchange(some = above_zero)` of `clone`'s loop, expected
-  `Stake(invariant_holds, mine)`, found `Stake(invariant_holds, mine +
-  mine)`. The `open` before the loop takes the `Stake` out of the
-  tuple of `Parts` the Arc gives (tokens.md, Opening: "A `tracked`
-  value is taken apart, as by a pattern") and gives it back alone. The
-  loop is handed what `live_tokens` reads (`luminus_checker_asking`,
-  `unify.rs`): each local with a token no use spent, as a whole local,
-  so the tuple is handed whole, its `stake` with it, beside the one
-  given back. The `open` in the body asks `Stake(name, _)`, which
-  "takes all that is held" (tokens.md, The search), and joins the two.
-  Small:
+- R. A record opened into names before a loop whose body reads it
+  whole: the loop is handed its names and the record too, by name, as a
+  binder of its type, so the entry gives a token twice (LUS4018). The
+  body would read the record as the constructor of the loop's binders
+  for its names, which nothing writes (`handed_locals` hands a local
+  whose type names one handed, not one whose value does). The entry of
+  P opens no local the body names, for this. Small, with `Half` and
+  `sum_of` of `matching/binding_reads_a_proof_its_statement_answers.lus`:
 
   ```
-  A = tracked type { Made };
-  B = tracked type { Made };
-  external touch: function (a: A = _) -> (a: A);
-  spin = function (both: (a: A, b: B), limit: u64) -> (a: A, b: B) {
-      touch();
-      i: u64 = 0;
-      loop turn {
-          .Yes = i < limit else { .No { (a = _, b = _) } };
-          touch();
-          mutable i = i + 1;
-          turn()
-      }
+  sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
+      (values) = state;
+      meeting: Option((total: u64, state: Half)) = loop meeting_loop {
+          meeting_loop.break(.Some(value = (total = 0, state = state)))
+      };
+      meeting
   };
   ```
 
-  LUS4020 at the exit: "several tokens answer this: `_.0`, `both.0`".
-  With the first `touch()` left out, the field is taken only inside
-  the loop, and the call says `both` "is used once, and is used here
-  again": the same lack. A `match` whose ends meet passes, since its
-  meeting reads what is held field by field (`live_held`, a local and a
-  path). Not built: a loop's binder is a whole local (`luminus_checker_asking`,
-  `heads.rs`, `Handed`, which has no path), and carrying a token at a
-  path asks for a binder of a field, the body's reads of that field
-  through it, the field given back after the loop, and its type when
-  it names a field before it that was spent. rustc tracks moves by
-  move path, so `a.1` stays live once `a.0` moved, across a loop as
-  anywhere (`rustc-dev-guide`, `move-paths.md`). Pulse frames around a
-  `while` each resource of a context that is a set of separate
-  resources (`Pulse.Checker.While.fst`). Both hold the pieces of a
-  structure as separate resources; the loop's head would carry what
-  `live_held` reads.
+- Q. `arc.lus` 948, which 1004 hid (a failure in a loop's body hides
+  what the loop owes): LUS4018, `clone` enters an `unbounded` loop and
+  holds no `Obligations`. syntax.md, May not end: "a function that
+  enters one takes the `Obligations` of its thread with nothing owed as
+  a binder, `= _`". The library is what is wrong; the fix is a binder of
+  `clone`, which its callers then give. Not done.
 - `arc.lus` 1103, 1126: constructors in the result of the tracked
   lambda `step`, said erased where a value must exist. Not reduced.
 - Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
