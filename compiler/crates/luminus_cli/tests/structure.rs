@@ -1398,8 +1398,8 @@ const DECIDERS: &[Decider] = &[
                  given, and reads no scope",
             ),
             (
-                "luminus_checker_tokens/src/proof_casts.rs free decided_equation",
-                "the proof of a pair of a cast, where the walk stands",
+                "luminus_checker_tokens/src/proof_casts.rs free decided_goal",
+                "the proof of a pair of a cast, and of the lists of a piece a mend casts, where the walk stands",
             ),
             (
                 "luminus_checker_tokens/src/request.rs free prove",
@@ -2847,7 +2847,7 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a comparison that waits keeps the token chosen with the wait, which the request is deferred with (`Found::Deferred`)",
             ),
             (
-                "luminus_checker_tokens/src/proof_casts.rs free decided_equation",
+                "luminus_checker_tokens/src/proof_casts.rs free decided_goal",
                 "the keeper of a cast's proof that waits: a hole the stages decide once what it read is solved",
             ),
             (
@@ -4195,6 +4195,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     (
         "ArrayLength",
         "the length of the array a list of cells is seen as where a part meets its type (`checked.rs`, `sized`)",
+    ),
+    (
+        "EqualContentsGiveEqualArrays",
+        "the equation of two arrays a piece of a mend is cast along, from that of their lists (`sliced.rs`, `cast_to_cells`)",
     ),
     (
         "Pointer",

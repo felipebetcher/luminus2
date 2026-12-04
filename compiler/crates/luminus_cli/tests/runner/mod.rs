@@ -102,7 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 6] = [
+pub const OWED: [(&str, Taken, &str); 5] = [
     (
         "library/rounding.lus",
         Taken::Failing(&[Differs::Said("library/rounding.lus", 3736, "LUS2001")]),
@@ -116,11 +116,6 @@ pub const OWED: [(&str, Taken, &str); 6] = [
             "LUS2001",
         )]),
         "a `match` on `pick(b) + 0` whose motive abstracts `pick(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum",
-    ),
-    (
-        "library/stream.lus",
-        Taken::Failing(&[Differs::Said("library/stream.lus", 462, "LUS2001")]),
-        "line 462 says LUS2001 at the exit of the turn of `copy` where the read into a slice of the buffer gave no byte, not read",
     ),
     (
         "examples/floating.lus",

@@ -284,8 +284,80 @@ pub(crate) fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
+    let proof = decided_goal(check, node, |check| {
+        equation_goal(check, at_node(node), [of, one, other])
+    })?;
+    Ok(proof.map(|proof| (proof, of)))
+}
+
+/// A decided proof that two arrays of cells are equal at `of`, the list
+/// of their cells, its goal stated by `goal_at_the_lists`. As
+/// `decided_equation` otherwise: a hole where the deciders read an
+/// unknown not solved yet, which `waiting_at_the_lists` writes.
+pub(crate) fn decided_at_the_lists(
+    check: &mut Tokens<'_>,
+    node: Node,
+    of: Value,
+    (one, other): (Value, Value),
+) -> Stopping<Option<Proof>> {
+    decided_goal(check, node, |check| {
+        goal_at_the_lists(check, node, of, (one, other))
+    })
+}
+
+/// The equation of two arrays of cells at `of`, the list of their cells
+/// (`language/memory.md`, Arrays): an array stands where the list of its
+/// cells is asked, as at the binder `same` of
+/// `equal_contents_give_equal_arrays`, so the goal is stated at the list
+/// whatever type each side is read at. None where it does not type.
+fn goal_at_the_lists(
+    check: &mut Tokens<'_>,
+    node: Node,
+    of: Value,
+    (one, other): (Value, Value),
+) -> Stopping<Option<Value>> {
+    match luminus_checker_asking::library::equal_of_role(check, at_node(node), [of, one, other]) {
+        Ok(goal) => Ok(Some(goal)),
+        Err(Stop::Refusal(refused))
+            if matches!(
+                refused.refusal(),
+                luminus_rules::Refusal::Wrong(Wrong::Unfitted | Wrong::Level)
+                    | luminus_rules::Refusal::Differs(Wrong::Unfitted, _)
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(stop) => Err(stop),
+    }
+}
+
+/// The proof of two arrays of cells equal at the list of their cells
+/// that the deciders could not decide yet, as `waiting_proof` writes one
+/// for a pair of a cast.
+pub(crate) fn waiting_at_the_lists(
+    check: &mut Tokens<'_>,
+    node: Node,
+    of: Value,
+    sides: (Value, Value),
+    types: (Value, Value),
+) -> Stopping<Value> {
+    let Some(goal) = goal_at_the_lists(check, node, of, sides)? else {
+        return Err(Wrong::malformed().into());
+    };
+    waiting_hole(check, node, goal, types)
+}
+
+/// The goal `stated` states, decided quietly where the walk stands and
+/// apart: the proof, a hole where the deciders read an unknown not solved
+/// yet, and none where no goal is stated or the hypotheses in scope do
+/// not decide it. A budget passed is its error.
+fn decided_goal(
+    check: &mut Tokens<'_>,
+    node: Node,
+    stated: impl FnOnce(&mut Tokens<'_>) -> Stopping<Option<Value>>,
+) -> Stopping<Option<Proof>> {
     let decided = luminus_rules::Typing::aside(check, |check| {
-        let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
+        let Some(goal) = stated(check)? else {
             return Ok(luminus_checker_search::deciders::Quietly::NoAnswer);
         };
         luminus_checker_search::deciders::quietly(check, goal, Some(at_node(node)), None, |_, _| ())
@@ -293,11 +365,11 @@ pub(crate) fn decided_equation(
     // A decision that waits keeps its wait in a hole of the proof, which
     // the stages decide once what it read is solved.
     let decided = match decided {
-        Err(luminus_checker_state::checker::Stop::Waits(_)) => return Ok(Some((Proof::Hole, of))),
+        Err(luminus_checker_state::checker::Stop::Waits(_)) => return Ok(Some(Proof::Hole)),
         decided => decided?,
     };
     Ok(match decided {
-        luminus_checker_search::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
+        luminus_checker_search::deciders::Quietly::Proved(proof) => Some(Proof::Found(proof)),
         // A budget passed is no answer: the limit refuses.
         luminus_checker_search::deciders::Quietly::Stopped(budget) => {
             return Err(check.state.error_found_by(
@@ -750,6 +822,17 @@ pub(crate) fn waiting_proof(
     let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
         return Err(Wrong::malformed().into());
     };
+    waiting_hole(check, node, goal, types)
+}
+
+/// A hole at the equation `goal` where the walk stands, decided by the
+/// stages, whose failure is the mismatch of `types` a cast stood for.
+fn waiting_hole(
+    check: &mut Tokens<'_>,
+    node: Node,
+    goal: Value,
+    types: (Value, Value),
+) -> Stopping<Value> {
     let goal = check.as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check,

@@ -27,6 +27,21 @@ ranged = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized;
     (held = _)
 };
 
+// A range a call gives an array of its own, `after`, is mended: the access
+// to the range is cast to its cut of the content mended, `take(count,
+// append(take(0, cells), append(after, drop(count, cells))))`, along the
+// equation of the two arrays, which `equal_contents_give_equal_arrays`
+// gives from that of the lists, where `length(after)` is `count`.
+external filled: function (n: Natural = _, at: Pointer(Array(u64, n)), before: ghost Array(u64, n) = _, held: Access(at, before) = _)
+    -> (after: ghost Array(u64, n), held: Access(at, after));
+refilled = function (n: Natural = _, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n) = _, held: Access(at, cells) = _, //~ RULE memory.md#at-an-index
+                     count: u64, within: count <= n = _)
+    -> (after: ghost Array(u64, n) = _, held: Access(at, after) = _) {
+    (piece) = slice(at = at, from = 0, count);
+    filled(at = piece);
+    (after = _, held = _)
+};
+
 // Two cells changed, mended as two updates in order of address.
 two_cells = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitialized; 3])) //~ RULE tokens.md#the-search-for-tokens/cutting-and-mending
     -> (held: Access(at, update(update([.Uninitialized; 3], 0, 5), 2, 6))) {

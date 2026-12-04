@@ -31,7 +31,9 @@
 //! a variant started in a cell, is first mended from its shell
 //! (`windows_mended`). Each piece is cast to its binder along decided
 //! equality, which reads the rules of `take`, `drop` and `update` the
-//! prelude states. Silicon's quantified chunks take a request from every
+//! prelude states: decided at the lists of the cells, and the equation of
+//! the arrays is `equal_contents_give_equal_arrays` of theirs
+//! (`cast_to_cells`). Silicon's quantified chunks take a request from every
 //! chunk that meets it (`QuantifiedChunkSupport.removePermissions`); Iris
 //! rebuilds a list from its pieces kept as data (`take_drop_middle`).
 //!
@@ -346,9 +348,9 @@ fn windows_mended(
 /// `c_{j+1}` is `drop(k_j, c_j)`, exactly the right side the move
 /// states, so no cast stands between two moves. A cell is first given
 /// back as an array of one by `as_array`. Each piece is cast to its
-/// binder by the rule of the call, along decided equality: the address
-/// by the laws of addresses, the content by the rules of `take`, `drop`
-/// and `update` the prelude states. None where the tokens do not tile
+/// binder along decided equality: the content in front, at the lists of
+/// the cells (`cast_to_cells`), and the address by the rule of the call,
+/// by the laws of addresses. None where the tokens do not tile
 /// the address, or its former has no instance of `Sliceable`.
 ///
 /// Time: O(the pieces squared) comparisons of two starts, each a
@@ -510,7 +512,7 @@ pub(super) fn mended(
         );
     }
     let last = order.len() - 1;
-    let (address, _, content) = left[last];
+    let (address, cells, content) = left[last];
     let mut mended = match order[last].cell {
         true => as_array(
             check,
@@ -519,7 +521,13 @@ pub(super) fn mended(
             (element, address, content, part),
             &order[last].held,
         )?,
-        false => order[last].held.clone(),
+        false => cast_to_cells(
+            check,
+            node,
+            &lists,
+            order[last].held.clone(),
+            (cells, content),
+        )?,
     };
     for index in (0..last).rev() {
         let piece = &order[index];
@@ -536,7 +544,16 @@ pub(super) fn mended(
                     &piece.held,
                 )?
             }
-            false => piece.held.clone(),
+            false => {
+                let taken = lists.take(check, piece.count, content)?;
+                cast_to_cells(
+                    check,
+                    node,
+                    &lists,
+                    piece.held.clone(),
+                    (piece.count, taken),
+                )?
+            }
         };
         let operands = vec![
             ("T", value_operand(check, node, element)?),
@@ -563,6 +580,123 @@ pub(super) fn mended(
         mended = gather(check, node, &instance, &mended)?;
     }
     Ok(Some(mended))
+}
+
+/// A piece of a mend cast to the cells its move asks of it, `cells`, a
+/// list of `count` contents, where its own cells do not convert with
+/// them: along the equation of the two arrays, which
+/// `equal_contents_give_equal_arrays` gives from that of the lists
+/// (`language/memory.md`, At an index), the lists' decided quietly where
+/// the mend stands. So a range whose content a call changed to an array
+/// of its own, `got`, is mended where the rules of `take`, `drop` and
+/// `append` make the lists one, `take(k, append(got, rest))` and `got`
+/// with `length(got) == k`. Decided equality proves an equation at the
+/// type it is stated at (`language/proofs.md`, Decided equality), so the
+/// lemma is written here, where the text says the mend casts. The piece
+/// is given as it is where the two convert, where it is no access to an
+/// array, or where the lists are not proved one: the move's call then
+/// says what it asks. One conversion and at most one decided goal, and
+/// two statements in front where it casts.
+fn cast_to_cells(
+    check: &mut Tokens<'_>,
+    node: Node,
+    lists: &Lists,
+    held: Held,
+    (count, cells): (Value, Value),
+) -> Stopping<Held> {
+    let Some(Array {
+        cells: Some(theirs),
+        ..
+    }) = array(check, &held)?
+    else {
+        return Ok(held);
+    };
+    if check.converts_where_it_stands(theirs, cells)? {
+        return Ok(held);
+    }
+    // At the lists, a list seen as an array is that list.
+    let mut sides = [theirs, cells];
+    for side in &mut sides {
+        if let Some(list) = check.list_seen_as_array(*side)? {
+            *side = list;
+        }
+    }
+    // The path to the cells in the token's type: the content of the
+    // access, its third argument, then the value of `.Initialized`, the
+    // last argument of the content.
+    let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
+        return Ok(held);
+    };
+    let Some((_, given)) = check.application(content)? else {
+        return Ok(held);
+    };
+    let path = vec![
+        luminus_rules::Step::Unfold,
+        luminus_rules::Step::Argument(2),
+        luminus_rules::Step::Argument(given.len() as u32 - 1),
+    ];
+    let of = library(check, Role::List, &[lists.content])?;
+    // A decision that waits is a hole the stages decide, whose failure is
+    // the mismatch of the piece and its binder.
+    let same =
+        match crate::proof_casts::decided_at_the_lists(check, node, of, (sides[0], sides[1]))? {
+            Some(crate::proof_casts::Proof::Found(same)) => same,
+            Some(crate::proof_casts::Proof::Hole) => {
+                let asked = check.replaced(held.type_, &path, cells)?;
+                crate::proof_casts::waiting_at_the_lists(
+                    check,
+                    node,
+                    of,
+                    (sides[0], sides[1]),
+                    (held.type_, asked),
+                )?
+            }
+            None => return Ok(held),
+        };
+    let Some((block, member)) = check.state.role(Role::EqualContentsGiveEqualArrays) else {
+        return Ok(held);
+    };
+    let operands = vec![
+        (Some("T"), value_operand(check, node, lists.element)?),
+        (Some("n"), value_operand(check, node, count)?),
+        (Some("a"), value_operand(check, node, theirs)?),
+        (Some("b"), value_operand(check, node, cells)?),
+        (Some("same"), value_operand(check, node, same)?),
+    ];
+    // The equation of the arrays, a proof bound in front as a `ghost`
+    // name, which the cast reads.
+    let named = crate::in_front::named_ghost(check, node, move |check: &mut Tokens<'_>| {
+        let lemma = luminus_checker_state::resolve::member(check, block, member)?;
+        crate::called::call_written(check, node, lemma, operands, &mut crate::called::no_entry)
+    })?;
+    let crate::in_front::InFront::Written(equal) = named else {
+        return Ok(held);
+    };
+    // The array the lemma's result is at, the list seen as an array, is
+    // read off its type, `Equal(T, a, b)`: the cast is to it.
+    let equation = check.local_type(equal);
+    let Some((_, arguments)) = check.application(equation)? else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let (Some(&array_type), Some(&to)) = (arguments.first(), arguments.last()) else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let along = luminus_checker_asking::heads::Along {
+        path: path.clone(),
+        of: array_type,
+        to,
+        proof: Value::Local(equal),
+    };
+    let expected = check.replaced(held.type_, &path, to)?;
+    let has = held.type_;
+    let local = cast_in_front(
+        check,
+        node,
+        &move |check| written(check, &held),
+        &[along],
+        (has, expected),
+    )?;
+    held_local(check, local)
 }
 
 /// `instance.as_array(T, at, cells, part, cell)`: a cell given back as

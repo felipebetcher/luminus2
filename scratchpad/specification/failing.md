@@ -1569,22 +1569,34 @@ in `OWED`.
 ## What reached `system.lus`
 
 `library/system.lus` passes, and the two programs kept out because they
-reach it are checked in every run. `loops/server_read.lus` passes.
-`library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
-
-- `library/stream.lus`, as written. One cause, of the compiler: LUS2001
-  at 462. The mend that gives the buffer's access back casts the slice's
-  content `got` to `take(k, append(take(0, before), append(got, drop(k,
-  before))))`. Decided equality proves the lists equal at
-  `List(Content(u8))`, but the content holds them at `Array(u8, k)`, and
-  the closure keeps one node per value and type read (`equality.rs`,
-  `intern_level`), so the two never meet. Same family:
-  `Content(Array(u8, k)).Initialized(take(...))` written by hand is
-  LUS9003, a list built where an array is expected with no `Sized`.
+reach it are checked in every run. `loops/server_read.lus` and
+`library/stream.lus` pass.
 
 ## Refused where the text accepts, with no program yet
 
 Run as written here, each at `8053e4ee6`.
+
+- A range from an offset that is no 0 filled by a call with an array of
+  its own, then the whole asked back: LUS2001 at the mend (LUS3001
+  before the mend cast its pieces at the lists), where memory.md, At an
+  index, mends it. The pieces are cut at `truncated_difference(from, 0)`
+  (`sliced.rs`, `relation::difference` of the first cell), and neither
+  `take(from, cells)` nor `drop(count, drop(from, cells))` is decided
+  equal to its cut of the content mended, which reads `length(take(
+  truncated_difference(from, 0), cells))`. Run at the commit that
+  closed `stream.lus`; not read further.
+
+  ```
+  external filled: function (n: Natural = _, at: Pointer(Array(u64, n)), before: ghost Array(u64, n) = _,
+      held: Access(at, before) = _) -> (after: ghost Array(u64, n), held: Access(at, after));
+  later = function (n: Natural = _, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n) = _,
+      held: Access(at, cells) = _, from: u64, count: u64, within: from + count <= n = _)
+      -> (after: ghost Array(u64, n) = _, held: Access(at, after) = _) {
+      (piece) = slice(at = at, from, count);
+      filled(at = piece);
+      (after = _, held = _)                              // LUS2001
+  };
+  ```
 
 - A range asked that ends where the token held ends, at a count the
   cells left are only by a hypothesis: LUS4008 at the request, "the two
