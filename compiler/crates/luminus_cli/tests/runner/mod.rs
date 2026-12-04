@@ -110,21 +110,11 @@ const LEND: &[Differs] = &[
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 10] = [
+pub const OWED: [(&str, Taken, &str); 9] = [
     (
         "examples/lend.lus",
         Taken::Failing(LEND),
         "the errors of `library/array_list.lus` its `main` reaches, 806 to 815 (U12, U13) (group 16)",
-    ),
-    (
-        "examples/tagged.lus",
-        Taken::Failing(&[
-            Differs::Said("examples/tagged.lus", 49, "LUS4021"),
-            Differs::Said("examples/tagged.lus", 51, "LUS4021"),
-            Differs::Said("examples/tagged.lus", 52, "LUS4021"),
-            Differs::Said("examples/tagged.lus", 54, "LUS4021"),
-        ]),
-        "a look in the value of a local written into a decided goal takes a binder of the goal held `ghost` (group 16, D)",
     ),
     (
         "library/array_list.lus",

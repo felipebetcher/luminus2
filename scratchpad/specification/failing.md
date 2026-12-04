@@ -647,48 +647,6 @@ request, and fixes what it can reach. Each is a cause of its own.
 
 **Open, each with its small program.**
 
-- D. A decided goal judges again what the values of its locals were
-  judged of where they were bound. The goal is closed: a local with a
-  value is written into it as its value (`luminus_writer`, `writes.rs`,
-  `closed_decided`), and the goal is typed where no local is visible.
-  Built: a binder of the goal for a local in hand at the site takes a
-  value in hand (`Binder::in_hand`), in hand in the goal, and every call
-  asks it of its argument, so `held` on it stands (memory.md, Arrays: "a
-  local of a hole, as it was at the site"). Programs:
-  `memory/a_local_of_a_hole_is_in_hand_in_its_goal.lus`, and the rules'
-  test `a_binder_that_takes_a_value_in_hand_is_given_one`. Two judgments
-  stay:
-  - A look in such a value (tokens.md, A look) takes the binder of its
-    token, held `ghost` in the goal, which the replay binds on no path
-    (`replay.rs`, `resolve_looked`): LUS4021. `tagged.lus` 49, 51, 52 and
-    54: the proof of `fits` of the `with_address` at 41 reads
-    `placed(...).aligned`, a look at the access of `cell`, and the goals
-    of `set`, of `seen - tag`, of the `with_address` at 52 and of `is_at`
-    are closed over `tagged`. Small, LUS4021 at the subtraction:
-    `cell: u64 = 42; at = cell.pointer; number = memory.address(at);
-    (to = tagged) = memory.with_address(at, a = number + 1);
-    seen = memory.address(at = tagged); plain_number = seen - 1;`.
-  - `held` on a local written as its value where that value is a field
-    of a call that runs, `tagged` as `with_address(...).to`:
-    `in_hand_value` (`luminus_count`, `log.rs`) has no arm for "a call
-    that is a term of a callee that runs (in hand or a global name), whose
-    result is held in the program and whose arguments for binders in the
-    program are in hand or integers" (memory.md, Arrays), so a projection
-    answers no past its head. LUS4005 at the third `_` of `is_at` in the
-    program above with `untagged` and `set` left out and the five
-    statements of `seen` to `is_at` kept.
-  An erased look is judged the same wherever it stands after its tokens
-  came in: the replay's point is the last of their bindings, and the
-  text says "It stays true once its tokens were held together, whatever
-  happens to them after". So a look judged where its local was bound
-  holds in the goal. Two shapes seen, neither built: the binder of the
-  goal stands for its local as the site holds it, its holding in place
-  of the bit, the replay reads a look on it as on that local, and the
-  call owes a look on the arguments; or the writer lifts each proof
-  inside a value it writes into a binder of the goal, applied at the
-  site, where it is judged again with the same answer (Lean's
-  `abstractNestedProofs`), which needs a walk of each value before the
-  types are written, and the bit then goes.
 - M2. A part kept with a place (`waiting.rs`, `reserve_place`) whose
   block writes a move or runs a call is a new value where it is taken
   up (`settle_reserved`), where the text reads a term over names in
@@ -1371,20 +1329,50 @@ request, and fixes what it can reach. Each is a cause of its own.
   failed on its own rests on, which the same sentence asks. Not group 5,
   which is about what is checked past a failed value.
 
-**D, how the bit was chosen.** A lifted term keeps what its binders
-owe of the locals it was closed over in the binders themselves: Idris2
-abstracts the environment of a case block into `Pi` binders that keep
-each local's multiplicity (`TTImp/Elab/Case.idr`, `abstractFullEnvType`),
-and quantitative type theory checks an argument at the grade of its
-binder (McBride, "I Got Plenty o' Nuttin'"; Atkey, "Syntax and
-Semantics of Quantitative Type Theory", recalled). Lean's closure keeps
-the binder info of each local and zeta-expands or keeps a `let` (`Meta/
-Closure.lean`), with no judgment that depends on the site. So the bit is
-on the binder, conversion and apartness compare it, and the call asks it
-of every callee; no table and no owed places. Also found behind D in
-`tagged.lus` and fixed: the allocation of an address `with_address`
-gave (`memory/an_address_moved_is_of_the_allocation_it_was_given.lus`),
-and a part `written_fitted` dropped (PartDropped).
+**D, closed.** A decided goal is closed, and wrote each local with a
+value as that value, so a call in it that asks how its site holds a
+local was judged again where no local stands: `held_bounded(at)` was
+refused (LUS4005), and a look at the access of `cell` took a binder of
+the goal held `ghost` (LUS4021). Now a call of `held` or of a tracked
+function (a look) that names no binder the goal opens is a binder of the
+goal of its own, of the call's type, placed before the first binder whose
+type writes it, and the term is applied at the site to the call, which is
+judged there (`luminus_writer`, `writes.rs`, `closed_decided`;
+`luminus_typing`, `quote.rs`, `LiftedProofs`). Both judgments are the
+same wherever they stand after the locals they read: a local is in hand
+by how it was bound, and an erased look is judged at the last of its
+tokens' bindings ("It stays true once its tokens were held together").
+Programs: `memory/a_local_of_a_hole_is_in_hand_in_its_goal.lus`,
+`memory/a_look_in_a_value_is_judged_at_its_site.lus`, and
+`memory/an_address_moved_back_to_its_own_number.lus`, which also holds
+the part `written_fitted` dropped (PartDropped). `tagged.lus` checks.
+
+How it was chosen: a binder of the goal that takes a value in hand (the
+bit `Binder::in_hand`, Idris2's multiplicity on a lifted binder, QTT's
+grade) was built first and taken out. It answers `held`, but a look is
+judged of a set of tokens, which no binder stands for: the call would
+have needed which binders each look took together, a table only this
+reads, or one look at all the tokens given, which refuses what the text
+accepts. The calls are lifted as Lean's `abstractNestedProofs` lifts a
+proof, for another reason: here a proof is judged where its locals
+stand.
+
+What stays, with no program that needs it: a call judged at its site
+that names a binder the goal opens, as a look whose content is the
+parameter of a function inside a value, is written in the goal and
+judged there. Lean lifts such a proof whole, closed over the inner
+binder too, a binder of function type given at the site a function of
+it; a look judged so inside a function at the site reads the same
+tokens born before it, so the text allows it. The checker writes none:
+the calls it writes inside a function, as the proof of `not_null` of
+`with_address`, name only locals of the site.
+
+A third reading, not built: the decided term holds its arguments, and
+its goal is typed with its binders bound to them, so every judgment of
+the goal reads the site's locals and nothing is lifted. It changes the
+form `Decided` in every reader (terms, bytes, evaluation, quote,
+conversion, the rules). Worth building if a third judgment that reads
+the site appears in goals, or if lifting is met at a cost a count shows.
 
 
 ## 18. Closed
