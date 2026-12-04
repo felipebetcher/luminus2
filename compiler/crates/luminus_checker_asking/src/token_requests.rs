@@ -623,6 +623,22 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
     Ok(())
 }
 
+/// What the head of the type of a binder left out waits on, where it is
+/// not known yet, as `state: A.State(instance)` before the default of
+/// `A` comes in: the binder waits for it (`language/tokens.md`, Where the
+/// search runs). None where the head is known: the type is a request,
+/// whose arguments that hold an unknown or a binder the call leaves out
+/// are open, found by unifying the request with the candidate (The
+/// search). The one reader of which of the two a type is, which the role
+/// of a binder left out and the stage of the search ask. O(the weak
+/// head).
+pub fn head_waits(
+    check: &mut Asking<'_>,
+    type_: Value,
+) -> Stopping<Option<luminus_rules::terms::Unknown>> {
+    Ok(check.waits_on(type_)?)
+}
+
 /// Whether the head of a token type is a binder the innermost call in
 /// work gives last, or a spine from one, as `give: Give` with `Give` left out of the
 /// same call: the type is not known where the search runs, and is a

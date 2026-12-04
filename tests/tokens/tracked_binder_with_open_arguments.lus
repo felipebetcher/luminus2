@@ -1,0 +1,20 @@
+//~ RULE tokens.md#the-search-for-tokens/a-request
+// tokens.md, A request, and The search: a binder declared `tracked` that a
+// call leaves out is found by the search, and the arguments of its type
+// the same call leaves out, here `A` and `instance`, are found by unifying
+// the request with the candidate. Its type waits on them where the call
+// is read, and it is a request all the same: the recursive call takes
+// `rest`, not the list the `match` took apart.
+(Pointer, Access, Allocator) = std.memory;
+Entry = type (A: Allocator, instance: A.Instance) { (at: Pointer(u64), allocation: A.Owned(instance, at, 1) = _) };
+
+add_last = tracked function (A: ghost Allocator = _, instance: A.Instance = _, before_last: tracked List(Entry(A, instance)) = _, last: Entry(A, instance))
+    -> (nodes: tracked List(Entry(A, instance))) {
+    match before_last {
+        .Nil { (nodes = .Prepend(last, .Nil)) }
+        .Prepend(entry, rest) {
+            (nodes = longer) = self(last);
+            (nodes = .Prepend(entry, longer))
+        }
+    }
+};

@@ -197,14 +197,19 @@ pub(crate) fn staged(
             let Purpose::Token { mark, .. } = open.role else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            let unknown_class = matches!(
-                check
-                    .held(mark, open.type_, luminus_rules::Held::Linear)
-                    .decided(),
-                Err(Stop::Waits(_))
-            ) && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
+            // One declared `tracked` is a request once the head of its type
+            // is known, its arguments open or not.
+            let declared = mark == Some(luminus_rules::terms::Class::Tracked);
+            let unknown_class = !declared
+                && matches!(
+                    check
+                        .held(mark, open.type_, luminus_rules::Held::Linear)
+                        .decided(),
+                    Err(Stop::Waits(_))
+                )
+                && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
             let waits = luminus_checker_state::checker::waits;
-            match check.waits_on(open.type_)? {
+            match luminus_checker_asking::token_requests::head_waits(check, open.type_)? {
                 Some(on) => return Err(waits(on)),
                 None if unknown_class => match check.unknown_held(open.type_)? {
                     Some(on) if on != open.unknown => return Err(waits(on)),

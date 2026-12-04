@@ -342,6 +342,19 @@ below is one defect; "small" is the shortest program that shows it.
   `refined_fields`). So the name `as` gives, the scrutinee written in
   the branch and the reduction of `as` say one thing. `arc.lus` 757,
   762. Program: `matching/as_names_a_value_used_once.lus`.
+- L1. A binder declared `tracked` that a call leaves out, whose type
+  waits on binders the same call leaves out (`before_last: tracked
+  List(Entry(A, instance))` in `self(last)` of `add_last`, `nodes` in
+  `no_items()`), was made a binder and not a request, since its class
+  waited; no stage searched it, and the hypothesis stage filled it with
+  the list the `match` had taken apart. It is a request from the start
+  (syntax.md, What is left out: "A token, a binder declared `tracked`, is
+  found by the search ... alone"), and the stage of the search waits only
+  where the head of its type is not known (`token_requests::head_waits`,
+  which the role and the stage read), its open arguments found by
+  unifying the request with the candidate (tokens.md, The search).
+  `linked_list.lus` 236, 420, 492. Program:
+  `tokens/tracked_binder_with_open_arguments.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -412,25 +425,12 @@ below is one defect; "small" is the shortest program that shows it.
   the record", here `ArrayList(set_nth(held.items, index, value))`, and
   then the token is the field by decided equality, with
   `update_inside_items_sets_element` in scope. Not built.
-- L1. `linked_list.lus` 236, and 420 and 492 by their shape: a call
-  that leaves out a binder declared `tracked` whose type reads other
-  binders it leaves out, `before_last: tracked List(Entry(A, instance))`
-  in `self(last)` of `add_last`, or `nodes` in `no_items()`. The class
-  of that type waits on `A` where the call is read, so the binder is
-  made a `Binder` and not a `Token` (`called.rs`, `left_out`); no stage
-  of the search takes a `Binder`, and the hypothesis stage fills it with
-  a variable of its type: in `add_last` the scrutinee the `match` took
-  apart, so `rest` is left (LUS4023). With `A` and `instance` written
-  it passes. tokens.md, A request: "A binder declared `tracked` that a
-  call ... leaves out is found", and its open arguments are "found by
-  unifying the request with the candidate". Tried: making such a binder
-  a `Token` where its class waits. 236 goes, but the stage of the search
-  then waits on `A`, which only the token found fixes (`stages.rs`,
-  `staged`, `waits_on(type)`), and 420, 492, 597 and 642 say LUS2002 or
-  LUS2029. Needed: the stage of the search reads a type that waits on
-  arguments the same call leaves open as a request with those open, not
-  as a wait. Small: `/tmp`-sized, an `Entry(A, instance)` of one field
-  `A.Owned(instance, at, 1)` and `add_last` over `tracked List(Entry)`.
+- L3. `linked_list.lus` 597 and 678, which L1 uncovered (`add_last`
+  stands now, so the `cast` that reads its proofs is checked): LUS2029,
+  "a `constant` is stuck ... at `instance`, a variable that is no key",
+  at `relinked = cast(Family = function (list) { Chained(list, ...) },
+  ...)` in `push_back` and `pop_back`, `Chained` leaving out the key `A`
+  and `instance`. Not read. 608 and 691 (L2) stand behind them.
 - L2. `linked_list.lus` 608, 691: LUS4020, three and two `tracked
   List(Entry(A, instance))` in scope answer the field `nodes` of the
   record `.(head, tail = ...)` that a call builds. A `List` has no
