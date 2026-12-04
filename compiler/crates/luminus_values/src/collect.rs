@@ -16,7 +16,8 @@
 //!   (`Region::mentions`);
 //! - the answers kept during the run, `through` and `stuck`, each kept
 //!   only while the neutral it is about is alive, and the entries of the
-//!   trail, likewise.
+//!   trail and of the cells that went past a variable
+//!   (`Region::passed_cells`), likewise.
 //!
 //! So a collection runs only at the head of the loop of the outermost
 //! run, where no helper of a turn and no nested run is in work, and the
@@ -97,6 +98,7 @@ pub struct Young {
     mentions: usize,
     suspended: usize,
     trail: usize,
+    passed_cells: usize,
 }
 
 impl Young {
@@ -476,7 +478,7 @@ impl Marker<'_> {
                 !self.followed_older.insert(index as u32)
             };
             let node = self.region.neutrals[at.0];
-            if node.compared || self.region.rests(node.head) {
+            if node.compared || node.passed || self.region.rests(node.head) {
                 break None;
             }
             let Some(cell) = node.unfolded else {
@@ -874,6 +876,7 @@ impl Region {
             mentions: self.mentions.len(),
             suspended: self.suspended.len(),
             trail: self.trail.len(),
+            passed_cells: self.passed_cells.len(),
         });
     }
 
@@ -1154,6 +1157,17 @@ impl Region {
             kept += 1;
         }
         self.trail.truncate(kept);
+        let noted = young.passed_cells.min(self.passed_cells.len());
+        let mut kept = noted;
+        for at in noted..self.passed_cells.len() {
+            let mut neutral = self.passed_cells[at];
+            if marked.neutrals.is_marked(neutral.0.index()) {
+                Visitor::neutral(mover, &mut neutral);
+                self.passed_cells[kept] = neutral;
+                kept += 1;
+            }
+        }
+        self.passed_cells.truncate(kept);
 
         // The cells of older values, which stay where they are.
         for at in 0..self.written.len() {

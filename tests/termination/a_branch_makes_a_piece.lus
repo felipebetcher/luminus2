@@ -1,0 +1,41 @@
+//~ RULE syntax.md#termination/when-a-definition-unfolds
+//~ RULE syntax.md#match/refinement
+// A call does not unfold where the argument at its list is an application
+// of a variable, and a variable a branch gives such a value is that value.
+// The lambda's type is `map_find(a, at) == map_find(b, at)`, with `a` and
+// `b` left out. `find(a, at)` unfolds while `at` has no value. In the
+// branch where `at` is `keys.at(key)` it does not, as
+// `find(x, keys.at(key))` does not, and the two calls are compared by
+// their arguments.
+
+Keys = ghost type {
+    (at: function (key: Natural) -> Natural),
+};
+
+external decide: ghost function (a: Natural, b: Natural = _) -> Decision(a == b);
+
+find = function (box: Natural, at: Natural) -> Natural {
+    match at {
+        .Zero { box }
+        .Successor(rest) { self(box, rest) }
+    }
+};
+
+map_find = function (box: Natural, at: Natural) -> Natural { find(box, at) };
+
+external same_everywhere: function (a: Natural = _, b: Natural = _, same: function (at: Natural) -> map_find(a, at) == map_find(b, at)) -> a == b;
+
+external lemma: function (k: Natural, box: Natural) -> find(box, k) == find(box, k);
+
+at_one_key = function (keys: Keys, key: Natural, x: Natural) -> x == x {
+    same_everywhere(function (at) {
+        match decide(keys.at(key), b = at) {
+            .Yes(proof = here) {
+                match here {
+                    .Reflexivity { lemma(keys.at(key), x) }
+                }
+            }
+            .No { lemma(at, x) }
+        }
+    })
+};

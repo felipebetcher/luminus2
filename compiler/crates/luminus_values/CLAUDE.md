@@ -190,7 +190,13 @@ one another.
   since a cell outlives the refinement and a move of the position: a
   definition opened where its cycle is whole would otherwise unfold
   through its cell at a position where it is not, and a walk may go back
-  from the position where every cycle is whole to that of a body. An opening takes a `Since` where it begins, and evaluation
+  from the position where every cycle is whole to that of a body. A step
+  that went past an argument of a list that waits on a variable with no
+  value (`Region::passed_a_variable`) holds until a refinement gives a
+  variable a value, which may make that argument a piece, where the call
+  does not unfold (`language/syntax.md`, When a definition unfolds): its
+  cell is listed and that refinement empties it (`passed_cells`), and no
+  weak head or forced value read past one is kept. An opening takes a `Since` where it begins, and evaluation
   writes a cell only through `Region::keep_step` and `keep_weak_head`,
   which take it and ask what was read since: a new step of the machine
   cannot keep a cell without that question. A cell a rule that compares
@@ -203,7 +209,8 @@ one another.
   rule reads its head (`Region::met`, written by `State::force`,
   `weak_head` and `eliminate_value`), beside the reads that rest on a
   refinement (`dependent`), which refinement each read
-  (`refined_reads`), and the reads of a member of the block in work,
+  (`refined_reads`), each step past a variable with no value
+  (`passed`, and in `refined_reads` for a reading), and the reads of a member of the block in work,
   which rest on the position (`positional`, written by
   `State::declaration`, `is_action` and the unfolding of a definition of
   the block). A reading begins where the rules ask the region where

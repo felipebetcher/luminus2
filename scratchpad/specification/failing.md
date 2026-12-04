@@ -293,6 +293,23 @@ below is one defect; "small" is the shortest program that shows it.
   `halves.lus` 81, 109. Program:
   `matching/binding_reads_a_proof_its_statement_answers.lus`.
 - J4. `array_list.lus` 492, in `resize_to`: passes, with K2 below.
+- H. `logical.lus` 2162 passes, with its program
+  `termination/a_branch_makes_a_piece.lus`. The refinement was in
+  force. `find` goes down on `at`, and a call does not unfold where the
+  argument there is an application of a variable (syntax.md, When a
+  definition unfolds). The lambda's type, `map_find(a, at)` with `a` left
+  out, was opened before the branch, where `at` has no value, and the
+  step `find(a, at)` to `match at` was kept in the call's cell. In the
+  branch `at` is `keys.at(key)`, and the cell still opened the call:
+  `match keys.at(key) {...}` against `find(x, keys.at(key))`, which does
+  not unfold, is a mismatch. That rule is the one rule of computation
+  not closed under substitution. The region now notes where an opening
+  went past an argument of the list that waits on a variable
+  (`Region::passed_a_variable`): such a step is no cell, and a stable
+  answer that read one is not read under a refinement that came in
+  after it, as a waiting answer is not (`answers.rs`). Lean keeps a
+  weak head only for a term with no free variable (`Meta/WHNF.lean`,
+  `useWHNFCache`), for the same reason.
 - G. `chain.lus` 162 passes, with its program
   `loops/written_token.lus`. A token the body writes is a written
   variable (values.md, `loop`, Written variables), and the loop carried
@@ -683,16 +700,6 @@ request, and fixes what it can reach. Each is a cause of its own.
       pair.a
   }) }; meeting };
   ```
-- H. `.Reflexivity` on `Equal(keys.at(key), at)`, of `equal_positive`, in
-  the lambda given to `maps_with_same_entries_are_equal`, whose binder is
-  `at`: the term's type reads `keys.at(key)` and the type expected still
-  reads `at` (`map_find` is `find`, so nothing else differs), as if the
-  refinement of the branch were not in force where the two are
-  compared. `logical.lus` 2162. Not reduced: the same refinement passes
-  in small programs of each part (a variable against a call through a
-  field of a record, `equal_positive` as the decision, a lambda whose
-  type expected holds the callee's binders left out), so what differs
-  is in the term `transitivity(...)` or its lemmas; 37 s a run.
 - J. `array_list.lus` 160, in `get`, LUS4005: the decider of
   `Full(content)` (`luminus_checker_search`, `contents.rs`, `full`) is
   asked of the cell at `index` of the block, opened by

@@ -98,8 +98,10 @@
 //! **Readings.** What a rule read that may change is noted here as it is
 //! read, by the one place that reads it: an unknown met unsolved
 //! (`met`), a read that rests on a refinement and which one
-//! (`dependent`, `refined_reads`), and a read of a member of the block in
-//! work, which rests on the position (`positional`). A reading is a
+//! (`dependent`, `refined_reads`), a step past a variable with no value
+//! that a refinement to come may define (`passed_a_variable`), and a read
+//! of a member of the block in work, which rests on the position
+//! (`positional`). A reading is a
 //! place in those notes (`ReadingStart`), and what it read is what was
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
@@ -1889,6 +1891,9 @@ pub struct NeutralNode {
     /// Whether each elimination from the head on is a call or a
     /// projection: such a neutral over a proof is a proof (`convert.rs`).
     pub(crate) plain: bool,
+    /// Whether the cell holds a step that went past a variable with no
+    /// value (`Region::passed`), listed in `Region::passed_cells`.
+    pub(crate) passed: bool,
 }
 
 impl NeutralNode {
@@ -2070,6 +2075,20 @@ pub enum Cell {
 /// the case of a sequence the reads are from, or none for the whole term.
 pub type ReadsOf = (u32, Term, Option<u32>);
 
+/// What a read that rests on a refinement rested on
+/// (`Region::refined_reads`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RestedOn {
+    /// A refinement in force where it was read.
+    Refinement(Refinement),
+    /// A refinement made in an attempt given up since: a step of the
+    /// attempt's own work.
+    GivenUp,
+    /// A variable with no value that an opening went past
+    /// (`Region::passed_a_variable`).
+    PassedVariable,
+}
+
 /// Where an opening began, among the reads that may rest on a
 /// refinement (`Region::since`). Only the region makes one, and a cell
 /// is written by evaluation only with one (`Region::keep_step`,
@@ -2078,6 +2097,7 @@ pub type ReadsOf = (u32, Term, Option<u32>);
 pub struct Since {
     dependent: u64,
     positional: u64,
+    passed: u64,
 }
 
 /// Where a reading began: what a rule read from here on, of what may
@@ -2093,18 +2113,6 @@ pub struct ReadingStart {
     /// How many refinements were made: one made since came into force
     /// inside the reading.
     refinements: u32,
-}
-
-impl ReadingStart {
-    /// Where the opening that begins with the reading began, for a cell
-    /// to be kept (`Region::keep_step`).
-    #[inline]
-    pub(crate) fn since(self) -> Since {
-        Since {
-            dependent: self.dependent,
-            positional: self.positional,
-        }
-    }
 }
 
 /// Which refinement in force a reading read, the deepest: what it found
@@ -2216,6 +2224,23 @@ pub struct Region {
     /// `Pending::Opening`). Read only through `since` and `keeps`, by
     /// equality, so it is wide enough never to come back to a value.
     dependent: u64,
+    /// How many times an opening went past a variable that has no value,
+    /// at a place of the list of a call (`evaluate.rs`, `Pending::Piece`):
+    /// the argument there was no piece, so the call unfolded, and a
+    /// refinement that gives the variable a value may make it one, where
+    /// the call does not unfold (`language/syntax.md`, When a definition
+    /// unfolds). So what went past one holds until a refinement gives a
+    /// variable a value: a step kept in a cell is listed
+    /// (`passed_cells`), a weak head and a forced value are not kept, and
+    /// an answer is not read under a refinement that came into force
+    /// after it (`answers.rs`). Read by equality, as `dependent` is.
+    passed: u64,
+    /// The neutrals whose cell holds a step that went past a variable
+    /// with no value, kept since a refinement last gave a variable a
+    /// value: the next one empties their cells (`enforce`), and a step
+    /// asked again under it is kept again. O(1) a cell, which is emptied
+    /// once.
+    pub(crate) passed_cells: Vec<Neutral>,
     /// Each unknown a read found unsolved where a rule needed its value,
     /// in the order met: one met again is noted again, since a reading
     /// that began between the two reads it too. It
@@ -2228,11 +2253,11 @@ pub struct Region {
     /// empties it where no reading is open (`forget_met`). The rules'
     /// own run has no unknown and never writes it.
     met: Vec<Unknown>,
-    /// The refinement each read that rests on one read, in the order
-    /// read; none for one made in an attempt given up. A reading reads
-    /// it from where it began (`read_under`), and it is emptied where
-    /// `met` is.
-    refined_reads: Vec<Option<Refinement>>,
+    /// What each read that rests on a refinement rested on, in the order
+    /// read, and each step past a variable with no value (`passed`). A
+    /// reading reads it from where it began (`read_under`,
+    /// `reads_since`), and it is emptied where `met` is.
+    refined_reads: Vec<RestedOn>,
     /// Where the latest reading began in `refined_reads`. A read of the
     /// refinement noted last is noted again where that note stands
     /// before it: every reading open began there or before, so none
@@ -2311,6 +2336,8 @@ pub struct RegionMark {
     refined_reads: usize,
     trail: usize,
     dependent: u64,
+    passed: u64,
+    passed_cells: usize,
     refined: Option<Refinement>,
     refinements: usize,
     written: usize,
@@ -2645,6 +2672,8 @@ impl Region {
             collecting: None,
             positional: std::sync::atomic::AtomicU64::new(0),
             dependent: 0,
+            passed: 0,
+            passed_cells: Vec::new(),
             met: Vec::new(),
             refined_reads: Vec::new(),
             latest_reading: 0,
@@ -2670,6 +2699,8 @@ impl Region {
         self.positional
             .store(0, std::sync::atomic::Ordering::Relaxed);
         self.dependent = 0;
+        self.passed = 0;
+        self.passed_cells.clear();
         self.met.clear();
         self.refined_reads.clear();
         self.latest_reading = 0;
@@ -2785,6 +2816,8 @@ impl Region {
             collecting: _,
             positional: _,
             dependent,
+            passed,
+            passed_cells,
             met: _,
             refined_reads,
             latest_reading: _,
@@ -2797,6 +2830,8 @@ impl Region {
             refined_reads: refined_reads.len(),
             trail: trail.len(),
             dependent: *dependent,
+            passed: *passed,
+            passed_cells: passed_cells.len(),
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
             written: written.len(),
@@ -2817,6 +2852,7 @@ impl Region {
                     if let Some(node) = self.neutrals.get_mut(neutral.0) {
                         node.unfolded = None;
                         node.whole = false;
+                        node.passed = false;
                     }
                 }
                 Cell::Forced(suspended) => {
@@ -2834,12 +2870,16 @@ impl Region {
         self.release(&mark.lengths);
         self.answers_back(mark.answers);
         self.dependent = mark.dependent;
+        self.passed = mark.passed;
+        self.passed_cells.truncate(mark.passed_cells);
         // What was read stays read, as `met` does; a refinement the
         // attempt made is gone, and its number is made again.
         let from = mark.refined_reads.min(self.refined_reads.len());
         for read in &mut self.refined_reads[from..] {
-            if read.is_some_and(|refinement| refinement.0.index() >= mark.refinements) {
-                *read = None;
+            if let RestedOn::Refinement(refinement) = *read
+                && refinement.0.index() >= mark.refinements
+            {
+                *read = RestedOn::GivenUp;
             }
         }
         self.refinements.truncate(mark.refinements);
@@ -2874,6 +2914,7 @@ impl Region {
         Since {
             dependent: self.dependent,
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
+            passed: self.passed,
         }
     }
 
@@ -2923,8 +2964,9 @@ impl Region {
             .get(start.refined as usize..)
             .unwrap_or(&[])
         {
-            let Some(refinement) = *read else {
-                continue;
+            let refinement = match *read {
+                RestedOn::Refinement(refinement) => refinement,
+                RestedOn::GivenUp | RestedOn::PassedVariable => continue,
             };
             match self
                 .in_force
@@ -2941,8 +2983,9 @@ impl Region {
 
     /// What a reading that began at `start` read that may change, for an
     /// answer to be kept with (`answers.rs`): the deepest refinement in
-    /// force it read, whether it read the position, and the unknowns it met
-    /// that `unsolved` says are still not solved. None where it read a
+    /// force it read, whether it read the position, whether it went past a
+    /// variable with no value (`passed_a_variable`), and the unknowns it
+    /// met that `unsolved` says are still not solved. None where it read a
     /// refinement in force where it began that is no longer
     /// (`deepest_read`). The one maker of `Reads`. O(`read_under`, and the
     /// unknowns it met).
@@ -2962,6 +3005,7 @@ impl Region {
             under: depth.map(|depth| (depth, self.in_force[depth].refinement)),
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed)
                 != start.positional,
+            passed: self.passed_in(start),
             unknowns,
         })
     }
@@ -2976,6 +3020,9 @@ impl Region {
         }
         if kept.positional {
             self.read_position();
+        }
+        if kept.passed {
+            self.passed_a_variable();
         }
         self.met.extend(kept.unknowns);
         kept.answer
@@ -3072,10 +3119,37 @@ impl Region {
     /// finds.
     fn read_refinement(&mut self, refinement: Refinement) {
         self.dependent += 1;
+        self.note_read(RestedOn::Refinement(refinement));
+    }
+
+    /// Notes that an opening went past a variable that has no value, at
+    /// a place of the list of a call (`passed`). O(1).
+    pub(crate) fn passed_a_variable(&mut self) {
+        self.passed += 1;
+        self.note_read(RestedOn::PassedVariable);
+    }
+
+    /// Notes what a read rested on for the readings open, once in a row
+    /// inside them all. O(1).
+    fn note_read(&mut self, read: RestedOn) {
         let noted_inside = self.refined_reads.len() > self.latest_reading as usize;
-        if !(noted_inside && self.refined_reads.last() == Some(&Some(refinement))) {
-            self.refined_reads.push(Some(refinement));
+        if !(noted_inside && self.refined_reads.last() == Some(&read)) {
+            self.refined_reads.push(read);
         }
+    }
+
+    /// Whether an opening that began at `since` went past a variable that
+    /// has no value (`passed`). O(1).
+    fn passed_since(&self, since: Since) -> bool {
+        self.passed != since.passed
+    }
+
+    /// Whether a reading that began at `start` went past a variable that
+    /// has no value (`passed`). O(the reads it noted).
+    fn passed_in(&self, start: ReadingStart) -> bool {
+        self.refined_reads
+            .get(start.refined as usize..)
+            .is_some_and(|reads| reads.contains(&RestedOn::PassedVariable))
     }
 
     /// Whether nothing read since `since` rests on a refinement or on the
@@ -3098,8 +3172,30 @@ impl Region {
         let keeps = self.keeps(since);
         if keeps {
             self.write_cell(neutral, value, false);
+            if self.passed_since(since) {
+                self.neutrals[neutral.0].passed = true;
+                self.passed_cells.push(neutral);
+            }
         }
         keeps
+    }
+
+    /// `keep_weak_head` for an opening that is the reading that began at
+    /// `start`, which notes a step past a variable among its reads
+    /// (`passed_in`).
+    #[inline]
+    pub(crate) fn keep_read_weak_head(
+        &mut self,
+        neutral: Neutral,
+        value: Value,
+        start: ReadingStart,
+    ) -> bool {
+        let since = Since {
+            dependent: start.dependent,
+            positional: start.positional,
+            passed: self.passed,
+        };
+        !self.passed_in(start) && self.keep_weak_head(neutral, value, since)
     }
 
     /// Keeps the weak head of a neutral in place of its one step, found
@@ -3108,7 +3204,8 @@ impl Region {
     /// way evaluation writes a weak head into a cell.
     #[inline]
     pub(crate) fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
-        let keeps = crate::evaluate::is_whole(value) && self.keeps(since);
+        let keeps =
+            crate::evaluate::is_whole(value) && self.keeps(since) && !self.passed_since(since);
         if keeps && self.neutrals[neutral.0].unfolded != Some(value) {
             self.write_cell(neutral, value, true);
         }
@@ -3121,7 +3218,9 @@ impl Region {
     /// cell outlives (`keeps`).
     #[inline]
     pub(crate) fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
-        if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional {
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional
+            && !self.passed_since(since)
+        {
             self.write_cell(neutral, value, false);
             self.neutrals[neutral.0].compared = true;
         }
@@ -3138,6 +3237,7 @@ impl Region {
     fn write_cell(&mut self, neutral: Neutral, value: Value, whole: bool) {
         self.neutrals[neutral.0].unfolded = Some(value);
         self.neutrals[neutral.0].whole = whole;
+        self.neutrals[neutral.0].passed = false;
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
@@ -3149,7 +3249,7 @@ impl Region {
     /// way evaluation writes a forced cell.
     #[inline]
     pub(crate) fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
-        let keeps = self.keeps(since);
+        let keeps = self.keeps(since) && !self.passed_since(since);
         if keeps {
             self.suspensions[suspended.0].forced = Some(value);
             self.wrote(Cell::Forced(suspended), suspended.0.index());
@@ -3281,6 +3381,17 @@ impl Region {
         if let Gives::Local(local, value) = self.refinements[refinement.0].gives {
             self.locals[local.0].value = Some(value);
             self.locals[local.0].refined = true;
+            // A step past a variable with no value may not be taken where
+            // the variable has one: each is taken again if asked.
+            for neutral in std::mem::take(&mut self.passed_cells) {
+                if let Some(node) = self.neutrals.get_mut(neutral.0)
+                    && node.passed
+                {
+                    node.unfolded = None;
+                    node.whole = false;
+                    node.passed = false;
+                }
+            }
         }
         self.in_force.push(InForce {
             refinement,
@@ -3783,6 +3894,7 @@ impl Region {
             whole: false,
             compared: false,
             plain,
+            passed: false,
         })))
     }
 }

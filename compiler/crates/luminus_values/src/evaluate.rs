@@ -336,7 +336,7 @@ enum Pending {
     Operand {
         neutral: Neutral,
         opened: Arguments,
-        position: u32,
+        position: OperandPlace,
         since: Since,
     },
     /// Gives the value forced.
@@ -344,6 +344,25 @@ enum Pending {
 }
 
 const _: () = assert!(size_of::<Pending>() <= 40);
+
+/// The place of an operand in the order the operands of a computed call
+/// open in (`Pending::Operand`): a call computes on a few, so two bytes
+/// hold it and the entry stays within its bytes.
+#[derive(Clone, Copy)]
+struct OperandPlace(u16);
+
+impl OperandPlace {
+    const FIRST: Self = Self(0);
+
+    fn get(self) -> u32 {
+        u32::from(self.0)
+    }
+
+    /// The next place, none past the last a call may have.
+    fn next(self) -> Result<Self, Wrong> {
+        self.0.checked_add(1).map(Self).ok_or(Wrong::malformed())
+    }
+}
 
 /// How many copies of its item an array that repeats one holds, as
 /// whoever asks for its value knows it (`State::array_at`).
@@ -1685,7 +1704,10 @@ impl<'s> State<'s> {
             }
             control = match control {
                 Control::Enter(closure) => self.enter(work, closure)?,
-                Control::Unfold(neutral) => self.unfold(work, neutral, 0, true)?,
+                Control::Unfold(neutral) => {
+                    let since = self.region.since();
+                    self.unfold(work, neutral, 0, true, since)?
+                }
                 Control::Return(value) => match self.pending.last() {
                     Some(top) if self.pending.len() > base && top.reads() => {
                         self.forced(work, value)?
@@ -2126,7 +2148,7 @@ impl<'s> State<'s> {
                 }
             }
             Pending::Through { neutral, start } => {
-                if !self.region.keep_weak_head(neutral, value, start.since()) {
+                if !self.region.keep_read_weak_head(neutral, value, start) {
                     let reads = self.reads_since(work, start);
                     self.region.through.keep(neutral, value, reads);
                 }
@@ -2171,17 +2193,32 @@ impl<'s> State<'s> {
                     self.region.met(unknown);
                 }
                 let waits = self.region.piece_of(value).is_some() || unknown.is_some();
-                match waits {
-                    true => Control::Kept(neutral),
-                    false => self.unfold(work, neutral, measure, false)?,
+                match (waits, value.blocking()) {
+                    (true, _) => Control::Kept(neutral),
+                    // An argument that waits on a variable is no piece
+                    // here, and may be one where a refinement gives the
+                    // variable a value: the step goes past the variable,
+                    // which is what it reads from where it begins.
+                    (false, crate::value::Blocking::OnAVariable(_)) => {
+                        let since = self.region.since();
+                        self.region.passed_a_variable();
+                        self.unfold(work, neutral, measure, false, since)?
+                    }
+                    (
+                        false,
+                        crate::value::Blocking::Whole
+                        | crate::value::Blocking::OnAnUnknown
+                        | crate::value::Blocking::Suspended,
+                    ) => self.unfold(work, neutral, measure, false, self.region.since())?,
                 }
             }
             Pending::Operand {
                 neutral,
                 opened,
-                position,
+                position: place,
                 since,
             } => {
+                let position = place.get();
                 let call = self
                     .computed_call(work, neutral)
                     .ok_or(Wrong::malformed())?;
@@ -2195,7 +2232,7 @@ impl<'s> State<'s> {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
-                        position,
+                        position: place,
                         since,
                     });
                     self.pending.push(self.opening());
@@ -2204,12 +2241,12 @@ impl<'s> State<'s> {
                 // Where the operand the equations take apart waits, the
                 // call waits on it: nothing else of it is opened.
                 if position == 0 && self.waits_on_taken_apart(work, &call, opened) {
-                    self.unfold(work, neutral, 0, false)?
+                    self.unfold(work, neutral, 0, false, self.region.since())?
                 } else if position + 1 < Self::operands_read(&call) {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
-                        position: position + 1,
+                        position: place.next()?,
                         since,
                     });
                     self.pending.push(self.opening());
@@ -2221,7 +2258,7 @@ impl<'s> State<'s> {
                             self.region.keep_step(neutral, computed, since);
                             Control::Return(computed)
                         }
-                        None => self.unfold(work, neutral, 0, false)?,
+                        None => self.unfold(work, neutral, 0, false, self.region.since())?,
                     }
                 }
             }
@@ -3430,16 +3467,16 @@ impl<'s> State<'s> {
     /// One step of opening a neutral, the measures before `measure` of
     /// the call it is being asked already: the neutral it eliminates is
     /// opened first, in the loop of the machine, so a long spine nests
-    /// nothing.
+    /// nothing. What is read from `since` on says whether the step is
+    /// kept.
     fn unfold(
         &mut self,
         work: &TermBuilder<'s>,
         neutral: Neutral,
         measure: u32,
         computed: bool,
+        since: Since,
     ) -> Result<Control, Wrong> {
-        // What is read from here on says whether the step is kept.
-        let since = self.region.since();
         let node = self.region.neutrals[neutral.0];
         if let Some(unfolded) = node.unfolded {
             // A cell that a rule which compares filled, or that read a
@@ -3462,7 +3499,7 @@ impl<'s> State<'s> {
             self.pending.push(Pending::Operand {
                 neutral,
                 opened,
-                position: 0,
+                position: OperandPlace::FIRST,
                 since,
             });
             self.pending.push(self.opening());

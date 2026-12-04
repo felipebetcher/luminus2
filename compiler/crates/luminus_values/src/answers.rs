@@ -52,9 +52,18 @@
 //!   hangs on each unknown it met, and is not read under a refinement
 //!   that came into force after it was found: it may have read that a
 //!   variable has no value, which that refinement gives it. The region
-//!   notes no read of a variable with no value, so a refinement that came
-//!   in later hides every waiting answer found before it, as long as it
-//!   is in force.
+//!   does not note every read of a variable with no value, so a
+//!   refinement that came in later hides every waiting answer found
+//!   before it, as long as it is in force.
+//!
+//! One rule of computation is not closed under substitution: a call does
+//! not unfold where an argument at its list is a piece, a projection or an
+//! application of a variable (`language/syntax.md`, When a definition
+//! unfolds), so a call that unfolds at a variable with no value does not
+//! where a refinement makes that variable a piece. The region notes where
+//! an opening went past such a variable (`Region::passed_a_variable`), and
+//! a stable answer that read one is not read under a refinement that came
+//! into force after it, as a waiting answer is not.
 //!
 //! An answer read again tells the reading in work what it rested on
 //! (`Region::answer`): the refinement it lives in, the position, and,
@@ -117,6 +126,8 @@ pub struct Reads {
     pub(crate) under: Option<(usize, Refinement)>,
     /// It read a member of the block in work.
     pub(crate) positional: bool,
+    /// It went past a variable with no value (`Region::passed_a_variable`).
+    pub(crate) passed: bool,
     /// The unknowns it met that are not solved.
     pub(crate) unknowns: Vec<Unknown>,
 }
@@ -139,6 +150,7 @@ pub struct Kept<V> {
     pub(crate) answer: V,
     pub(crate) under: Option<Refinement>,
     pub(crate) positional: bool,
+    pub(crate) passed: bool,
     pub(crate) unknowns: Vec<Unknown>,
 }
 
@@ -166,6 +178,9 @@ struct Entry<V> {
     /// The refinement it lives in, and its depth among those in force.
     under: Option<(u32, Refinement)>,
     positional: bool,
+    /// It went past a variable with no value: as a waiting answer, it is
+    /// not read under a refinement that came into force after it.
+    passed: bool,
     /// The range of `unknowns` it hangs on.
     unknowns: (u32, u32),
 }
@@ -215,7 +230,8 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// unknowns it hangs on.
     pub fn get(&mut self, key: K, unsolved: impl Fn(Unknown) -> bool) -> Option<Kept<V>> {
         let entry = self.entries.get(&key)?;
-        if L::WAITING && self.floors.last().is_some_and(|&floor| entry.at < floor) {
+        if (L::WAITING || entry.passed) && self.floors.last().is_some_and(|&floor| entry.at < floor)
+        {
             return None;
         }
         let (from, to) = entry.unknowns;
@@ -228,6 +244,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
             answer: entry.answer,
             under: entry.under.map(|(_, refinement)| refinement),
             positional: entry.positional,
+            passed: entry.passed,
             unknowns: unknowns.to_vec(),
         })
     }
@@ -254,7 +271,13 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
         let under = reads
             .under
             .map(|(depth, refinement)| (depth as u32, refinement));
-        self.place(key, answer, under, reads.positional, unknowns);
+        self.place(
+            key,
+            answer,
+            under,
+            (reads.positional, reads.passed),
+            unknowns,
+        );
     }
 
     fn place(
@@ -262,7 +285,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
         key: K,
         answer: V,
         under: Option<(u32, Refinement)>,
-        positional: bool,
+        (positional, passed): (bool, bool),
         unknowns: (u32, u32),
     ) {
         let at = self.order.len() as u32;
@@ -280,6 +303,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
                 at,
                 under,
                 positional,
+                passed,
                 unknowns,
             },
         );
@@ -407,15 +431,21 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
                 && let Some(entry) = self.entries.remove(&key)
                 && let Some((key, answer)) = kept(key, entry.answer)
             {
-                back.push((key, answer, entry.under, entry.positional, entry.unknowns));
+                back.push((
+                    key,
+                    answer,
+                    entry.under,
+                    (entry.positional, entry.passed),
+                    entry.unknowns,
+                ));
             }
         }
         // A collection runs inside a run of the machine, which makes no
         // refinement: every floor is below what the run kept, so what
         // comes back is read where it was.
         self.prune(length as u32);
-        for (key, answer, under, positional, unknowns) in back {
-            self.place(key, answer, under, positional, unknowns);
+        for (key, answer, under, read, unknowns) in back {
+            self.place(key, answer, under, read, unknowns);
         }
     }
 }
