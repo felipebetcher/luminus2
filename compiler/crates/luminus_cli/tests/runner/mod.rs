@@ -73,7 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 18] = [
+pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
@@ -102,7 +102,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "520, LUS2002: `after` is not inferred where `room` reads it and the new block is mended from its pieces (T); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); 797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
+        "520, LUS2002: `after` is not inferred where `room` reads it and the new block is mended from its pieces (T); 797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
     ),
     (
         "library/chain.lus",
@@ -113,11 +113,6 @@ pub const OWED: [(&str, Taken, &str); 18] = [
         "library/logical.lus",
         Taken::Failing,
         "LUS2001 at 2162: the refinement of a branch not in force where `.Reflexivity` is compared, not reduced (group 16, H)",
-    ),
-    (
-        "memory/mend_asks_the_cells_empty.lus",
-        Taken::Failing,
-        "LUS3002 at 21: the cells `.Nil` asks empty are compared, not forgotten (group 16, K2)",
     ),
     (
         "loops/address_and_part.lus",

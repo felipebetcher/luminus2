@@ -553,7 +553,12 @@ does not ask it, or a rule the library does not state.
   `[.Uninitialized; n]` by computation (probed: conversion proves it),
   which memory.md, Arrays, takes as `.Uninitialized` with the whole
   access. `gathered_whole` (`sliced.rs`) asks the same of a held token by
-  `same_argument` against `[.Uninitialized; n]`.
+  `same_argument` against `[.Uninitialized; n]`. Closed: a content of
+  class `free` asked as an array's cells each empty, the value asked
+  converting with `[.Uninitialized; n]` (`moves.rs`,
+  `cells_asked_empty`), is forgotten, then spread as a token held empty
+  is, and compared. `array_list.lus` 671 and
+  `memory/mend_asks_the_cells_empty.lus` pass.
 - T asks: are two contents the same? The mend of array pieces
   (`sliced.rs`, `mended`) casts the piece at `front`, holding `F`, to
   `take(cap, A)`, `A` the content asked. Decided equality had no rule of

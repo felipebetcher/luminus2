@@ -461,8 +461,9 @@ pub fn memory_value(
 }
 
 /// The content asked of a token: the token where its content is that one;
-/// where `.Uninitialized` is asked of a content of class `free`, the token
-/// after `forget`; where a full content is asked of a full one, the token
+/// where `.Uninitialized` is asked of a content of class `free`, or the
+/// cells of an array each `.Uninitialized`, the token after `forget`,
+/// spread into its cells for the second; where a full content is asked of a full one, the token
 /// cast to it along the proof that the two are the same, which is
 /// LUS3002 where decided equality does not prove it
 /// (`language/tokens.md`, The address).
@@ -476,6 +477,27 @@ pub(super) fn content_taken(
 ) -> Stopping<Taken> {
     let wanted = asked.arguments[position];
     let mut has = argument_of(check, held.type_, position)?;
+    let free = match check.access_parts(held.type_)? {
+        Some([of, ..]) => match check.forgettable(of) {
+            Ok(()) => true,
+            Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => false,
+            Err(refusal) => return Err(refusal.into()),
+        },
+        None => false,
+    };
+    // An array asked as its cells each `.Uninitialized`, `[.Uninitialized;
+    // n]` as the content asked reads where the step stands, is asked
+    // empty (`language/memory.md`, Arrays): a content of class `free` is
+    // forgotten first, and then spread into its cells as below
+    // (Forgetting).
+    if moves
+        && free
+        && !empty_as_it_stands(check, has)?
+        && cells_asked_empty(check, held.type_, wanted)?
+    {
+        held = forgotten(check, node, held, moves)?;
+        has = argument_of(check, held.type_, position)?;
+    }
     // An array held empty whole, asked as its cells, `.Initialized` of
     // an array whatever its cells, is spread into them first: the one
     // state spelled as its cells (`sliced.rs`, `spread`). Each content is
@@ -504,14 +526,6 @@ pub(super) fn content_taken(
     // value apart keeps what it reads, and a forget takes nothing apart).
     // A cell of another class is empty only where it holds nothing, which
     // is read where the step stands.
-    let free = match check.access_parts(held.type_)? {
-        Some([of, ..]) => match check.forgettable(of) {
-            Ok(()) => true,
-            Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => false,
-            Err(refusal) => return Err(refusal.into()),
-        },
-        None => false,
-    };
     if free && empty_as_it_stands(check, wanted)? {
         return Ok(Taken::Held(match empty_as_it_stands(check, has)? {
             true => held,
@@ -658,6 +672,30 @@ fn empty_as_it_stands(check: &mut Tokens<'_>, content: Value) -> Stopping<bool> 
         )?,
         Some(None)
     ))
+}
+
+/// Whether a content asked of a token of an array is its cells each
+/// `.Uninitialized`, `[.Uninitialized; n]` by computation: the one state
+/// spelled as its cells, which the whole access takes as empty
+/// (`language/memory.md`, Arrays). Read by conversion where the step
+/// stands; false for a token of no array.
+fn cells_asked_empty(check: &mut Tokens<'_>, token: Value, content: Value) -> Stopping<bool> {
+    let Some([of, ..]) = check.access_parts(token)? else {
+        return Ok(false);
+    };
+    let Some(shape) = luminus_checker_asking::library::array_type(check, of)? else {
+        return Ok(false);
+    };
+    let Some(Some(asked)) = luminus_checker_asking::heads::content_value(
+        check,
+        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        content,
+    )?
+    else {
+        return Ok(false);
+    };
+    let empty = luminus_checker_asking::library::empty_cells(check, shape.held, shape.length)?;
+    check.converts_where_it_stands(asked, empty)
 }
 
 pub(super) fn is_empty(check: &mut Tokens<'_>, content: Value) -> Stopping<bool> {
