@@ -118,8 +118,13 @@ pub const OWED: [(&str, Taken, &str); 10] = [
     ),
     (
         "examples/tagged.lus",
-        Taken::Failing(&[Differs::Said("examples/tagged.lus", 41, "LUS4005")]),
-        "a local with a value written into a decided goal is not in hand (group 16, D)",
+        Taken::Failing(&[
+            Differs::Said("examples/tagged.lus", 49, "LUS4021"),
+            Differs::Said("examples/tagged.lus", 51, "LUS4021"),
+            Differs::Said("examples/tagged.lus", 52, "LUS4021"),
+            Differs::Said("examples/tagged.lus", 54, "LUS4021"),
+        ]),
+        "a look in the value of a local written into a decided goal takes a binder of the goal held `ghost` (group 16, D)",
     ),
     (
         "library/array_list.lus",
