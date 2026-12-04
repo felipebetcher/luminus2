@@ -73,16 +73,11 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 19] = [
+pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
         "LUS4001 at 41, and what `library/arc.lus` says at 723 and 1253 (group 16)",
-    ),
-    (
-        "examples/halves.lus",
-        Taken::Failing,
-        "LUS4008 at 104: the end of `.Error` does not read `back.values` as `left` from `same` (group 16, E4)",
     ),
     (
         "examples/lend.lus",

@@ -1,0 +1,23 @@
+//~ RULE tokens.md#the-search-for-tokens/the-address
+//~ RULE syntax.md#where-paths-meet/parts-that-differ
+// tokens.md, The address: for each candidate the search asks whether its
+// address is the same as the one asked, by decided equality. syntax.md,
+// Where paths meet: a part the same on every path, by conversion and by
+// decided equality, is kept. The `.Error` path holds the access of
+// `back`, at `back.values`, and `same` says `back` is the state given:
+// so its address is `pair.a.pointer`, a field of a cell, and its content
+// is the one given, which the end of `f` reads as 1.
+(Pointer, Access) = std.memory;
+Half = (values: Pointer(u64), item: ghost u64 = _, read: Access(values, item) = _);
+Summed = function (state: ghost Half) -> Type { (read: Access(state.values, state.item)) };
+external give: function (S: Type = _, R: function (state: ghost S) -> Type = _, state: S, run: function (state: S) -> R(state))
+    -> (made: Result(R(state), (back: S, same: back == state)));
+external sum_half: function (state: Half) -> Summed(state);
+f = function () -> (value: u64, one: value == 1 = _) {
+    pair: (a: u64, b: u64) = (a = 1, b = 2);
+    match give(state = (values = pair.a.pointer), run = sum_half).made {
+        .Ok(value = got) { (read) = got; }
+        .Error(reason = (back, same = same)) { (values) = back; }
+    };
+    (value = pair.a)
+};

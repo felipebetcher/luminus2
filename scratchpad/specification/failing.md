@@ -500,6 +500,21 @@ below is one defect; "small" is the shortest program that shows it.
   M2). Program: `tokens/a_tuple_whose_type_a_later_entry_fixes.lus`;
   `flag.lus` passes.
 
+- E4. `halves.lus` 104, which M hid: LUS4008 at the end of `.Error`,
+  where `same` says `back == (values = left, ...)`. Two readers asked
+  less than the text. The search put in doubt, unasked, a candidate
+  whose root differs from the one asked where either address has steps
+  (`left` reads as a range of `data`), where tokens.md, The address,
+  asks decided equality of every candidate (`address.rs`, `compare`).
+  And an end of a meeting took the content of an access as it was, so a
+  content the same on that path only by decided equality, `back.items`
+  against the items of the state, opened where the meeting was decided,
+  outside the branch (`moves.rs`, `content_taken`); syntax.md, Parts
+  that differ: "the same on every path, by conversion and by Decided
+  equality, is kept". The end now asks it (`same_part`) and casts the
+  token. `halves.lus` passes. Program:
+  `tokens/a_token_the_same_by_what_its_path_holds.lus`.
+
 **Open, each with its small program.**
 
 - D. The rule of a decided hole types its closed goal where no local is
@@ -533,10 +548,44 @@ below is one defect; "small" is the shortest program that shows it.
   call that runs, `give(state = (values = f(x)), run = work)`, is one.
   No program shows one. The shapes weighed for it, and why each was
   left, are in git at `0142727d2`, this file, group 16, M.
-- E4. `halves.lus` 104, which M hid: LUS4008 at the end of the `.Error`
-  branch, `back.values` against `left`, where `same` says `back ==
-  (values = left, ...)`. Decided equality does not seem to take a field
-  of both sides of an equation of records. Not read to the code.
+- A token whose address is the name a slice gave, at the end of the
+  cell it is a piece of: LUS2001 where `f` ends, expected `Access(
+  memory.at_offset(data, 0), .Initialized(take(4, replicate(8,
+  .Uninitialized))))`, found `Access(left, .Initialized(contents([1, 2, 3,
+  4])))`. The piece comes back at `left` through `Summed(state)`; where it
+  stays at the type the slice gave it, the cell ends. Where a write mends
+  the cell first, as in `halves.lus` 120, it passes. Not read to the
+  code. Small, with `Half`, `Summed` and `sum_half` of
+  `tokens/a_token_the_same_by_what_its_path_holds.lus`, `Half` at
+  `values: Pointer(Array(u64, 4)), items: List(u64) = _, long:
+  length(items) == 4 = _, read: Access(values, items) = _`:
+
+  ```
+  f = function () -> u64 {
+      data: Array(u64, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+      (piece = left) = memory.slice(at = data.pointer, from = 0, count = 4);
+      got = sum_half(state = (values = left));
+      (read) = got;
+      0
+  };
+  ```
+- Inside a loop, a `match` on `give(...).made` of that program whose
+  paths leave an access: LUS2002 "nothing fixes the type this reads" at
+  the loop, with `S` and `R` written too, and before E4's fix. Out of the
+  loop it passes; with a call that has no `R` to find, in the loop, it
+  passes. The test of meetings met it as `through-loop` of the program
+  above while it returned `pair.a`. Not read to the code. Small:
+
+  ```
+  f = function () -> u64 { meeting: u64 = loop meeting_loop { meeting_loop.break({
+      pair: (a: u64, b: u64) = (a = 1, b = 2);
+      match give(S = Half, R = Summed, state = (values = pair.a.pointer), run = sum_half).made {
+          .Ok(value = got) { (read) = got; }
+          .Error(reason = (back, same = same)) { (values) = back; }
+      };
+      pair.a
+  }) }; meeting };
+  ```
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses

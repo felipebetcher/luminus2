@@ -555,14 +555,6 @@ pub(super) fn compare(
             return Ok(());
         }
         Relation::Stopped(spent) => return Err(budget(check, node, spent)),
-        // Two roots no link reads as one, under steps: neither proved the
-        // same nor apart.
-        Relation::Other
-            if !linked && (!asked_address.steps.is_empty() || !held_address.steps.is_empty()) =>
-        {
-            doubt.why.get_or_insert_with(String::new);
-            return Ok(());
-        }
         // Decided equality compares the two addresses whole, and writes
         // the proof the cast reads.
         Relation::Equal | Relation::Other => {}

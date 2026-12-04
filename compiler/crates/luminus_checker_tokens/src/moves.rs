@@ -539,7 +539,17 @@ pub(super) fn content_taken(
         Some(Some(value)) => is_open(check, value)?,
         _ => false,
     };
-    if meeting || open {
+    if open {
+        return Ok(Taken::Held(held));
+    }
+    // Where paths meet, a content the same on this path, by decided
+    // equality under what the path holds, is kept: the token is cast to
+    // it. Any other opens (`language/syntax.md`, Where paths meet, Parts
+    // that differ).
+    if meeting {
+        if moves && super::request::same_part(check, node, asked.types[position], has, wanted)? {
+            return cast_to(check, node, held, asked, &[position]).map(Taken::Held);
+        }
         return Ok(Taken::Held(held));
     }
     content_proved(check, node, asked, held, position, has, moves).map(Taken::Held)

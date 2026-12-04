@@ -8,7 +8,11 @@
 //! that cross: every token live there, each at the type it has there. At
 //! every other end each is asked: an outside token still unused on that
 //! path is that token, and any other is a request of the search at the
-//! type so far with its opened parts open; where no token answers, the
+//! type so far with its opened parts open, which compares each part it
+//! fixes by conversion and by decided equality under what that path
+//! holds, the content of an access among them, and casts the token to a
+//! part proved the same, so that part converts where the meeting is
+//! decided (`luminus_checker_tokens`, `content_taken`); where no token answers, the
 //! token of its former that keeps the most of it. The end asks them as a
 //! call asks its found binders: those that fix their address and part
 //! first, and a token one answers is no candidate of another, so the
