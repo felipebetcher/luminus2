@@ -287,22 +287,29 @@ pub(super) type NotHeld = (Value, Value);
 /// it leaves open matches (`matching`); and the first that would answer
 /// but at a log whose index does not grow from the start the request
 /// asks, with that index and that start.
+///
+/// Where some candidate converts at every argument fixed, those answer,
+/// and one proved the same otherwise, as by a contradiction in scope,
+/// names no other, as an address does (`by_address`). So the arguments
+/// that do not convert are decided only where no candidate converts:
+/// there a decision can change the answer, and elsewhere it would only
+/// keep the parts of a loop's head it read (`heads::where_it_stands`),
+/// for a candidate that answers nothing.
 pub(super) fn answering(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
 ) -> Stopping<(Vec<Fit>, Option<NotHeld>)> {
-    let mut not_held = None;
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
         fixed.push(!is_open(check, argument)?);
     }
-    let mut fitting = Vec::new();
+    let mut read = Vec::new();
     'candidates: for held in live {
-        let mut proved = Vec::new();
         let mut logged = Vec::new();
         let mut held_not = None;
+        let mut undecided = Vec::new();
         let mut bound = Bound::new();
         // The logs of the former, read only where the request leaves an
         // argument open, which a log may answer.
@@ -342,13 +349,30 @@ pub(super) fn answering(
                 }
                 continue;
             }
+            if !converts_argument(check, theirs, argument)? {
+                undecided.push((position, theirs, argument));
+            }
+        }
+        read.push((held, logged, held_not, undecided));
+    }
+    let converts = read
+        .iter()
+        .any(|(_, _, held_not, undecided)| held_not.is_none() && undecided.is_empty());
+    let mut not_held = None;
+    let mut fitting = Vec::new();
+    'read: for (held, logged, held_not, undecided) in read {
+        if converts && !undecided.is_empty() {
+            continue;
+        }
+        let mut proved = Vec::new();
+        for (position, theirs, argument) in undecided {
             // A comparison that waits makes the request wait: whether the
             // candidate answers is not known yet.
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => proved.push(position),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) => continue 'candidates,
+                Same::Apart | Same::Doubt(_) => continue 'read,
             }
         }
         if let Some(held_not) = held_not {
@@ -361,9 +385,8 @@ pub(super) fn answering(
             logged,
         });
     }
-    // Where some candidate converts, those answer: one proved the same
-    // otherwise, as by a contradiction in scope, names no other, as an
-    // address does (`by_address`).
+    // A comparison decided after the door kept a part may convert: those
+    // that do answer still.
     if fitting.iter().any(|fit| fit.proved.is_empty()) {
         fitting.retain(|fit| fit.proved.is_empty());
     }
@@ -418,6 +441,15 @@ pub(super) fn same_argument(
 ) -> Stopping<Same> {
     luminus_checker_asking::heads::where_it_stands(check, |check| {
         compared_same(check, node, of, theirs, asked, (apart, true))
+    })
+}
+
+/// Whether an argument a candidate holds converts with the one a request
+/// fixes, the first step of `same_argument`, read where the search
+/// stands.
+fn converts_argument(check: &mut Tokens<'_>, theirs: Value, asked: Value) -> Stopping<bool> {
+    luminus_checker_asking::heads::where_it_stands(check, |check| {
+        check.converts_with_parts_open(theirs, asked)
     })
 }
 

@@ -2107,6 +2107,10 @@ const DECIDERS: &[Decider] = &[
                 "a head's decision (`same_part`); the search asks it inside the door (`same_argument`)",
             ),
             (
+                "luminus_checker_tokens/src/request.rs free converts_argument",
+                "the search asks it inside the door of every candidate first, and decides an argument only where none converts (`answering`)",
+            ),
+            (
                 "luminus_checker_search/src/equality.rs free search",
                 "decided equality reads a goal: two sides that convert",
             ),

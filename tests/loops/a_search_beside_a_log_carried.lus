@@ -1,0 +1,55 @@
+// A loop carries its `Effects`, a log, as `join(done, entry)`
+// (`language/values.md`, The carried type). Its body takes two tokens of
+// one former whose fixed arguments, two `constant Waits`, convert with
+// nothing but themselves. A search for one of them answers by the one that
+// converts (`language/tokens.md`, The search): what decided equality would
+// say of the other, which reads the result of the call that grew the log,
+// answers nothing, and keeps no part of the head at its value at the entry.
+(Event, Effects) = std.effects;
+(Waits, May, Error) = std.system;
+(ThreadId) = std.invariant;
+
+external read: function (done: List(Event) = _, effects: Effects(done) = _, waits: Waits, thread: ThreadId = _, may: May(waits, thread) = _, size: u64)
+    -> (effects: Effects(append(_, done)), may, count: u64, within: count <= size, result: Result(Unit, Error));
+
+Failure = type { ReadFailed(error: Error) };
+
+copy = function ( //~ RULE values.md#loop/the-carried-type
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    reader_waits: constant Waits = _,
+    thread: ThreadId = _,
+    reader_may: May(reader_waits, thread) = _,
+    writer_waits: constant Waits = _,
+    writer_may: May(writer_waits, thread) = _,
+    size: u64,
+    limit: u64,
+) -> (
+    effects: Effects(append(_, done)) = _,
+    reader_may = _,
+    writer_may = _,
+    moved: u64,
+    below: natural(moved) <= natural(limit) = _,
+    result: Result(Unit, Failure),
+) {
+    moved: u64 = 0;
+    loop chunks (below: natural(moved) <= natural(limit)) {
+        .Yes = moved < limit else {
+            .No { (moved, result = .Ok(value = .())) }
+        };
+        (minimum = asked) = minimum(a = limit - moved, b = size);
+        (count = count, result = got) = read(waits = reader_waits, size = asked);
+        match got {
+            .Error(reason) {
+                (moved, result = .Error(reason = .ReadFailed(error = reason)))
+            }
+            .Ok {
+                .No = count == 0 else {
+                    .Yes { (moved, result = .Ok(value = .())) }
+                };
+                mutable moved = moved + count;
+                chunks()
+            }
+        }
+    }
+};
