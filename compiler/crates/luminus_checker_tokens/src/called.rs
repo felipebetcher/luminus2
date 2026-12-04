@@ -321,7 +321,7 @@ pub fn left_out(
     }
     // A binder declared `tracked` is a token whatever its type still waits
     // on (`language/syntax.md`, What is left out): the stage of the search
-    // answers it once the head of its type is known (`head_waits`).
+    // answers it once the head of its type is known (`stages.rs`, `staged`).
     let declared = parameter.mark == Some(luminus_rules::terms::Class::Tracked);
     let role = match held.decided() {
         Ok(Ok(Held::Tracked)) => Purpose::Token {

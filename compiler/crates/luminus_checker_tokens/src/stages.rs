@@ -198,7 +198,11 @@ pub(crate) fn staged(
                 return Err(luminus_rules::Wrong::malformed().into());
             };
             // One declared `tracked` is a request once the head of its type
-            // is known, its arguments open or not.
+            // is known: its arguments that hold an unknown or a binder the
+            // call leaves out are open, found by unifying the request with
+            // the candidate (The search). It waits only where the head is
+            // not known, as `state: A.State(instance)` before the default
+            // of `A` comes in.
             let declared = mark == Some(luminus_rules::terms::Class::Tracked);
             let unknown_class = !declared
                 && matches!(
@@ -209,7 +213,7 @@ pub(crate) fn staged(
                 )
                 && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
             let waits = luminus_checker_state::checker::waits;
-            match luminus_checker_asking::token_requests::head_waits(check, open.type_)? {
+            match check.waits_on(open.type_)? {
                 Some(on) => return Err(waits(on)),
                 None if unknown_class => match check.unknown_held(open.type_)? {
                     Some(on) if on != open.unknown => return Err(waits(on)),
