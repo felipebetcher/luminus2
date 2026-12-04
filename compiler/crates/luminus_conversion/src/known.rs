@@ -1,13 +1,19 @@
 //! The reading of the names the rules know (`statements/known.rs` checks
 //! what a block states of them): the role of a member, a member the
-//! block in work states it read for a role, and a known former applied.
+//! block in work states it read for a role, a known former applied, and
+//! the instance of a judgment at a former: stated by the block, or a
+//! field of a key record (`instances_at_field`).
 //!
-//! Time: O(1) expected for each read. Space: none.
+//! Time: O(1) expected for each read; O(the binders of the instance) for
+//! its premises, and O(the fields of the record) for an instance at a
+//! field. Space: none.
 
 use crate::enumerations::BoundForm;
 use crate::layer::Converting;
 use crate::layer::{Aside as _, Gives};
+use crate::value::Arguments;
 use crate::value::AsItStands;
+use crate::value::Elimination;
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Head;
@@ -145,6 +151,25 @@ impl<'s> Converting<'s> {
             | Judgment::OneValue
             | Judgment::Depth => None,
         };
+        Ok(Some(self.premises_at(type_, arguments, part)?))
+    }
+
+    /// The premises of an instance of type `type_` at the arguments of
+    /// its former: the instance's binders are the former's but its part,
+    /// given those arguments, then what it asks, each a judgment at a
+    /// type or a fact (`language/tokens.md`, The moves). O(the binders
+    /// of the instance).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where an instance with no binder is at a former with
+    /// arguments, and the bound of the check.
+    fn premises_at(
+        &mut self,
+        type_: Value,
+        arguments: Arguments,
+        part: Option<usize>,
+    ) -> Rule<Premises> {
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
             && let Some(_) = self.settled_head(type_)?.function_type()
@@ -168,7 +193,151 @@ impl<'s> Converting<'s> {
         } else if arguments.count() > u32::from(part.is_some()) {
             return Err(Wrong::malformed().into());
         }
-        Ok(Some(premises))
+        Ok(premises)
+    }
+
+    /// A token type read at its last call: the declared former it is, or
+    /// the spine it applies, as `A.Owned` of an allocator, and its
+    /// arguments. None for any other type. O(1) past its weak head.
+    ///
+    /// # Errors
+    ///
+    /// The wait where its head waits on an unknown, and the bound.
+    pub(crate) fn token_call(&mut self, type_: Value) -> Rule<Option<(TokenHead, Arguments)>> {
+        let settled = self.settled_head(type_)?;
+        let region = self.state().region();
+        if let Some(node) = settled.member_applied(region) {
+            return Ok(node
+                .arguments()
+                .map(|arguments| (TokenHead::Former(node), arguments)));
+        }
+        let Some(neutral) = settled.neutral() else {
+            return Ok(None);
+        };
+        let node = region[neutral];
+        let (Some(of), Some(arguments)) = (
+            node.of(),
+            node.elimination().and_then(Elimination::arguments),
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some((TokenHead::Spine(Value::Neutral(of)), arguments)))
+    }
+
+    /// The instances a record holds at its fields for the formers its
+    /// other fields are (`language/tokens.md`, The moves: "A field of a
+    /// key record whose type is `Fractional` at a sibling field, as
+    /// `fractional` of an `Allocator` at `A.Owned`, is the instance at
+    /// that field"): of the record `r` a projection `r.f` is of, each
+    /// other field whose type, past its binders, is a trait at one family
+    /// whose head applies `r.f`, as a field of a class of Lean that is an
+    /// instance of another is one at its own projection. The rules read
+    /// the one of `Fractional` (`fractional_at_field`), and the search
+    /// writes a move through the one of the trait it asks
+    /// (`luminus_checker_tokens`, `moves.rs`, `instance_of`). None where
+    /// `function` is no projection. O(the fields of the record), each
+    /// read past its binders.
+    ///
+    /// # Errors
+    ///
+    /// The wait where a head read waits on an unknown, and the bound.
+    pub fn instances_at_field(&mut self, function: Value) -> Rule<Vec<FieldInstance>> {
+        let mut found = Vec::new();
+        let Some(neutral) = self.settled_head(function)?.neutral() else {
+            return Ok(found);
+        };
+        let node = self.state().region()[neutral];
+        let (Some(projected), Some(record)) = (
+            node.elimination().and_then(Elimination::projection),
+            node.eliminated(),
+        ) else {
+            return Ok(found);
+        };
+        let Some(record_type) = self.type_of_waiting(record)? else {
+            return Ok(found);
+        };
+        let Some(fields) = self.record(record_type)?.map(|record| record.fields()) else {
+            return Ok(found);
+        };
+        for field in 0..fields {
+            if field == projected {
+                continue;
+            }
+            let value = self.evaluating(|machine, work| machine.project(work, record, field))?;
+            let Some(mut type_) = self.type_of_waiting(value)? else {
+                continue;
+            };
+            while self.settled_head(type_)?.function_type().is_some() {
+                let mut telescope = self.telescope(type_)?;
+                while telescope.given() < telescope.count() {
+                    self.bind(&mut telescope)?;
+                }
+                type_ = self.result(&telescope)?;
+            }
+            let Some(node) = self
+                .settled_head(type_)?
+                .member_applied(self.state().region())
+            else {
+                continue;
+            };
+            let arguments = node.given();
+            if arguments.count() != 1 {
+                continue;
+            }
+            let family = self.argument_at(arguments, 0)?;
+            let body = self.family_head(family)?;
+            let Some((TokenHead::Spine(applied), _)) = self.token_call(body)? else {
+                continue;
+            };
+            if self.converts_as_it_stands(applied, function)? {
+                found.push(FieldInstance {
+                    record,
+                    field,
+                    type_,
+                });
+            }
+        }
+        Ok(found)
+    }
+
+    /// The instance of `Fractional` of a token that applies a spine `r.f`
+    /// at `arguments`, where a field of `r` is one (`instances_at_field`):
+    /// the place of its part, the first binder of the known `Part` of
+    /// `r.f` (`part_binder`), and its premises at the arguments but the
+    /// part (`premises_at`). So `Splits` holds of the token where they
+    /// hold (`judgment.rs`, `waiting`), and the cut below part 1 scales
+    /// it (`luminus_typing`, `cells.rs`, `part_position`), as of a
+    /// declared former by its instance (`instance_premises`). None where
+    /// no field is one. O(the fields of `r`), each read past its binders.
+    ///
+    /// # Errors
+    ///
+    /// The wait where a head read waits on an unknown, and the bound.
+    pub(crate) fn fractional_at_field(
+        &mut self,
+        function: Value,
+        arguments: Arguments,
+    ) -> Rule<Option<(u32, Premises)>> {
+        let Some(declared) = self.type_of_waiting(function)? else {
+            return Ok(None);
+        };
+        let Some((position, _)) = self.part_binder(declared)? else {
+            return Ok(None);
+        };
+        for instance in self.instances_at_field(function)? {
+            if self.known_head(instance.type_)? != Some(Known::Fractional) {
+                continue;
+            }
+            let value = self.evaluating(|machine, work| {
+                machine.project(work, instance.record, instance.field)
+            })?;
+            let Some(type_) = self.type_of_waiting(value)? else {
+                continue;
+            };
+            let premises = self.premises_at(type_, arguments, Some(position as usize))?;
+            return Ok(Some((position, premises)));
+        }
+        Ok(None)
     }
 
     /// Whether a member is stated to be `known`, companions aside.
@@ -525,6 +694,25 @@ pub enum Premise {
 
 /// The premises of an instance at a former's arguments, in order.
 pub type Premises = Vec<Premise>;
+
+/// The head of a token type at its last call (`Converting::token_call`):
+/// a declared former, or the spine a call applies, as `A.Owned` of an
+/// allocator.
+#[derive(Clone, Copy)]
+pub enum TokenHead {
+    Former(RigidNode),
+    Spine(Value),
+}
+
+/// An instance a record holds at one of its fields
+/// (`Converting::instances_at_field`): the record, the number of the
+/// field, and its type past its binders, the trait at the family.
+#[derive(Clone, Copy)]
+pub struct FieldInstance {
+    pub record: Value,
+    pub field: u32,
+    pub type_: Value,
+}
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied = (Known, Vec<Value>);

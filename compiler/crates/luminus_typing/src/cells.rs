@@ -46,6 +46,7 @@
 //! list or an array, in a loop.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::known::TokenHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::{
@@ -1037,22 +1038,27 @@ impl<'s> Typing<'s> {
                 scaled: Some(position),
                 ..
             } => {
-                let (type_, stated) = (self.settled_head(type_)?, self.settled_head(stated)?);
-                let region = self.state().region();
-                let (Some(own), Some(given)) =
-                    (type_.member_applied(region), stated.member_applied(region))
+                let (Some((own, own_arguments)), Some((given, given_arguments))) =
+                    (self.token_call(type_)?, self.token_call(stated)?)
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                let (Some(own_arguments), Some(given_arguments)) =
-                    (own.arguments(), given.arguments())
-                else {
+                if own_arguments.count() != given_arguments.count() {
                     return Err(Wrong::Cut.into());
-                };
-                if !self.state().same_global(own.global(), given.global())
-                    || own_arguments.count() != given_arguments.count()
-                {
-                    return Err(Wrong::Cut.into());
+                }
+                match (own, given) {
+                    (TokenHead::Former(own), TokenHead::Former(given)) => {
+                        if !self.state().same_global(own.global(), given.global()) {
+                            return Err(Wrong::Cut.into());
+                        }
+                    }
+                    (TokenHead::Spine(own), TokenHead::Spine(given)) => {
+                        self.fits_alone(own, given)?;
+                    }
+                    (TokenHead::Former(_), TokenHead::Spine(_))
+                    | (TokenHead::Spine(_), TokenHead::Former(_)) => {
+                        return Err(Wrong::Cut.into());
+                    }
                 }
                 for at in 0..own_arguments.count() {
                     let mine = self
@@ -1081,29 +1087,36 @@ impl<'s> Typing<'s> {
     /// The place of the part among the arguments of a token type whose
     /// former splits by part: the first binder of the former of the known
     /// `Part` (`Check::part_binder`), where the former has an instance of
-    /// `Fractional`, which is its instance of `Splits` (`known.rs`); none
-    /// otherwise. A token that has a part and no instance has no part that
-    /// comes out of a cut below the whole (`language/memory.md`, The cut).
-    /// O(the binders of the former) past the lookup of its instance.
+    /// `Fractional`; none otherwise. A declared former's is its instance of
+    /// `Splits` (`known.rs`); a spine `r.f`'s, as `A.Owned` of an
+    /// allocator, is a field of `r` (`fractional_at_field`). A token that has
+    /// a part and no instance has no part that comes out of a cut below
+    /// the whole (`language/memory.md`, The cut). O(the binders of the
+    /// former) past the lookup of its instance, and O(the fields of `r`)
+    /// for a spine.
     pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
-        let Some(node) = self
-            .settled_head(type_)?
-            .member_applied(self.state().region())
-        else {
+        let Some((head, arguments)) = self.token_call(type_)? else {
             return Ok(None);
         };
-        let declared =
-            self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
-        let Some((position, _)) = self.part_binder(declared)? else {
-            return Ok(None);
-        };
-        if self
-            .instance_premises(luminus_conversion::judgment::Judgment::Splits, node)?
-            .is_none()
-        {
-            return Ok(None);
+        match head {
+            TokenHead::Former(node) => {
+                let declared =
+                    self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
+                let Some((position, _)) = self.part_binder(declared)? else {
+                    return Ok(None);
+                };
+                if self
+                    .instance_premises(luminus_conversion::judgment::Judgment::Splits, node)?
+                    .is_none()
+                {
+                    return Ok(None);
+                }
+                Ok(Some(position))
+            }
+            TokenHead::Spine(function) => Ok(self
+                .fractional_at_field(function, arguments)?
+                .map(|(position, _)| position)),
         }
-        Ok(Some(position))
     }
 
     /// Whether a value is the product of two parts as written, a call of

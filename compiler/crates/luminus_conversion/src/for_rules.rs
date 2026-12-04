@@ -330,6 +330,16 @@ pub trait ConvertingForRules<'s> {
     ) -> Rule<Option<crate::known::Premises>> {
         ConvertingForRules::converting_for_rules_mut(self).instance_premises(judgment, node)
     }
+    fn token_call(&mut self, type_: Value) -> Rule<Option<(crate::known::TokenHead, Arguments)>> {
+        ConvertingForRules::converting_for_rules_mut(self).token_call(type_)
+    }
+    fn fractional_at_field(
+        &mut self,
+        function: Value,
+        arguments: Arguments,
+    ) -> Rule<Option<(u32, crate::known::Premises)>> {
+        ConvertingForRules::converting_for_rules_mut(self).fractional_at_field(function, arguments)
+    }
     fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
         ConvertingForRules::converting_for_rules(self).is_known(global, known)
     }

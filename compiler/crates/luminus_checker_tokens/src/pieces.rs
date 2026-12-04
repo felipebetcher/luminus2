@@ -248,25 +248,17 @@ pub(crate) fn token_type(
     let Some(position) = scaled else {
         return Ok(type_);
     };
-    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
-        check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-        type_,
-    )?
-    else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let inner = check.argument_at(arguments, position)?;
+    // The part is the argument at `position` of its last call, of a
+    // declared former or of a spine as `A.Owned` (`luminus_conversion`,
+    // `known.rs`, `token_call`).
+    let path = [
+        luminus_rules::Step::Unfold,
+        luminus_rules::Step::Argument(position),
+    ];
+    let inner = check.at_path(type_, &path)?;
     let product = memory_value(check, Role::PartProduct, &[outer, inner])?
         .ok_or(luminus_rules::Wrong::malformed())?;
-    Ok(check.replaced(
-        type_,
-        &[
-            luminus_rules::Step::Unfold,
-            luminus_rules::Step::Argument(position),
-        ],
-        product,
-    )?)
+    Ok(check.replaced(type_, &path, product)?)
 }
 
 /// The shell of a cut of a token of `family` of cell type, address,

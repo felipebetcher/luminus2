@@ -504,6 +504,14 @@ const DECIDERS: &[Decider] = &[
                 "the sort of a type that waits",
             ),
             (
+                "luminus_conversion/src/known.rs method instances_at_field",
+                "the record a projection is of, and each other field of it, for the instance at a field",
+            ),
+            (
+                "luminus_conversion/src/known.rs method fractional_at_field",
+                "the type of a projection, for its part, and of the field that is its instance",
+            ),
+            (
                 "luminus_rules/src/copies.rs method copy_call",
                 "the type of a callee, for the telescope of its call",
             ),

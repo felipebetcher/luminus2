@@ -1,0 +1,23 @@
+//~ RULE tokens.md#the-search-for-tokens/the-moves
+// tokens.md, The moves: a field of a key record whose type is `Fractional`
+// at a sibling field, as `fractional` of an `Allocator` at `A.Owned`, is
+// the instance at that field. So the cut of a record below part 1 gives it
+// at its part scaled (memory.md, The cut).
+(Access, Allocator, Pointer) = std.memory;
+
+Held = type (A: Allocator, instance: A.Instance, at: Pointer(u64)) {
+    (count: u64, allocation: A.Owned(instance, at, 1) = _)
+};
+
+// A read through any part cuts `Held` below part 1, and `allocation` comes
+// out at that part.
+size = function ( //~ RULE memory.md#the-cut
+    A: ghost Allocator = _,
+    instance: A.Instance = _,
+    at: ghost Pointer(u64) = _,
+    vector: Pointer(Held(A, instance, at)),
+    held: ghost Held(A, instance, at) = _,
+    read: Access(vector, held, part = _) = _,
+) -> (count: u64, read) {
+    (count = vector.count)
+};

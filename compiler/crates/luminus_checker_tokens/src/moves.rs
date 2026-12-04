@@ -128,7 +128,7 @@ pub fn instance_of<'s>(
             }
         }
         (Head::Spine { .. }, Some(function)) => {
-            match field_instance(check, function, &asked.head, (trait_block, trait_member))? {
+            match field_instance(check, function, (trait_block, trait_member))? {
                 Some((record, field)) => InstanceOf::Field(record, field),
                 None => return Ok(None),
             }
@@ -148,91 +148,35 @@ pub fn instance_of<'s>(
     Ok(Some(Instance { of, arguments }))
 }
 
-/// The field of the record a spine `r.f` projects from whose type, past
-/// its binders, is the trait at a family headed by the spine: the record
-/// and the number of the field. None where the spine is no projection
-/// or no field is. O(the fields of the record), each read past its
-/// binders.
+/// The field of the record a spine `r.f` projects from that is an instance
+/// of the trait at it: the record and the number of the field, of those the
+/// rules read (`luminus_conversion`, `known.rs`, `instances_at_field`), the one
+/// whose type is headed by the trait. None where the spine is no
+/// projection or no field is. O(the fields of the record), each read past
+/// its binders.
 fn field_instance(
     check: &mut Tokens<'_>,
     function: Value,
-    head: &Head,
     (trait_block, trait_member): (
         &std::sync::Arc<luminus_rules::terms::Block>,
         luminus_rules::terms::Member,
     ),
 ) -> Stopping<Option<(Value, u32)>> {
-    use luminus_rules::{EliminationShape, HeadShape};
-    let Some(neutral) = luminus_checker_asking::shapes::stuck(
-        check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-        function,
-    )?
-    else {
-        return Ok(None);
-    };
-    let shape = check.neutral(neutral);
-    let Some(projected) = shape.elimination.and_then(EliminationShape::projection) else {
-        return Ok(None);
-    };
-    let record = match (shape.of, shape.head) {
-        (Some(of), _) => Value::Neutral(of),
-        (None, HeadShape::Local(local)) => Value::Local(local),
-        (None, HeadShape::Member(member)) => member,
-        _ => return Ok(None),
-    };
-    let Some(record_type) = check.type_of_value(record)? else {
-        return Ok(None);
-    };
-    let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, record_type)? else {
-        return Ok(None);
-    };
-    for field in 0..signs.len() as u32 {
-        if field == projected {
+    for instance in check.instances_at_field(function)? {
+        let Some((trait_, _)) = luminus_checker_asking::shapes::called(
+            check,
+            luminus_checker_asking::shapes::Stands::AsItStands,
+            instance.type_,
+        )?
+        else {
             continue;
-        }
-        // The field is read past its binders, and what reading did is
-        // taken back.
-        let tried = luminus_checker_state::checker::attempt(check, |check| {
-            let read = (|| {
-                let value = check.field_of(record, field)?;
-                let Some(mut type_) = check.type_of_value(value)? else {
-                    return Ok::<_, Stop>(false);
-                };
-                while check.settled_head(type_)?.function_type().is_some() {
-                    let mut telescope = check.telescope(type_)?;
-                    while telescope.given() < telescope.count() {
-                        check.bind(&mut telescope)?;
-                    }
-                    type_ = check.result(&telescope)?;
-                }
-                let Some((trait_, Some(arguments))) = luminus_checker_asking::shapes::called(
-                    check,
-                    luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-                    type_,
-                )?
-                else {
-                    return Ok(false);
-                };
-                let is_trait = trait_.member == trait_member
-                    && trait_
-                        .block
-                        .is_some_and(|block| std::sync::Arc::ptr_eq(block, trait_block));
-                if !is_trait || arguments.count() != 1 {
-                    return Ok(false);
-                }
-                let family = check.argument_at(arguments, 0)?;
-                let body = check.family_head(family)?;
-                Ok(token_head(check, body)?.as_ref() == Some(head))
-            })();
-            Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
-                read,
-            ))
-        })?;
-        if let luminus_checker_state::checker::Tried::GivenUp(read) = tried
-            && read?
+        };
+        if trait_.member == trait_member
+            && trait_
+                .block
+                .is_some_and(|block| std::sync::Arc::ptr_eq(block, trait_block))
         {
-            return Ok(Some((record, field)));
+            return Ok(Some((instance.record, instance.field)));
         }
     }
     Ok(None)
