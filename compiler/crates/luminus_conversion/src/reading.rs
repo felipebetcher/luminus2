@@ -1098,6 +1098,46 @@ impl<'s> Converting<'s> {
         Ok(Some(one == other))
     }
 
+    /// The number `high - low` is, where the two values of the `Natural`
+    /// are one linear form but for their constants, `high`'s the larger
+    /// (`language/theory.md`, Arithmetic): each read as `linear_one` reads
+    /// it, into one problem, so an atom met in both is one unknown. So a
+    /// difference conversion would read is written as the number it is:
+    /// `.Successor(i)` less `i` is `1`. None where either is not read,
+    /// where they differ in an atom, and where `low` is the larger. A
+    /// reading that makes nothing, O(the two values read).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn linear_difference(
+        &mut self,
+        high: Value,
+        low: Value,
+    ) -> Result<Option<Vec<u32>>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens: true };
+        let natural = |sort: Option<Sort>| matches!(sort, Some(Sort::Natural));
+        if !natural(self.linear_sort(&mut reader, high)?)
+            && !natural(self.linear_sort(&mut reader, low)?)
+        {
+            return Ok(None);
+        }
+        let (Ok(mut difference), Ok(less)) = (
+            self.read_number(&mut reader, high, Sort::Natural)?,
+            self.read_number(&mut reader, low, Sort::Natural)?,
+        ) else {
+            return Ok(None);
+        };
+        add(&mut difference, less, &Integer::from(-1));
+        Ok(match constant_of(&difference) {
+            Some(number) if number.is_whole() && !number.is_negative() => {
+                Some(number.numerator().magnitude())
+            }
+            Some(_) | None => None,
+        })
+    }
+
     /// Whether a value, as it stands, has a head the reading reads
     /// linearly: a number, a constructor of a number, or a call of an
     /// operation conversion reads (`linear_one`). O(1).

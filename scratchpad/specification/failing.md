@@ -883,7 +883,8 @@ request, and fixes what it can reach. Each is a cause of its own.
   - The map from `1d1707ec3`, each step written by hand in a copy and the
     check run again until `array_list.lus` and `examples/lend.lus`
     pass: three things had to be written, one of each kind. U11 is
-    and U12 are closed; U13 is what `lend` says now, the lines of `OWED`.
+    closed, and so are U12 and U13: `lend` passes, and `array_list.lus`
+    and `examples/lend.lus` are off `OWED`.
   - U11, defaults. Closed. 811, LUS2002 at the body of `step`; `part =
     1` written on `Give` took it off. Read to its cause, it was no
     error said early. `Give` and `Get` each leave `part` to its default.
@@ -926,18 +927,30 @@ request, and fixes what it can reach. Each is a cause of its own.
     the type whether it is over parameters, as Lean and Rocq read a
     local instance of Π type by its type. Program:
     `judgments/capture_by_a_fact_over_parameters.lus`.
-  - U13, the cut by range: 806 and 815, LUS4001, `_._._` and
+  - U13, the cut by range. Closed. 806 and 815, LUS4001, `_._._` and
     `(element).right`, each an empty range left over. `right` asks the
-    range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells; the tail from
-    `I` is cut at `tdiff(S(I), I)` (`relation.rs`, `difference`, writes
-    the truncated difference as it stands), so the piece left holds
-    `tdiff(tdiff(CAP, I), tdiff(S(I), I))` cells, which `sliced.rs`,
-    `cut_by`, compares with the count asked by conversion alone, and
-    cuts again: an empty range is left. The cell `piece` asks is cut
-    the same way. tokens.md, Cutting and mending: "Decided arithmetic
-    decides which piece a request falls in", and a range is cut "at the
-    edges of what is asked" only where it holds others. Probed by
-    writing a difference that is one as `1`: both go and `lend` checks.
+    range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells, and the tail
+    from `I` was cut at `tdiff(S(I), I)`, an atom to conversion
+    (theory.md, Arithmetic: "Anything else is an atom"), so the piece
+    left held `tdiff(tdiff(CAP, I), tdiff(S(I), I))` cells, which `cut_by`
+    compared with the count asked by conversion alone and cut again. Two
+    readers of one edge, one narrower. Built so: the offset of one edge
+    from another is written as the number it is where the two are one
+    linear form but for their constants (`relation.rs`, `difference`,
+    through `linear_difference` of the one reader of numbers), so the
+    count a cut leaves converts with the one a program writes of the same
+    cells; and `cut_by` decides each edge by the one reader of two edges
+    (`same_number`), as the comparison of two steps does; an edge whose
+    decision waits where the moves are written is cut, as an edge not
+    proved the token's (`edge_of_token`). Where the end
+    asked is the token's only by arithmetic, at a count written
+    otherwise, the piece is not of the type asked, and it is LUS4008, as
+    two addresses of two types are (below, Refused where the text
+    accepts). VeriFast decides each edge of a split of an array chunk by
+    its prover (`definitely_equal`, `assertions.ml`) and Silicon whether
+    a chunk is used up (`chunkDepleted`); here the count also stands in
+    a type, so it must be written as conversion reads it. Program:
+    `memory/range_after_the_first_cell_of_a_token.lus`.
   - Beside it, not of `lend`, closed: 492 in `resize_to` said LUS4008
     from `2e30274d7` on. That fix asks, for a token the shell names that
     a use spent, the token that converts with it, and asked it at the
@@ -1560,6 +1573,25 @@ before.
 ## Refused where the text accepts, with no program yet
 
 Run as written here, each at `8053e4ee6`.
+
+- A range asked that ends where the token held ends, at a count the
+  cells left are only by a hypothesis: LUS4008 at the request, "the two
+  are not of one type", where proofs.md, Equal types, casts along the
+  equation of the two counts. Run at `9e8f389db` with the fix of U13. The
+  count stands in the type of the range and of its content, so the
+  piece would be cast along a family over the count, which no cast the
+  search writes reads; a direct request of a range at such a count says
+  the same (`request.rs`, `decided`).
+
+  ```
+  rest_named = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, m: Natural, sum: .Successor(i) + m == n,
+      c: ghost Array(u64, truncated_difference(n, i)),
+      tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+      consume(at = at_offset(at, .Successor(i), count = m));   // LUS4008
+      consume(at = at_offset(at, i, count = 1));
+      .()
+  };
+  ```
 
 - A turn of a loop that ticks a log of the program's own monoid and
   then calls `spend`, whose result's type is `Tally(add(count, spent))`

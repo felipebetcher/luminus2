@@ -2863,6 +2863,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "forgetting a cell that turns out empty loses nothing: a decision that waits answers as one that did not prove it",
             ),
             (
+                "luminus_checker_tokens/src/sliced.rs free edge_of_token",
+                "the token was chosen where a decision that waits keeps the request waiting; where its moves are written an edge not decided yet is not proved the token's, and is cut, as before the arithmetic was asked",
+            ),
+            (
                 "luminus_checker_tokens/src/sliced.rs free gathered_whole",
                 "a comparison that waits keeps the token chosen with the wait, as a part's does (`moves.rs`, `part_taken`)",
             ),

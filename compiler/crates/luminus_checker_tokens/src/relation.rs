@@ -16,7 +16,7 @@ use luminus_reduced::Node;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 
-/// `high` less `low`, 0 where the two convert.
+/// `high` less `low`, as `Numbers::difference` writes it.
 pub(crate) fn difference(
     check: &mut Tokens<'_>,
     node: Node,
@@ -59,25 +59,50 @@ pub(crate) fn proved_order(
     }
 }
 
+/// How two numbers stand where the search stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SameNumber {
+    /// One converts with the other.
+    AsWritten,
+    /// Decided arithmetic proves them the same, and they do not convert.
+    ByArithmetic,
+    NotProved,
+}
+
+impl SameNumber {
+    pub(crate) fn is_same(self) -> bool {
+        match self {
+            Self::AsWritten | Self::ByArithmetic => true,
+            Self::NotProved => false,
+        }
+    }
+}
+
 /// Whether two numbers are the same, by conversion or by decided
-/// arithmetic where the search stands.
+/// arithmetic where the search stands: the one reader of whether two
+/// edges are one, which the comparison of two steps asks too
+/// (`Numbers::same`). Read where it stands, as `relation` reads: a part
+/// of a loop's head the answer rests on is kept, and the two read again.
 pub(crate) fn same_number(
     check: &mut Tokens<'_>,
     node: Node,
     one: Value,
     other: Value,
-) -> Stopping<bool> {
-    let mut numbers = Numbers {
-        check,
-        node,
-        why: String::new(),
-        stopped: None,
-        waited: None,
-    };
-    match numbers.same(one, other)? {
-        Some(_) => Ok(true),
-        None => numbers.not_proved().map(|_| false),
-    }
+) -> Stopping<SameNumber> {
+    luminus_checker_asking::heads::where_it_stands(check, |check| {
+        let mut numbers = Numbers {
+            check,
+            node,
+            why: String::new(),
+            stopped: None,
+            waited: None,
+        };
+        match numbers.same(one, other)? {
+            Some(true) => Ok(SameNumber::AsWritten),
+            Some(false) => Ok(SameNumber::ByArithmetic),
+            None => numbers.not_proved().map(|_| SameNumber::NotProved),
+        }
+    })
 }
 
 /// How the address of a token stands to the address a request asks.
@@ -521,11 +546,19 @@ impl Numbers<'_, '_> {
         sum(self.check, one, other)
     }
 
-    /// `high` less `low`: 0 where the two convert, so that a token cut
-    /// down to its own start is cut at no offset.
+    /// `high` less `low`, the offset of one edge from another: 0 where
+    /// the two convert, so that a token cut down to its own start is cut
+    /// at no offset; the number it is where the two are one linear form
+    /// but for their constants (`.Successor(i)` less `i` is `1`), so that
+    /// the count a cut leaves converts with the one a program writes of
+    /// the same cells (`language/theory.md`, Arithmetic); otherwise the
+    /// truncated difference.
     fn difference(&mut self, high: Value, low: Value) -> Stopping<Value> {
         if self.check.converts_where_it_stands(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &[]);
+        }
+        if let Some(words) = self.check.linear_difference(high, low)? {
+            return luminus_checker_asking::library::natural_value(self.check, self.node, &words);
         }
         luminus_checker_asking::library::library_value(
             self.check,

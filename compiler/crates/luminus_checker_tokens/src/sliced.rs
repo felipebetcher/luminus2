@@ -50,6 +50,7 @@
 
 use super::*;
 use crate::layer::Tokens;
+use crate::relation::{SameNumber, same_number};
 use luminus_checker_asking::addresses::Step;
 
 /// An access to an array read off its type: the element, the count, the
@@ -114,16 +115,35 @@ pub(super) fn cut_by(
     if array(check, &held)?.is_some_and(|array| array.cells.is_none()) {
         held = spread(check, node, &instance, &held)?;
     }
-    if !is_zero(check, node, from)? {
+    // Decided arithmetic decides which piece the step falls in
+    // (`language/tokens.md`, Cutting and mending): an edge of the step is
+    // the token's own where the one reader of two edges says so, and
+    // there the token is not cut, so no piece of no cell is cut off.
+    let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
+    if !edge_of_token(check, node, from, zero)?.is_same() {
         let [_, right] = cut(check, node, &instance, &held, from)?;
         held = right;
     }
     let Some(rest) = array(check, &held)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    if !check.converts_where_it_stands(count, rest.count)? {
-        let [left, _] = cut(check, node, &instance, &held, count)?;
-        held = left;
+    match edge_of_token(check, node, count, rest.count)? {
+        SameNumber::AsWritten => {}
+        // The step ends where the token does, at a count that is the
+        // cells left only by arithmetic: the count stands in the type of
+        // the range, so the piece is not of the type asked, as two
+        // addresses of two types are not (`request.rs`, `decided`).
+        SameNumber::ByArithmetic => {
+            return Err(super::address::in_doubt(
+                check,
+                node,
+                "the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type".to_string(),
+            ));
+        }
+        SameNumber::NotProved => {
+            let [left, _] = cut(check, node, &instance, &held, count)?;
+            held = left;
+        }
     }
     Ok(Some(match step {
         Step::Cell(_) => as_cell(check, node, &instance, &held)?,
@@ -131,9 +151,21 @@ pub(super) fn cut_by(
     }))
 }
 
-fn is_zero(check: &mut Tokens<'_>, node: Node, number: Value) -> Stopping<bool> {
-    let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
-    check.converts_where_it_stands(number, zero)
+/// Whether an edge of a step is the token's own, by the one reader of two
+/// edges. The token was chosen for the step before, where a decision that
+/// waits keeps the request waiting (`relation.rs`); here its moves are
+/// written, and an edge not decided yet is not proved the token's: the
+/// token is cut there, as at an edge proved apart. O(one decided goal).
+fn edge_of_token(
+    check: &mut Tokens<'_>,
+    node: Node,
+    asked: Value,
+    held: Value,
+) -> Stopping<SameNumber> {
+    match same_number(check, node, asked, held) {
+        Err(Stop::Waits(_)) => Ok(SameNumber::NotProved),
+        answer => answer,
+    }
 }
 
 /// The operands every move of an array takes: the element, the count,
@@ -426,7 +458,7 @@ pub(super) fn mended(
         }
         if next.is_none() {
             for (index, piece) in pieces.iter().enumerate() {
-                if crate::relation::same_number(check, node, piece.start, position)? {
+                if same_number(check, node, piece.start, position)?.is_same() {
                     next = Some(index);
                     break;
                 }
@@ -440,7 +472,7 @@ pub(super) fn mended(
         piece.start = crate::relation::difference(check, node, piece.start, first)?;
         order.push(piece);
     }
-    if !crate::relation::same_number(check, node, position, end)? {
+    if !same_number(check, node, position, end)?.is_same() {
         return Ok(None);
     }
     if order.is_empty() {

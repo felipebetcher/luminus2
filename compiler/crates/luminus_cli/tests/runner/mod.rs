@@ -95,13 +95,6 @@ impl Differs {
     }
 }
 
-/// What `lend` of `library/array_list.lus` says, in its file and in the
-/// example that reaches it.
-const LEND: &[Differs] = &[
-    Differs::Said("library/array_list.lus", 806, "LUS4001"),
-    Differs::Said("library/array_list.lus", 815, "LUS4001"),
-];
-
 /// The programs known to fail and owed (`tests/CLAUDE.md`, Owed), each
 /// with how a run takes it and its cause in a few words, whose whole is
 /// the group of `scratchpad/specification/failing.md` it names. The net
@@ -109,17 +102,7 @@ const LEND: &[Differs] = &[
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 9] = [
-    (
-        "examples/lend.lus",
-        Taken::Failing(LEND),
-        "the errors of `library/array_list.lus` its `main` reaches, 806 and 815 (U13) (group 16)",
-    ),
-    (
-        "library/array_list.lus",
-        Taken::Failing(LEND),
-        "`lend`: a range is cut where decided arithmetic proves it ends at the edge asked, leaving an empty range (806, 815, U13) (group 16)",
-    ),
+pub const OWED: [(&str, Taken, &str); 7] = [
     (
         "library/rounding.lus",
         Taken::KeptOut,

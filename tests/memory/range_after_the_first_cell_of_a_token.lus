@@ -1,0 +1,28 @@
+// A token of the cells from `i` on is cut where the range from the next
+// cell is asked. Decided arithmetic decides which piece a request falls
+// in, and the offset of one edge from the other is the number it is:
+// `.Successor(i)` less `i` is one cell, so the range asked ends where the
+// token does, and the cell before it is the piece left
+// (`language/tokens.md`, Cutting and mending).
+
+(Pointer, Access, at_offset) = std.memory;
+
+external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
+
+after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n, //~ RULE tokens.md#the-search-for-tokens/by-range-and-by-cell
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
+    consume(at = at_offset(at, i, count = 1));
+    .()
+};
+
+// The range asked stops a cell short of the token's end: that cell is a
+// piece left, which no use takes.
+short_by_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: .Successor(i) < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 2))); //~ ERROR LUS4001
+    consume(at = at_offset(at, i, count = 1));
+    .()
+};
