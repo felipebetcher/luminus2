@@ -3386,6 +3386,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a scrutinee of no `type` known is read as a value that waits, which the walk answers",
     ),
     (
+        "luminus_typing/src/call.rs method given_last",
+        "whether the type of a written binder is a binder the call leaves out, read over the callee's telescope, whose binders are variables: an unknown at the head is none, and the entry is then read in its turn, where it waits as any part",
+    ),
+    (
         "luminus_typing/src/call.rs method mark_binder",
         "the declared type of `end_cell`, read where the callee is: the callee as written: an unknown there is a function the table of instances gives once the arguments are typed, which the call cannot wait for (a finding: the driver would have to ask it again)",
     ),

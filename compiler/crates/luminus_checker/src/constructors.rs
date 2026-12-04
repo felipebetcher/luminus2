@@ -127,7 +127,11 @@ pub(crate) fn construct<'s>(
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
     left_out.extend(entries_left_out(check, &fields));
-    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+    let mut waiting = vec![false; count.min(count_all)];
+    waiting.extend(luminus_checker_tokens::called::entries_waiting(
+        check, &fields,
+    ));
+    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
     let head = luminus_checker_tokens::checked::inferred_here(check, head)?;
     let step = check.call(Fresh::NEW, head, &subject, count_all)?;
     let built = luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {

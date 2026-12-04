@@ -328,18 +328,21 @@ pub(crate) enum Answer {
 }
 
 /// Which binders of a call a driver gives last, knowing which it leaves
-/// out: the tokens of one value among them, the facts, and the binders
-/// their types read (`luminus_rules`, `Check::given_last`). None where
-/// none is left out.
+/// out and which written entries wait for their type
+/// (`called::waits_for_its_type`): the tokens of one value among them,
+/// the facts, the entries whose type is a binder left out, and the
+/// binders their types read (`luminus_rules`, `Check::given_last`). None
+/// where none is left out.
 pub fn given_last(
     check: &mut Tokens<'_>,
     telescope: &luminus_rules::Telescope,
     left_out: &[bool],
+    waits_for_its_type: &[bool],
 ) -> Stopping<Vec<bool>> {
     if !left_out.contains(&true) {
         return Ok(Vec::new());
     }
-    let asking = check.given_last(telescope, left_out)?;
+    let asking = check.given_last(telescope, left_out, waits_for_its_type)?;
     let mut searched: Vec<usize> = Vec::new();
     for (position, type_) in asking.asked() {
         if is_fact(check, type_)? {

@@ -703,7 +703,7 @@ pub(crate) fn exit<'s>(
     for (at, &handed) in carried.iter().enumerate() {
         left_out[written.len() + 1 + at] = searched(check, handed)?;
     }
-    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
     let count = written.len() + 1 + carried.len();
     let step = check.tuple(Fresh::NEW, expected, count)?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {

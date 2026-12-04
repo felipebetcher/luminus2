@@ -454,6 +454,28 @@ below is one defect; "small" is the shortest program that shows it.
   constant alone. An `Array` of a `ghost` type is no fact now either.
   Program: `tokens/a_binder_left_out_before_the_entry_that_fixes_its_type.lus`.
 
+- M and E3. A written entry whose type is a binder the call leaves out,
+  `state = (values = left)` of `threads.spawn` and `state = (at =
+  done.pointer)` of `threads.start`, both of type `S`, which only `run`
+  fixes: the tuple waited, was kept with a place, and the place's first
+  name became a new value, so `_.values` was not `left` and what the
+  thread gives back did not meet what was kept (LUS4019 in `flag.lus`
+  161, 162; LUS4008 in `halves.lus` 120). syntax.md, Unification: what
+  reads an unknown "is read once it is fixed, as where it stands". Such
+  an entry is now given last (`luminus_typing`, `call.rs`, Given last;
+  `Check::given_last`, `waits_on`): a form that cannot begin without its
+  type, a lambda, a constructor, a tuple or a list, nothing in which
+  runs (`luminus_reduced`, `runs_nothing`; `luminus_checker_tokens`,
+  `called.rs`, `waits_for_its_type`), whose type is a binder left out
+  that a written entry after it, given in its turn, reads. It is walked
+  where the rule asks it again, a term over names in scope, its moves in
+  front of the statement, as Lean postpones an anonymous constructor
+  whose type expected is a metavariable. An entry in which something
+  runs is read in its turn, so what runs keeps the order written
+  (syntax.md, Application), and waits with a place as before (below,
+  M2). Program: `tokens/a_tuple_whose_type_a_later_entry_fixes.lus`;
+  `flag.lus` passes.
+
 **Open, each with its small program.**
 
 - D. The rule of a decided hole types its closed goal where no local is
@@ -466,55 +488,31 @@ below is one defect; "small" is the shortest program that shows it.
   `number = memory.address(at); untagged: natural_total_remainder(number,
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
-- E3. `halves.lus` 120, which E2 hid: LUS4008 at `mutable data[0] = 0`.
-  It is M's cause (below). The state `(values = left)` of
-  `threads.spawn` is checked at `S`, which only `run` fixes: it waits,
-  is kept with a place, and the place's first name is a new value, `_`.
-  So the access the thread gives back is `Access(_.values, ...)`, and
-  `_.values` is not `left`. Read as the tuple it is, `R(state)` would be
-  `Access(left, ...)`.
-  A second defect stands beside it: a `match` begins its meeting before
-  it walks its scrutinee (`expression.rs`, `Expression::Match`:
-  `writes::writing_part` calls `meetings::begin`, which takes `depth`,
-  the log starts and whether it begins unreached, and then `match_`
-  walks the scrutinee). So what the scrutinee binds in front stands past
-  `depth`, and `fixed` (`meetings.rs`, `inside`) opens every part that
-  names it. syntax.md, `match`, The scrutinee: "The scrutinee is a
-  statement of its own", so its locals are no path's; Lean's compiler
-  binds a discriminant before the alternatives it joins (`ToLCNF.lean`,
-  `visitCases`). Fixed on the branch `fix/scrutinee-stands-before-the-match`
-  (`writing_part` takes what stands before the paths and walks it before
-  `begin`), with the program below as
-  `tokens/the_scrutinee_stands_before_the_paths.lus`. Not landed: with M
-  fixed no program here would need it, and its program is M's shape; it
-  lands with a program that shows it alone. On that branch the address
-  crosses whole, and `halves.lus` stops at 120 still: the write cannot
-  place `_.values`, M's opaque name, against `data`.
-  Small, LUS4008 at `touch`:
-  ```
-  (Pointer, Access) = std.memory;
-  Half = (values: Pointer(u64), item: ghost u64 = _, read: Access(values, item) = _);
-  Summed = function (state: Half) -> Type { (read: Access(state.values, state.item)) };
-  external Handle: function (R: Type) -> linear Type;
-  external give: function (S: Type = _, R: function (state: ghost S) -> Type = _, state: S, run: function (state: S) -> R(state))
-      -> (made: Result(Handle(R(state)), (back: S, same: back == state)));
-  external taken: function (R: Type = _, handle: Handle(R)) -> (result: R);
-  external sum_half: function (state: Half) -> Summed(state);
-  external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
-  f = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (w: ghost u64 = _, h: Access(at, w)) {
-      match give(state = (values = at), run = sum_half).made {
-          .Ok(value = handle) { taken(handle); }
-          .Error(reason = (back, same = same)) { }
-      };
-      touch(at = at);
-      (h = _)
-  };
-  ```
-  Behind M in `halves.lus`, E4: with `R = Summed` written, so that the
-  state is read as its tuple, it stops at 104, LUS4008 at the end of the
-  `.Error` branch: `back.values` against `left`, where `same` says
-  `back == (values = left, ...)`. Decided equality does not seem to take
-  a field of both sides of an equation of records. Not read to the code.
+- The scrutinee before the paths, beside E3: a `match` begins its
+  meeting before it walks its scrutinee (`expression.rs`,
+  `Expression::Match`: `writes::writing_part` calls `meetings::begin`,
+  which takes `depth`, the log starts and whether it begins unreached,
+  and then `match_` walks the scrutinee). So what the scrutinee binds in
+  front stands past `depth`, and `fixed` (`meetings.rs`, `inside`) opens
+  every part that names it. syntax.md, `match`, The scrutinee: "The
+  scrutinee is a statement of its own", so its locals are no path's;
+  Lean's compiler binds a discriminant before the alternatives it joins
+  (`ToLCNF.lean`, `visitCases`). Fixed on the branch
+  `fix/scrutinee-stands-before-the-match` (`writing_part` takes what
+  stands before the paths and walks it before `begin`), with
+  `tokens/the_scrutinee_stands_before_the_paths.lus`, whose program is
+  M's shape. Not landed: it lands with a program that shows it alone.
+- M2. A part kept with a place (`waiting.rs`, `reserve_place`) whose
+  block writes a move or runs a call is a new value where it is taken
+  up (`settle_reserved`), where the text reads a term over names in
+  scope: an entry that waits for a type a later entry fixes and holds a
+  call that runs, `give(state = (values = f(x)), run = work)`, is one.
+  No program shows one. The shapes weighed for it, and why each was
+  left, are in git at `0142727d2`, this file, group 16, M.
+- E4. `halves.lus` 104, which M hid: LUS4008 at the end of the `.Error`
+  branch, `back.values` against `left`, where `same` says `back ==
+  (values = left, ...)`. Decided equality does not seem to take a field
+  of both sides of an equation of records. Not read to the code.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses
@@ -651,163 +649,6 @@ below is one defect; "small" is the shortest program that shows it.
   lambda `step`, said erased where a value must exist. Not reduced.
 - Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
   its own 41.
-- M. `flag.lus` 161 and 162, LUS4019: `invariant.cancel` asks
-  `Stake(name, 1)` and `atomic.unshare` asks `Seen(at, id, 1)`. Each
-  is two halves: the one `main` kept, and the one `threads.finish`
-  gives back in `Back(state)`. The second is a `Stake(_.name, 1/2)`,
-  with `_` the state given to `threads.start`, and `_.name` is not
-  `name`, so no join is made. The rules say the same: a result asked at
-  `Stake(name, _)` there is LUS2001.
-  Program: `tokens/a_tuple_whose_type_a_later_entry_fixes.lus`, LUS4019
-  at 26 and 28, where the text accepts it. It passes where the call
-  writes `R`, and `flag.lus` passes whole where `threads.start` writes
-  `S = Setter`.
-  Read: the tuple `(at = done.pointer)` is checked at `S`, which only
-  `run` fixes, so it waits and is kept with a place (`waiting.rs`,
-  `reserve_place`). Once it is taken up, the place's block holds the
-  moves the tuple's requests write, the instance of `Fractional` and
-  the split of the Stake, then `(the tuple, the tokens left)`
-  (`place_written`). A split is a call of a tracked function, so it is
-  no term (theory.md, Rules, 6). The block runs it, so its walk gives
-  the verdict `NoTerm`, and `settle_reserved` (`luminus_writer`,
-  `writes.rs`) makes the reserved name a new value. So the first name
-  of the place, the tuple, which the result of the call reads as
-  `R(_)`, is known only by its type. syntax.md, Unification, asks
-  otherwise: what waits on an unknown "is read once it is fixed, as
-  where it stands". Read where it stands, the tuple is a term with its
-  moves in front of its statement (tokens.md, The moves), as it is
-  where nothing waits.
-  Needed: a part taken up writes as where it stands. Its moves are no
-  terms, but its term stays a term over names in scope where it stands.
-  Every waiting part that has a place goes through this: a walk the
-  checker keeps (`luminus_checker`, `steps.rs`), a part of the search
-  kept for its type (`TokensStep::Kept`), and the moves of a request
-  whose part waits (`keep_moves`). A part that writes no move binds
-  only its term in the block, which gives the verdict of the term.
-  Where no place can be reserved, the term is the unknown that stands
-  for it (`postponed`), solved where it is taken up.
-  How others join a part that waits with what must be sequenced, read
-  in `reference/repos/`:
-  - Idris 2 (`TTImp/Elab/Delayed.idr`, `delayOnFailure`,
-    `retryDelayed'`): the part is a hole of the term. On retry the hole
-    is defined as the term elaborated, a definition that unfolds
-    (`PMDef`). A `let` of its context stays a `let` inside the term
-    (`mkClosedElab`). Nothing is sequenced around it.
-  - Lean 4 (`Elab/SyntheticMVars.lean`, `resumePostponed`): the part is
-    a synthetic metavariable, assigned the term on resume. A nested
-    action `(← e)` is lifted to a bind in front of its `do` element by
-    syntax, before anything is elaborated (`Elab/Do/Basic.lean`,
-    NestedActions). So a postponed term never makes a bind.
-  - Pulse (`Pulse.Checker.Base.fst`, `maybe_hoist`, `bind_st_term`): a
-    stateful argument is hoisted by syntax, before checking, to a bind
-    in front of the statement, its type `tm_unknown`. The prover's steps
-    are continuation elaborators (`Pulse.Checker.Base.fsti`): they wrap
-    the rest of the computation, which is checked after them, in an
-    environment that extends the one before.
-  In each, the part that waits stands for a pure term, and what is
-  sequenced is placed before the rest is written: by syntax, or by
-  wrapping a rest not checked yet. Here the search finds the moves, and
-  it finds them late, after the rest is written over the place. That is
-  the case none of them has.
-  Three shapes, against the structure here:
-  - (a) The place as a range of the sequence, its moves written as
-    statements there. Ruled out by the builder: a variable is written
-    by its index from where it stands, and "a term is used at the depth
-    it was made at, so no term is ever shifted" (`luminus_terms`,
-    `builder.rs`). Names bound at the place after the rest was written
-    would shift every term after it, and terms are interned.
-  - (b) The block hands out the tokens the term names, and the first
-    name is bound late to the term read over those fields. It needs a
-    substitution of the block's locals by fields of the place, which
-    `raise` is not: it only weakens a term into a deeper scope
-    (`luminus_work`, `builder.rs`). And the term was walked inside the
-    block, where its uses of the tokens are logged; handing the same
-    tokens out uses them a second time in the log the replay reads.
-  - (c) Two statements reserved in place of one. The first, `moves`, is
-    a block of the moves only, a new value, whose value hands out each
-    token or result a move gives, in the order written. The second,
-    `first`, is a binding decided late (as `reserve` writes one), whose
-    part is the step walked where it stood. A move the walk writes goes
-    into the block of `moves`, and the walk names its result as a field
-    of `moves`, as the search names a field of a local today. Then
-    `first` is a term over names in scope, so the walk's verdict is
-    `Term` and the name is transparent; the second name of today, what
-    the block leaves, is the rest of the fields of `moves`. No term is
-    shifted and nothing is substituted. It is the shape that keeps the
-    term a term, at the cost below.
-  (c) read against the code, to build it with the depth of the moves
-  held by the reservation:
-  - The count can read it so. A statement in front is logged at the
-    `StatementDepth` it is given (`Typing::in_front`, `front_begins`),
-    and no rule compares that depth with the statement in work (row 14
-    of `scratchpad/health/count-protocol.md`: the mutation that keeps
-    the first statement's depth for every statement changes nothing).
-    A reservation that holds the depth where it was made, which only
-    `reserve_place` makes and `settle_reserved` ends, would give the
-    moves that depth, and the replay would read them in front of the
-    statement the place stands before.
-  - The term cannot be written so. The block of a place is walked at
-    the depth of the step, inside the statement it stood in, and
-    reaches the reserved statement only as the solution of an unknown
-    raised out to it (`luminus_terms`, `standing_here`;
-    `settle_reserved`, which refuses a solution that mentions a binder
-    after the name as `escaped`). So the block of `moves` cannot
-    mention `moves`, and a later move in it must take an earlier
-    move's result by its name inside the block. The term of `first`
-    must name the same result as a field of `moves`. Each result of a
-    move then has two names, and every move that takes a token must be
-    given the one of where it is written.
-  - The count reads the log of the walk, not the term (`luminus_count`,
-    `replay.rs`). So `first`'s uses of the fields of `moves` must be
-    logged by a walk where `first` stands. A term made by substitution
-    is logged nowhere, and walking it a second time logs the results of
-    the moves twice: once by the first walk inside the block, once by
-    the tuple of the block that hands them out.
-  - The second name is not read the same way. Today what the block
-    leaves is read only once the block is written: before, its type
-    waits, and a request that could read it presses the claims
-    (`left_in_place`, `claims_wait`). A field of `moves` is named during
-    the walk that writes the block, so the type of `moves` must be
-    solved a field at a time, a tuple type whose tail stays an unknown
-    until the block ends. The projection reads a field of a type that
-    is known (`Check::projection`), so this is a reading of its own.
-  What it would take: one name for each result of a move, given by the
-  front where the move is written and read as a field of `moves` where
-  the walk stands; a type for `moves` that grows by a field at each
-  move; and the walk of the step at `first`, with its moves written
-  into the block of `moves` at the reservation's depth. That touches
-  the writer of the front (`in_front`), every move of the search
-  (`moves.rs`, which names its results by the local bound in front),
-  the reading of a field of a local, and the three waiting parts
-  alike. Not built: it is the naming of every move, not a mechanism of
-  the place alone.
-  A fourth shape, read after: the entry read once its type is fixed,
-  before anything past its statement is written, in place of a place.
-  Lean 4 postpones an anonymous constructor whose expected type is a
-  metavariable (`Elab/BuiltinNotation.lean`, `tryPostponeIfNoneOrMVar`)
-  and assigns the term to the synthetic metavariable when it resumes; and
-  where an application is elaborated as an eliminator, it elaborates the
-  arguments that fix the motive first and the minor premises after
-  (`Elab/App.lean`). Neither writes anything to sequence. The rule of a
-  call here has the step already: a binder given last stands as a
-  variable while the others are walked, and is asked again at its type
-  under what is given then (`luminus_typing`, `call.rs`, Given last;
-  `Asking::answer_last`, `AsksAgain`), and what it writes in front stands
-  before the statement, past nothing written. So the tuple would be a
-  term over names in scope, and its moves in front of its statement,
-  with no place. Two things stop it:
-  - The rule gives last only a binder the call leaves out
-    (`Check::given_last`). Giving last a written entry whose type reads a
-    binder left out that a later binder fixes is a change of that rule
-    and of the walk of an entry (`luminus_checker`, `call.rs`,
-    `argument`), which would answer `Last` and walk the entry at
-    `AsksAgain`.
-  - syntax.md, Application: "Entries run in the order written." An entry
-    read last writes what it runs in front after what the later entries
-    ran. So either only an entry none of whose parts runs may be read
-    last, or what runs is placed in the written order before the types
-    are read, as Lean's `do` and Pulse hoist a stateful argument by
-    syntax. Which of the two is a decision of the design, to take first.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those

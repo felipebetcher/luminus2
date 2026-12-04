@@ -356,6 +356,13 @@ pub(crate) fn argument(
         {
             left_out(check, entry, parameter, sign)
         }
+        // An entry given last is walked where the rule asks it again, at
+        // its type under what the entries after it gave.
+        Some(entry)
+            if luminus_checker_tokens::goes_last(check, parameter.position) && !parameter.last =>
+        {
+            Ok(Answer::Last(entry))
+        }
         Some(entry) => {
             let began = check.began();
             let typed = check_against(check, entry, parameter.expected)?;

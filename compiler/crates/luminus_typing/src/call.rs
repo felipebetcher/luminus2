@@ -136,7 +136,15 @@
 //! telescope of its own, and asks each binder given in its turn at its
 //! type again. So what a later argument bound in front of the statement
 //! stands before a token left out and the binders its type reads, as the
-//! walk of a finished term of the finished term has it. Which binders a driver may
+//! walk of a finished term of the finished term has it. A written entry
+//! that cannot begin without its type, whose type is a binder the call
+//! leaves out that an entry after it reads, is given last so too: what
+//! the entries after it fix is known where it is read, and, its driver
+//! saying nothing in it runs, it is a term over
+//! names in scope (`language/syntax.md`, Unification: what reads an
+//! unknown "is read once it is fixed, as where it stands"), as Lean
+//! postpones an anonymous constructor whose type expected is a
+//! metavariable (`Elab/BuiltinNotation.lean`). Which binders a driver may
 //! give last is `Check::given_last`; none the call computes (a key of a
 //! call that is compiled), which has no variable to stand for it, and no
 //! proposition for being read by one given last: a type reads a proof for
@@ -978,6 +986,9 @@ pub struct GivenLast {
     /// The binders left out whose type the driver says it searches for.
     asked: Vec<usize>,
     computed: Vec<bool>,
+    /// Of each written entry that waits for its type, the binder left out
+    /// its type is.
+    waits_on: Vec<Option<usize>>,
 }
 
 impl GivenLast {
@@ -1015,7 +1026,7 @@ impl InAttempt<GivenLast> {
             last[position] = true;
         }
         let (locals, types, computed) = (this.locals, this.types, this.computed);
-        if !last.contains(&true) {
+        if !last.contains(&true) && this.waits_on.iter().all(Option::is_none) {
             return Ok(None);
         }
         let mut reads = Vec::with_capacity(types.len());
@@ -1027,6 +1038,22 @@ impl InAttempt<GivenLast> {
                 }
             }
             reads.push(read);
+        }
+        // A written entry that waits for its type goes last where an entry
+        // after it, given in its turn, reads the binder its type is, and so
+        // may fix it first.
+        for (position, waits_on) in this.waits_on.iter().enumerate() {
+            let Some(head) = *waits_on else { continue };
+            if (position + 1..types.len()).any(|later| {
+                this.left_out.get(later) != Some(&true)
+                    && this.waits_on[later].is_none()
+                    && reads[later].contains(&head)
+            }) {
+                last[position] = true;
+            }
+        }
+        if !last.contains(&true) {
+            return Ok(None);
         }
         // What a binder given last reads and is left out goes last too,
         // the last first, so the reads of each are known; but a
@@ -1415,7 +1442,10 @@ impl<'s> Typing<'s> {
     /// last, given which it leaves out: each binder of class `tracked`,
     /// or of a type that may be of that class once the call fixes it,
     /// or whose type the driver searches for (a fact of a checker)
-    /// left out, each binder left out that the type of one given last
+    /// left out; each written binder whose entry the driver says waits
+    /// for its type (`waits_for_its_type`) and whose type is a binder left
+    /// out, which a written binder after it, given in its turn, reads;
+    /// each binder left out that the type of one given last
     /// reads but a proposition, and each binder left out whose type reads
     /// one given last,
     /// but none the call computes (`computed_argument`) and none that a
@@ -1432,6 +1462,7 @@ impl<'s> Typing<'s> {
         &mut self,
         telescope: &Telescope,
         left_out: &[bool],
+        waits_for_its_type: &[bool],
     ) -> Result<InAttempt<GivenLast>, Wrong> {
         let mut walk = self.telescope_anew(telescope)?;
         let mut locals = Vec::new();
@@ -1443,6 +1474,7 @@ impl<'s> Typing<'s> {
         let compiled =
             !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
         let mut computed = Vec::new();
+        let mut waits_on = Vec::new();
         while walk.given() < walk.count() {
             let position = locals.len();
             let binder = self.next_binder(&walk)?;
@@ -1464,6 +1496,20 @@ impl<'s> Typing<'s> {
             if open && !token {
                 asked.push(position);
             }
+            // A written entry that cannot begin without its type, where
+            // that type is a binder left out: the binder it waits on.
+            let waiting = match waits_for_its_type.get(position) == Some(&true)
+                && left_out.get(position) != Some(&true)
+            {
+                true => self
+                    .weak_head(type_)?
+                    .as_it_stands()
+                    .local()
+                    .and_then(|head| locals.iter().position(|&before| before == head))
+                    .filter(|&head| left_out.get(head) == Some(&true)),
+                false => None,
+            };
+            waits_on.push(waiting);
             last.push(token);
             types.push(type_);
             let local = self.bind(&mut walk)?;
@@ -1476,6 +1522,7 @@ impl<'s> Typing<'s> {
             last,
             asked,
             computed,
+            waits_on,
         };
         Ok(InAttempt::made(self, given))
     }

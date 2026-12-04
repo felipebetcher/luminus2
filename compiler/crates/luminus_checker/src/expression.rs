@@ -591,16 +591,20 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
     let statement = check.state.statement();
     // A lambda, a constructor, a tuple and a list read the type expected
     // of them: where it waits on an unknown, so does their walk.
-    let (takes_its_type, lambda) = match statement.type_source(node) {
-        TypeSource::Lambda => (true, true),
-        TypeSource::Constructor { .. } | TypeSource::Tuple | TypeSource::List => (true, false),
-        TypeSource::Named
+    let source = statement.type_source(node);
+    let takes_its_type = source.needs_the_type_expected();
+    let lambda = match source {
+        TypeSource::Lambda => true,
+        TypeSource::Constructor { .. }
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Named
         | TypeSource::Own
         | TypeSource::Hole
         | TypeSource::Literal { .. }
         | TypeSource::Array
         | TypeSource::EndsIn
-        | TypeSource::Arithmetic(_) => (false, false),
+        | TypeSource::Arithmetic(_) => false,
     };
     if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
@@ -2073,8 +2077,9 @@ pub(crate) fn call<'s>(
     let count = signs.len();
     let called = check.value(&function)?;
     let left_out = entries_left_out(check, &filled);
+    let waiting = luminus_checker_tokens::called::entries_waiting(check, &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
-    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
     let function = luminus_checker_tokens::checked::inferred_here(check, function)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
@@ -2365,7 +2370,7 @@ pub(crate) fn tuple_written(
         filled[position] = Some(operand);
     }
     let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
-    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+    let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
     stand_at(check, at_node(node));
     let step = check.tuple(Fresh::NEW, expected, signs.len())?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {

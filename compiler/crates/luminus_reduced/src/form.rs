@@ -916,6 +916,25 @@ pub enum TypeSource<'file> {
     Arithmetic(Operands<'file>),
 }
 
+impl TypeSource<'_> {
+    /// Whether the form cannot begin without the type expected of it: a
+    /// lambda, a constructor, a tuple and a list read their binders,
+    /// fields or items off it, and wait where its head is not known.
+    #[must_use]
+    pub fn needs_the_type_expected(self) -> bool {
+        match self {
+            Self::Lambda | Self::Constructor { .. } | Self::Tuple | Self::List => true,
+            Self::Named
+            | Self::Own
+            | Self::Hole
+            | Self::Literal { .. }
+            | Self::Array
+            | Self::EndsIn
+            | Self::Arithmetic(_) => false,
+        }
+    }
+}
+
 /// An operation, by what its operators are.
 #[derive(Clone, Copy)]
 pub enum OperationForm<'file> {
@@ -1802,6 +1821,68 @@ impl<'file> Statement<'file> {
             patterns.extend(self.pattern_parts(pattern));
         }
         names
+    }
+
+    /// Whether nothing in an expression runs where it stands, by its form:
+    /// names, literals, holes, types, functions and lambdas, whose bodies
+    /// run where they are called, and constructors, tuples, lists and
+    /// marks of such, read through fields and `.pointer`. A call that is
+    /// not a constructor's, an operator, a part with ends of its own, a
+    /// read through `.dereference` and an index may run, and so may a
+    /// call after a field, which only the checker tells from a
+    /// constructor (`language/values.md`, Hoisting). O(the nodes of the
+    /// expression), with a stack of its own.
+    #[must_use]
+    pub fn runs_nothing(self, expression: Node) -> bool {
+        let mut parts = vec![expression];
+        while let Some(part) = parts.pop() {
+            match self.expression(part) {
+                Expression::Name(_)
+                | Expression::Literal { .. }
+                | Expression::Hole
+                | Expression::Sort
+                | Expression::SelfValue
+                | Expression::SelfType
+                | Expression::Constructor { .. }
+                | Expression::TupleType { .. }
+                | Expression::Type { .. }
+                | Expression::Function { .. }
+                | Expression::FunctionType { .. }
+                | Expression::Lambda { .. } => {}
+                Expression::Marked { operand, .. } => parts.push(operand),
+                Expression::Tuple { entries } => {
+                    parts.extend(entries.map(|entry| self.entry(entry).value));
+                }
+                Expression::List { items } => parts.extend(items),
+                Expression::Array { item, count } => parts.extend([item, count]),
+                Expression::Operand { primary, postfixes } => {
+                    // A call stands for a constructor only right after one.
+                    let mut constructor = self.expression(primary).constructor().is_some();
+                    parts.push(primary);
+                    for postfix in postfixes {
+                        match self.postfix(postfix) {
+                            Postfix::Call(entries) if constructor => {
+                                parts.extend(entries.map(|entry| self.entry(entry).value));
+                                constructor = false;
+                            }
+                            Postfix::Constructor => constructor = true,
+                            Postfix::Field(_) | Postfix::Pointer => constructor = false,
+                            Postfix::Call(_)
+                            | Postfix::Dereference
+                            | Postfix::Break
+                            | Postfix::Index(_)
+                            | Postfix::Error => return false,
+                        }
+                    }
+                }
+                Expression::Block { .. }
+                | Expression::Match { .. }
+                | Expression::Loop { .. }
+                | Expression::Operation { .. }
+                | Expression::Error => return false,
+            }
+        }
+        true
     }
 
     /// The entry a child of a call, a constructor, a tuple or a pattern is.

@@ -1806,7 +1806,7 @@ fn entry_invariants<'s>(
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
-            let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+            let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &[])?;
             let step = check.tuple(Fresh::NEW, expected, count)?;
             luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
                 let position = parameter.position;

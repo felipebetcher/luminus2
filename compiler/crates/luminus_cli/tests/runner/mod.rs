@@ -73,21 +73,16 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 21] = [
+pub const OWED: [(&str, Taken, &str); 19] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
         "LUS4001 at 41, and what `library/arc.lus` says at 723 and 1253 (group 16)",
     ),
     (
-        "examples/flag.lus",
-        Taken::Failing,
-        "LUS4019 at 161 and 162: the place of the state, which waits on `S`, makes it a new value (group 16, M)",
-    ),
-    (
         "examples/halves.lus",
         Taken::Failing,
-        "LUS4008 at 120: the state of `spawn`, read once `run` fixes its type, is a new value, so the address that crosses is not `left` (group 16, E3 and M)",
+        "LUS4008 at 104: the end of `.Error` does not read `back.values` as `left` from `same` (group 16, E4)",
     ),
     (
         "examples/lend.lus",
@@ -123,11 +118,6 @@ pub const OWED: [(&str, Taken, &str); 21] = [
         "library/logical.lus",
         Taken::Failing,
         "LUS2001 at 2162: the refinement of a branch not in force where `.Reflexivity` is compared, not reduced (group 16, H)",
-    ),
-    (
-        "tokens/a_tuple_whose_type_a_later_entry_fixes.lus",
-        Taken::Failing,
-        "LUS4019 at 26 and 28: the place of the tuple, which waits on `S`, makes it a new value (group 16, M)",
     ),
     (
         "memory/mend_asks_the_cells_empty.lus",

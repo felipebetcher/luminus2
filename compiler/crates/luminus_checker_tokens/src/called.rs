@@ -152,7 +152,8 @@ pub fn fill_and_tuple<'s, L: crate::layer::ReachesTokens<'s>>(
     let last = match telescope {
         Some(telescope) => {
             let left_out = entries_left_out(check.tokens(), fields);
-            crate::given_last(check.tokens(), &telescope, &left_out)?
+            let waiting = entries_waiting(check.tokens(), fields);
+            crate::given_last(check.tokens(), &telescope, &left_out, &waiting)?
         }
         None => Vec::new(),
     };
@@ -190,7 +191,20 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
             Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
         })
         .collect();
-    let last = crate::given_last(check.tokens(), &telescope, &left_out)?;
+    let waiting: Vec<bool> = filled
+        .iter()
+        .map(|operand| match operand {
+            Some(Operand::Node(entry)) => waits_for_its_type(check.tokens(), Some(*entry)),
+            None
+            | Some(
+                Operand::LeftOut(_)
+                | Operand::Walked { .. }
+                | Operand::Value { .. }
+                | Operand::Values { .. },
+            ) => false,
+        })
+        .collect();
+    let last = crate::given_last(check.tokens(), &telescope, &left_out, &waiting)?;
     let step = check
         .checker()
         .call(Fresh::NEW, function, &subject, count)?;
@@ -205,7 +219,16 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
         {
             return fuel.map(Answer::from);
         }
-        let operand = filled[position].take();
+        // An entry given last is walked where it is asked again, so it
+        // stays until then.
+        let operand = if crate::goes_last(check.tokens(), position)
+            && !parameter.last
+            && let Some(Operand::Node(given)) = filled[position]
+        {
+            Some(Operand::Node(given))
+        } else {
+            filled[position].take()
+        };
         operand_answer(check, node, operand, parameter, &signs[position], entry)
     })
 }
@@ -268,6 +291,27 @@ pub fn entries_left_out(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool
     filled
         .iter()
         .map(|&entry| entry_left_out(check, entry))
+        .collect()
+}
+
+/// Whether an entry waits for its type and runs nothing: a form that
+/// cannot begin without the type expected of it, nothing in which runs
+/// where it stands. The rule of a call reads it last where its type is a
+/// binder left out (`luminus_rules`, `Check::given_last`); one that runs
+/// is read in its turn, so what runs keeps the order written
+/// (`language/syntax.md`, Application). O(the nodes of the entry).
+pub fn waits_for_its_type(check: &Tokens<'_>, entry: Option<Node>) -> bool {
+    let statement = check.state.statement();
+    entry.is_some_and(|entry| {
+        statement.type_source(entry).needs_the_type_expected() && statement.runs_nothing(entry)
+    })
+}
+
+/// Which entries of a call wait for their type (`waits_for_its_type`).
+pub fn entries_waiting(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool> {
+    filled
+        .iter()
+        .map(|&entry| waits_for_its_type(check, entry))
         .collect()
 }
 
@@ -806,7 +850,7 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
     let count_all = signs.len();
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
     left_out_at.resize(count_all, true);
-    let last = crate::given_last(check, &telescope, &left_out_at)?;
+    let last = crate::given_last(check, &telescope, &left_out_at, &[])?;
     let head = crate::checked::inferred_here(check, head)?;
     let step = check.call(Fresh::NEW, head, &subject, count_all)?;
     let built = crate::checked::driven(check, last, step, |check, parameter| {
