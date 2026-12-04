@@ -1546,37 +1546,17 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 
 ## `rounding.lus` and `error.lus`
 
-Run at the head of `fix/rounding-kept-out`, each alone.
-
-- `library/rounding.lus` says LUS2001 at 3736, `quotient_top_zero`: its
-  body is `match sign_bit(precision, b) + 0 { ... }` at a goal that holds
-  `match sign_bit(precision, b) { ... }`. The motive abstracts
-  `sign_bit(b)`, an occurrence of the scrutinee by conversion
-  (syntax.md, Refinement), so the `match` is of the motive at the
-  scrutinee: a `match` on `sign_bit(b) + 0`. The sum is opened by its
-  body where the case takes it, so the case waits on the body of
-  `natural_sum`, a `match` on `sign_bit(b)`, and conversion compares that
-  with `sign_bit(b)` and finds them apart; read as the sum it is
-  `sign_bit(b)` (theory.md, Arithmetic), and the two `match`es wait on
-  one value. A program without the library says it (a `match` on
-  `pick(b) + 0` at a goal on `pick(b)`). `s = pick(b) + 0; match s`
-  is accepted: a name is refined as it stands, and nothing is
-  abstracted. The fault this file said at 3742 before is not said.
-- `examples/error.lus` reaches `rounding.lus` and rests on none of its
-  failures, and says LUS9003 at 83, "the checker wrote a decided hole
-  whose certificate does not refute what it reads": the decided hole is
-  one a `puts` asks for in the third `match` of `main`. Not read yet.
-
-Line 2478 of `rounding.lus`, which passed `space`, stood on calls that
-met their result only after their entries: `transitivity(t2, ...)`
-where `Equal(Y1, R)` was expected checked `t2: Equal(X, Y1')` against
-`Equal(Y1, b)` with `b` open, owed that comparison, and refused it once
-`b` was solved, with no cast; the `Natural` left open was then decided
-by contradiction at the end of the definition, by cases and the facts
-of products, until the budget ran out. The call now meets its result
-before its entries (proofs.md, Equal types), and solves an unknown a
-part fixes beside where its type differs before the comparison is
-owed (`luminus_checker_tokens`, `checked.rs`).
+- `library/rounding.lus` 3736 and `matching/refined_sum_occurrence.lus`:
+  a `match` on `x + 0` whose motive abstracts `x` is of a `match` that
+  waits on the sum opened by its body (`natural_sum` takes its first
+  operand apart); conversion compares that body with `x`, not the call,
+  so it never reads the sum (`convert.rs`, `spines_begin`;
+  `reading.rs`, `linear_operation`).
+- `examples/error.lus` 83, LUS9003: the checker reads the hole over
+  `bits_of(a)` as an atom and names facts of that problem; the term is
+  closed over `a` written by its value, at which `bits_of` computes, so
+  the rules read a problem with no unknown and the certificate names a
+  fact it lacks (`luminus_checker_search`, `decided.rs`, `read_locals`).
 
 ## Kept out of every run
 

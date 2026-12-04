@@ -102,16 +102,25 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 5] = [
+pub const OWED: [(&str, Taken, &str); 6] = [
     (
         "library/rounding.lus",
         Taken::Failing(&[Differs::Said("library/rounding.lus", 3736, "LUS2001")]),
-        "line 3736: the motive of a `match` on `sign_bit(b) + 0` abstracts `sign_bit(b)`, and at the scrutinee its case waits on the sum opened by its body, which conversion does not read as the sum",
+        "line 3736: a `match` on `sign_bit(b) + 0` whose motive abstracts `sign_bit(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum (`matching/refined_sum_occurrence.lus`)",
+    ),
+    (
+        "matching/refined_sum_occurrence.lus",
+        Taken::Failing(&[Differs::Said(
+            "matching/refined_sum_occurrence.lus",
+            10,
+            "LUS2001",
+        )]),
+        "a `match` on `pick(b) + 0` whose motive abstracts `pick(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum",
     ),
     (
         "examples/error.lus",
         Taken::Failing(&[Differs::Said("examples/error.lus", 83, "LUS9003")]),
-        "line 83: the checker wrote a decided hole whose certificate does not refute what it reads",
+        "line 83: the checker reads a hole over `bits_of(a)` as an atom, and the term it writes, closed over `a` written by its value, computes it: the rules read another problem than the certificate's",
     ),
     (
         "library/stream.lus",

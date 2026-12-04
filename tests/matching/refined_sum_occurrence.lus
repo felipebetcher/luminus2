@@ -1,0 +1,15 @@
+//~ RULE syntax.md#match/refinement
+// The scrutinee `pick(b) + 0` is first a binding with no name, and
+// `pick(b)` in the goal is an occurrence of it, one linear form with it
+// (theory.md, Arithmetic): the motive abstracts it, and the `match` is
+// of the goal, whose `match` on `pick(b)` waits on one value with the
+// one on the scrutinee.
+
+external pick: function (b: Natural) -> Natural;
+
+zeroed = function (b: Natural) -> match pick(b) { .Zero { Natural.Zero } .Successor(_) { Natural.Zero } } == 0 {
+    match pick(b) + 0 {
+        .Zero { _ }
+        .Successor(z) { _ }
+    }
+};
