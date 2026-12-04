@@ -779,6 +779,15 @@ public lend = function (
     // the item, so the block mended around it holds what it held: a cell
     // written with its own content leaves the list as it was.
     unchanged = writing_own_content_changes_nothing(c = cells, index);
+    // The cuts leave the cells after the element as a take of all of a drop
+    // of a drop, which arithmetic does not reach: one more dropped is the drop
+    // of the next, and a take past the end is the whole list.
+    after = drop_one_more_is_drop_of_successor(natural(index), cells);
+    all_after = take_past_end_is_whole_list(
+        list = drop(.Successor(index), cells),
+        truncated_difference(truncated_difference(held.capacity, index), 1),
+        _,
+    );
     // The right to free the block is the token of `A`, which nothing reads
     // here. Its laws are in the record, and in scope as facts they say of it
     // what `make` owes of the kept part and the lambda of what it captures:

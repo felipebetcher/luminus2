@@ -816,8 +816,46 @@ request, and fixes what it can reach. Each is a cause of its own.
   neither into scope. proofs.md, Decided equality: "what the closure
   knows of a function of lists is a rule the library states or the
   instance of a lemma a program brings into scope". So the error is the
-  text's answer, and the library owes the two lemmas in `lend`, as
-  `resize_to` brings its own.
+  text's answer, and the library owed the two lemmas in `lend`, as
+  `resize_to` brings its own. Closed: `lend` brings them.
+- U4. `array_list.lus` 811, which U3 hid: LUS4008, in `step` of `lend`.
+  Read to its function, not fixed. `Get = Access(vector, held)` leaves
+  out `part`, whose default, 1, is put in where the statement of
+  `trade.make` ends (syntax.md, Defaults). The result of `step` is a
+  request of that type, so it mentions an unknown that is no open
+  argument of its call: it waits for the end of the statement
+  (`luminus_checker_tokens`, `lib.rs`, `requests`,
+  `waits_for_its_statement`; `called.rs`, `answered_last`) and is
+  answered there with no move (`stages.rs`, `token`, `answer_at_end`).
+  No token as it stands is `Access(vector, held)`: it is a mend, so the
+  first doubt the search noted is said. tokens.md, A request that
+  waits: a later request that reads what a waiting one takes presses
+  it, "the defaults it waits on are given", and is then answered with
+  its moves in front of its statement; syntax.md, Unification: "What
+  reads an unknown not fixed yet waits for it, and is read once it is
+  fixed, as where it stands". So the text answers the mend once the
+  default is given, and the code reads it as Where the search runs
+  does, "answered where exactly one token, as it stands, answers it".
+  Which of the two governs a default left out in the type of a request
+  is a question of the text to settle first. Written `part = 1` in
+  `Give` and `Get`, the request is asked with moves, and three more
+  stand behind it, read so far:
+  - U5. The record mend (`mend.rs`, `mended_at`) asks a `tracked` field
+    whose token is not in scope as it stands, `buffer_access`, with no
+    move where the request fixes the content (`find(.., false)` in the
+    closure of `pieces::mend`), and with moves where it leaves it open
+    (`pieces.rs`, `record_of`, `find(.., true)`): one question, two
+    readers. With moves, the block is mended from `left`, the cell and
+    `right`; `pieces::mend` asks every piece before it writes in front,
+    so the moves stand where `record_of`'s do.
+  - U6. The block's mend (`sliced.rs`, `mended`) takes pieces of one
+    part only, and the cell `give` holds is at the `part` of `Give`, the
+    same default not given yet (U4): it gives none.
+  - U7. With U5 changed and both parts written, the block mends, the
+    token of `A.Owned(..)` the shell names in `taken` is found (one
+    candidate), and the mend of the record then says LUS4018 from the
+    closure it gives `pieces::mend` (`mend.rs`, `mended_at`, an arm
+    that answers `missing`). Which arm, and why, not read further.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
   failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
   since V and X; `arc_shared.lus` at 41 and,
