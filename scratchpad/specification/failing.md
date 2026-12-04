@@ -367,6 +367,16 @@ below is one defect; "small" is the shortest program that shows it.
   `A.Owned`, stayed in the shell, and `A.resize` found no token
   (LUS4018). The cut reads the class through `held`. `array_list.lus`
   484. Program: `memory/cut_of_a_field_tracked_by_its_sort.lus`.
+- J3. A field of a key record that is `Fractional` at a sibling field,
+  as `fractional` of an `Allocator` at `A.Owned`, is the instance at that
+  field (tokens.md, The moves). The search read it and the rules did
+  not, so a cut below part 1 of a record holding `A.Owned(...)` said
+  LUS4019, and so did `Splits` of it. One reading now
+  (`luminus_conversion`, `known.rs`, `instances_at_field`,
+  `fractional_at_field`), which the cut (`luminus_typing`, `cells.rs`,
+  `part_position`), `Splits` (`judgment.rs`, `waiting`) and the search
+  (`moves.rs`, `field_instance`) read. `array_list.lus` 108. Program:
+  `tokens/instance_at_a_field.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -455,8 +465,25 @@ below is one defect; "small" is the shortest program that shows it.
   rules refuse is a second defect only if it is still reached then. Small
   (5 lines): the hole above, `items: Array(u64, 8)`, `all: Filled(items)`,
   `small: i < 8`.
-- J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
-  again.
+- J. `array_list.lus` 160, in `get`, LUS4005: the decider of
+  `Full(content)` (`luminus_checker_search`, `contents.rs`, `full`) is
+  asked of the cell at `index` of the block, opened by
+  `luminus_checker_tokens`, `address.rs`, `opened`, and its content is
+  the element at `index` of `append(contents(held.items),
+  [.Uninitialized; ...])`, which `initialized_value` does not read as
+  `.Initialized(v)`, so it says `not_full`; `in_bounds` would place
+  `index` inside `contents(held.items)`, and nothing reads it there.
+  Not reduced.
+- J4. `array_list.lus` 492, in `resize_to`, LUS2001: at the end of the
+  `.Ok` branch the ArrayList's `buffer_access` asks `Access(to,
+  .Initialized(append(contents(held.items), [.Uninitialized;
+  bigger - count])))` and the access at `to` that `A.resize` gave holds
+  `append(take(bigger, cells), [.Uninitialized; bigger - capacity])`;
+  `cast_where_equal` (`luminus_checker_tokens`, `proof_casts.rs`) proves
+  no cast from `all_kept`, `regrouped` and `joined` in scope, so `met`
+  (`checked.rs`) falls to `fits` and the rules' `Wrong::Mismatch`.
+  Which link of that chain decided equality misses is not read. Not
+  reduced.
 - K2. `array_list.lus` 430, 597, which K hid: the cell holds a
   some-type, `ArrayList` with its `items` packed, and the second mend
   takes the packed `items` from the shell's content
@@ -491,42 +518,6 @@ below is one defect; "small" is the shortest program that shows it.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
-- J3. `array_list.lus` 108 and 160, which J2 uncovered, and 492 behind
-  484: LUS4019, "the cell holds a token whose former has no instance of
-  `Fractional`, so its record is cut at part 1 only". A read through a
-  part, as `get` takes, cuts the `ArrayList` below part 1, and the field
-  `allocation: A.Owned(instance, buffer, 1)` is now a token there, which
-  must be scaled. tokens.md, The moves: "A field of a key record whose
-  type is `Fractional` at a sibling field, as `fractional` of an
-  `Allocator` at `A.Owned`, is the instance at that field". The search
-  reads it (`moves.rs`, `instance_of`, `field_instance`); the rule does
-  not: `part_position` (`luminus_typing`, `cells.rs`) takes only a
-  declared former, and `Splits` of a projection holds only by a fact
-  (`luminus_conversion`, `judgment.rs`, `waiting`). Needed: the rule's
-  reading of a part through the key's sibling field, which the search
-  then builds from. Not built.
-  Begun, not pushed: the local branch `j3-field-instance-wip` (8f07adbd8,
-  on this branch's tip, in the shared repository). The rule reads it:
-  `luminus_typing`, `cells.rs`, `instances_at_field(function)`, the fields
-  of `r` whose type past its binders is a former at one family headed by
-  `r.f`; `part_position` takes a spine `r.f` through it (`token_call`),
-  and `piece_stands` compares a scaled spine token by its head and
-  arguments. The search asks the same function (`moves.rs`,
-  `field_instance`), and `pieces.rs`, `token_type`, reads the arguments
-  of a spine (`token_requests::headed`). With it `array_list.lus` 108
-  passes; 160 says LUS4005 (a read of a cell not full) and 492 LUS2001
-  (the content of `grow`'s access, `take(natural(bigger), ...)` against
-  the `append` asked). Not run: the nets, and whether `judgment.rs`,
-  `waiting`, should read `Splits` of a projection through the same
-  function. Small (the LUS2022 at `read = _` is the program's own; at the
-  base it also says LUS4019 at `vector.count`):
-  `(Access, Allocator, Pointer, Part) = std.memory;`
-  `Held = type (A: Allocator, instance: A.Instance, at: Pointer(u64)) {
-  (count: u64, allocation: A.Owned(instance, at, 1) = _) };`
-  `size = function (A: ghost Allocator = _, instance: A.Instance = _, at:
-  Pointer(u64) = _, vector: Pointer(Held(A, instance, at)), held: ghost
-  Held(A, instance, at) = _, part: Part = _, read: Access(vector, held,
-  part = part) = _) -> (count: u64, read = _) { (count = vector.count) };`
 - `arc.lus` 948 and `j2`: a call that leaves out `A` and asks a token
   of type `A.Owned(...)` says LUS2001 "a type is expected here", the
   message of 948. Not confirmed to be one cause.
@@ -542,8 +533,7 @@ below is one defect; "small" is the shortest program that shows it.
   loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
   in the result of the tracked lambda `step`, said erased where a value
   must exist. Not reduced.
-- Not read in this round beyond the leads: `array_list.lus` 160 (J),
-  797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162; `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162; `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
   its own 41.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
