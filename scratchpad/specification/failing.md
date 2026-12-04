@@ -614,20 +614,54 @@ below is one defect; "small" is the shortest program that shows it.
     `first` is a term over names in scope, so the walk's verdict is
     `Term` and the name is transparent; the second name of today, what
     the block leaves, is the rest of the fields of `moves`. No term is
-    shifted, nothing is substituted, and the count logs each use once,
-    where it is made. This is the shape to build.
-  What (c) touches: the writer of the front (`in_front`,
-  `write_in_front`), so that a move written for a walk can go to a
-  front that does not enclose the walk, and name its result by a field;
-  the count's rule that a statement in front is written at the depth of
-  the statement in work (`scratchpad/health/count-protocol.md`, row 14,
-  `statement_depth`), which this front breaks; the type of `moves`, a
-  tuple type that grows as moves are written, read by a field before it
-  is settled, as the second name's type is read today; and
-  `settle_reserved` for two reservations. Cost: one statement more for
-  each place, and a field for each result a move gives. Not built,
-  since it changes where the count lets a statement in front be
-  written.
+    shifted and nothing is substituted. It is the shape that keeps the
+    term a term, at the cost below.
+  (c) read against the code, to build it with the depth of the moves
+  held by the reservation:
+  - The count can read it so. A statement in front is logged at the
+    `StatementDepth` it is given (`Typing::in_front`, `front_begins`),
+    and no rule compares that depth with the statement in work (row 14
+    of `scratchpad/health/count-protocol.md`: the mutation that keeps
+    the first statement's depth for every statement changes nothing).
+    A reservation that holds the depth where it was made, which only
+    `reserve_place` makes and `settle_reserved` ends, would give the
+    moves that depth, and the replay would read them in front of the
+    statement the place stands before.
+  - The term cannot be written so. The block of a place is walked at
+    the depth of the step, inside the statement it stood in, and
+    reaches the reserved statement only as the solution of an unknown
+    raised out to it (`luminus_terms`, `standing_here`;
+    `settle_reserved`, which refuses a solution that mentions a binder
+    after the name as `escaped`). So the block of `moves` cannot
+    mention `moves`, and a later move in it must take an earlier
+    move's result by its name inside the block. The term of `first`
+    must name the same result as a field of `moves`. Each result of a
+    move then has two names, and every move that takes a token must be
+    given the one of where it is written.
+  - The count reads the log of the walk, not the term (`luminus_count`,
+    `replay.rs`). So `first`'s uses of the fields of `moves` must be
+    logged by a walk where `first` stands. A term made by substitution
+    is logged nowhere, and walking it a second time logs the results of
+    the moves twice: once by the first walk inside the block, once by
+    the tuple of the block that hands them out.
+  - The second name is not read the same way. Today what the block
+    leaves is read only once the block is written: before, its type
+    waits, and a request that could read it presses the claims
+    (`left_in_place`, `claims_wait`). A field of `moves` is named during
+    the walk that writes the block, so the type of `moves` must be
+    solved a field at a time, a tuple type whose tail stays an unknown
+    until the block ends. The projection reads a field of a type that
+    is known (`Check::projection`), so this is a reading of its own.
+  What it would take: one name for each result of a move, given by the
+  front where the move is written and read as a field of `moves` where
+  the walk stands; a type for `moves` that grows by a field at each
+  move; and the walk of the step at `first`, with its moves written
+  into the block of `moves` at the reservation's depth. That touches
+  the writer of the front (`in_front`), every move of the search
+  (`moves.rs`, which names its results by the local bound in front),
+  the reading of a field of a local, and the three waiting parts
+  alike. Not built: it is the naming of every move, not a mechanism of
+  the place alone.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those
