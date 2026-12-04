@@ -879,7 +879,10 @@ fn value_of(
     part: usize,
     choice: Choice,
 ) -> Stopping<Option<Value>> {
-    let entry = check.heads[head].parts[part].entry;
+    let (entry, type_) = {
+        let part = &check.heads[head].parts[part];
+        (part.entry, part.type_)
+    };
     let Some((rebinding, level, given, opened)) = check.heads[head].body.as_ref().map(|body| {
         let opened = body.spine.last().copied();
         (body.rebinding.clone(), body.level, body.given, opened)
@@ -887,7 +890,7 @@ fn value_of(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let typed = match choice {
-        Choice::Kept => match rebinding.written(check, entry, level, given) {
+        Choice::Kept => match rebinding.written_of_type(check, (entry, type_), level, given) {
             Ok(typed) => typed,
             // A bound passed refuses where it was met.
             Err(Stop::Refusal(refused))
@@ -1251,13 +1254,38 @@ impl Rebinding {
         level: WriterLevel,
         open: usize,
     ) -> Stopping<Typed> {
-        let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = self.locals
-            [..open.min(self.locals.len())]
+        let naming = self.naming(level, open);
+        Ok(check.written_typed_naming(type_, &naming)?)
+    }
+
+    /// A value of the scope outside, of type `type_` there, written as
+    /// `written` writes a type: a function or a tuple is checked against
+    /// `type_` written so, since the rules find the type of neither.
+    pub fn written_of_type(
+        &self,
+        check: &mut luminus_checker_state::checker::Checker<'_>,
+        (value, type_): (Value, Value),
+        level: WriterLevel,
+        open: usize,
+    ) -> Stopping<Typed> {
+        let naming = self.naming(level, open);
+        let expected = check.written_typed_naming(type_, &naming)?;
+        let expected = check.value(&expected)?;
+        Ok(check.written_naming_of_type(value, &naming, expected)?)
+    }
+
+    /// Each local a binder of the first `open` stands for, with the
+    /// binder at its level, the first at `level`.
+    fn naming(
+        &self,
+        level: WriterLevel,
+        open: usize,
+    ) -> Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> {
+        self.locals[..open.min(self.locals.len())]
             .iter()
             .enumerate()
             .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
-            .collect();
-        Ok(check.written_typed_naming(type_, &naming)?)
+            .collect()
     }
 
     /// A type of the scope outside as it reads where every binder is

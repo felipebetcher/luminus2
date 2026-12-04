@@ -95,6 +95,9 @@ pub enum ReadAs {
     Inferred,
     /// Checked against a type.
     Checked(Value),
+    /// Read as an operand of this type is (`operand_read`): its type
+    /// found where its term infers, checked against the type otherwise.
+    Operand(Value),
     /// Found, as the declared type of the member in work.
     Signature(crate::termination::AwaitedSignature),
 }
@@ -573,6 +576,7 @@ impl<'s> Typing<'s> {
         let typed = match read {
             ReadAs::Checked(expected) => self.check_term(term, environment, expected),
             ReadAs::Inferred => self.infer_written(term, environment),
+            ReadAs::Operand(expected) => self.operand_read(term, environment, Some(expected)),
             ReadAs::Signature(signature) => self.infer_signature(term, environment, signature),
         };
         if let Ok(typed) = &typed {

@@ -591,6 +591,24 @@ impl<'s> Writing<'s> {
         self.written_read_back(term, ReadAs::Inferred)
     }
 
+    /// A value written back as `written_typed_naming` writes a type, of
+    /// type `expected`, read as an operand is (`ReadAs::Operand`): a
+    /// function or a tuple, whose type the rules do not find, is checked
+    /// against `expected`. O(the term written).
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn written_naming_of_type(
+        &mut self,
+        value: Value,
+        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
+        expected: Value,
+    ) -> Result<Typed, Refusal> {
+        let term = self.stated_value(value, Value::sort(None), naming)?;
+        self.written_read_back(term, ReadAs::Operand(expected))
+    }
+
     /// A function type written back with a binder before its own for each
     /// local of `closed`, each local written as its binder, and typed by
     /// the rules over the term written, as `written_typed` is: the type of
