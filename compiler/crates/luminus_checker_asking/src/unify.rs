@@ -2149,37 +2149,30 @@ fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
     head_of(check, result)
 }
 
-/// A fact of the scope: its value, its type, and whether it is of
-/// function type.
-pub type Fact = (Value, Value, bool);
+/// A fact of the scope: its value and its type. Whether it is over
+/// parameters is read off its type by the walk that reads it
+/// (`luminus_conversion`, `judgment.rs`, `fact_answering`).
+pub type Fact = (Value, Value);
 
 /// The facts in scope whose type has the head `head`, or is a function
-/// type whose result has it, innermost first: each value, type, and
-/// whether it is of function type. O(the facts of that head).
+/// type whose result has it, innermost first: each value and type.
+/// O(the facts of that head).
 pub fn facts_of_head(check: &mut Asking<'_>, own: &Own, head: (usize, u32)) -> Stopping<Vec<Fact>> {
     enter_hypotheses(check, own)?;
     let indexed = &check.logs.hypotheses.indexed;
     let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
-    let mut found: Vec<(u32, Value, Value, bool)> = Vec::new();
-    if let Some(plain) = check.logs.hypotheses.by_head.get(&Some(head)) {
-        found.extend(
-            plain
-                .iter()
-                .filter(|fact| stands(fact))
-                .map(|fact| (fact.position, fact.value, fact.type_, false)),
-        );
-    }
-    if let Some(over) = check.logs.hypotheses.by_result_head.get(&head) {
-        found.extend(
-            over.iter()
-                .filter(|fact| stands(fact))
-                .map(|fact| (fact.position, fact.value, fact.type_, true)),
-        );
-    }
-    found.sort_by_key(|fact| std::cmp::Reverse(fact.0));
+    let plain = check.logs.hypotheses.by_head.get(&Some(head));
+    let over = check.logs.hypotheses.by_result_head.get(&head);
+    let mut found: Vec<&Hypothesis> = plain
+        .into_iter()
+        .chain(over)
+        .flatten()
+        .filter(|fact| stands(fact))
+        .collect();
+    found.sort_by_key(|fact| std::cmp::Reverse(fact.position));
     Ok(found
         .into_iter()
-        .map(|(_, value, type_, over)| (value, type_, over))
+        .map(|fact| (fact.value, fact.type_))
         .collect())
 }
 

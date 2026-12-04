@@ -113,8 +113,8 @@
 //! chain that does not end stops at the bound of the stack (`Bound`,
 //! which only refuses).
 //!
-//! **The facts** are data whoever runs the walk gives it (`Fact`), in
-//! order, and the walk calls no one. The rules' are the types of the
+//! **The facts** are data whoever runs the walk gives it, each by its
+//! type, in order, and the walk calls no one. The rules' are the types of the
 //! hypotheses of the decided term, or the facts in the scope a lambda
 //! captures in, its locals and the fields of its records at any depth
 //! (`facts_among`); a checker's are those of its scope. A fact
@@ -124,9 +124,14 @@
 //! side is (`computation.rs`), the binders that stand alone in `X` given
 //! what stands at their place in the part, and then checked, the fact at
 //! those values proving `J` of a part that converts with the part
-//! (`over_answers`). The walk answers what it read, in its order
-//! (`FactRead`), so whoever proposes the term writes the instance of each
-//! fact used.
+//! (`over_answers`). Which of the two a fact is, is read off its type
+//! where it is asked, by the one reader of facts (`fact_answering`),
+//! wherever the fact was found: no giver marks it. So a fact over
+//! parameters answers in a lambda's scope as in a checker's, as a local
+//! instance of Π type does in Lean and in Rocq. The walk answers what it
+//! read, in its order (`FactRead`), so whoever proposes the term writes
+//! the instance of each fact used: the fact applied to the values of its
+//! binders, or the fact itself where it has none.
 //!
 //! **A premise that is no judgment**, as `0 < size(T)`, is answered by
 //! a fact that converts with it. Where none does, the walk of a finished term
@@ -166,21 +171,14 @@ use luminus_work::run::Rule;
 /// A goal of a judgment: the judgment, and the type it is asked of.
 pub type Asked = (Judgment, Value);
 
-/// A fact a walk of a judgment may read: its type, and whether it is over
-/// parameters, a function type to a judgment that answers at a part its
-/// binders are found for.
-#[derive(Clone, Copy, Debug)]
-pub struct Fact {
-    pub type_: Value,
-    pub over: bool,
-}
-
-/// The facts a walk reads, in their order: given, or the facts in the
-/// scope of an environment (`facts_among`), found the first time one is
-/// asked.
+/// The facts a walk reads, each by its type, in their order: given, or
+/// the facts in the scope of an environment (`facts_among`), found the
+/// first time one is asked. Whether a fact is over parameters is read
+/// off its type where it is asked (`fact_answering`), so every giver
+/// gives types alone.
 pub enum JudgedFacts<'f> {
-    Given(&'f [Fact]),
-    Among(Environment, Option<Vec<Fact>>),
+    Given(&'f [Value]),
+    Among(Environment, Option<Vec<Value>>),
 }
 
 /// What a premise that is no judgment and no fact answers is to a walk.
@@ -443,7 +441,7 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub(crate) fn reach_of(&mut self, type_: Value, facts: &[Fact]) -> Rule<Option<Reached>> {
+    pub(crate) fn reach_of(&mut self, type_: Value, facts: &[Value]) -> Rule<Option<Reached>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,
@@ -491,14 +489,16 @@ impl<'s> Converting<'s> {
 
     /// The first fact that answers what the walk asks: a fact `J(X)` of
     /// the judgment asked, or of one that answers for it, at a part that
-    /// converts with `X`, or a fact over parameters whose binders are
-    /// found for the part (`over_answers`); a fact of a premise that is no
-    /// judgment where its type converts with the premise. The one reader
+    /// converts with `X`, or else, where the fact's type is a function
+    /// type, a fact over parameters whose binders are found for the part
+    /// (`over_answers`); a fact of a premise that is no judgment where its
+    /// type converts with the premise. The one reader
     /// of the facts of a judgment, whoever gives them: the hypotheses of a
     /// decided term, the locals a lambda captures with, the scope of a
     /// checker. A fact after the first that answers is read by
     /// nothing, so a decided term that holds it is refused (`asked.rs`).
-    /// O(the facts), one comparison each.
+    /// O(the facts), one comparison each, and for a fact of function
+    /// type the steps to its head and a match of its result.
     ///
     /// # Errors
     ///
@@ -512,50 +512,36 @@ impl<'s> Converting<'s> {
             let found = self.facts_among(environment)?;
             *facts = JudgedFacts::Among(environment, Some(found));
         }
-        let given: &[Fact] = match facts {
+        let given: &[Value] = match facts {
             JudgedFacts::Given(given) => given,
             JudgedFacts::Among(_, found) => found.as_deref().unwrap_or_default(),
         };
         for (place, &fact) in given.iter().enumerate() {
-            let read = match (asked, fact.over) {
-                (FactAsked::Part(judgment, part), true) => self
-                    .over_answers(Subject::Judged(judgment), fact.type_, part)?
-                    .map(|(binders, type_)| FactRead::Fact {
-                        place,
-                        binders,
-                        type_,
-                    }),
-                (FactAsked::Part(judgment, part), false) => {
-                    let answers = match self.judgment_goal(fact.type_)? {
-                        Some((answering, of)) => {
-                            judgment.answered_by(answering)
-                                && self.converts_as_it_stands(of, part)?
-                        }
-                        None => false,
-                    };
-                    answers.then(|| FactRead::Fact {
-                        place,
-                        binders: Vec::new(),
-                        type_: fact.type_,
-                    })
+            let plain = || FactRead::Fact {
+                place,
+                binders: Vec::new(),
+                type_: fact,
+            };
+            let over = |(binders, type_)| FactRead::Fact {
+                place,
+                binders,
+                type_,
+            };
+            let read = match asked {
+                FactAsked::Part(judgment, part) => match self.judgment_goal(fact)? {
+                    Some((answering, of)) => (judgment.answered_by(answering)
+                        && self.converts_as_it_stands(of, part)?)
+                    .then(plain),
+                    None => self
+                        .over_answers(Subject::Judged(judgment), fact, part)?
+                        .map(over),
+                },
+                // A bound of no parameter bounds nothing alone: it is a
+                // statement of the arithmetic over the atom of the part.
+                FactAsked::Depth(part) => self.over_answers(Subject::Depth, fact, part)?.map(over),
+                FactAsked::Premise(premise) => {
+                    self.converts_as_it_stands(fact, premise)?.then(plain)
                 }
-                (FactAsked::Depth(part), true) => self
-                    .over_answers(Subject::Depth, fact.type_, part)?
-                    .map(|(binders, type_)| FactRead::Fact {
-                        place,
-                        binders,
-                        type_,
-                    }),
-                // A bound of no parameter is a statement of the
-                // arithmetic over the atom of the part.
-                (FactAsked::Depth(_), false) | (FactAsked::Premise(_), true) => None,
-                (FactAsked::Premise(premise), false) => self
-                    .converts_as_it_stands(fact.type_, premise)?
-                    .then(|| FactRead::Fact {
-                        place,
-                        binders: Vec::new(),
-                        type_: fact.type_,
-                    }),
             };
             if read.is_some() {
                 return Ok(read);
@@ -571,7 +557,7 @@ impl<'s> Converting<'s> {
     /// through the one reading of a record (`record`), as the checker's
     /// index of the scope reads it. A record met again on the way down is
     /// not entered again. O(the locals and the fields of their records).
-    fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Fact>> {
+    fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
             let node = self.state().region()[frame];
@@ -591,7 +577,7 @@ impl<'s> Converting<'s> {
                     if self.judgment_goal(type_)?.is_some()
                         || matches!(self.class_of(type_), Ok(class) if class.proposition)
                     {
-                        facts.push(Fact { type_, over: false });
+                        facts.push(type_);
                         continue;
                     }
                     let Some(record) = self.record(type_)? else {
@@ -976,13 +962,17 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// A fact of function type at values for its binders: the instance a
-    /// search found for a part, whose type is the fact's result there.
+    /// A fact at the values a walk read for its binders (`FactRead`): the
+    /// instance a search found for a part, whose type is the fact's
+    /// result there, or the fact itself where it is over no parameter.
     ///
     /// # Errors
     ///
     /// What applying the fact refuses.
     pub fn instance(&mut self, fact: Value, values: &[Value]) -> Result<Value, Wrong> {
+        if values.is_empty() {
+            return Ok(fact);
+        }
         let arguments = self.values(values);
         Ok(self.evaluating(|machine, work| machine.applied(work, fact, arguments))?)
     }

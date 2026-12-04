@@ -53,7 +53,7 @@ pub use luminus_conversion::goals::Opens;
 pub use luminus_conversion::goals::Sign;
 pub use luminus_conversion::goals::Stops;
 pub use luminus_conversion::judgment::{
-    Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
+    Bound as Reached, DepthBinder, FactRead, JudgedFacts, Judgment, Premises,
 };
 pub use luminus_conversion::layer::Converting;
 pub use luminus_conversion::layout::CType;

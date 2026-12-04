@@ -25,7 +25,7 @@
 //! Time: O(the fields of the constructors) for each check.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_conversion::judgment::{Fact, JudgedFacts, Judgment, Premises};
+use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
 use luminus_conversion::layer::Aside;
 use luminus_terms::{Declaration, Member, Read, Target};
 use luminus_work::for_rules::WorkForRules;
@@ -170,13 +170,10 @@ impl<'s> Typing<'s> {
     /// Whether a field's type is objective (`language/proofs.md`,
     /// `Objective`): the walk of the judgment, with the types of the
     /// parameters as its facts, so a parameter `T` is objective where
-    /// another is `Objective(T)`. A premise that is no judgment fails:
+    /// another is `Objective(T)`, or a fact over parameters that gives it. A premise that is no judgment fails:
     /// the rules search nothing. O(the walk of the type).
     fn has_objective(&mut self, type_: Value, parameters: &[Bound]) -> Rule<bool> {
-        let facts: Vec<Fact> = parameters
-            .iter()
-            .map(|&(_, type_)| Fact { type_, over: false })
-            .collect();
+        let facts: Vec<Value> = parameters.iter().map(|&(_, type_)| type_).collect();
         let mut read = Vec::new();
         Ok(self
             .judge_type(

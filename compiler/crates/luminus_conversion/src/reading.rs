@@ -176,7 +176,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::atom_keys::{AtomKey, AtomKeys};
 use crate::goals::GoalHead;
-use crate::judgment::{Bound, Fact, Reached};
+use crate::judgment::{Bound, Reached};
 use crate::layer::{Aside, Converting};
 use crate::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Local, Value};
@@ -571,7 +571,7 @@ struct Reader {
     /// The hypotheses read that are facts over parameters bounding a
     /// `depth`, each with where it was read: the facts the walk of a
     /// `depth` asks at a part nothing computes (`read_depth`).
-    depth_facts: Vec<Fact>,
+    depth_facts: Vec<Value>,
     depth_sources: Vec<Source>,
     /// How many readings of a number are open (`read_number`).
     level: u32,
@@ -1408,10 +1408,7 @@ impl<'s> Converting<'s> {
         // alone: the walk of a `depth` asks it at each part.
         match self.bounds_depth_over(hypothesis) {
             Ok(true) => {
-                reader.depth_facts.push(Fact {
-                    type_: hypothesis,
-                    over: true,
-                });
+                reader.depth_facts.push(hypothesis);
                 reader.depth_sources.push(reader.source);
             }
             Ok(false) | Err(luminus_work::run::Refusal::Stuck(_)) => {}

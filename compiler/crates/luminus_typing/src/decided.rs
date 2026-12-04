@@ -15,8 +15,8 @@
 //! `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask`) has no
 //! certificate: the type is read again with the types of the hypotheses
 //! as the facts (`judgment.rs`), each an instance `J(X)` that holds at a
-//! part converting with `X` or the fact of a premise, and each must hold
-//! where the walk asks. The term stands where nothing runs.
+//! part converting with `X`, a fact over parameters, or the fact of a
+//! premise, and each must hold where the walk asks. The term stands where nothing runs.
 //!
 //! Since the term is closed, a substitution at its site, a value given to
 //! a local it was read over, reaches only what it is applied to, never
@@ -40,7 +40,7 @@ use crate::layer::Typing;
 use crate::parts::{PartAt, PartStep, Parts};
 use crate::typed::Typed;
 use crate::value::Value;
-use luminus_conversion::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
+use luminus_conversion::judgment::{FactRead, JudgedFacts, Judgment, Premises};
 use luminus_work::builder::Fresh;
 use luminus_work::certificate::refutes;
 use luminus_work::run::{Refusal, Wrong};
@@ -144,7 +144,8 @@ impl<'s> Typing<'s> {
     /// The places of the facts `part` has the property `judgment` by,
     /// with the types of the hypotheses as the facts: none where it has it
     /// by none. At each part the walk asks, the first fact that answers is
-    /// read: a fact `J(X)` answers at a part that converts with `X`, and a
+    /// read: a fact `J(X)` answers at a part that converts with `X`, a
+    /// fact over parameters at a part its binders are found for, and a
     /// fact of a premise that is no judgment where the premise converts
     /// with its type. A fact that answers where another already did is
     /// read by nothing.
@@ -154,16 +155,12 @@ impl<'s> Typing<'s> {
         part: Value,
         types: &[Value],
     ) -> Result<Option<Vec<usize>>, Refusal> {
-        let given: Vec<Fact> = types
-            .iter()
-            .map(|&type_| Fact { type_, over: false })
-            .collect();
         let mut read = Vec::new();
         let holds = self
             .judge_type(
                 judgment,
                 part,
-                &mut JudgedFacts::Given(&given),
+                &mut JudgedFacts::Given(types),
                 Premises::Fail,
                 &mut read,
             )?

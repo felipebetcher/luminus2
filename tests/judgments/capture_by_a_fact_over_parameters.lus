@@ -1,0 +1,25 @@
+//~ RULE proofs.md#objective
+//~ RULE proofs.md#capturable
+// proofs.md, `Objective`: on an application of a variable or a projection,
+// a fact `Objective` in scope answers, and a fact of function type answers
+// at the part its result matches (theory.md, What a type is made of,
+// Leaves). A lambda's captures are judged by the facts of its scope as the
+// hypotheses of a hole there are: its locals and the fields of its records
+// at any depth. So a fact over parameters answers for a captured `F(3)`,
+// held in a local or in a field of a record, as it does in a hole.
+
+Laws = ghost type (F: ghost function (n: u64) -> Type) { public (objective: function (n: u64) -> Objective(F(n))) };
+
+read = function (T: Type, value: ghost T, f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+
+in_a_local = function (F: ghost function (n: u64) -> Type, objective: function (n: u64) -> Objective(F(n)), value: ghost F(3)) -> u64 {
+    read(T = F(3), value, f = function (k) { m: ghost F(3) = value; k })
+};
+in_a_field = function (F: ghost function (n: u64) -> Type, laws: Laws(F), value: ghost F(3)) -> u64 {
+    read(T = F(3), value, f = function (k) { m: ghost F(3) = value; k })
+};
+
+// A fact over parameters whose result matches no part answers nothing.
+of_another = function (F: ghost function (n: u64) -> Type, G: ghost function (n: u64) -> Type, laws: Laws(G), value: ghost F(3)) -> u64 {
+    read(T = F(3), value, f = function (k) { m: ghost F(3) = value; k }) //~ ERROR LUS4028
+};

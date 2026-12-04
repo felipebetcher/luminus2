@@ -68,10 +68,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
             facts.extend(goal.facts_of_head(check, head)?);
         }
     }
-    let given: Vec<luminus_rules::Fact> = facts
-        .iter()
-        .map(|&(_, type_, over)| luminus_rules::Fact { type_, over })
-        .collect();
+    let given: Vec<Value> = facts.iter().map(|&(_, type_)| type_).collect();
     let mut read = Vec::new();
     let walked = check.judge_type(
         judgment,
@@ -92,12 +89,8 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
                 binders,
                 type_,
             } => {
-                let (value, _, over) = facts[place];
-                let instance = match over {
-                    true => check.instance(value, &binders)?,
-                    false => value,
-                };
-                used.push((instance, type_));
+                let (value, _) = facts[place];
+                used.push((check.instance(value, &binders)?, type_));
             }
             FactRead::Owed { premise, failing } => {
                 match goal.named_part(check, premise, &[], &mut steps) {

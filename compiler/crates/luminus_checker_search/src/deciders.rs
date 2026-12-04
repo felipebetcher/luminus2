@@ -950,14 +950,14 @@ impl Goal<'_> {
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
                 if luminus_checker_asking::unify::head_of(check, type_)? == Some(head) {
-                    found.push((proof, type_, false));
+                    found.push((proof, type_));
                 }
             }
             return Ok(found);
         }
         for &(local, type_, _) in self.parameters().rev() {
             if luminus_checker_asking::unify::head_of(check, type_)? == Some(head) {
-                found.push((Value::Local(local), type_, false));
+                found.push((Value::Local(local), type_));
             }
         }
         for fact in luminus_checker_asking::unify::facts_of_head(check, self.own, head)? {
