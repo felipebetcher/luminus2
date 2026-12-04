@@ -181,7 +181,13 @@ pub(super) fn mended_at(
                 } else {
                     match named.next().flatten() {
                         Some(Named::InHand(held)) => Some(held),
-                        Some(Named::Spent(local)) if !repacked => {
+                        // A field's type names only the fields before it,
+                        // so it is the one it had at the cut where each of
+                        // those holds what the shell's content has; where
+                        // one does not, the first mend is not taken, and
+                        // the field is read at its type in the record
+                        // mended (`token_in_field`).
+                        Some(Named::Spent(local)) if !repacked && same_content => {
                             rebuilt(check, node, type_, local)?
                         }
                         Some(Named::Spent(_)) | None => None,
@@ -354,7 +360,9 @@ pub(super) fn mended_at(
                 },
                 None,
             ) if in_field.contains(&field) => {
-                let held = token_in_field(check, node, type_)?;
+                let Some(held) = token_in_field(check, node, type_)? else {
+                    return Err(missing(check, node, None, None));
+                };
                 let holds = held_value(check, &held)?;
                 match single || check.converts_where_it_stands(holds, value)? {
                     true => Ok(held),
@@ -367,21 +375,29 @@ pub(super) fn mended_at(
     Ok(Some(mended))
 }
 
-/// The token in scope that answers the type of a `tracked` field whose
-/// token the shell names is gone: found as a request is, by conversion,
-/// then by decided equality and cast to the field's type, with its moves
-/// written in front of the statement (`language/memory.md`, The mend).
-/// The one reader of it, for the record of the fields as they are
-/// (`pieces.rs`, `record_of`) and for a content asked.
-pub(super) fn token_in_field(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Held> {
+/// The token in scope that answers the type of a `tracked` field as a
+/// request does: found by conversion, then by decided equality and cast
+/// to the field's type, with its moves written in front of the
+/// statement, or, where no candidate answers and the module may build
+/// its type, built there and bound with no name, each `tracked` field a
+/// request (`language/memory.md`, The mend; `language/tokens.md`,
+/// Building). The one reader of it: for the token the shell names a use
+/// spent (`rebuilt`), for the record of the fields as they are
+/// (`pieces.rs`, `record_of`) and for a content asked. None where none
+/// answers. O(one search and a build).
+pub(super) fn token_in_field(
+    check: &mut Tokens<'_>,
+    node: Node,
+    type_: Value,
+) -> Stopping<Option<Held>> {
     match crate::find(check, node, type_, true)? {
-        Found::Token(held) => Ok(held),
+        Found::Token(held) => Ok(Some(held)),
+        Found::Built => built_in_front(check, node, type_).map(Some),
         Found::Fact(_)
         | Found::AtItsStatementEnd
-        | Found::Built
         | Found::Missing(_)
         | Found::Refuted(_)
-        | Found::Deferred { .. } => Err(missing(check, node, None, None)),
+        | Found::Deferred { .. } => Ok(None),
     }
 }
 
@@ -542,13 +558,10 @@ fn field_named(check: &mut Tokens<'_>, named: Value) -> Stopping<Option<Held>> {
 /// value with any other of its type, so one built from the fields of the
 /// named token still in hand and the token a use gave back for the field
 /// it took is the named token, and holds what the shell's content has
-/// (`language/memory.md`, The mend). Found as a request is, with the
-/// moves it takes written in front of the statement, or, where no
-/// candidate answers and the module may build its type, built there and
-/// bound with no name, each `tracked` field a request
-/// (`language/tokens.md`, Building); all of it taken back where what is
-/// found does not convert with the named token. None where none does.
-/// O(one search, a build, and one comparison).
+/// (`language/memory.md`, The mend). The token that answers the field
+/// (`token_in_field`), all of it taken back where it does not convert
+/// with the named token. None where none does. O(one search, a build,
+/// and one comparison).
 fn rebuilt(
     check: &mut Tokens<'_>,
     node: Node,
@@ -557,14 +570,8 @@ fn rebuilt(
 ) -> Stopping<Option<Held>> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let held = match crate::find(check, node, type_, true)? {
-            Found::Token(held) => held,
-            Found::Built => built_in_front(check, node, type_)?,
-            Found::Fact(_)
-            | Found::AtItsStatementEnd
-            | Found::Missing(_)
-            | Found::Refuted(_)
-            | Found::Deferred { .. } => return Ok(Tried::GivenUp(())),
+        let Some(held) = token_in_field(check, node, type_)? else {
+            return Ok(Tried::GivenUp(()));
         };
         let holds = held_value(check, &held)?;
         Ok(

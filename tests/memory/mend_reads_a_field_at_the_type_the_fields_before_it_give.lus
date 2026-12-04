@@ -1,0 +1,46 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: the first mend is taken where each field holds what
+// the shell's content has. `resize` spends the tokens the shell names, and
+// the writes of `capacity` and `buffer` change two cells the type of
+// `buffer_access` and `allocation` names, so the first mend is not taken.
+// The second reads each of those fields at its type in the record of the
+// fields as they are, at `to`, where the tokens `resize` gave back answer.
+// The compiler asked them at the type they had at the cut, at the old
+// `buffer`, and found the token at `to` neither the same address nor apart
+// from it (LUS4008).
+(Pointer, Access, Allocator) = std.memory;
+Vec = type (T: linear Type = _, A: Allocator, instance: A.Instance) {
+    (
+        capacity: u64,
+        buffer: Pointer(Array(T, capacity)),
+        buffer_access: Access(buffer, [.Uninitialized; capacity]) = _,
+        allocation: A.Owned(instance, buffer, 1) = _,
+    ),
+};
+grow = function (
+    T: linear Type = _,
+    A: constant Allocator = _,
+    instance: A.Instance = _,
+    state: A.State(instance),
+    vector: Pointer(Vec(T = T, A = A, instance = instance)),
+    held: ghost Vec(T = T, A = A, instance = instance) = _,
+    access: Access(vector, held) = _,
+    bigger: u64,
+    more: natural(held.capacity) < natural(bigger) = _,
+    fits: A.Fits(T),
+) -> (state, after: ghost Vec(T = T, A = A, instance = instance) = _, access: Access(vector, after) = _) {
+    capacity = vector.capacity;
+    shed = drop_of_replicate_is_shorter_replicate(T = Content(T), bigger, capacity, .Uninitialized);
+    kept = take_past_end_is_whole_list(T = Content(T), list = [.Uninitialized; capacity], bigger, _);
+    joined = replicate_splits_at_any_point(T = Content(T), .Uninitialized, bigger, capacity, _);
+    buffer = vector.buffer;
+    (state = resized, made = moved) = A.resize(instance, state, at = buffer, count = bigger, fits);
+    match moved {
+        .Ok(value = (to)) {
+            mutable vector.capacity = bigger;
+            mutable vector.buffer = to;
+            (state = resized)
+        }
+        .Error { (state = resized) }
+    }
+};

@@ -847,7 +847,9 @@ fn record_of_cell(
             // fields before it: what it holds fixes the erased fields
             // left open before it.
             None if in_field.contains(&field) => {
-                let held = crate::mend::token_in_field(check, node, type_)?;
+                let Some(held) = crate::mend::token_in_field(check, node, type_)? else {
+                    return Err(crate::errors::missing(check, node, None, None));
+                };
                 let value = crate::mend::held_value(check, &held)?;
                 tokens.push((field, held));
                 value

@@ -915,11 +915,19 @@ request, and fixes what it can reach. Each is a cause of its own.
     `right` of the kept part (and one more `_._._`) used once and left
     unused on the path, so the kept part is not all taken into `kept`.
     Not read further.
-  - Beside it, not of `lend`: since `2e30274d7` (the mend takes a token
-    that converts with the one the shell names), 492 in `resize_to`,
-    which J4 says passes, says LUS4008 again ("two addresses neither the
-    same nor apart ... not of one type"); at `06307e358` it passes. Not
-    read.
+  - Beside it, not of `lend`, closed: 492 in `resize_to` said LUS4008
+    from `2e30274d7` on. That fix asks, for a token the shell names that
+    a use spent, the token that converts with it, and asked it at the
+    type the field had at the cut, at the old `buffer`. K2 had the
+    second mend ask the same field at its type in the record of the
+    fields as they are, at `to`. Where a field before it changed, the
+    first is a request at an address no token stands at, and the access
+    at `to` is in doubt there. A field's type names only the fields
+    before it, so the named token is asked only where each of those
+    holds what the shell's content has; otherwise the first mend is not
+    taken. Both now ask one reader (`mend.rs`, `token_in_field`), which
+    finds the token or builds it as a request does. Program:
+    `memory/mend_reads_a_field_at_the_type_the_fields_before_it_give.lus`.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
   failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
   since V and X; `arc_shared.lus` at 41 and,

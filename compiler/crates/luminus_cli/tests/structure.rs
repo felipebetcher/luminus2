@@ -1036,8 +1036,8 @@ const DECIDERS: &[Decider] = &[
             ),
             (
                 "luminus_checker_tokens/src/mend.rs free built_in_front",
-                "a token the mend builds from the fields of the one the shell names, a statement \
-                 in front with every entry left out, as a request no candidate answers is built",
+                "the token of a `tracked` field the mend builds where no candidate answers, a \
+                 statement in front with every entry left out, as a request is built",
             ),
             (
                 "luminus_checker_tokens/src/lib.rs free refuted_in_front",
