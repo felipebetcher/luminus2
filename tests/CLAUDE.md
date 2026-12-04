@@ -187,7 +187,11 @@ cargo test -p luminus_cli --test coverage
 ```
 
 A rule the text adds fails there until a program names it, and a code until
-a program expects it. The map cannot tell whether a program shows a rule
+a program expects it. The rules that no program can show yet are one
+list, `RULES_OWED` (`coverage.rs`), each with why: the test passes where
+exactly those have no program, and a listed rule that gains one fails
+it, to be taken off. A line comes off in the commit that writes its
+program, and the list goes when it is empty. The map cannot tell whether a program shows a rule
 in more than its simplest shape, nor which sentences of a rule no program
 refuses: that is read in a round.
 
