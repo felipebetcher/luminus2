@@ -435,9 +435,20 @@ below is one defect; "small" is the shortest program that shows it.
   goal waits on a `match` on `i` (`update` takes its index apart), and
   the driver's proof by cases on `i` (`cases.rs`, two branches) is
   written and refused by the rules (`Wrong::Mismatch`, at `solve_proof`).
-  Not read: why the rule conversion applies is not read where the
-  deciders read the goal before cases, and why the proof by cases is
-  refused. Small (5 lines): the hole above, `items: Array(u64, 8)`, `all:
+  Read further: conversion fires the rule because a rule's reading
+  compares the call with the left side by conversion (`luminus_conversion`,
+  `computation.rs`, `rule_at`, `calls_one`), and `truncated_difference(i +
+  0, 0)` converts with `i`. The decider of `FilledCells` reads its cells
+  by evaluation alone (`luminus_checker_search`, `contents.rs`,
+  `filled_cells`: `force`, `constructor_written`), which fires no rule, so
+  it sees the double `update` as written, and so do the rules of the goal
+  the driver tries after. The fix to build: the deciders of contents take
+  their argument by conversion's reading of a stuck call, once where the
+  goal is taken. Open before building: whether that reading gives the
+  call the rule rewrote to (`update(items, i, .Initialized(bit))`) or its
+  opened body, since the decider and the rules of the goal read the call.
+  The proof by cases the rules refuse is a second defect only if it is
+  still reached then. Small (5 lines): the hole above, `items: Array(u64, 8)`, `all:
   Filled(items)`, `small: i < 8`.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
   again.
