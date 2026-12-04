@@ -851,7 +851,7 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_search/src/token_facts.rs free at_address",
                 "the accesses a fact of tokens is stated of, at an address as it stands: \
-                 owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+                 owed to read through `tokens::at_address`",
             ),
             (
                 "luminus_checker_tokens/src/request.rs free of_class",
@@ -866,7 +866,7 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_search/src/token_facts.rs free at_address",
                 "the key of the accesses a fact of tokens is stated of: owed to read through \
-                 `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+                 `tokens::at_address`",
             ),
             (
                 "luminus_checker_tokens/src/address.rs free at_address",

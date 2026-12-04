@@ -375,8 +375,7 @@ fn of_term(
 /// (`addresses::Root::PartOfAHead`), whose address converts with it as it
 /// stands (`luminus_checker_asking`, `unify.rs`, `by_root`). It
 /// asks no relation of two addresses (`tokens::at_address`), which reads
-/// the arithmetic: through it, three programs of `tests/` broke
-/// (`scratchpad/foundation/unit-35.md`).
+/// the arithmetic: through it, three programs of `tests/` broke.
 fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
     let Some(root) = luminus_checker_asking::addresses::root(check, at)?
         .as_it_stands()
