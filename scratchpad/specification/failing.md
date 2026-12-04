@@ -525,7 +525,7 @@ below is one defect; "small" is the shortest program that shows it.
     them empty; with it, the token would be forgotten (`forgotten`) and
     spread to its cells (`sliced.rs`, `spread_whole`), then compared.
     Not built. Program: `memory/mend_asks_the_cells_empty.lus`.
-- Q. `array_list.lus` 516, in `resize_to`, which 492 hid: LUS9003
+- S. `array_list.lus` 516, in `resize_to`, which 492 hid: LUS9003
   "this reads what is not known yet". `memory.move_array(count, source,
   target)` leaves out `T`, and `cells: ghost Array(T, n) = _`, which
   comes before `source`, the one entry that fixes `T`. Where the call is
