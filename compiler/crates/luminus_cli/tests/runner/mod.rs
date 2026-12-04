@@ -102,13 +102,11 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 1] = [
-    (
-        "examples/lanes.lus",
-        Taken::KeptOut,
-        "line 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; line 278 passes `steps`, not read",
-    ),
-];
+pub const OWED: [(&str, Taken, &str); 1] = [(
+    "examples/lanes.lus",
+    Taken::KeptOut,
+    "line 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; line 278 passes `steps`, not read",
+)];
 
 /// How a run takes a program owed, and its cause, where `OWED` lists it.
 pub fn owed(program: &str) -> Option<(Taken, &'static str)> {
