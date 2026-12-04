@@ -836,8 +836,36 @@ request, and fixes what it can reach. Each is a cause of its own.
   fixed, as where it stands". So the text answers the mend once the
   default is given, and the code reads it as Where the search runs
   does, "answered where exactly one token, as it stands, answers it".
-  Which of the two governs a default left out in the type of a request
-  is a question of the text to settle first. Written `part = 1` in
+  Settled, to build: syntax.md, Defaults, puts a default in "once the
+  tokens and hypotheses of the statement are found", and the pressing of
+  A request that waits is a later request's, not this case. So, as Lean
+  orders `synthesizeSyntheticMVars` (resume with no postponing, then
+  `synthesizeUsingDefault`, then the loop again): where the statement
+  ends, a request that waits is first answered as it stands, and where
+  exactly one token answers, that answer fixes the unknown; where none
+  does and a default it waits on is not given, the defaults are given
+  and the request is answered once they fix it, as where it stands,
+  with its moves; only what is still open then is LUS2002. Where several
+  answer as they stand and such a default is open, the default is given
+  too: several fix nothing, so nothing in the statement fixed the
+  binder, which is when syntax.md puts its default in; the request is
+  then one as any other, and several answering it is LUS4020. That
+  sentence goes into tokens.md, Where the search runs, in the commit
+  that builds it, with a program of both sides (a token as it stands
+  wins over the default; none, and the default is given and the request
+  answered with its moves) and a line for several.
+  How to build it: the request is a `Purpose::Token` made at
+  `called.rs`, `answered_last` (`Answer::AtItsStatementEnd`), answered at
+  `stages.rs`, `token`, with no move (`answer_at_end`), whose errors at
+  `Ending::Statement` pass up (the LUS4008 said now). Where it holds a
+  `Purpose::Binder` with a default not given, the as-it-stands answer is
+  to be tried aside (as the other endings do) and, where it gives
+  nothing, the request is to wait on that unknown with a place kept in
+  front of its own statement for its moves (`waiting.rs`, `deferred`,
+  `reserve_place`), since in `lend` the body of `step` ends before the
+  statement of `trade.make`, whose end gives the default of `Get`'s
+  `part`: written once the default solves it, as A request that waits
+  writes its moves. Not built yet.
   `Give` and `Get`, the request is asked with moves, and three more
   stand behind it, read so far:
   - U5. The record mend (`mend.rs`, `mended_at`) asks a `tracked` field
@@ -850,7 +878,8 @@ request, and fixes what it can reach. Each is a cause of its own.
     so the moves stand where `record_of`'s do.
   - U6. The block's mend (`sliced.rs`, `mended`) takes pieces of one
     part only, and the cell `give` holds is at the `part` of `Give`, the
-    same default not given yet (U4): it gives none.
+    same default not given yet (U4): it gives none. U4 built clears it:
+    the mend that reads that part is the request that waits on it.
   - U7. With U5 changed and both parts written, the block mends, the
     token of `A.Owned(..)` the shell names in `taken` is found (one
     candidate), and the mend of the record then says LUS4018 from the
