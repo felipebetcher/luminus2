@@ -1238,6 +1238,18 @@ pub enum Job {
 }
 
 impl Job {
+    /// The job in a few words, as the costs of a run name it: its
+    /// program and its rewrite, or its pair.
+    pub fn named(&self, originals: &[Original], options: &Options) -> String {
+        let name = &originals[self.program()].name;
+        match self.rewrites(options) {
+            (rewrite, None) => format!("{name}, rewrite={}", rewrite.name()),
+            (first, Some(second)) => {
+                format!("{name}, pair={}+{}", first.name(), second.name())
+            }
+        }
+    }
+
     fn program(&self) -> usize {
         match self {
             Self::Rewrite(program, ..) | Self::Pair(program, _) | Self::Count(program, ..) => {

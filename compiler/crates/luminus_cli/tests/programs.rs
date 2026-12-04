@@ -192,8 +192,12 @@ fn main() -> ExitCode {
     let firsts = in_parallel(&programs, available_threads(), |(name, path)| {
         on_large_stack(|| {
             let mut first = First::default();
-            let read = caught(|| read(name, path, &run, &mut first))
-                .unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")));
+            let start = Instant::now();
+            let read = caught(|| read(name, path, &run, &mut first));
+            // The check as written, its fixes and their tunings.
+            runner::COSTS.took(start.elapsed(), format!("{name}, as written"));
+            let read =
+                read.unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")));
             if let Err(how) = read {
                 first.broken = Some(how);
             }
@@ -237,12 +241,25 @@ fn main() -> ExitCode {
     }
     work.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
 
-    let done = in_parallel(&work, available_threads(), |(work, _)| match work {
-        Work::Tuning(index, tuning) => {
-            let (program, report) = kept[*index].as_ref().expect("a program tuned is kept");
-            Done::Program(*index, tuned(program, report, run.tunings, *tuning))
-        }
-        Work::Job(job) => Done::Meetings(meetings::job(&originals, job, &run.meetings)),
+    let done = in_parallel(&work, available_threads(), |(work, _)| {
+        let start = Instant::now();
+        let (done, named) = match work {
+            Work::Tuning(index, tuning) => {
+                let (program, report) = kept[*index].as_ref().expect("a program tuned is kept");
+                let (_, said) = tunings(run.tunings, &program.name)[*tuning];
+                let how = tuned(program, report, run.tunings, *tuning);
+                (
+                    Done::Program(*index, how),
+                    format!("{}, {said}", program.name),
+                )
+            }
+            Work::Job(job) => (
+                Done::Meetings(meetings::job(&originals, job, &run.meetings)),
+                job.named(&originals, &run.meetings),
+            ),
+        };
+        runner::COSTS.took(start.elapsed(), named);
+        done
     });
     for done in done {
         match done {
@@ -251,6 +268,7 @@ fn main() -> ExitCode {
         }
     }
 
+    runner::COSTS.write();
     let mut passed = !broken.contains(&true);
     let checked = programs
         .iter()
@@ -323,9 +341,8 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
         return Ok(());
     }
     let sources = program.sources(&Map::default())?;
-    let base = runner::base(Limits::default());
     let start = Instant::now();
-    let report = base.check(&sources);
+    let report = runner::check_over(&program, Limits::default(), &sources);
     first.took = start.elapsed();
     let checked = Checked {
         program: &program,

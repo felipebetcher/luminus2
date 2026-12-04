@@ -20,7 +20,8 @@ use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
@@ -61,9 +62,8 @@ pub enum Taken {
     /// from its marks at exactly these lines.
     Failing(&'static [Differs]),
     /// Left out of every run but one whose filter names it: it runs a
-    /// budget of the default limits out, about a minute of checking at
-    /// each place it passes one, which made a run of the suite eight
-    /// minutes in place of three.
+    /// budget of the default limits out, and spends the whole budget at
+    /// each place it passes one, under each tuning.
     KeptOut,
 }
 
@@ -232,12 +232,128 @@ pub fn base(limits: Limits) -> Arc<Base> {
         }
     };
     let made = cell.get_or_init(|| {
+        let start = Instant::now();
         let roots = [(LIBRARY.to_owned(), library())];
         let sources = Sources::load(&roots, &[], &Map::default(), TARGET, available_threads())
             .expect("the library of the tests is read");
-        Arc::new(Base::new(&sources, limits).0)
+        let base = Arc::new(Base::new(&sources, limits).0);
+        let said = tunings(Tunings::All, "")
+            .into_iter()
+            .find(|(tuned, _)| *tuned == limits)
+            .map_or("as written", |(_, said)| said);
+        COSTS.took(start.elapsed(), format!("the base of the library, {said}"));
+        base
     });
     Arc::clone(made)
+}
+
+/// Checks the files of a program over the base of the limits given
+/// (`base`), and counts each module of the library the run checked
+/// itself and reached through its roots (`Costs`), where the program's
+/// `std` is the library.
+pub fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
+    let report = base(limits).check(sources);
+    if program
+        .roots
+        .iter()
+        .any(|(root, folder)| root == LIBRARY && *folder == library())
+    {
+        COSTS.checked(limits, &report);
+    }
+    report
+}
+
+/// Where the cost of a run of the programs went, said at its end so that
+/// a cost that grows is seen the day it grows: each module of the
+/// library a run checked through its roots, by how many times under each
+/// set of limits, and the costliest pieces of work. The count of checks
+/// is exact; a time only ranks. Each count is O(1) under a lock, once a
+/// module checked.
+pub struct Costs {
+    /// Each set of limits the run checked under, in the order first met.
+    limits: Mutex<Vec<Limits>>,
+    /// Each module of `std` a run checked through its roots, by its name,
+    /// with how many runs checked it under each set of limits, by its
+    /// place in `limits`.
+    modules: Mutex<Map<String, Vec<usize>>>,
+    /// Each piece of work, named, with how long it took.
+    work: Mutex<Vec<(Duration, String)>>,
+}
+
+/// The costs of the run of this process.
+pub static COSTS: LazyLock<Costs> = LazyLock::new(|| Costs {
+    limits: Mutex::default(),
+    modules: Mutex::default(),
+    work: Mutex::default(),
+});
+
+/// How many lines of each list the costs of a run write.
+const COSTS_WRITTEN: usize = 12;
+
+impl Costs {
+    /// Counts the modules of the library a run within these limits
+    /// checked through its roots.
+    fn checked(&self, limits: Limits, report: &Report) {
+        let at = {
+            let mut all = self.limits.lock().expect("no count panics");
+            match all.iter().position(|made| *made == limits) {
+                Some(at) => at,
+                None => {
+                    all.push(limits);
+                    all.len() - 1
+                }
+            }
+        };
+        let mut modules = self.modules.lock().expect("no count panics");
+        for module in report.reached_checked() {
+            if module.starts_with(LIBRARY) && module[LIBRARY.len()..].starts_with('.') {
+                let counts = modules.entry(module.clone()).or_default();
+                if counts.len() <= at {
+                    counts.resize(at + 1, 0);
+                }
+                counts[at] += 1;
+            }
+        }
+    }
+
+    /// Notes a piece of work and how long it took.
+    pub fn took(&self, took: Duration, named: String) {
+        let mut work = self.work.lock().expect("no count panics");
+        work.push((took, named));
+    }
+
+    /// Writes the costs of the run: how many times the modules of the
+    /// library were checked, the most checked first, and the costliest
+    /// pieces of work, with the time of all of them.
+    pub fn write(&self) {
+        let counted = self.modules.lock().expect("no count panics");
+        let mut modules: Vec<(&String, usize)> = counted
+            .iter()
+            .map(|(module, counts)| (module, counts.iter().sum()))
+            .collect();
+        modules.sort_by(|one, other| other.1.cmp(&one.1).then(one.0.cmp(other.0)));
+        let checks: usize = modules.iter().map(|(_, count)| *count).sum();
+        let limits = self.limits.lock().expect("no count panics").len();
+        eprintln!(
+            "costs: {checks} checks of {} modules of the library reached through a root, \
+             under {limits} sets of limits",
+            modules.len()
+        );
+        for (module, count) in modules.iter().take(COSTS_WRITTEN) {
+            eprintln!("  {count:>6}  {module}");
+        }
+        let mut work = self.work.lock().expect("no count panics");
+        work.sort_by_key(|one| std::cmp::Reverse(one.0));
+        let all: Duration = work.iter().map(|(took, _)| *took).sum();
+        eprintln!(
+            "costs: {} pieces of work, {:.0} s on every thread, the costliest:",
+            work.len(),
+            all.as_secs_f64()
+        );
+        for (took, named) in work.iter().take(COSTS_WRITTEN) {
+            eprintln!("  {:>6.1} s  {named}", took.as_secs_f64());
+        }
+    }
 }
 
 /// One mark, or one diagnostic, as the two are compared: the file, the
@@ -439,7 +555,7 @@ impl<'program> Checked<'program> {
             (sources, report)
         } else {
             let sources = program.sources(texts)?;
-            let report = base(Limits::default()).check(&sources);
+            let report = check_over(program, Limits::default(), &sources);
             (sources, report)
         };
         Ok(Self {
@@ -524,7 +640,7 @@ pub fn tuning_holds(
         std::thread::Builder::new()
             .name(program.name.clone())
             .stack_size(limits.tuning.stacks.room)
-            .spawn_scoped(scope, || base(limits).check(sources))
+            .spawn_scoped(scope, || check_over(program, limits, sources))
             .expect("a thread starts")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

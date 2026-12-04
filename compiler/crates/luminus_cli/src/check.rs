@@ -89,6 +89,9 @@ pub struct Report {
     not_checked: Vec<NotChecked>,
     /// The modules taken from the base of the run.
     taken: usize,
+    /// The modules the run checked that no path of it names, each by
+    /// its name, in the order their checks ended.
+    reached: Vec<String>,
 }
 
 impl Report {
@@ -109,6 +112,13 @@ impl Report {
     #[must_use]
     pub fn taken(&self) -> usize {
         self.taken
+    }
+
+    /// The modules the run checked itself and reached only through its
+    /// roots, each by its name, in the order their checks ended.
+    #[must_use]
+    pub fn reached_checked(&self) -> &[String] {
+        &self.reached
     }
 
     /// Whether the run fails: it has an error, or a warning that counts as
@@ -212,6 +222,7 @@ fn sorted(
         diagnostics,
         not_checked,
         taken: 0,
+        reached: Vec::new(),
     }
 }
 
@@ -409,6 +420,9 @@ struct Run {
     modules: Vec<Option<Arc<Module>>>,
     program: Program,
     taken: usize,
+    /// The files the run checked that no path names, in the order their
+    /// checks ended.
+    reached: Vec<File>,
 }
 
 impl Run {
@@ -427,6 +441,11 @@ impl Run {
         symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
         let mut report = sorted(sources, &self.order, diagnostics, not_checked);
         report.taken = self.taken;
+        report.reached = self
+            .reached
+            .iter()
+            .map(|file| sources.module(*file).to_owned())
+            .collect();
         report
     }
 }
@@ -528,6 +547,7 @@ struct Checking {
     modules: Vec<Option<Arc<Module>>>,
     found: Vec<Found>,
     taken: usize,
+    reached: Vec<File>,
 }
 
 /// A file taken from the queue: what it is given to be checked by.
@@ -592,6 +612,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         modules: vec![None; count],
         found: vec![Found::default(); count],
         taken: 0,
+        reached: Vec::new(),
     };
     let take = |index: usize, checking: &Checking| {
         let file = files[index];
@@ -656,6 +677,9 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         checking.modules[file.index()] = Some(module);
         checking.found[file.index()] = found;
         checking.taken += usize::from(taken);
+        if !taken && !sources.named(file) {
+            checking.reached.push(file);
+        }
     };
     let checking = in_order(
         &waits_on,
@@ -674,6 +698,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         modules: checking.modules,
         program: checking.program,
         taken: checking.taken,
+        reached: checking.reached,
     }
 }
 

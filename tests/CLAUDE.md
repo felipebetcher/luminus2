@@ -108,8 +108,8 @@ passes says to take it off, so the list holds only what is still wrong.
 A tuning that does not say what a listed program says as written fails
 it as any other. A run writes each listed program in a line with its
 cause, and what it says at its lines where a filter names it. Of them,
-those that run a budget of the default limits out today, each about a
-minute of checking at each place it passes one, are kept out
+those that run a budget of the default limits out today, which spend
+the whole budget at each place they pass one, are kept out
 (`Taken::KeptOut`); a program that reaches one is too. Such a program
 lists no lines: what it says is a budget passed, and a run whose filter
 names it takes any failure of it as owed. Every run leaves
@@ -141,7 +141,12 @@ and the test of meetings (below). Each program is checked once as
 written, and that check serves both; then the work of both is one queue
 over the threads, the costliest first. A run takes the nets it names
 with `net=`, or else those its options are of, or else both
-(`luminus_cli/tests/programs.rs`).
+(`luminus_cli/tests/programs.rs`). At its end a run writes its costs:
+how many times each module of the library was checked outside the
+base, and the costliest pieces of work, each a program as written,
+under a tuning, or under a rewrite or a pair, with the time of all of
+them on every thread (`runner::Costs`). A count is exact; a time only
+ranks.
 
 Meetings make one check of each kind, on the smallest place that has
 it: about a fortieth of the checks of rewrites and pairs. What a kind
