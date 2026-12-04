@@ -18,8 +18,10 @@
 //! in force where it was met (`Check::refine_to`). A part the walk leaves
 //! open, a variable, an application of one, a call that does not reduce,
 //! is answered by a fact `Capturable` or `Objective` of the environment
-//! the capture stands in: its locals whose type is one, read once for
-//! each capture that meets such a part.
+//! the capture stands in: its locals whose type is one, and the fields of
+//! its records at any depth whose type is one, as the hypotheses of a
+//! hole there are (`language/proofs.md`, `Objective`), read once for each
+//! capture that meets such a part.
 //!
 //! The type of a capture is read off the local's where it is judged, along
 //! its path (`captured_type`): the capture keeps the path and no type, so
@@ -28,8 +30,9 @@
 //!
 //! Time: for each capture, the fields along its path, one walk of its
 //! type, and where a part is
-//! open, the locals of its environment once and one comparison for each
-//! fact at each such part. Space: those facts.
+//! open, the locals of its environment and the fields of their records
+//! once, and one comparison for each fact at each such part. Space: those
+//! facts.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Kind;
@@ -55,7 +58,7 @@ impl<'s> Counting<'s> {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.
             self.refine_to(capture.refinement);
-            // A capture is judged by the facts among the locals of its
+            // A capture is judged by the facts in the scope of its
             // environment, found the first time one is asked.
             let mut facts = JudgedFacts::Among(capture.environment, None);
             let mut read = Vec::new();

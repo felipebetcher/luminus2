@@ -102,7 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 12] = [
+pub const OWED: [(&str, Taken, &str); 11] = [
     (
         "examples/lend.lus",
         Taken::Failing(&[Differs::Said("library/array_list.lus", 811, "LUS2002")]),
@@ -112,15 +112,6 @@ pub const OWED: [(&str, Taken, &str); 12] = [
         "examples/tagged.lus",
         Taken::Failing(&[Differs::Said("examples/tagged.lus", 41, "LUS4005")]),
         "a local with a value written into a decided goal is not in hand (group 16, D)",
-    ),
-    (
-        "judgments/objective_in_a_field.lus",
-        Taken::Failing(&[Differs::Said(
-            "judgments/objective_in_a_field.lus",
-            16,
-            "LUS4028",
-        )]),
-        "a capture is judged by the locals whose type is a fact, not the erased fields of a record in scope (group 2)",
     ),
     (
         "library/array_list.lus",

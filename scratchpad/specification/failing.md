@@ -19,22 +19,21 @@ A group is what one session can fix whole. "Opens" counts the programs
 that pass once the group is fixed, with no other group. The order to
 build them is in `remaining.md`.
 
-## 2. Captures
+## 2. Closed
 
-Kind: a rule built with a defect. proofs.md, `Objective`: "an erased
-field of a record in scope is one".
+Closed on `fix/objective-in-a-field`. The facts a capture is judged by
+were the locals whose type is a fact. They are now the hypotheses of a
+hole there, as proofs.md, `Objective`, says: the locals and the fields
+of their records at any depth whose type is a fact, each read through
+the one reading of a record (`luminus_conversion/src/judgment.rs`,
+`facts_among`). `judgments/objective_in_a_field.lus` passes, and
+`judgments/objective_in_a_field_at_depth.lus` holds a field two records
+down, one in a tuple, and a record of another type's fact refused.
 
-Closed on `build/captures`: the congruence of a call, the shortcut
-`types` that dropped a capture in an erased position, and what the
-checker solved inside a lambda, now read where its hole stood. One cause
-remains: the facts a capture is judged by are the locals whose type is a
-fact, not the erased fields of a record in scope
-(`luminus_conversion/src/judgment.rs`, `facts_among`, read). The form
-decided for it is in `remaining.md`.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `judgments/objective_in_a_field.lus` | accepted | LUS4028 at 16 |
+The rules still read these facts off the environment of the capture
+themselves, where a decided hole is given its hypotheses by the
+checker. What that would take is in `remaining.md`, What remains that
+no failing program shows.
 
 ## 3, 4 and 17. Closed
 

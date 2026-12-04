@@ -18,8 +18,8 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 0 failed and 14 owed on `fix/mend-record-in-a-cell` (`OWED`) |
-| Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
+| Programs of the net | 0 failed and 11 owed on `fix/objective-in-a-field` (`OWED`) |
+| Groups of `failing.md` | 1 of one cause (5), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`OWED`, `Taken::KeptOut`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
@@ -56,9 +56,7 @@ that group alone; "with" names the programs that pass once two are done.
 
 | # | Group | Opens | With | Effort |
 |---|---|---|---|---|
-| 2 | Captures | 1 | | the evidence of the facts of a capture, part of the term (below) |
 | 5 | What reads a failed definition's value | 0 | `table.lus` (and its fault) | not built now, by the owner's decision (`failing.md`) |
-| 6 | A log whose join takes apart what was added, at a loop's exit | 1 | | a question of values: what a stuck `match` takes apart |
 | 16 | The library's single errors | 7 alone, `logical.lus` with 2 | `arc`, `array_list`, `linked_list` with the faults | each to read |
 
 Groups 9, 10 and 11 are closed on `build/memory-forms`, and so is the
@@ -77,35 +75,7 @@ fault.
 
 ### The first three, to start
 
-**2. Captures.** The congruence of a call, the shortcut `types` that
-dropped a capture in an erased position, and what the checker solved
-inside a lambda are closed on `build/captures`. One cause is open.
-
-The facts held in fields (`judgments/objective_in_a_field.lus`), not
-now. proofs.md, `Objective`: "an erased field of a record in scope is
-one". Decided: the checker gives the evidence and the rules check it by
-lookups, and the evidence is part of the term, not of the log, since a
-block read from bytes must hold what its check needs, as GHC writes the
-evidence its solver found as bindings in Core, which Core Lint checks,
-and Lean and Agda elaborate an instance argument into a written term.
-What was found:
-
-- No obligation of the count goes to the checker: each is judged by the
-  count from the class of a type (`luminus_count/src/log.rs`, `judge`).
-- The facts at a capture include the lambda's own binders and what its
-  body bound before the mention, so the evidence cannot stand in front
-  of the lambda.
-- Kept in the log it would be a second channel beside the obligations,
-  waiting where the captured type waits, and a block read from bytes
-  would hold nothing of it.
-
-Before a form is added to the term language, the session that builds it
-checks whether a form that exists carries it: a statement the checker
-writes at the head of the lambda's body, where its binders are in scope,
-binding the proof of `Capturable(P)` by its path, which the rule of
-capture finds among the lambda's own statements and nowhere else; or a
-premise the checker fills, as a key premise the table fills is written
-where the statement stands.
+**2. Captures.** Closed on `fix/objective-in-a-field` (`failing.md`).
 
 **5. What a run reports.** Built on `build/what-a-run-reports` but what
 reads a failed definition's value (`failing.md`, group 5), which the
@@ -118,6 +88,33 @@ spends is another cause, with no program (`failing.md`, Refused where
 the text accepts).
 
 ## What remains that no failing program shows
+
+**The evidence of the facts of a capture.** A capture whose type has a
+part left open is judged by the facts in the scope it stands in, which
+the rules read off its environment themselves
+(`luminus_conversion/src/judgment.rs`, `facts_among`): the locals and the
+fields of their records at any depth, O(those) once for each capture
+that meets such a part. A decided hole is given its hypotheses by the
+checker instead, which finds them in its index of the scope, and the
+rules read only those. The same for a capture would have the checker
+write the facts it used in the term, not in the log, since a block read
+from bytes must hold what its check needs: GHC writes the evidence its
+solver found as bindings in Core, which Core Lint checks; Lean and Agda
+elaborate an instance argument into a written term; RefinedC holds
+`ty_shr_pers` as a field of its record `type` and registers it as an
+instance, so the proof term holds the projection. What is known of it:
+
+- No obligation of the count goes to the checker: each is judged by the
+  count from the class of a type (`luminus_count/src/log.rs`, `judge`).
+- The facts at a capture include the lambda's own binders and what its
+  body bound before the mention, so the evidence cannot stand in front
+  of the lambda.
+- Kept in the log it would be a second channel beside the obligations,
+  waiting where the captured type waits, and a block read from bytes
+  would hold nothing of it.
+- A form that exists may carry it: a statement the checker writes in
+  the lambda's body, binding the proof of `Capturable(P)`, which the rule
+  of capture finds among the lambda's own statements and nowhere else.
 
 **One walk of a definition that calls itself.** A definition of a cycle is
 walked once with no fuel, and walked again from its source with a fuel

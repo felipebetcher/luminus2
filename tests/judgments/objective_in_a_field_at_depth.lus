@@ -1,0 +1,22 @@
+//~ RULE proofs.md#objective
+//~ RULE proofs.md#capturable
+// proofs.md, `Objective`: the facts in scope are the hypotheses of a hole,
+// and those are the erased fields of a record, a tuple or a type of one
+// constructor in scope at any depth (Decided arithmetic, Hypotheses). So a
+// fact two records down answers for `S`, and so does one in a tuple; a
+// record that holds no fact of `S` answers for nothing.
+
+Held = ghost type (S: ghost Type) { public (plain: Objective(S), value: S) };
+Nested = ghost type (S: ghost Type) { public (count: Natural, held: Held(S)) };
+Other = ghost type (S: ghost Type, R: ghost Type) { public (plain: Objective(R), value: S) };
+Thunk = function (S: ghost Type) -> ghost Type { function () -> S };
+
+two_down = function (S: ghost Type = _, nested: Nested(S), x: S) -> Thunk(S) {
+    function () { x }
+};
+in_a_tuple = function (S: ghost Type = _, pair: ghost (n: u64, plain: Objective(S)), x: S) -> Thunk(S) {
+    function () { x }
+};
+of_another = function (S: ghost Type = _, R: ghost Type = _, other: Other(S, R), x: S) -> Thunk(S) {
+    function () { x } //~ ERROR LUS4028
+};

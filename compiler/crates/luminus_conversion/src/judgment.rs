@@ -115,8 +115,9 @@
 //!
 //! **The facts** are data whoever runs the walk gives it (`Fact`), in
 //! order, and the walk calls no one. The rules' are the types of the
-//! hypotheses of the decided term, or the facts among the locals a
-//! lambda captures with; a checker's are those of its scope. A fact
+//! hypotheses of the decided term, or the facts in the scope a lambda
+//! captures in, its locals and the fields of its records at any depth
+//! (`facts_among`); a checker's are those of its scope. A fact
 //! `J(X)` holds at a part that converts with `X`. A fact over
 //! parameters, a function type whose result is `J(X)`, holds at a part
 //! its binders can be found for: matched as a rule of computation's left
@@ -154,7 +155,7 @@ use crate::goals::GoalHead;
 use crate::known::Premise;
 use crate::layer::Converting;
 use crate::layout::{ConstructorsLaid, Waiting};
-use crate::value::{Arguments, Elimination, Environment, Local, Neutral, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Environment, Global, Local, Neutral, RigidNode, Value};
 use crate::walk::{Kept, Part, Property, Shape};
 use luminus_work::run::{Refusal, Wrong};
 
@@ -174,8 +175,9 @@ pub struct Fact {
     pub over: bool,
 }
 
-/// The facts a walk reads, in their order: given, or the facts among
-/// the locals of an environment, found the first time one is asked.
+/// The facts a walk reads, in their order: given, or the facts in the
+/// scope of an environment (`facts_among`), found the first time one is
+/// asked.
 pub enum JudgedFacts<'f> {
     Given(&'f [Fact]),
     Among(Environment, Option<Vec<Fact>>),
@@ -562,8 +564,13 @@ impl<'s> Converting<'s> {
         Ok(None)
     }
 
-    /// The facts among the locals of an environment: each whose type is a
-    /// judgment or a proposition. O(the locals).
+    /// The facts among the locals of an environment, the hypotheses of a
+    /// hole there (`language/proofs.md`, Decided arithmetic, Hypotheses):
+    /// each local whose type is a judgment or a proposition, and each
+    /// field of a record in scope at any depth whose type is one, read
+    /// through the one reading of a record (`record`), as the checker's
+    /// index of the scope reads it. A record met again on the way down is
+    /// not entered again. O(the locals and the fields of their records).
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Fact>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
@@ -578,10 +585,38 @@ impl<'s> Converting<'s> {
                     continue;
                 };
                 let type_ = self.state().region()[local].type_();
-                if self.judgment_goal(type_)?.is_some()
-                    || matches!(self.class_of(type_), Ok(class) if class.proposition)
-                {
-                    facts.push(Fact { type_, over: false });
+                let mut work: Vec<(Value, Value, Vec<Global>)> =
+                    vec![(Value::Local(local), type_, Vec::new())];
+                while let Some((value, type_, mut inside)) = work.pop() {
+                    if self.judgment_goal(type_)?.is_some()
+                        || matches!(self.class_of(type_), Ok(class) if class.proposition)
+                    {
+                        facts.push(Fact { type_, over: false });
+                        continue;
+                    }
+                    let Some(record) = self.record(type_)? else {
+                        continue;
+                    };
+                    if let Some(constructor) = record.constructor.map(|node| node.global()) {
+                        if inside
+                            .iter()
+                            .any(|&met| self.state().same_global(met, constructor))
+                        {
+                            continue;
+                        }
+                        inside.push(constructor);
+                    }
+                    let fields = record.fields();
+                    let Some(mut telescope) = record.telescope else {
+                        continue;
+                    };
+                    for field in 0..fields {
+                        let field_type = self.parameter(&telescope)?;
+                        let field_value =
+                            self.evaluating(|machine, work| machine.project(work, value, field))?;
+                        self.give(&mut telescope, field_value)?;
+                        work.push((field_value, field_type, inside.clone()));
+                    }
                 }
             }
             environment = node.parent();
