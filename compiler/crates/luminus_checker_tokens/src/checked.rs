@@ -148,9 +148,21 @@ pub fn path_mentioned(
 /// The field of that number of a value the checker wrote, with its
 /// type.
 pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
-    let typed = inferred_here(check, typed)?;
     let subject = check.subject();
-    Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
+    field_written_under(check, &subject, typed, field)
+}
+
+/// `field_written`, of a value written after its subject was announced:
+/// a use of a local in it is then read through the field, as the walk
+/// reads one it announced the subject of before it walked the value.
+pub fn field_written_under(
+    check: &mut Tokens<'_>,
+    subject: &luminus_rules::Subject,
+    typed: Typed,
+    field: u32,
+) -> Stopping<Typed> {
+    let typed = inferred_here(check, typed)?;
+    Ok(check.projection(Fresh::NEW, typed, subject, field)?)
 }
 
 /// The checker's driver of the rule of a call or of a tuple

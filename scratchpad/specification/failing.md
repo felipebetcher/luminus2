@@ -802,8 +802,8 @@ request, and fixes what it can reach. Each is a cause of its own.
   the rules refuse the family it proposes (`family_of`); the mismatch
   leaves the attempt as an error, bare. Not read further.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
-  failed at 414, 724, 1107, 1130 and 1257, and fails at the last four
-  since V; `arc_shared.lus` at 41 and,
+  failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
+  since V and X; `arc_shared.lus` at 41 and,
   through the root, at 724 and 1257. Each line was reduced to a small
   program and read to the function that says it. Every line is accepted
   by the text: none is a correction of the library.
@@ -962,6 +962,17 @@ request, and fixes what it can reach. Each is a cause of its own.
         (got = _)
     };
     ```
+
+    Closed. `moved_through` announces the call and its field before it
+    writes the instance, as the walk does, and gives them to the writers
+    of a field and of a call that take a subject announced before
+    (`checked.rs`, `field_written_under`; `called.rs`,
+    `call_written_under`). 1107 and 1130 pass. Program:
+    `tokens/moves_in_a_tracked_function.lus`, a join and a split. The
+    other writers of a field and of a call (`field_written`,
+    `call_written`, about fifty callers) still announce the subject after
+    the part they are given was written; where that part is a use of a
+    local held `ghost`, the same error would follow. None is known to.
 
   - Y. 1257 (`drop`), LUS3001 on `count_rule_is_never_held: function
     (any: u64) -> rule(any) != .Held`, asked of `count_rule`. proofs.md,

@@ -85,7 +85,22 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
 ) -> Stopping<Typed> {
     let telescope = check.tokens().telescope(function.type_())?;
     let signs = check.tokens().signature(&telescope)?;
-    let names = binder_names(check, &function, &signs)?;
+    let filled = filled_by_name(check, &function, &signs, operands)?;
+    stand_at(check.tokens(), at_node(node));
+    let subject = check.tokens().subject();
+    fill_and_call(check, node, function, subject, signs, filled, entry)
+}
+
+/// Each binder of a function of signature `signs` filled by the operand
+/// of its name, and each written binder left by the next operand with no
+/// name. O(the binders and the operands).
+fn filled_by_name<'s, L: crate::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    function: &Typed,
+    signs: &[luminus_rules::Sign],
+    operands: Vec<(Option<&str>, Operand)>,
+) -> Stopping<Vec<Option<Operand>>> {
+    let names = binder_names(check, function, signs)?;
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     let mut by_position = Vec::new();
     for (name, operand) in operands {
@@ -96,7 +111,7 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
         }
     }
     let mut by_position = by_position.into_iter();
-    for (slot, sign) in filled.iter_mut().zip(&signs) {
+    for (slot, sign) in filled.iter_mut().zip(signs) {
         if slot.is_none() && sign.asked == Asked::Written {
             *slot = by_position.next();
         }
@@ -104,8 +119,25 @@ pub fn call_written<'s, L: crate::layer::ReachesTokens<'s>>(
     if by_position.next().is_some() {
         return Err(Stop::from(luminus_rules::Wrong::ArgumentCount));
     }
+    Ok(filled)
+}
+
+/// `call_written`, of a function written after the subject of the call
+/// was announced: a use of a local in it is then read as the callee's,
+/// as the walk reads one it announced the call of before it walked the
+/// callee. A tracked function held `ghost` is called so, and a value
+/// held so read as a value is erased where a value must exist.
+pub fn call_written_under<'s, L: crate::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    node: Node,
+    (subject, function): (luminus_rules::Subject, Typed),
+    operands: Vec<(Option<&str>, Operand)>,
+    entry: WalkEntry<'_, L>,
+) -> Stopping<Typed> {
+    let telescope = check.tokens().telescope(function.type_())?;
+    let signs = check.tokens().signature(&telescope)?;
+    let filled = filled_by_name(check, &function, &signs, operands)?;
     stand_at(check.tokens(), at_node(node));
-    let subject = check.tokens().subject();
     fill_and_call(check, node, function, subject, signs, filled, entry)
 }
 

@@ -1,0 +1,18 @@
+//~ RULE tokens.md#the-search-for-tokens/the-moves
+// tokens.md, The moves: each move is a call through the instance of a trait
+// of `memory.lus` at the token's former. In a tracked function every
+// binder of the body is held as a field of a `tracked` value (theory.md,
+// Functions), so the instance, of a `free` type, is held `ghost`; it is
+// called all the same, as a tracked function held `ghost` is, and the
+// tokens the call gives back are tokens.
+(Pointer, Access, Part, part_half) = std.memory;
+
+joined = tracked function (at: Pointer(u64), v: u64, mine: Part, rest: Part, piece: Access(at, v, part = rest), gift: Access(at, v, part = mine))
+    -> (got: Access(at, v, part = mine + rest)) {
+    (got = _)
+};
+
+split = tracked function (at: Pointer(u64), v: u64, whole: Access(at, v))
+    -> (a: Access(at, v, part = part_half(1)), b: Access(at, v, part = part_half(1))) {
+    (a = _, b = _)
+};

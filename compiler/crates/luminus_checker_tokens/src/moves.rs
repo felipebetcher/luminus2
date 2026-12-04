@@ -835,6 +835,13 @@ pub(super) fn moved_through<'s>(
         .collect();
     let made = crate::in_front::write_in_front(check, statement, operands, |check, operands| {
         let began = check.began();
+        // The call and its field are announced before the instance is
+        // written, as the walk announces a call and a field before it
+        // walks the callee: the instance is used as a callee, which a
+        // tracked function holds `ghost` and calls all the same.
+        crate::checked::stand_at(check, at_node(node));
+        let called = check.subject();
+        let projected = check.subject();
         let applied = match bound {
             Some(bound) => check.variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,
@@ -844,11 +851,12 @@ pub(super) fn moved_through<'s>(
         else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let function = crate::checked::field_written(check, applied, index as u32)?;
-        let call = crate::called::call_written(
+        let function =
+            crate::checked::field_written_under(check, &projected, applied, index as u32)?;
+        let call = crate::called::call_written_under(
             check,
             node,
-            function,
+            (called, function),
             operands,
             &mut crate::called::no_entry,
         )?;

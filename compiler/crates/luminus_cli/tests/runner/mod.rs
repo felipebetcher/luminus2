@@ -97,7 +97,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "library/arc.lus",
         Taken::Failing,
-        "724, LUS4001: a use of a field does not spend its record for the search (W); 1107, 1130, LUS4001: a move in a tracked function logs its instance as a value (X); 1257, LUS3001: a hypothesis that reaches a scrutinee by unfolding is not read over its variable (Y) (group 16)",
+        "724, LUS4001: a use of a field does not spend its record for the search (W); 1257, LUS3001: a hypothesis that reaches a scrutinee by unfolding is not read over its variable (Y) (group 16)",
     ),
     (
         "library/array_list.lus",
