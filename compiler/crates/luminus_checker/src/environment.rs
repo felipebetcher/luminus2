@@ -180,7 +180,6 @@ pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
                 name,
                 mark: None,
                 constant: false,
-                in_hand: false,
                 type_,
             })
         },

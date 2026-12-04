@@ -175,7 +175,6 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
                     name: None,
                     mark: None,
                     constant: false,
-                    in_hand: false,
                     default: Default::Written,
                 };
                 (builder.bind(), field)
@@ -214,7 +213,6 @@ fn conjunction(count: usize) -> OwnBlock {
             name: None,
             mark: None,
             constant: false,
-            in_hand: false,
             default: Default::Written,
         };
         let types: Vec<_> = (0..count).map(|_| builder.bind()).collect();
@@ -257,7 +255,6 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
             name: Some(builder.name(name)),
             mark: None,
             constant: false,
-            in_hand: false,
             default: Default::Written,
         };
         let first = builder.bind();
@@ -276,7 +273,6 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
                 name: Some(builder.name(name)),
                 mark: None,
                 constant: false,
-                in_hand: false,
                 default: Default::Written,
             }
         }
@@ -444,10 +440,8 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether two function types or two tuple types of one head are
-    /// apart by their binders: by their marks (`Check::marks_apart`), or
-    /// where one takes a value in hand and the other does not
-    /// (`binders_one`); none where a class is not known, and no for any
-    /// other two types.
+    /// apart by the marks of their binders (`Check::marks_apart`); none
+    /// where a class is not known, and no for any other two types.
     fn binders_apart(&mut self, left: Value, right: Value) -> Answer<Option<bool>> {
         let (mut left, mut right) = match (self.weak_head(left)?, self.weak_head(right)?) {
             (Value::FunctionType(left), Value::FunctionType(right))
@@ -458,11 +452,10 @@ impl<'s> Converting<'s> {
         };
         let mut answer = Some(false);
         while left.given() < left.count() && right.given() < right.count() {
-            let binders = (self.next_binder(&left)?, self.next_binder(&right)?);
-            if binders.0.in_hand != binders.1.in_hand {
-                return Ok(Some(true));
-            }
-            let marks = (binders.0.mark, binders.1.mark);
+            let marks = (
+                self.next_binder(&left)?.mark,
+                self.next_binder(&right)?.mark,
+            );
             let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
             match self.marks_apart((marks.0, one), (marks.1, other))? {
                 Some(true) => return Ok(Some(true)),

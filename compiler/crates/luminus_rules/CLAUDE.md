@@ -1214,12 +1214,7 @@ The block in work is the check's writer (`Check::work`).
   `held_bounded` (`Known::Held`) stand only on a value the program has in hand
   (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name
   held in the program, a field in the program of one, a tuple or a
-  constructor of such values, numbers, lists and functions. So is a
-  binder of a function type that takes a value in hand
-  (`Binder::in_hand`, `Origin::Made`), in its type: each call asks its
-  argument in hand, whatever the callee (`call.rs`). The binder of a
-  decided goal for a local in hand at its site takes one
-  (`closed_decided`), so the goal reads the local as it was there.
+  constructor of such values, numbers, lists and functions.
 - `cells.rs` is a record in a cell (`language/memory.md`, A record in a
   cell): the frame of a cell type, a record or a some-type whose value is
   one, the parameters it leaves out first; what a field mentions; and

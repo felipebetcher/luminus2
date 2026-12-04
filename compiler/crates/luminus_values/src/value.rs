@@ -1324,10 +1324,8 @@ impl LocalNode {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Origin {
     /// A variable a rule made on the way: the binder of a function type,
-    /// which only its own type mentions. `in_hand` where the binder takes
-    /// a value the program has in hand at each call
-    /// (`luminus_terms::Binder::in_hand`), so the variable stands for one.
-    Made { in_hand: bool },
+    /// which only its own type mentions.
+    Made,
     /// An address, or a token, of the checker's memory, which an
     /// allocation gave in a run of the checker (`equation.rs`): it stands
     /// only in what the checker runs.
@@ -1367,11 +1365,9 @@ impl Origin {
     pub fn taken_from(self) -> Option<Value> {
         match self {
             Self::Field { from, .. } => Some(from),
-            Self::Made { .. }
-            | Self::Bound(_)
-            | Self::Constant
-            | Self::Allocated
-            | Self::Join { .. } => None,
+            Self::Made | Self::Bound(_) | Self::Constant | Self::Allocated | Self::Join { .. } => {
+                None
+            }
         }
     }
 }
@@ -2373,13 +2369,6 @@ impl Values<'_> {
     #[inline]
     pub fn local(&mut self, type_: Value) -> Local {
         self.0.local(type_)
-    }
-
-    /// A new variable of a type that stands for a value the program has
-    /// in hand: the binder of a function type that takes one.
-    #[inline]
-    pub fn local_in_hand(&mut self, type_: Value) -> Local {
-        self.0.local_in_hand(type_)
     }
 
     /// A run of `count` values, each to be given once. The values are a
@@ -3689,24 +3678,11 @@ impl Region {
         self.new_local(type_, None)
     }
 
-    /// A new variable of a type that stands for a value in hand: the
-    /// binder of a function type that takes one (`Origin::Made`).
-    #[inline]
-    pub(crate) fn local_in_hand(&mut self, type_: Value) -> Local {
-        Local(self.locals.push(LocalNode {
-            type_,
-            value: None,
-            origin: Origin::Made { in_hand: true },
-            refined: false,
-            level: None,
-        }))
-    }
-
     fn new_local(&mut self, type_: Value, value: Option<Value>) -> Local {
         Local(self.locals.push(LocalNode {
             type_,
             value,
-            origin: Origin::Made { in_hand: false },
+            origin: Origin::Made,
             refined: false,
             level: None,
         }))

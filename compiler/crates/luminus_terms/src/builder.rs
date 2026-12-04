@@ -30,8 +30,8 @@ use crate::form::{
 use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
-    CASE, Entry, Node, OPEN, Store, Tag, WAITS, pack_binder, pack_class, pack_kind, pack_mark,
-    pack_target, read_store,
+    CASE, Entry, Node, OPEN, Store, Tag, WAITS, pack_class, pack_kind, pack_mark,
+    pack_mark_and_default, pack_target, read_store,
 };
 use luminus_structures::Map;
 
@@ -1499,7 +1499,11 @@ impl<'s> TermBuilder<'s> {
             }
             self.store.extra.push(binder.type_.0.word());
             self.store.extra.push(binder.name.map_or(0, Id::word));
-            self.store.extra.push(pack_binder(binder));
+            self.store.extra.push(pack_mark_and_default(
+                binder.mark,
+                binder.constant,
+                binder.default,
+            ));
         }
         if let Kinded::Waits(unknown) = kind {
             self.store.extra.push(unknown.0);

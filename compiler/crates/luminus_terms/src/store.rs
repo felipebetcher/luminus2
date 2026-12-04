@@ -14,7 +14,7 @@
 //! | sort | class | in a builder its site, or zero at the lowest level; in a block whether it has one | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
-//! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant` and whether `in_hand`, and default of each binder; in a builder, where the kind waits, then its unknown |
+//! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
 //! | `match` | free range | start | the value it takes apart, its motive, the proof of a quotient or zero, then the record of its arms |
@@ -86,9 +86,9 @@ use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Binder, Binders, Branch, BranchForm, BranchNames, Case, Class, ConstructorNumber, Declaration,
-    Default, Form, Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target,
-    Term, Terms, Unknown,
+    Binders, Branch, BranchForm, BranchNames, Case, Class, ConstructorNumber, Declaration, Default,
+    Form, Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term,
+    Terms, Unknown,
 };
 use crate::inferable::Inferable;
 use crate::{Import, Read};
@@ -531,45 +531,37 @@ pub(crate) fn pack_mark(mark: Option<Class>, constant: bool) -> u32 {
     pack_class(mark) | u32::from(constant) << 3
 }
 
-/// The mark and whether the binder is `constant` in the low 4 bits,
-/// whether it is `in_hand` in the bit above them; above that zero for a
-/// written binder, one for a found one, and one more than the word of a
-/// given default.
-pub(crate) fn pack_binder(binder: &Binder) -> u32 {
-    let default = match binder.default {
+/// The mark and whether the binder is `constant` in the low 4 bits;
+/// above them zero for a written binder, one for a found one, and one
+/// more than the word of a given default.
+pub(crate) fn pack_mark_and_default(mark: Option<Class>, constant: bool, default: Default) -> u32 {
+    let default = match default {
         Default::Written => 0,
         Default::Found => 1,
         Default::Given(term) => term.0.word() + 1,
     };
-    let packed = pack_mark(binder.mark, binder.constant) | u32::from(binder.in_hand) << 4;
-    with_default_word(packed, default).expect("a builder holds fewer terms than a node can name")
+    with_default_word(pack_mark(mark, constant), default)
+        .expect("a builder holds fewer terms than a node can name")
 }
 
 /// The word of the default in a packed binder: zero for a written one,
 /// one for a found one, and one more than the word of a given one. The
 /// one place that knows how many bits the mark takes.
 pub(crate) fn default_word(packed: u32) -> u32 {
-    packed >> 5
+    packed >> 4
 }
 
 /// A packed binder whose default is given another word; none where the
-/// word is past the 27 bits it has, which a block of so many terms is
+/// word is past the 28 bits it has, which a block of so many terms is
 /// refused for.
 pub(crate) fn with_default_word(packed: u32, default: u32) -> Result<u32, TooLarge> {
-    if default >= 1 << 27 {
+    if default >= 1 << 28 {
         return Err(TooLarge);
     }
-    Ok(packed & 31 | default << 5)
+    Ok(packed & 15 | default << 4)
 }
 
-/// A binder of a node, its type and its name given, the rest read from
-/// its packed word, whose given default is a term of `base`.
-pub(crate) fn unpack_binder(
-    type_: Term,
-    name: Option<luminus_structures::Name>,
-    word: u32,
-    base: u32,
-) -> Binder {
+pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, bool, Default) {
     let default = match default_word(word) {
         0 => Default::Written,
         1 => Default::Found,
@@ -579,14 +571,7 @@ pub(crate) fn unpack_binder(
         )),
     };
     let (mark, constant) = unpack_mark(word);
-    Binder {
-        type_,
-        name,
-        mark,
-        constant,
-        in_hand: word & 16 != 0,
-        default,
-    }
+    (mark, constant, default)
 }
 
 /// The mark and whether the binder is `constant`, as `pack_mark` wrote

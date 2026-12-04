@@ -370,26 +370,6 @@ impl<'s> Converting<'s> {
         Ok(held_alike(left, right, self.class_of(type_)?))
     }
 
-    /// Whether two binders at one type hold their values alike: their
-    /// marks hold them alike (`marks_one`), and both or neither take a
-    /// value in hand (`Binder::in_hand`), which a call asks of its
-    /// argument.
-    ///
-    /// # Errors
-    ///
-    /// What the class of the type refuses.
-    pub(crate) fn binders_one(
-        &mut self,
-        left: luminus_terms::Binder,
-        right: luminus_terms::Binder,
-        type_: Value,
-    ) -> Result<bool, Refusal> {
-        if left.in_hand != right.in_hand {
-            return Ok(false);
-        }
-        self.marks_one(left.mark, right.mark, type_)
-    }
-
     /// Whether two binders, of two types that may differ, are apart by
     /// their marks: both classes known, and the two marks hold the values
     /// otherwise. None where a class is not known or waits.
@@ -674,10 +654,9 @@ impl<'s> Converting<'s> {
                     };
                     self.held(mark, node.type_(), inside)?
                 }
-                Origin::Made { .. }
-                | Origin::Constant
-                | Origin::Allocated
-                | Origin::Join { .. } => self.held(None, node.type_(), held)?,
+                Origin::Made | Origin::Constant | Origin::Allocated | Origin::Join { .. } => {
+                    self.held(None, node.type_(), held)?
+                }
             };
         }
         Ok(held)

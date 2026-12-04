@@ -30,7 +30,6 @@ fn binder(type_: Term) -> Binder {
         name: None,
         mark: None,
         constant: false,
-        in_hand: false,
         default: Default::Written,
     }
 }
@@ -852,53 +851,4 @@ fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
     assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
     drop(check.statement_fails().unwrap());
     assert_eq!(check.attempts(), 0);
-}
-
-/// A binder that takes a value in hand (`Binder::in_hand`) is given one at
-/// each call (`language/memory.md`, Arrays): of a `free` former `T` and
-/// `takes: function (x: in hand T) -> T`, `function (y: T) -> T {
-/// takes(y) }` checks, its `y` held in the program, and the same with `y`
-/// held `ghost` is refused.
-#[test]
-fn a_binder_that_takes_a_value_in_hand_is_given_one() {
-    let mut builder = TermBuilder::new();
-    let (former, takes) = (builder.reserve(), builder.reserve());
-    let site = builder.site();
-    let free = builder.sort(Some(luminus_terms::Class::Free), Some(site));
-    builder.former(former, free, 0, None);
-    let t = builder.mention(Target::Own(former), None).term();
-    let x = builder.bind();
-    let in_hand = Binder {
-        in_hand: true,
-        ..binder(t)
-    };
-    let type_ = builder.function_type(Kind::Runs, &[(x, in_hand)], t);
-    builder.external(takes, type_);
-    let callee = builder.mention(Target::Own(takes), None);
-    let mut calling = |mark| {
-        let y = builder.bind();
-        let y_term = builder.variable(y);
-        let call = builder.application(callee, &[y_term.term()]);
-        let y_binder = Binder { mark, ..binder(t) };
-        builder.function(Kind::Runs, &[(y, y_binder)], call.term())
-    };
-    let held = calling(None);
-    let ghost = calling(Some(luminus_terms::Class::Ghost));
-    let mut of_mark = |mark| {
-        let y = builder.bind();
-        let y_binder = Binder { mark, ..binder(t) };
-        builder.function_type(Kind::Runs, &[(y, y_binder)], t)
-    };
-    let (of_held, of_ghost) = (of_mark(None), of_mark(Some(luminus_terms::Class::Ghost)));
-    let mut check = checked(builder);
-    let of_held = value_of(&mut check, of_held.term());
-    let of_ghost = value_of(&mut check, of_ghost.term());
-    let environment = Environment::EMPTY;
-    assert!(check.check_term(held, environment, of_held).is_ok());
-    assert!(matches!(
-        check.check_term(ghost, environment, of_ghost),
-        Err(Refusal::Wrong(Wrong::Fault(
-            luminus_work::run::FaultKind::NotInHand
-        )))
-    ));
 }

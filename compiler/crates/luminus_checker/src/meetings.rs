@@ -1684,7 +1684,6 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                 name,
                 mark,
                 constant: false,
-                in_hand: false,
                 type_,
             })
         },

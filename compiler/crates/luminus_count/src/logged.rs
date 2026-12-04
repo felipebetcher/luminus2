@@ -121,7 +121,7 @@ impl<'s> Counting<'s> {
                         from: Value::Local(of),
                         ..
                     } => Some(of),
-                    Origin::Made { .. }
+                    Origin::Made
                     | Origin::Allocated
                     | Origin::Bound(_)
                     | Origin::Constant

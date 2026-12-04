@@ -851,11 +851,6 @@ impl<'s> Call {
                     Some(callee) => callee.ends(check, &telescope, &parts)?,
                     None => check.result(&telescope)?,
                 };
-                // A binder that takes a value in hand is given one, at a
-                // call of any callee (`luminus_terms::Binder::in_hand`).
-                for (value, type_) in check.given_in_hand(&telescope)? {
-                    check.asked_in_hand(value, type_)?;
-                }
                 let function = check.here(&function);
                 let holding = match builds {
                     Some(Builds::Constructor { parameters }) => Typing::<'s>::built_holds(
@@ -1416,14 +1411,8 @@ impl<'s> Typing<'s> {
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
-        self.asked_in_hand(value, held)
-    }
-
-    /// Refuses a value of a type, given where a value in hand is asked,
-    /// that is none the program has in hand (`Check::in_hand_value`).
-    /// O(the nodes of the value).
-    fn asked_in_hand(&mut self, value: Value, type_: Value) -> Result<(), Wrong> {
-        if matches!(self.in_hand_value(value, type_), Ok(true)) {
+        let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
+        if in_hand {
             Ok(())
         } else {
             Err(Wrong::Fault(luminus_work::run::FaultKind::NotInHand))

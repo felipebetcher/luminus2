@@ -139,10 +139,6 @@ why nothing can.
   drives the rules may call is what is public on the layers of `Check`
   and what `luminus_rules` re-exports: what a layer offers only the
   layers above is a trait no driver can name (`<Layer>ForRules`).
-  A binder of a function type states whether it takes a value in hand
-  (`luminus_terms`, `Binder::in_hand`), and the rule of every call asks
-  it of the argument given (`call.rs`), so a decided goal reads a local
-  of its site in hand on no driver's word.
   What the count of uses would take on its driver's word
   (`scratchpad/health/count-protocol.md`): the faults of a statement and
   the leans are refused by the end of the block whatever the driver

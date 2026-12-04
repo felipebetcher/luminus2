@@ -485,7 +485,6 @@ fn result_type<'s>(
                 name,
                 mark,
                 constant: false,
-                in_hand: false,
                 type_,
             })
         },

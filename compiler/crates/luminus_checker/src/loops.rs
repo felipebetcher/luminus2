@@ -1375,7 +1375,6 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                in_hand: false,
                 type_: check.written_typed(types[position])?,
             })
         },
@@ -1432,7 +1431,6 @@ fn part_unknowns(
                     name: None,
                     mark: Some(luminus_rules::terms::Class::Ghost),
                     constant: false,
-                    in_hand: false,
                     type_,
                 })
             },
@@ -1596,7 +1594,6 @@ fn signature<'s>(
                     name: Some(check.rules.name(name)),
                     mark,
                     constant,
-                    in_hand: false,
                     type_,
                 })
             }
@@ -1605,7 +1602,6 @@ fn signature<'s>(
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                in_hand: false,
                 type_: check
                     .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
             }),
@@ -1643,7 +1639,6 @@ fn signature<'s>(
                     name,
                     mark,
                     constant: false,
-                    in_hand: false,
                     type_,
                 })
             }
@@ -1659,7 +1654,6 @@ fn signature<'s>(
                     name: source.name(check, at),
                     mark: source.mark(check, at),
                     constant: false,
-                    in_hand: false,
                     type_: rebinding.written(check, type_, level, position)?,
                 })
             }
@@ -1677,7 +1671,6 @@ fn signature<'s>(
                     name: None,
                     mark: None,
                     constant: false,
-                    in_hand: false,
                     type_,
                 })
             }
@@ -1784,7 +1777,6 @@ fn entry_invariants<'s>(
                         name,
                         mark: Some(luminus_rules::terms::Class::Ghost),
                         constant: false,
-                        in_hand: false,
                         type_,
                     })
                 }

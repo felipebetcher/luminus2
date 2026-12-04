@@ -163,7 +163,6 @@ pub(crate) fn excluded(
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                in_hand: false,
                 type_: check.written_typed(type_)?,
             })
         },
@@ -219,7 +218,6 @@ pub(crate) fn indexed_sides(
                 name: None,
                 mark: None,
                 constant: false,
-                in_hand: false,
                 type_: check.written_typed(type_)?,
             })
         },

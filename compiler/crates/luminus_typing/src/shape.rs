@@ -657,8 +657,6 @@ pub struct BinderShape {
     pub name: Option<String>,
     pub mark: Option<Class>,
     pub constant: bool,
-    /// Whether it takes a value in hand (`luminus_terms::Binder::in_hand`).
-    pub in_hand: bool,
     pub default: DefaultShape,
 }
 
@@ -1008,7 +1006,6 @@ impl<'s> Typing<'s> {
             name,
             mark: binder.mark,
             constant: binder.constant,
-            in_hand: binder.in_hand,
             default: self.default_of(telescope)?,
         })
     }

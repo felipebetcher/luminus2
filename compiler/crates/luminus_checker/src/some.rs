@@ -226,7 +226,6 @@ pub(crate) fn formed<'s>(
                     name,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    in_hand: false,
                     type_: check.written_typed(type_)?,
                 });
             }
@@ -258,7 +257,6 @@ pub(crate) fn formed<'s>(
                 name,
                 mark: None,
                 constant: false,
-                in_hand: false,
                 type_: applied,
             })
         },
@@ -421,7 +419,6 @@ fn left_out(
                     name: None,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    in_hand: false,
                     type_: check.written_typed(type_)?,
                 });
             }
@@ -437,7 +434,6 @@ fn left_out(
                 name,
                 mark: None,
                 constant: false,
-                in_hand: false,
                 type_: check.written_typed(value)?,
             })
         },

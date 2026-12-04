@@ -516,7 +516,6 @@ fn written_in_front(
                         name: None,
                         mark: None,
                         constant: false,
-                        in_hand: false,
                         type_: check.written_typed(types[position])?,
                     })
                 },
