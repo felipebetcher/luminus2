@@ -1576,23 +1576,15 @@ in `OWED`.
 reach it are checked in every run. `loops/server_read.lus` passes.
 `library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
 
-- `library/stream.lus`, as written. Two causes, both of the compiler:
-  - LUS2001 at 462. The mend that gives the buffer's access back casts
-    the slice's content `got` to `take(k, append(take(0, before),
-    append(got, drop(k, before))))`. Decided equality proves the lists
-    equal at `List(Content(u8))`, but the content holds them at
-    `Array(u8, k)`, and the closure keeps one node per value and type
-    read (`equality.rs`, `intern_level`), so the two never meet. Same
-    family: `Content(Array(u8, k)).Initialized(take(...))` written by
-    hand is LUS9003, a list built where an array is expected with no
-    `Sized`.
-  - LUS4008 at 262 and 315. Fact 2 of tokens.md ("ranges are apart") has
-    no condition on the types; `apart` of `memory.lus` takes one `T` and
-    states only `Not(Equal(a, b))`, and the search compares a candidate
-    of another root only by an equation of one type (`relation.rs`,
-    `Relation::Other`). Needs the law over two types as ranges apart,
-    the checker stating it of pairs in hand, and the number of a field's
-    address (memory.md: "the address of `p` plus the offset of `f`").
+- `library/stream.lus`, as written. One cause, of the compiler: LUS2001
+  at 462. The mend that gives the buffer's access back casts the slice's
+  content `got` to `take(k, append(take(0, before), append(got, drop(k,
+  before))))`. Decided equality proves the lists equal at
+  `List(Content(u8))`, but the content holds them at `Array(u8, k)`, and
+  the closure keeps one node per value and type read (`equality.rs`,
+  `intern_level`), so the two never meet. Same family:
+  `Content(Array(u8, k)).Initialized(take(...))` written by hand is
+  LUS9003, a list built where an array is expected with no `Sized`.
 
 ## Refused where the text accepts, with no program yet
 
@@ -1669,4 +1661,52 @@ Run as written here, each at `8053e4ee6`.
   State = (name: Name = _, stake: Stake(name, 1/2) = _);
   Back: function (state: State) -> Type;
   Back = function (state: State) -> Type { (stake: Stake(state.name, 1/2)) };
+  ```
+- A loop that carries an access to an array with its content as an
+  invariant, and writes a cell of it, while another token is carried
+  beside it: LUS9003 at the exit `.No { }`, "what the compiler reads at
+  `luminus_checker/src/meetings.rs:1719` is malformed". The end of the
+  meeting of the exits is given (`Step::Meet`, `meetings.rs`, `give`)
+  once the type it waits on is solved, and here something solves that
+  type before the meeting is decided. Without `record`, or without the
+  write, it says what the text says. Not read further.
+
+  ```
+  m = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
+      bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
+      -> (record: Access(pair, _) = _, data: Access(bytes, _) = _) {
+      loop turn (now: ghost Array(u8, n), data: Access(bytes, now)) {
+          .Yes = 0 < n else { .No { } };            // LUS9003
+          mutable bytes[0] = 0;
+          turn()
+      };
+      (record = _, data = _)
+  };
+  ```
+
+## Accepted where the text refuses
+
+- A request mended from pieces while another token, at an address of
+  another root, is neither proved the same nor apart: accepted, where
+  tokens.md, The address, says LUS4008 ("one neither proved the same,
+  apart, nor in one of those places"). `by_address` (`address.rs`) keeps
+  the doubt, and reports it only where nothing answers. Below, `data` is
+  at an address of a parameter of another type than the record; the
+  checker states `apart` only of two accesses of one type, so nothing
+  tells the two apart, and fact 2 of tokens.md (ranges apart, of any two
+  types) is not stated. To refuse it as the text does, fact 2 is first
+  needed over two types, as a fact of ranges the arithmetic reads, with
+  the number of a field's address (memory.md, A record in a cell); a
+  record with padding still has cells no access holds, so its mend stays
+  LUS4008 there.
+
+  ```
+  step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
+      bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
+      -> (record: Access(pair, _) = _, data) {
+      first = pair.first;
+      mutable pair.first = first;
+      keep(pair = pair);                                    // accepted
+      (data)
+  };
   ```
