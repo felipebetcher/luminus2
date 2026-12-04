@@ -558,15 +558,76 @@ below is one defect; "small" is the shortest program that shows it.
   where it stands". Read where it stands, the tuple is a term with its
   moves in front of its statement (tokens.md, The moves), as it is
   where nothing waits.
-  Needed: the place keeps the step's term a term where its moves are no
-  terms. The tokens the moves give stand inside the block, and the
-  term names them, so the term cannot be the place's value outside the
-  block as it is. One shape that would serve: the block leaves every
-  token the term names in its value, which stays a new value, and the
-  first name is a binding decided late (as `reserve` writes one) of the
-  term over those fields. That needs the term raised with the block's
-  locals read as fields of the place, and the count to read that
-  binding's tokens as the place's. A mechanism, not built.
+  Needed: a part taken up writes as where it stands. Its moves are no
+  terms, but its term stays a term over names in scope where it stands.
+  Every waiting part that has a place goes through this: a walk the
+  checker keeps (`luminus_checker`, `steps.rs`), a part of the search
+  kept for its type (`TokensStep::Kept`), and the moves of a request
+  whose part waits (`keep_moves`). A part that writes no move binds
+  only its term in the block, which gives the verdict of the term.
+  Where no place can be reserved, the term is the unknown that stands
+  for it (`postponed`), solved where it is taken up.
+  How others join a part that waits with what must be sequenced, read
+  in `reference/repos/`:
+  - Idris 2 (`TTImp/Elab/Delayed.idr`, `delayOnFailure`,
+    `retryDelayed'`): the part is a hole of the term. On retry the hole
+    is defined as the term elaborated, a definition that unfolds
+    (`PMDef`). A `let` of its context stays a `let` inside the term
+    (`mkClosedElab`). Nothing is sequenced around it.
+  - Lean 4 (`Elab/SyntheticMVars.lean`, `resumePostponed`): the part is
+    a synthetic metavariable, assigned the term on resume. A nested
+    action `(← e)` is lifted to a bind in front of its `do` element by
+    syntax, before anything is elaborated (`Elab/Do/Basic.lean`,
+    NestedActions). So a postponed term never makes a bind.
+  - Pulse (`Pulse.Checker.Base.fst`, `maybe_hoist`, `bind_st_term`): a
+    stateful argument is hoisted by syntax, before checking, to a bind
+    in front of the statement, its type `tm_unknown`. The prover's steps
+    are continuation elaborators (`Pulse.Checker.Base.fsti`): they wrap
+    the rest of the computation, which is checked after them, in an
+    environment that extends the one before.
+  In each, the part that waits stands for a pure term, and what is
+  sequenced is placed before the rest is written: by syntax, or by
+  wrapping a rest not checked yet. Here the search finds the moves, and
+  it finds them late, after the rest is written over the place. That is
+  the case none of them has.
+  Three shapes, against the structure here:
+  - (a) The place as a range of the sequence, its moves written as
+    statements there. Ruled out by the builder: a variable is written
+    by its index from where it stands, and "a term is used at the depth
+    it was made at, so no term is ever shifted" (`luminus_terms`,
+    `builder.rs`). Names bound at the place after the rest was written
+    would shift every term after it, and terms are interned.
+  - (b) The block hands out the tokens the term names, and the first
+    name is bound late to the term read over those fields. It needs a
+    substitution of the block's locals by fields of the place, which
+    `raise` is not: it only weakens a term into a deeper scope
+    (`luminus_work`, `builder.rs`). And the term was walked inside the
+    block, where its uses of the tokens are logged; handing the same
+    tokens out uses them a second time in the log the replay reads.
+  - (c) Two statements reserved in place of one. The first, `moves`, is
+    a block of the moves only, a new value, whose value hands out each
+    token or result a move gives, in the order written. The second,
+    `first`, is a binding decided late (as `reserve` writes one), whose
+    part is the step walked where it stood. A move the walk writes goes
+    into the block of `moves`, and the walk names its result as a field
+    of `moves`, as the search names a field of a local today. Then
+    `first` is a term over names in scope, so the walk's verdict is
+    `Term` and the name is transparent; the second name of today, what
+    the block leaves, is the rest of the fields of `moves`. No term is
+    shifted, nothing is substituted, and the count logs each use once,
+    where it is made. This is the shape to build.
+  What (c) touches: the writer of the front (`in_front`,
+  `write_in_front`), so that a move written for a walk can go to a
+  front that does not enclose the walk, and name its result by a field;
+  the count's rule that a statement in front is written at the depth of
+  the statement in work (`scratchpad/health/count-protocol.md`, row 14,
+  `statement_depth`), which this front breaks; the type of `moves`, a
+  tuple type that grows as moves are written, read by a field before it
+  is settled, as the second name's type is read today; and
+  `settle_reserved` for two reservations. Cost: one statement more for
+  each place, and a field for each result a move gives. Not built,
+  since it changes where the count lets a statement in front be
+  written.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those
