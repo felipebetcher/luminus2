@@ -76,7 +76,7 @@ impl ReducedFile {
     pub fn statement(&self, index: usize) -> Statement<'_> {
         let written = self.tree.statement(index);
         Statement {
-            nodes: self.statements[index].get_or_init(|| Nodes::reduce(written)),
+            nodes: self.statements[index].get_or_init(|| Nodes::reduce(written, self.tree.text())),
             text: self.tree.text(),
             written,
         }

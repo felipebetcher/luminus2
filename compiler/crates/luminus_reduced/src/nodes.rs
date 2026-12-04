@@ -29,6 +29,15 @@
 //! not fit its kind, which no tree holds outside an `Error`, is an
 //! `Error` node here.
 //!
+//! Whether nothing in an expression runs where it stands
+//! (`Statement::runs_nothing`) is asked at each call of an entry that
+//! may nest as deep as the statement, so it is answered once for each
+//! node as the statement is made: a pass from the last node to the
+//! first, which meets the children of a node before it, reads each
+//! node's form and its children's answers, an attribute made from the
+//! bottom up as Knuth's synthesized attributes are ("Semantics of
+//! context-free languages", 1968).
+//!
 //! A name nobody wrote, as the one a lambda gives a parameter it takes
 //! apart by a pattern, is a text of its own: its bytes are those of the
 //! written node it stands for, its origin, and what it reads is a word no
@@ -37,8 +46,9 @@
 //!
 //! Time: O(the nodes and the texts of the statement) to make it, and for
 //! each statement `e;` that calls a name the loops around it; O(1) to
-//! read a node, a child, a field or a text. Space: 14 bytes a node (kind
-//! 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator, a word
+//! read a node, a child, a field, a text or whether it runs nothing.
+//! Space: 15 bytes a node (kind 1, bits 1, runs nothing 1, end 4, field
+//! 4, origin 4), 8 a text, 1 an operator, a word
 //! for each name nobody wrote, and while it is made the parent and the
 //! loop around each written node, the stack of what is left, its depth
 //! and the children of the nodes on it.
@@ -46,6 +56,8 @@
 use crate::form::LiteralKind;
 use luminus_structures::{Id, Map};
 use luminus_syntax as syntax;
+
+use crate::statement::Statement;
 
 /// Whether a word is one this crate made for a name nobody wrote: no
 /// name a program writes starts with `(`. What a message says of such a
@@ -347,6 +359,9 @@ pub(crate) struct Nodes {
     pub(crate) written: Vec<syntax::Node>,
     /// What each name nobody wrote reads, by its text.
     pub(crate) made_names: Map<Text, Box<str>>,
+    /// Whether nothing in each node runs where it stands, where it is an
+    /// expression (`Statement::runs_nothing`).
+    pub(crate) runs_nothing: Vec<bool>,
 }
 
 /// The making of the nodes of one statement.
@@ -404,9 +419,9 @@ enum InOperand {
 }
 
 impl Nodes {
-    /// The nodes of a statement of the syntax tree. O(its nodes and its
-    /// texts).
-    pub(crate) fn reduce(statement: syntax::Statement<'_>) -> Self {
+    /// The nodes of a statement of the syntax tree, whose file's text is
+    /// `text`. O(its nodes and its texts).
+    pub(crate) fn reduce(statement: syntax::Statement<'_>, text: &str) -> Self {
         let count = statement.node_count();
         let mut reduction = Reduction {
             statement,
@@ -419,6 +434,7 @@ impl Nodes {
                 operators: Vec::new(),
                 written: Vec::with_capacity(count),
                 made_names: Map::default(),
+                runs_nothing: Vec::new(),
             },
             texts_of_tokens: Map::default(),
             in_operand: vec![InOperand::No; count],
@@ -517,8 +533,29 @@ impl Nodes {
                 }
             }
         }
-        reduction.nodes
+        let mut nodes = reduction.nodes;
+        nodes.runs_nothing = runs_nothing_of_each(&nodes, text, statement);
+        nodes
     }
+}
+
+/// Whether nothing in each node runs where it stands: from the last node
+/// to the first, so each answer reads those of its children, made
+/// already. O(the nodes), each read with its children.
+fn runs_nothing_of_each(nodes: &Nodes, text: &str, written: syntax::Statement<'_>) -> Vec<bool> {
+    let statement = Statement {
+        nodes,
+        text,
+        written,
+    };
+    let count = nodes.kinds.len();
+    let mut answers = vec![false; count];
+    for index in (0..count).rev() {
+        let answer =
+            statement.runs_nothing_given(Node::from_index(index), |part| answers[part.index()]);
+        answers[index] = answer;
+    }
+    answers
 }
 
 impl Reduction<'_> {

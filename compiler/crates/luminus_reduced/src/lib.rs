@@ -6,6 +6,8 @@ mod form;
 mod nodes;
 mod origin;
 mod statement;
+#[cfg(test)]
+mod tests;
 
 pub use file::ReducedFile;
 pub use form::{

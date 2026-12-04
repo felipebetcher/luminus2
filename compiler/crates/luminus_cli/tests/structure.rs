@@ -4731,6 +4731,10 @@ const COSTLESS: &[(&str, &str)] = &[
     ("luminus_syntax/src/lib.rs", "the modules of the crate"),
     ("luminus_reduced/src/lib.rs", "the modules of the crate"),
     (
+        "luminus_reduced/src/tests.rs",
+        "the tests of what the forms cost, in counts",
+    ),
+    (
         "luminus_terms/src/form.rs",
         "types: the forms of a term as a reader sees them, each read states its cost",
     ),

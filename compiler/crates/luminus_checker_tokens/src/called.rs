@@ -331,7 +331,8 @@ pub fn entries_left_out(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool
 /// where it stands. The rule of a call reads it last where its type is a
 /// binder left out (`luminus_rules`, `Check::given_last`); one that runs
 /// is read in its turn, so what runs keeps the order written
-/// (`language/syntax.md`, Application). O(the nodes of the entry).
+/// (`language/syntax.md`, Application). O(1): the reduced form
+/// answers both of each node (`luminus_reduced`, `Statement::runs_nothing`).
 pub fn waits_for_its_type(check: &Tokens<'_>, entry: Option<Node>) -> bool {
     let statement = check.state.statement();
     entry.is_some_and(|entry| {

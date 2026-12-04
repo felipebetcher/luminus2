@@ -10,7 +10,9 @@ the nodes of this crate, never those of the tree.
   (`file`).
 - `nodes`: how the nodes of a statement are held, in one array in
   preorder with the end of each subtree, each with its kind, the bits of
-  its form and one field; and how they are made from the tree.
+  its form and one field; how they are made from the tree; and whether
+  nothing in each runs where it stands, answered once for each node as
+  they are made, since it is asked at every level of a nested entry.
 - `statement`: `Statement`, through which a statement's nodes, their
   children and their texts are read. A `Node` is counted from its
   statement; a `Name` and a `Literal` are texts of the statement. A name

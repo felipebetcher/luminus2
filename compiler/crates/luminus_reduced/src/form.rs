@@ -12,6 +12,14 @@ use luminus_structures::Id;
 use crate::nodes::{Literal, Name, Node, NodeKind, Operator, bit};
 use crate::statement::{Children, Statement};
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the form of an expression was read on this
+    /// thread, which the tests of what the forms cost read
+    /// (`tests.rs`).
+    pub(crate) static EXPRESSIONS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A statement, of the top level or of a block.
 #[derive(Clone, Copy)]
 pub enum StatementForm<'file> {
@@ -1503,6 +1511,8 @@ impl<'file> Statement<'file> {
     /// The expression a node is.
     #[must_use]
     pub fn expression(self, node: Node) -> Expression<'file> {
+        #[cfg(test)]
+        EXPRESSIONS_READ.with(|read| read.set(read.get() + 1));
         let mut children = self.children(node);
         let form = match self.kind(node) {
             NodeKind::Name => Some(Expression::Name(self.name_of(node))),
@@ -1830,59 +1840,71 @@ impl<'file> Statement<'file> {
     /// not a constructor's, an operator, a part with ends of its own, a
     /// read through `.dereference` and an index may run, and so may a
     /// call after a field, which only the checker tells from a
-    /// constructor (`language/values.md`, Hoisting). O(the nodes of the
-    /// expression), with a stack of its own.
+    /// constructor (`language/values.md`, Hoisting). O(1): it is answered
+    /// once for each node, as the statement is made (`nodes.rs`).
     #[must_use]
     pub fn runs_nothing(self, expression: Node) -> bool {
-        let mut parts = vec![expression];
-        while let Some(part) = parts.pop() {
-            match self.expression(part) {
-                Expression::Name(_)
-                | Expression::Literal { .. }
-                | Expression::Hole
-                | Expression::Sort
-                | Expression::SelfValue
-                | Expression::SelfType
-                | Expression::Constructor { .. }
-                | Expression::TupleType { .. }
-                | Expression::Type { .. }
-                | Expression::Function { .. }
-                | Expression::FunctionType { .. }
-                | Expression::Lambda { .. } => {}
-                Expression::Marked { operand, .. } => parts.push(operand),
-                Expression::Tuple { entries } => {
-                    parts.extend(entries.map(|entry| self.entry(entry).value));
+        self.nodes.runs_nothing[expression.index()]
+    }
+
+    /// Whether nothing in an expression runs where it stands
+    /// (`runs_nothing`), given that answer of each expression right
+    /// inside it, which `inside` reads. O(its children).
+    pub(crate) fn runs_nothing_given(
+        self,
+        expression: Node,
+        inside: impl Fn(Node) -> bool,
+    ) -> bool {
+        match self.expression(expression) {
+            Expression::Name(_)
+            | Expression::Literal { .. }
+            | Expression::Hole
+            | Expression::Sort
+            | Expression::SelfValue
+            | Expression::SelfType
+            | Expression::Constructor { .. }
+            | Expression::TupleType { .. }
+            | Expression::Type { .. }
+            | Expression::Function { .. }
+            | Expression::FunctionType { .. }
+            | Expression::Lambda { .. } => true,
+            Expression::Marked { operand, .. } => inside(operand),
+            Expression::Tuple { mut entries } => {
+                entries.all(|entry| inside(self.entry(entry).value))
+            }
+            Expression::List { mut items } => items.all(inside),
+            Expression::Array { item, count } => inside(item) && inside(count),
+            Expression::Operand { primary, postfixes } => {
+                // A call stands for a constructor only right after one.
+                let mut constructor = self.expression(primary).constructor().is_some();
+                if !inside(primary) {
+                    return false;
                 }
-                Expression::List { items } => parts.extend(items),
-                Expression::Array { item, count } => parts.extend([item, count]),
-                Expression::Operand { primary, postfixes } => {
-                    // A call stands for a constructor only right after one.
-                    let mut constructor = self.expression(primary).constructor().is_some();
-                    parts.push(primary);
-                    for postfix in postfixes {
-                        match self.postfix(postfix) {
-                            Postfix::Call(entries) if constructor => {
-                                parts.extend(entries.map(|entry| self.entry(entry).value));
-                                constructor = false;
+                for postfix in postfixes {
+                    match self.postfix(postfix) {
+                        Postfix::Call(mut entries) if constructor => {
+                            if !entries.all(|entry| inside(self.entry(entry).value)) {
+                                return false;
                             }
-                            Postfix::Constructor => constructor = true,
-                            Postfix::Field(_) | Postfix::Pointer => constructor = false,
-                            Postfix::Call(_)
-                            | Postfix::Dereference
-                            | Postfix::Break
-                            | Postfix::Index(_)
-                            | Postfix::Error => return false,
+                            constructor = false;
                         }
+                        Postfix::Constructor => constructor = true,
+                        Postfix::Field(_) | Postfix::Pointer => constructor = false,
+                        Postfix::Call(_)
+                        | Postfix::Dereference
+                        | Postfix::Break
+                        | Postfix::Index(_)
+                        | Postfix::Error => return false,
                     }
                 }
-                Expression::Block { .. }
-                | Expression::Match { .. }
-                | Expression::Loop { .. }
-                | Expression::Operation { .. }
-                | Expression::Error => return false,
+                true
             }
+            Expression::Block { .. }
+            | Expression::Match { .. }
+            | Expression::Loop { .. }
+            | Expression::Operation { .. }
+            | Expression::Error => false,
         }
-        true
     }
 
     /// The entry a child of a call, a constructor, a tuple or a pattern is.
