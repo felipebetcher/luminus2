@@ -115,12 +115,8 @@ pub const OWED: [(&str, Taken, &str); 5] = [
     ),
     (
         "library/stream.lus",
-        Taken::Failing(&[
-            Differs::Said("library/stream.lus", 262, "LUS4008"),
-            Differs::Said("library/stream.lus", 315, "LUS4008"),
-            Differs::Said("library/stream.lus", 448, "LUS2002"),
-        ]),
-        "lines 262 and 315 say LUS4008 and 448 LUS2002, not read",
+        Taken::Failing(&[Differs::Said("library/stream.lus", 455, "LUS2002")]),
+        "line 455 says LUS2002 at the access a loop of `copy` carries, not read",
     ),
     (
         "examples/floating.lus",

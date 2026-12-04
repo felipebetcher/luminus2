@@ -1572,9 +1572,16 @@ and 5057 say nothing.
 reach it are checked in every run. `loops/server_read.lus` passes.
 `library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
 
-- `library/stream.lus`: LUS4008 at 262 and 315, "two addresses neither
-  the same nor apart: the two are not of one type", and LUS2002 at 448,
-  "nothing fixes the type this reads". Not read.
+- `library/stream.lus`: LUS2002 at 455, "nothing fixes the type this
+  reads", at the binder `access: Access(buffer, now)` of the loop of
+  `copy`. Not read. Its LUS4008 at 262 and 315 were the program: a read
+  of a field of the cell of places cut its access, and `Held` asked the
+  whole access back, a mend that asks every other access in scope proved
+  apart from it. Those of the array and the buffer are of other types at
+  addresses of a parameter, which no law of `memory.lus` tells apart
+  (tokens.md, The address: "one neither proved the same, apart, nor in
+  one of those places is LUS4008"). The cell is now read and written
+  whole.
 
 ## Refused where the text accepts, with no program yet
 
