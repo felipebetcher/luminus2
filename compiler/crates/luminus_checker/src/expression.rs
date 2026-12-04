@@ -226,10 +226,14 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
                 })
                 .map_err(|stop| blame(check, stop, at_node(node)))
         }
-        // Where a sort is expected, a `match` is checked branch by
-        // branch against it (`language/theory.md`, The class): some sort,
-        // of any class, so its branches need not share one.
-        None if statement.expression(node).is_match() => {
+        // A part with ends of its own, a block, a `match` or a loop, is
+        // checked against some sort, of any class, so the sort reaches
+        // each end: a comparison there is its proposition
+        // (`language/values.md`, Operators), and the branches of a
+        // `match` need not share one class (`language/theory.md`, The
+        // class). A block under a mark is one (`luminus_reduced`,
+        // `grouped`): `ghost { 0 < n }`.
+        None if statement.expression(node).part_with_ends().is_some() => {
             let expected = check.any_type()?;
             check_against(check, node, expected)
         }
@@ -377,16 +381,14 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Type(class, operand) => {
                 crate::local::unbound_type(check, Some(class), operand)
             }
-            // A mark that changes nothing is the type it stands on.
+            // A mark that changes nothing is the type it stands on, read
+            // as any type written.
             Marking::Holding {
                 class,
                 constant: false,
                 operand,
             } => {
-                let typed = match statement.expression(operand).is_hole() {
-                    true => written_type(check, operand)?,
-                    false => infer(check, operand)?,
-                };
+                let typed = written_type(check, operand)?;
                 if check.settled_head(typed.type_())?.sort_parts().is_none() {
                     return Err(holding_out_of_place(check, node));
                 }

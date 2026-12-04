@@ -1,0 +1,28 @@
+// An invariant whose type is a comparison under a mark, written on a
+// block, over a written variable: the block is read as a type, so the
+// comparison is its proposition. Left out, it is found at the entry,
+// where `guess` is `start`.
+up = function (start: u64, positive: 0 < natural(start)) -> u64 { //~ RULE values.md#loop/invariants
+    guess: u64 = start;
+    loop turn (some: ghost { 0 < natural(guess) }) {
+        .Yes = guess < 10 else { .No { guess } };
+        mutable guess = guess + 1;
+        turn()
+    }
+};
+
+// A default is checked once, under the binders before it, where `guess`
+// is the variable of the head and not `start`.
+defaulted = function (start: u64, positive: 0 < natural(start)) -> u64 { //~ RULE syntax.md#application/defaults
+    guess: u64 = start;
+    loop turn (some: ghost { 0 < natural(guess) } = positive) { //~ ERROR LUS2001 expected="0 < natural(guess)" found="0 < natural(start)"
+        .Yes = guess < 10 else { .No { guess } };
+        mutable guess = guess + 1;
+        turn()
+    }
+};
+
+// A mark inside a type is the type it stands on, read as any type written.
+inside = function (n: Natural, p: Option(ghost { 0 < n })) -> Natural { //~ RULE theory.md#where-marks-are-written
+    n
+};

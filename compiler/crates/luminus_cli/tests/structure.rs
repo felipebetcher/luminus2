@@ -1807,10 +1807,6 @@ const DECIDERS: &[Decider] = &[
                 "a `_` where a type is written is a type to find",
             ),
             (
-                "luminus_checker/src/expression.rs free infer_other",
-                "a `_` under a mark that changes nothing is a type to find",
-            ),
-            (
                 "luminus_checker_asking/src/function_drivers.rs free argument_holes",
                 "a `_` entry of a call in a signature is a binder of it",
             ),

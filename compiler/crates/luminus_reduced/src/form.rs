@@ -635,35 +635,6 @@ impl<'file> Expression<'file> {
         }
     }
 
-    /// Whether an expression is a `match`.
-    #[must_use]
-    pub fn is_match(self) -> bool {
-        match self {
-            Self::Match { .. } => true,
-            Self::Name(_)
-            | Self::Literal { .. }
-            | Self::Hole
-            | Self::Sort
-            | Self::SelfValue
-            | Self::SelfType
-            | Self::Constructor { .. }
-            | Self::Marked { .. }
-            | Self::Operand { .. }
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::List { .. }
-            | Self::Array { .. }
-            | Self::Block { .. }
-            | Self::Type { .. }
-            | Self::Function { .. }
-            | Self::FunctionType { .. }
-            | Self::Lambda { .. }
-            | Self::Loop { .. }
-            | Self::Operation { .. }
-            | Self::Error => false,
-        }
-    }
-
     /// The entries of a tuple value, where the expression is one.
     #[must_use]
     pub fn tuple(self) -> Option<Children<'file>> {
