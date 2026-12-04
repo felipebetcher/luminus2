@@ -17,14 +17,25 @@ is your call, and you will keep building on it.
   (`tests/CLAUDE.md`).
 - While you iterate, and before each commit, run the tests a change
   concerns: its program, the tests and the lints of the crates it
-  touched. Before you push a batch of commits run `compiler/check.sh`
-  once, on the last of them, and never two at once on one machine: the
-  rows of the model, format, lints and the structure test first, which
-  take seconds, then every test, with the two nets
-  over every program, and meetings one check of each kind; it stops at
-  the first failure. Fix a failure and rerun only what
-  failed, then `check.sh` once more before the push. `main` moves
-  with the work, by a fast-forward to a commit whose checks passed.
+  touched. A run over a folder or over every program is the work of
+  `compiler/check.sh`, and it runs once, when a batch of commits lands:
+  the rows of the model, format, lints and the structure test first,
+  which take seconds, then every test, with the two nets over every
+  program, and meetings one check of each kind; it stops at the first
+  failure. Fix a failure and rerun only what failed, then land again.
+  A batch lands by one command, from the root of its checkout:
+
+  ```text
+  lockf -k /tmp/luminus-land.lock sh -c 'git fetch -q origin &&
+    git rebase origin/refactor/no-second-pass && sh compiler/check.sh &&
+    git push --atomic origin HEAD:refactor/no-second-pass HEAD:main'
+  ```
+
+  It holds the one lock of the machine from the rebase to the push. So
+  no two checks run at once, the commit checked is the commit pushed,
+  and a line that moved meanwhile asks for nothing before the landing:
+  no rebase, and no run again of what passed. `main` moves with the
+  work, by a fast-forward to a commit whose checks passed.
   `check.sh` does not run the closing run,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
   (`tests/CLAUDE.md`), which checks every tuning and the meetings with
