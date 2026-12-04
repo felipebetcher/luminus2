@@ -49,7 +49,7 @@ waited on them say now, checked as the net checks them:
 - `examples/flag.lus`: 74 and 156 are gone; LUS4019 at 161, which they
   hid (group 16).
 - `examples/arc_shared.lus`: 79 is gone. 40 passes (groups 9 to 11
-  below); 61 is gone (group 7); `arc.lus` 948.
+  below); 61 is gone (group 7); `arc.lus` 723 and 1253.
 - `library/arc.lus`: 667 is gone; the rest as group 16 says.
 
 `luminus check` checks no file as a build, so there `main` is given no
@@ -397,6 +397,19 @@ below is one defect; "small" is the shortest program that shows it.
   (`MadeAs::Beside`, `luminus_checker_state`, `checker.rs`,
   `unknowns`), and the table fills it. `binary_search.lus` 160 passes.
   Program: `operators/unapplied_whose_type_a_later_call_fixes.lus`.
+- N. A block under a mark where a type is written, `ghost { 0 < n }`:
+  the reduced form keeps the block (`nodes.rs`, `grouped`), and
+  `type_form` (`expression.rs`) inferred it, so its comparison decided
+  and was no type (LUS2001 "a type is expected here"), at any binder,
+  not only a loop's. A part with ends where a type is written is now
+  checked against some sort, as a `match` was, and a mark inside a
+  type reads its operand as any type written (`Marking::Holding`), so
+  `Option(ghost { 0 < n })` is no LUS2018. `arc.lus` 948: what is left
+  there was the default `= seeded`, which syntax.md, Application,
+  Defaults, refuses: "`e` is checked once, at the declaration, against
+  the binder's type under the binders before it", where `guess` is the
+  loop's own; the line leaves it out, found at the entry. Program:
+  `loops/invariant_written_as_a_block.lus`.
 
 **Open, each with its small program.**
 
@@ -491,20 +504,27 @@ below is one defect; "small" is the shortest program that shows it.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
-- `arc.lus` 948 and `j2`: a call that leaves out `A` and asks a token
-  of type `A.Owned(...)` says LUS2001 "a type is expected here", the
-  message of 948. Not confirmed to be one cause.
-  The `j2` program was in `/tmp` and is not kept; rebuild it from that
-  sentence. Not read to the code: the binder `some: ghost { 0 <
-  natural(guess) }` of the loop at 948 reads `guess`, a part of the loop's
-  head, so `luminus_checker_asking`, `heads`, is a guess at where to
-  start.
-- `arc.lus` 948: a loop's binder whose type is written as a block,
-  `some: ghost { 0 < natural(guess) }`, reading the variable `guess` the
-  loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
-  in the result of the tracked lambda `step`, said erased where a value
-  must exist. Not reduced.
-- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+- O. A call that leaves out `A` and asks a token of type
+  `A.Owned(...)` says LUS2001 "a type is expected here". It is no block
+  and no mark: the request's type is a field of an unknown record. It
+  passes where the call writes `A = B`. Not read to the code. Small:
+
+  ```
+  (Pointer, Allocator) = std.memory;
+  keep = function (A: ghost Allocator = _, instance: A.Instance = _, at: Pointer(u64), owned: A.Owned(instance, at, 1) = _) -> (owned: A.Owned(instance, at, 1)) { (owned = _) };
+  use = function (B: ghost Allocator, i: B.Instance, at: Pointer(u64), owned: B.Owned(i, at, 1)) -> (owned: B.Owned(i, at, 1)) {
+      keep(at)
+  };
+  ```
+
+  Written `keep(at, owned = owned)`, it is LUS2002 "cannot infer `A`".
+- `arc.lus` 1004, which 948 hid: LUS2001 at the call
+  `exchange(some = above_zero)` of `clone`'s loop, expected
+  `Stake(invariant_holds, mine)`, found `Stake(invariant_holds, mine +
+  mine)`. Not read.
+- `arc.lus` 1103, 1126: constructors in the result of the tracked
+  lambda `step`, said erased where a value must exist. Not reduced.
+- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
   its own 41.
 - M. `flag.lus` 161 and 162, LUS4019: `invariant.cancel` asks
   `Stake(name, 1)` and `atomic.unshare` asks `Seen(at, id, 1)`. Each
