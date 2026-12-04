@@ -646,14 +646,22 @@ request, and fixes what it can reach. Each is a cause of its own.
 
 - D. The rule of a decided hole types its closed goal where no local is
   in hand. A local with a value is written into the goal as its value
-  (`luminus_writer`, `writes.rs`, `closed_decided`), and the value of
-  `_` of `number + 1` holds the decided proof that the sum fits,
-  applied to `held_bounded(at)`. Inside the goal `at` is a binder, and
-  `held_in_hand` refuses it (NotInHand). memory.md, Arrays: "a local of
-  a hole, as it was at the site" is in hand. `tagged.lus` 41. Small:
-  `number = memory.address(at); untagged: natural_total_remainder(number,
-  2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
-  asked of the owner (below).
+  (`luminus_writer`, `writes.rs`, `closed_decided`). The operator of
+  `number + 1` is bound in front as `_`, and the value of `_` holds the
+  decided proof that the sum fits, applied to `held_bounded(at)`. Inside
+  the goal `at` is a binder, and `held_in_hand` refuses it (NotInHand).
+  memory.md, Arrays: "a local of a hole, as it was at the site" is in
+  hand. `tagged.lus` 41, still LUS4005 at `1d5ac60a7`. Small, with a cell
+  so that the alignment gives `untagged`:
+  `cell: u64 = 42; at = cell.pointer; number = memory.address(at);
+  untagged: natural_total_remainder(number, 2) == 0 = _;
+  memory.with_address(at, a = number + 1)`. Probed: with `fits:
+  natural(number) + 1 < power_of_two(64) = _;` written before the call,
+  the program passes, since the operator's proof then reads the proof
+  local `fits`, which the goal closes over as a binder (`read_locals`, "a
+  proof is read by its type alone"). Each way for the compiler to do
+  that itself needs a new mechanism (below, "D, decided"). Left
+  owed.
 - M2. A part kept with a place (`waiting.rs`, `reserve_place`) whose
   block writes a move or runs a call is a new value where it is taken
   up (`settle_reserved`), where the text reads a term over names in
@@ -1293,28 +1301,54 @@ request, and fixes what it can reach. Each is a cause of its own.
   failed on its own rests on, which the same sentence asks. Not group 5,
   which is about what is checked past a failed value.
 
-**D, decided: the `held` call lifted by the writer, not built.** The
-decision: `closed_decided` writes a `held` call met inside a value it
-writes into the goal as one more binder of the goal, of the call's
-type, and gives the call itself as the argument at the site, where
-`held_in_hand` checks it. Read against it: the builder writes a
-variable by its index from the depth where the term is built, and a
-mention of a binder not bound yet is refused (`luminus_terms`,
-`TermBuilder::at`, "a variable is mentioned under its binder"). A `held`
-call is met while the type of a later binder of the goal is written
-(the hypothesis `_.same : Is(.Sum, _.sum, number, 1)` writes `_` as its
-value, which holds it), so its binder would have to be bound before the
-first node of that type is written, and binding it in the middle shifts
-what is built. The hook therefore needs the `held` calls found before
-each type is written: a walk of each value first, or each type written
-twice. That is a second reading of every hypothesis, which the decision
-rules out, so D is left. What would serve: the quote writing into a
-term that can take a binder in front of what it built, as a locally
-nameless builder would, which this builder is not.
-The walk that makes `closed_over` (`luminus_checker_search`,
-`decided.rs`, `read_locals`) never meets the call either: it asks of each
-local of the scope whether a value names it (`names_any_through`), and
-sees no node of the value, so listing `held` calls there is a new walk.
+**D, decided: three readings, none built.** The cause, read and
+probed: a proof the checker wrote inside a value holds a `held` call on
+a local in hand at its site; a later goal is closed over that local and
+writes the value, so the call stands on a binder of the goal.
+`closed_decided` writes every local with a value so, so any proof the
+checker wrote with a `held` call inside such a value meets it (read,
+not probed beyond the operator). The ways weighed, with what each
+needs:
+
+- The `held` call lifted by the writer into a binder of the goal. The
+  builder writes a variable by its index from the depth where the term
+  is built and refuses a mention of a binder not bound yet
+  (`TermBuilder::at`). The call is met while the type of a later binder
+  is written (`_.same : Is(.Sum, _.sum, number, 1)` writes `_` as its
+  value), so its binder must be bound before that type begins: the calls
+  must be found first, a walk of each value or each type written twice.
+  `read_locals` does not meet them: it asks of each local whether a
+  value names it (`names_any_through`), so listing them is a new walk.
+- The text's own reading: a binder of the goal that stands for a local
+  of the site is in hand where that local was. It needs four pieces in
+  the rules: a frame on the count's layer, where `in_hand` is, naming
+  the first `locals` binders of the goal in work, which the driver of a
+  finished term fills where it brings the goal's own binders into scope
+  (`forms.rs`, `infer_decided`; the binders are `Origin::Made`, as any
+  binder of a function type); `in_hand` answering for such a binder
+  "owed at this place"; the places carried from the rule of the decided
+  term to the rule of the call that applies it, where `held_in_hand`
+  asks the arguments at them, by a table keyed by the goal's term (a
+  function of the term, so equal shapes share it) with a field of the
+  checkpoint and a line of `TABLES`; and a refusal where a decided term
+  that owes places is not applied. A mark on the binder, an existing
+  field, does not serve: the decided term stands where nothing is
+  counted, so no rule asks at the site whether its arguments are held.
+- The proof named at its site, as a `ghost` local, so the goal is closed
+  over it as over any proof (the shape of `proof_casts.rs`,
+  `named_proofs`). For the operator: its proof entry would be a `ghost`
+  statement in front of the statement that binds `_`, whose value is the
+  hole, and the call would read that name. Every operator of the machine
+  in every program would be written with one statement more, and the
+  proof of any other value with a `held` call inside would still meet
+  the defect. Naming the `held` fact itself in front, where the search
+  makes it (`decided.rs`, `in_hand_bounds`), covers every proof, but the
+  search is below `luminus_checker_tokens`, which alone binds in front,
+  and the fact is made where the statement may have ended.
+
+Each is a mechanism for one example program. The second is the text
+and the general one; it is the one to build when a second program
+needs it.
 
 
 ## 18. Closed
