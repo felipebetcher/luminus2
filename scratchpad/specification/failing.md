@@ -415,8 +415,22 @@ below is one defect; "small" is the shortest program that shows it.
   field of a record, `equal_positive` as the decision, a lambda whose
   type expected holds the callee's binders left out), so what differs
   is in the term `transitivity(...)` or its lemmas; 37 s a run.
-- I. `table.lus` 38, and 43, 48, 60 resting on it: as "8, 12 and 13.
-  Closed" says, not read again.
+- I. `table.lus` 38, and 43, 48, 60 resting on it. Read: conversion
+  reads `truncated_difference(i + 0, 0)` as `i`, and applies
+  `update_of_update_at_one_index_computes` with that index: `update(update(items,
+  truncated_difference(i + 0, 0), .Uninitialized), i, .Initialized(bit))
+  == update(items, i, .Initialized(bit))` is `.Reflexivity`, at a list and
+  at an array. But the hole `FilledCells(update(update(items,
+  truncated_difference(i + 0, 0), .Uninitialized), i, .Initialized(bit)))`
+  under `Filled(items)` fails with a bare LUS2001, where with the index
+  written `i` twice it is decided. The deciders do not prove it, the
+  goal waits on a `match` on `i` (`update` takes its index apart), and
+  the driver's proof by cases on `i` (`cases.rs`, two branches) is
+  written and refused by the rules (`Wrong::Mismatch`, at `solve_proof`).
+  Not read: why the rule conversion applies is not read where the
+  deciders read the goal before cases, and why the proof by cases is
+  refused. Small (5 lines): the hole above, `items: Array(u64, 8)`, `all:
+  Filled(items)`, `small: i < 8`.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
   again.
 - K2. `array_list.lus` 430, 597, which K hid: the cell holds a
