@@ -256,6 +256,13 @@ impl<'s> Tokens<'s> {
         (self.kept.len() - 1) as u32
     }
 
+    /// What a step kept still waits on, once what it was kept on is
+    /// solved (`TokensStep::waits_still`): none where it is taken up now.
+    pub fn waits_still(&self, index: u32) -> Option<Unknown> {
+        let postponed = self.kept.get(index as usize)?.as_ref()?;
+        postponed.step.waits_still(self)
+    }
+
     /// Takes a step kept, to take it up: a step is taken up once, and an
     /// attempt given up does not give it back (`Unknowns::settle`).
     pub fn take_step(&mut self, index: u32) -> Option<Postponed<TokensStep>> {

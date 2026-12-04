@@ -95,6 +95,14 @@ impl Differs {
     }
 }
 
+/// What `lend` of `library/array_list.lus` says, in its file and in the
+/// example that reaches it.
+const LEND: &[Differs] = &[
+    Differs::Said("library/array_list.lus", 806, "LUS4001"),
+    Differs::Said("library/array_list.lus", 811, "LUS4028"),
+    Differs::Said("library/array_list.lus", 815, "LUS4001"),
+];
+
 /// The programs known to fail and owed (`tests/CLAUDE.md`, Owed), each
 /// with how a run takes it and its cause in a few words, whose whole is
 /// the group of `scratchpad/specification/failing.md` it names. The net
@@ -105,8 +113,8 @@ impl Differs {
 pub const OWED: [(&str, Taken, &str); 10] = [
     (
         "examples/lend.lus",
-        Taken::Failing(&[Differs::Said("library/array_list.lus", 811, "LUS2002")]),
-        "the error of `library/array_list.lus` its `main` reaches, 811 (U11) (group 16)",
+        Taken::Failing(LEND),
+        "the errors of `library/array_list.lus` its `main` reaches, 806 to 815 (U12, U13) (group 16)",
     ),
     (
         "examples/tagged.lus",
@@ -115,8 +123,8 @@ pub const OWED: [(&str, Taken, &str); 10] = [
     ),
     (
         "library/array_list.lus",
-        Taken::Failing(&[Differs::Said("library/array_list.lus", 811, "LUS2002")]),
-        "the body of `step` reads the type of `Give`, whose `part` left out is given its default only where the statement of `trade.make` ends (U11) (group 16)",
+        Taken::Failing(LEND),
+        "`lend`: a fact over parameters does not answer for a capture (811, U12), and a range is cut where decided arithmetic proves it ends at the edge asked, leaving an empty range (806, 815, U13) (group 16)",
     ),
     (
         "library/rounding.lus",

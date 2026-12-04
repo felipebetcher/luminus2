@@ -504,17 +504,19 @@ fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Va
 
 /// Whether a request of a call waits for the end of its statement
 /// (`requests`).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Left {
     /// It is searched where its call stands.
     No,
     /// It waits for the end of its statement.
     ToItsStatementEnd,
-    /// It waits for the end of its statement, and its type holds this
-    /// binder of a call left out, whose default is not given yet: where
-    /// no token as it stands answers it there, the default is given, and
-    /// it is answered with its moves (`waiting.rs`, `left_to_a_default`).
-    ToADefault(Unknown),
+    /// It waits for the end of its statement, and its type holds a binder
+    /// of a call left out whose default is not given yet: where no token
+    /// as it stands answers it there, the defaults are given, and it is
+    /// answered with its moves once each binder of them its answer reads
+    /// is fixed (`waiting.rs`, `left_to_a_default`). Those binders, the
+    /// first one its type holds (`defaults_read`).
+    ToADefault(Vec<Unknown>),
 }
 
 /// The requests of the call in work, where the search runs: those noted
@@ -550,9 +552,9 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
                     check, type_, &left_out,
                 )? {
                     false => Left::No,
-                    true => match defaulted_held(check, type_, &left_out)? {
-                        Some(binder) => Left::ToADefault(binder),
-                        None => Left::ToItsStatementEnd,
+                    true => match defaults_read(check, type_, &left_out)? {
+                        binders if binders.is_empty() => Left::ToItsStatementEnd,
+                        binders => Left::ToADefault(binders),
                     },
                 };
                 asked.push((position, type_, left));
@@ -566,18 +568,49 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
     Ok(asked)
 }
 
-/// A binder of a call left out whose default is not given yet, its
-/// statement in work, that a request's type holds, none of `left_out`,
-/// the open arguments of its own call: the first such the type holds.
-/// O(the unknowns the type holds times `left_out`, and the log of the
-/// unknowns of the statements in work).
-fn defaulted_held(
+/// The binders of a call left out whose default is not given yet, their
+/// statement in work, that the answer of a request reads, none of
+/// `left_out`, the open arguments of its own call: those its type holds,
+/// and, where its type holds one, those the type of a token in scope
+/// with its head holds, which its answer may take or mend. Each once,
+/// those of its type first. Where its statement ends, the request is
+/// answered with its moves once all of them are fixed (`language/tokens.md`,
+/// Where the search runs, A request that waits): a default given and its
+/// moves taken up before the next one is given would wait again inside
+/// their place. O(the unknowns those types hold times `left_out`, and the
+/// tokens in scope).
+fn defaults_read(
     check: &mut Tokens<'_>,
     type_: Value,
     left_out: &[Unknown],
-) -> Stopping<Option<Unknown>> {
+) -> Stopping<Vec<Unknown>> {
+    let mut found = Vec::new();
+    defaults_held(check, type_, left_out, &mut found)?;
+    if found.is_empty() {
+        return Ok(found);
+    }
+    if let Some(asked) = read(check, type_)? {
+        for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+            if read(check, held.type_)?.is_some_and(|theirs| theirs.head == asked.head) {
+                defaults_held(check, held.type_, left_out, &mut found)?;
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Adds to `found` the binders of a call left out whose default is not
+/// given yet, their statement in work, that `type_` holds, none of
+/// `left_out`, each once. O(the unknowns the type holds times `left_out`
+/// and `found`).
+fn defaults_held(
+    check: &mut Tokens<'_>,
+    type_: Value,
+    left_out: &[Unknown],
+    found: &mut Vec<Unknown>,
+) -> Stopping<()> {
     for unknown in check.unknowns_held(type_)? {
-        if left_out.contains(&unknown) {
+        if left_out.contains(&unknown) || found.contains(&unknown) {
             continue;
         }
         let unknowns = luminus_checker_state::checker::unknowns(check);
@@ -591,10 +624,10 @@ fn defaulted_held(
             )
         });
         if defaulted && unknowns.unsettled_holds(unknown) {
-            return Ok(Some(unknown));
+            found.push(unknown);
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 /// The tokens and facts of the call in work given last, searched for
@@ -617,13 +650,16 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     }
     let requested = requests(check)?;
     let mut answers: Vec<Option<Answer>> = Vec::with_capacity(requested.len());
-    for &(_, type_, left) in &requested {
+    for (_, type_, left) in &requested {
         answers.push(match left {
             Left::No => None,
             Left::ToItsStatementEnd => Some(Answer::AtItsStatementEnd { moves: None }),
-            Left::ToADefault(binder) => {
-                Some(waiting::left_to_a_default(check, node, type_, binder)?)
-            }
+            Left::ToADefault(binders) => Some(waiting::left_to_a_default(
+                check,
+                node,
+                *type_,
+                binders.clone(),
+            )?),
         });
     }
     let asked: Vec<(usize, Value)> = requested

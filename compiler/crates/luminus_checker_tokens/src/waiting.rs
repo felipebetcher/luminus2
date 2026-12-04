@@ -57,6 +57,19 @@
 //! that still waits where its moves are taken up keeps them again in a
 //! place inside the block, whose second name the block hands out.
 //!
+//! **A request left to the defaults of its statement** (`left_to_a_default`)
+//! waits on every binder left out whose default is not given yet that its
+//! answer reads: those its type holds, and those the tokens of its head in
+//! scope hold, which its mend may take (`lib.rs`, `defaults_read`). It is
+//! kept on the first, its claim presses each in turn, and where one is
+//! solved its moves are taken up only once none is left open
+//! (`TokensStep::waits_still`; `luminus_checker`, `steps.rs`,
+//! `drain_since`). The defaults are given one at a time, each followed by
+//! what it woke, as Lean resumes its postponed problems after each default
+//! instance; so moves taken up after the first would read the next open
+//! and wait again inside their place, whose statement is then settled
+//! before its value is known.
+//!
 //! **Where paths meet** what a path leaves is read where it stands (an end
 //! of a `match`, `luminus_checker`, `meetings.rs`, `met`; a call of a loop, `luminus_checker`, `loop_heads.rs`,
 //! `path`), and the rest of the block is read under it, while the second
@@ -144,6 +157,10 @@ pub struct Moves {
     /// The tuple type of the place kept for the moves, once it is.
     expected: Option<Expected>,
     from: Option<Held>,
+    /// The binders of defaults its answer reads beside the one it is kept
+    /// on, where it was left to them (`left_to_a_default`): it is taken
+    /// up once each is fixed (`TokensStep::waits_still`).
+    then: Vec<Unknown>,
 }
 
 /// A request deferred, or blocked by a claim, at a call: the statement
@@ -174,7 +191,7 @@ pub(super) fn deferred_typed(
 ) -> Stopping<Answer> {
     let held = from.clone();
     Ok(
-        match kept_and_claimed(check, node, (type_, first), from, on)? {
+        match kept_and_claimed(check, node, (type_, first), from, (on, Vec::new()))? {
             Some(kept) => Answer::Moved(kept.names[0]),
             None => match held {
                 Some(held) => Answer::Deferred { held, on },
@@ -195,7 +212,7 @@ fn kept_and_claimed(
     node: Node,
     (type_, first): (Value, Option<Value>),
     from: Option<Held>,
-    on: Unknown,
+    (on, then): (Unknown, Vec<Unknown>),
 ) -> Stopping<Option<MovesKept>> {
     let at = at_node(node);
     let Some(statement) = reservable_for_moves(check) else {
@@ -214,6 +231,7 @@ fn kept_and_claimed(
         type_,
         expected: None,
         from,
+        then: then.clone(),
     };
     let kept = keep_moves(check, (statement, first), moves, on, at)?;
     check.claim(Claim {
@@ -222,31 +240,38 @@ fn kept_and_claimed(
         at: kept.mark,
         until: kept.until,
         on,
+        then,
         reserved: true,
     });
     Ok(Some(kept))
 }
 
-/// A request left to the end of its statement whose type holds `binder`,
-/// a binder of a call left out whose default is not given yet
-/// (`language/tokens.md`, Where the search runs). Where its statement
+/// A request left to the end of its statement whose type holds a binder
+/// of a call left out whose default is not given yet, the first of
+/// `binders`, the defaults its answer reads (`lib.rs`, `defaults_read`;
+/// `language/tokens.md`, Where the search runs). Where its statement
 /// ends, a token as it stands that alone answers it fixes the binder;
-/// where none or several do, the default is given, and the request is
-/// answered once the binder is fixed, as where it stands, with its
-/// moves. So its moves are kept from here, in a place in front of the
-/// statement in work, until the binder is solved, and the request claims
-/// what its type may come to, as one deferred does (`deferred`): where
-/// its statement ends it is the token the place gives, and is answered as
-/// it stands where its moves stand (`stages.rs`, `token`), whatever fixed
-/// the binder. Where no statement stands to hold moves it is left as any
-/// other, answered as it stands. O(1) beside the types written.
+/// where none or several do, the defaults are given, and the request is
+/// answered once they are fixed, as where it stands, with its moves. So
+/// its moves are kept from here, in a place in front of the statement in
+/// work, until every one of those binders is solved, and the request
+/// claims what its type may come to, as one deferred does (`deferred`):
+/// a later request that reads the claim presses each in turn (`claim_waits_on`).
+/// Where its statement ends it is the token the place gives, and is
+/// answered as it stands where its moves stand (`stages.rs`, `token`),
+/// whatever fixed the binder. Where no statement stands to hold moves it
+/// is left as any other, answered as it stands. O(1) beside the types
+/// written.
 pub(super) fn left_to_a_default(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
-    binder: Unknown,
+    binders: Vec<Unknown>,
 ) -> Stopping<Answer> {
-    let kept = kept_and_claimed(check, node, (type_, None), None, binder)?;
+    let Some((&binder, then)) = binders.split_first() else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let kept = kept_and_claimed(check, node, (type_, None), None, (binder, then.to_vec()))?;
     Ok(Answer::AtItsStatementEnd {
         moves: kept.map(|kept| PlaceOfMoves {
             token: kept.names[0],
@@ -275,6 +300,7 @@ pub(crate) fn deferred_here(
         type_: expected.type_(),
         expected: None,
         from: Some(held.clone()),
+        then: Vec::new(),
     };
     let (typed, postponed) = postponed(
         check,
@@ -290,6 +316,7 @@ pub(crate) fn deferred_here(
         at: mark,
         until,
         on,
+        then: Vec::new(),
         reserved: false,
     });
     Ok(typed)
@@ -318,6 +345,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         type_,
         expected,
         from,
+        then: _,
     } = moves;
     // The request at the type of its binder, as the call asked it again
     // after the search: what the binders given last left open is open in
@@ -538,14 +566,17 @@ fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
         .collect()
 }
 
-/// What the request that holds the claim ending at `until` waits on.
+/// What the request that holds the claim ending at `until` waits on: the
+/// first of the unknowns it waits on not solved yet, which pressing it
+/// can fix; none where each is, and its moves wait for the walk to take
+/// them up.
 pub(super) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unknown> {
     check
         .claims()
         .iter()
         .rev()
         .find(|claim| claim.until == until)
-        .map(|claim| claim.on)
+        .and_then(|claim| claim.waits_on(check))
 }
 
 /// The unknown whose solution ends the claim on a token in hand, where a
@@ -670,6 +701,7 @@ pub(crate) fn claimed_by_type(
         at: later.stands_at(),
         until: request,
         on,
+        then: Vec::new(),
         reserved: false,
     });
     Ok(())
@@ -688,10 +720,9 @@ pub(crate) fn claimed_by_type(
 pub fn claims_wait(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
     for claim in holding(check) {
         if (claim.reserved || !reserved)
-            && check.writer().solution(claim.on).is_none()
-            && !check.entry_given_up(claim.on)
+            && let Some(on) = claim.waits_on(check)
         {
-            return Err(luminus_checker_state::checker::waits(claim.on));
+            return Err(luminus_checker_state::checker::waits(on));
         }
     }
     Ok(())
@@ -746,6 +777,24 @@ impl TokensStep {
             Self::Moves(moves) => moves_answered(check, *moves),
         }
     }
+
+    /// What the step still waits on, once what it was kept on is solved:
+    /// for the moves of a request left to the defaults of its statement,
+    /// the first of the binders its answer reads not fixed yet. Taken up
+    /// before, its answer would read that binder open and wait again
+    /// inside its place; so it is kept on it instead (`luminus_checker`,
+    /// `steps.rs`, `drain_since`). O(those binders).
+    pub fn waits_still(&self, check: &Tokens<'_>) -> Option<Unknown> {
+        match self {
+            Self::Moves(moves) => moves.then.iter().copied().find(|&on| open(check, on)),
+            Self::Kept { .. } | Self::View { .. } => None,
+        }
+    }
+}
+
+/// Whether an unknown is still open: not solved and not given up.
+fn open(check: &Tokens<'_>, unknown: Unknown) -> bool {
+    check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown)
 }
 
 /// A step that waits, with what taking it up reads: the unknown that
@@ -1042,7 +1091,20 @@ pub(crate) struct Claim {
     pub(crate) until: Unknown,
     /// What the request waits on, whose solution takes it up.
     pub(crate) on: Unknown,
+    /// The binders of defaults it waits on after `on`, where it was left
+    /// to them (`left_to_a_default`).
+    pub(crate) then: Vec<Unknown>,
     /// Whether its moves are reserved in front, so that what its path
     /// leaves holds a name whose type is known only once they are written.
     pub(crate) reserved: bool,
+}
+
+impl Claim {
+    /// The first of the unknowns the request waits on not solved yet,
+    /// `on` then the defaults after it. O(those unknowns).
+    fn waits_on(&self, check: &Tokens<'_>) -> Option<Unknown> {
+        std::iter::once(self.on)
+            .chain(self.then.iter().copied())
+            .find(|&on| open(check, on))
+    }
 }

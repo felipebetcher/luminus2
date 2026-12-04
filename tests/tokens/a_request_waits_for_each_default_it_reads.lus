@@ -1,0 +1,41 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+// tokens.md, Where the search runs, and A request that waits: a request
+// whose type holds a binder whose default is not given yet is answered,
+// with its moves, once the defaults are given. Its answer may read more
+// than one: the result of `step` asks `Get`, whose part is left to its
+// default, and is mended from the cell `give`, whose part is left to its
+// own. The request for the kept part reads the token it claims, and
+// presses it: each default it waits on is given, and its moves are
+// written once both are fixed.
+(Pointer, Access, at_cell, at_offset) = std.memory;
+trade = std.trade;
+(Trade) = std.trade;
+
+Ranges = function (at: Pointer(Array(u64, 4)), cells: ghost List(Content(u64)), four: length(cells) == 4) -> tracked Type {
+    (
+        left: Access(at_offset(at, 0, count = 1), take(1, cells)),
+        right: Access(at_offset(at, 2, count = 2), drop(2, cells)),
+    )
+};
+
+external cut: function (
+    at: Pointer(Array(u64, 4)),
+    cells: ghost List(Content(u64)),
+    four: length(cells) == 4,
+    access: Access(at, cells) = _,
+) -> (ranges: Ranges(at, cells, four), cell: Access(at_cell(at, 1), content_at(cells, 1)));
+
+lend = function (
+    at: Pointer(Array(u64, 4)),
+    cells: ghost List(Content(u64)),
+    four: length(cells) == 4,
+    access: Access(at, cells) = _,
+) -> (back: Trade(Access(at_cell(at, 1), content_at(cells, 1)), Access(at, cells)), piece: Access(at_cell(at, 1), content_at(cells, 1))) {
+    cut(at, cells, four);
+    trade.make(
+        Give = Access(at_cell(at, 1), content_at(cells, 1)),
+        Get = Access(at, cells),
+        Kept = Ranges(at, cells, four),
+        step = function () { },
+    );
+};

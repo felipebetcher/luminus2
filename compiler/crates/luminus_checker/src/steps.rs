@@ -291,6 +291,15 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool
         woken,
         luminus_checker_state::unknowns::TakenUpBy::Walk,
     ) {
+        // A step that still waits on what it reads is kept on it, in its
+        // place, and taken up once that is solved: taken up now, it would
+        // wait again inside its place.
+        if let Waits::Tokens(index) = luminus_checker_state::checker::step(check, kept).what
+            && let Some(on) = check.tokens().waits_still(index)
+        {
+            luminus_checker_state::checker::unknowns(check).wait(on, kept);
+            continue;
+        }
         match luminus_checker_state::checker::step(check, kept).what {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.

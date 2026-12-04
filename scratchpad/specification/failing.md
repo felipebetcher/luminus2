@@ -898,48 +898,59 @@ request, and fixes what it can reach. Each is a cause of its own.
     reading states what the fact proves there; a part under a binder is
     read so where its bound reads to atoms that name no binder inside
     (proofs.md, Depth). Program: `judgments/depth_under_a_binder.lus`.
-  - U11. Then 811, LUS2002 "nothing fixes the type this reads" at the
-    body of `step`. With `part = 1` written on `Give` it goes, so it is
-    the default of `part` left out of `Give`, given only where the
-    statement of `trade.make` ends, read by the body of `step` before:
-    one more of the kind of U4 (the default and the request whose type
-    holds it), at a lambda's body where U4 was at a request. With it
-    written by hand a third error shows at 806: LUS4001, the field
-    `right` of the kept part (and one more `_._._`) used once and left
-    unused on the path, so the kept part is not all taken into `kept`.
   - The map from `1d1707ec3`, each step written by hand in a copy and the
     check run again until `array_list.lus` and `examples/lend.lus`
-    pass. Three things had to be written, one of each kind:
-    - U11, defaults: 811, LUS2002, the default of `part` of `Give`. The
-      body of `step` reads `Give` before the statement of `trade.make`
-      gives its defaults. Written by hand: `part = 1`.
-    - U12, the judgment of a capture: then 811, LUS4028, `held` captured
-      by `step`. The part not decided is `A.Owned(instance, buffer, 1)`
-      of the field `allocation` of `ArrayList`, under the binder
-      `buffer` of its tuple type. `A.objective` (a field of the record
-      `A`) and `owned_objective` answer it, but each is a fact over
-      parameters, and `facts_among` (`luminus_conversion`,
-      `judgment.rs`) gives every fact it finds `over: false`, so a fact
-      of function type answers nothing. The checker's own search reads
-      such a fact over its parameters. proofs.md, Objective: "on ...
-      an application of a variable or a projection ... a fact
-      `Objective` in scope answers". Probed by marking a fact of
-      function type `over`: the error goes.
-    - U13, the cut by range: then 806 and 815, LUS4001, `_._._` and
-      `(element).right`, each an empty range left over. `right` asks
-      the range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells; the
-      tail from `I` is cut at `tdiff(S(I), I)` (`relation.rs`,
-      `difference`, writes the truncated difference as it stands), so
-      the piece left holds `tdiff(tdiff(CAP, I), tdiff(S(I), I))`
-      cells, which `sliced.rs`, `cut_by`, compares with the count asked
-      by conversion alone, and cuts again: an empty range is left. The
-      cell `piece` asks is cut the same way. tokens.md, Cutting and
-      mending: "Decided arithmetic decides which piece a request falls
-      in", and a range is cut "at the edges of what is asked" only
-      where it holds others. Probed by writing a difference that is one
-      as `1`: both go and `lend` checks.
-    Only U11 is of the family of defaults; U12 and U13 are each of their
-    own.
+    pass: three things had to be written, one of each kind. U11 is
+    closed; U12 and U13 are what `lend` says now, the lines of `OWED`.
+  - U11, defaults. Closed. 811, LUS2002 at the body of `step`; `part =
+    1` written on `Give` took it off. Read to its cause, it was no
+    error said early. `Give` and `Get` each leave `part` to its default.
+    The result of `step` asks `Get` and is left to the default of its
+    `part` (U4), its moves kept on that binder alone; its mend reads
+    the cell `give`, whose `part` is the other. The request for the
+    kept part reads the claimed access and presses it (tokens.md, A
+    request that waits), which gives the one default the moves were
+    kept on; taken up, the moves read the other open and waited again
+    inside their place. That place's statement was settled before its
+    value was known, and the entry that stood for its value was never
+    solved: LUS2002 where the definition ends. Lean gives one default
+    instance and resumes what it woke, and the text needs that order
+    (`state: A.State(instance)` is answered by its token after `A`'s
+    default, before `instance`'s), so the defaults stay one at a time.
+    Built so: a request left to the defaults of its statement waits on
+    every such binder its answer reads, those of its type and those of
+    the tokens of its head in scope (`lib.rs`, `defaults_read`); its
+    claim presses each in turn, and its moves are taken up only once
+    none is open (`waiting.rs`, `TokensStep::waits_still`;
+    `luminus_checker`, `steps.rs`, `drain_since`). Program:
+    `tokens/a_request_waits_for_each_default_it_reads.lus`. Not built:
+    moves taken up that wait again inside their place for another cause
+    still leave that entry unsolved (the owed comparison of the entry
+    with the raised value waits on the entry alone, `unify.rs`,
+    `owed_compared`); no program shows one.
+  - U12, the judgment of a capture: 811, LUS4028, `held` captured by
+    `step`. The part not decided is `A.Owned(instance, buffer, 1)` of
+    the field `allocation` of `ArrayList`, under the binder `buffer` of
+    its tuple type. `A.objective` (a field of the record `A`) and
+    `owned_objective` answer it, but each is a fact over parameters,
+    and `facts_among` (`luminus_conversion`, `judgment.rs`) gives every
+    fact it finds `over: false`, so a fact of function type answers
+    nothing. The checker's own search reads such a fact over its
+    parameters. proofs.md, Objective: "on ... an application of a
+    variable or a projection ... a fact `Objective` in scope answers".
+    Probed by marking a fact of function type `over`: the error goes.
+  - U13, the cut by range: 806 and 815, LUS4001, `_._._` and
+    `(element).right`, each an empty range left over. `right` asks the
+    range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells; the tail from
+    `I` is cut at `tdiff(S(I), I)` (`relation.rs`, `difference`, writes
+    the truncated difference as it stands), so the piece left holds
+    `tdiff(tdiff(CAP, I), tdiff(S(I), I))` cells, which `sliced.rs`,
+    `cut_by`, compares with the count asked by conversion alone, and
+    cuts again: an empty range is left. The cell `piece` asks is cut
+    the same way. tokens.md, Cutting and mending: "Decided arithmetic
+    decides which piece a request falls in", and a range is cut "at the
+    edges of what is asked" only where it holds others. Probed by
+    writing a difference that is one as `1`: both go and `lend` checks.
   - Beside it, not of `lend`, closed: 492 in `resize_to` said LUS4008
     from `2e30274d7` on. That fix asks, for a token the shell names that
     a use spent, the token that converts with it, and asked it at the
