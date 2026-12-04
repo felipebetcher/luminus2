@@ -690,6 +690,28 @@ below is one defect; "small" is the shortest program that shows it.
   ```
 
   Written `keep(at, owned = owned)`, it is LUS2002 "cannot infer `A`".
+  Not M's cause. Read to the code: the error is said where the statement
+  ends, by the deciders (`deciders.rs`, `asked_and_written`), which ask
+  `Typing::as_type` of `A.Owned(instance, at, 1)` with `A` open, and
+  `type_of_value` finds no type for it: a neutral whose head is an
+  unknown is read only where one application follows the unknown
+  (`luminus_typing`, `writes.rs`, `type_of_value`), and conversion's
+  `type_of_waiting` reads none (`Head::Unknown`). Three parts, in order:
+  - The type of `A.Owned(...)` is fixed by the type of `A`, `Allocator`,
+    whatever `A` comes to: the walk of the eliminations from a head of
+    known type (`type_of_waiting`) should serve an unknown's head with the
+    type it was made at, once, for every chain of eliminations. Then the
+    class of `owned` is known, `tracked`, and it is a request.
+  - `as_type` refuses a value whose type it does not find (`NotAType`)
+    where the type waits on an unknown: it should wait on it, as
+    `selected_class` (`class.rs`) does.
+  - The request's head is `A.Owned`, a projection of a binder the call
+    leaves out. tokens.md, The search, finds what a request leaves open
+    by unifying it with the candidate; the search waits where the head is
+    not known (`token_requests::head_waits`). `B.Owned(i, at, 1)` would
+    answer, `A` fixed to `B` by unifying the two projections, as Lean
+    unifies `?a.1` with `b.1` through `?a` with `b`. B's fix did this for a
+    request whose whole type is the open binder (`type_left_open`).
 - R. A record opened into names before a loop whose body reads it
   whole: the loop is handed its names and the record too, by name, as a
   binder of its type, so the entry gives a token twice (LUS4018). The
