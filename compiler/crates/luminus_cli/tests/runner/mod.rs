@@ -82,7 +82,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "examples/flag.lus",
         Taken::Failing,
-        "LUS4019 at 161 and 162, not read (group 16)",
+        "LUS4019 at 161 and 162: the place of the state, which waits on `S`, makes it a new value (group 16, M)",
     ),
     (
         "examples/halves.lus",

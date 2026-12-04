@@ -530,8 +530,43 @@ below is one defect; "small" is the shortest program that shows it.
   loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
   in the result of the tracked lambda `step`, said erased where a value
   must exist. Not reduced.
-- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162. `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
   its own 41.
+- M. `flag.lus` 161 and 162, LUS4019: `invariant.cancel` asks
+  `Stake(name, 1)` and `atomic.unshare` asks `Seen(at, id, 1)`. Each
+  is two halves: the one `main` kept, and the one `threads.finish`
+  gives back in `Back(state)`. The second is a `Stake(_.name, 1/2)`,
+  with `_` the state given to `threads.start`, and `_.name` is not
+  `name`, so no join is made. The rules say the same: a result asked at
+  `Stake(name, _)` there is LUS2001.
+  Program: `tokens/a_tuple_whose_type_a_later_entry_fixes.lus`, LUS4019
+  at 26 and 28, where the text accepts it. It passes where the call
+  writes `R`, and `flag.lus` passes whole where `threads.start` writes
+  `S = Setter`.
+  Read: the tuple `(at = done.pointer)` is checked at `S`, which only
+  `run` fixes, so it waits and is kept with a place (`waiting.rs`,
+  `reserve_place`). Once it is taken up, the place's block holds the
+  moves the tuple's requests write, the instance of `Fractional` and
+  the split of the Stake, then `(the tuple, the tokens left)`
+  (`place_written`). A split is a call of a tracked function, so it is
+  no term (theory.md, Rules, 6). The block runs it, so its walk gives
+  the verdict `NoTerm`, and `settle_reserved` (`luminus_writer`,
+  `writes.rs`) makes the reserved name a new value. So the first name
+  of the place, the tuple, which the result of the call reads as
+  `R(_)`, is known only by its type. syntax.md, Unification, asks
+  otherwise: what waits on an unknown "is read once it is fixed, as
+  where it stands". Read where it stands, the tuple is a term with its
+  moves in front of its statement (tokens.md, The moves), as it is
+  where nothing waits.
+  Needed: the place keeps the step's term a term where its moves are no
+  terms. The tokens the moves give stand inside the block, and the
+  term names them, so the term cannot be the place's value outside the
+  block as it is. One shape that would serve: the block leaves every
+  token the term names in its value, which stays a new value, and the
+  first name is a binding decided late (as `reserve` writes one) of the
+  term over those fields. That needs the term raised with the block's
+  locals read as fields of the place, and the count to read that
+  binding's tokens as the place's. A mechanism, not built.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those
