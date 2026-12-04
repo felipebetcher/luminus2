@@ -107,7 +107,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "library/arc.lus",
         Taken::Failing,
-        "413, 723, 1004, 1103, 1126, 1253: a token's open argument the search leaves open, a `Stake` at a loop's call, and others not read (group 16)",
+        "413, 723, 1004, 1103, 1126, 1253: a token's open argument the search leaves open; 1004, a loop that carries a record whole after a field of it was taken (P); and others not read (group 16)",
     ),
     (
         "library/array_list.lus",

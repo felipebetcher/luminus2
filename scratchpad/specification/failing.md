@@ -543,10 +543,52 @@ below is one defect; "small" is the shortest program that shows it.
   ```
 
   Written `keep(at, owned = owned)`, it is LUS2002 "cannot infer `A`".
-- `arc.lus` 1004, which 948 hid: LUS2001 at the call
+- P. A loop carries a token of a record whole after a field of it
+  was taken. `arc.lus` 1004, which 948 hid: LUS2001 at the call
   `exchange(some = above_zero)` of `clone`'s loop, expected
   `Stake(invariant_holds, mine)`, found `Stake(invariant_holds, mine +
-  mine)`. Not read.
+  mine)`. The `open` before the loop takes the `Stake` out of the
+  tuple of `Parts` the Arc gives (tokens.md, Opening: "A `tracked`
+  value is taken apart, as by a pattern") and gives it back alone. The
+  loop is handed what `live_tokens` reads (`luminus_checker_asking`,
+  `unify.rs`): each local with a token no use spent, as a whole local,
+  so the tuple is handed whole, its `stake` with it, beside the one
+  given back. The `open` in the body asks `Stake(name, _)`, which
+  "takes all that is held" (tokens.md, The search), and joins the two.
+  Small:
+
+  ```
+  A = tracked type { Made };
+  B = tracked type { Made };
+  external touch: function (a: A = _) -> (a: A);
+  spin = function (both: (a: A, b: B), limit: u64) -> (a: A, b: B) {
+      touch();
+      i: u64 = 0;
+      loop turn {
+          .Yes = i < limit else { .No { (a = _, b = _) } };
+          touch();
+          mutable i = i + 1;
+          turn()
+      }
+  };
+  ```
+
+  LUS4020 at the exit: "several tokens answer this: `_.0`, `both.0`".
+  With the first `touch()` left out, the field is taken only inside
+  the loop, and the call says `both` "is used once, and is used here
+  again": the same lack. A `match` whose ends meet passes, since its
+  meeting reads what is held field by field (`live_held`, a local and a
+  path). Not built: a loop's binder is a whole local (`luminus_checker_asking`,
+  `heads.rs`, `Handed`, which has no path), and carrying a token at a
+  path asks for a binder of a field, the body's reads of that field
+  through it, the field given back after the loop, and its type when
+  it names a field before it that was spent. rustc tracks moves by
+  move path, so `a.1` stays live once `a.0` moved, across a loop as
+  anywhere (`rustc-dev-guide`, `move-paths.md`). Pulse frames around a
+  `while` each resource of a context that is a set of separate
+  resources (`Pulse.Checker.While.fst`). Both hold the pieces of a
+  structure as separate resources; the loop's head would carry what
+  `live_held` reads.
 - `arc.lus` 1103, 1126: constructors in the result of the tracked
   lambda `step`, said erased where a value must exist. Not reduced.
 - Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
