@@ -471,17 +471,22 @@ below is one defect; "small" is the shortest program that shows it.
   failed on its own rests on, which the same sentence asks. Not group 5,
   which is about what is checked past a failed value.
 
-**D, asked.** The binders of a closed goal stand for the locals at its
-site, but the rule types the goal before it knows the site. Options:
+**D, decided: option 1, not built.** What it needs, read: no second
+copy of `in_hand_value`, whose own reading is where memory.md puts "a
+local of a hole, as it was at the site". But three pieces that do not
+exist. The goal of a decided term is walked by the driver of a finished
+term, and its binders are made by the rule of a function type as any
+locals (`Origin::Made`), so nothing tells `in_hand` that a local is the
+binder of a closed goal and which. What it reads would be noted on the
+count's layer, where `in_hand_value` is, and taken by the rule of the
+decided term (`luminus_typing`, `decided.rs`, `Decided::taken`), with a
+field of its checkpoint. The call at the site has only a value for its
+callee: the positions to ask in hand there are either a field of the
+decided term (`luminus_terms`, `TermBuilder::decided`, which a block
+read from bytes must hold) or the goal's types walked again for `held`
+calls at the call, which reads the goal twice. Each is a change to a
+layer of the rules; the choice between the last two is the owner's.
 
-1. The rule of a decided term notes the binders a `held` call in its
-   goal reads, and the rule of its call checks at the site, by
-   `in_hand_value`, that each argument there is in hand. The text as
-   written; a field on the rule and a check at the call.
-2. `closed_decided` writes a local whose value holds a `held` call as a
-   binder, given its value at the site, and not as its value. No change
-   to the rules; the goal reads less of the scope, so a decision that
-   needs the value of such a local fails.
 
 ## 18. Closed
 
