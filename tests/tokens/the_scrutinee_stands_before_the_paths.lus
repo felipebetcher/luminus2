@@ -1,0 +1,17 @@
+//~ RULE syntax.md#match/the-scrutinee
+//~ RULE syntax.md#where-paths-meet/parts-that-differ
+// syntax.md, `match`, The scrutinee: the scrutinee is a statement of its
+// own, in front of the `match`, so what it binds is no path's. `set` gives
+// a new value, bound in front, whose `w` the content of the access names:
+// the paths leave the access as they found it, its content is kept, and
+// `same` proves it 5 where `f` ends.
+(Pointer, Access) = std.memory;
+external set: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _, value: u64)
+    -> (w: ghost u64 = _, same: w == value = _, h: Access(at, w), made: Result(Unit, Unit));
+f = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (h: Access(at, 5)) {
+    match set(at, value = 5).made {
+        .Ok { }
+        .Error { }
+    };
+    (h = _)
+};

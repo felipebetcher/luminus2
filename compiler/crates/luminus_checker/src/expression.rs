@@ -424,19 +424,26 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             branches,
         } => {
             let motive = unknown_expected(check, node)?;
-            let writes =
-                crate::writes::writing_part(check, node, (Some(motive), true), |check, asked| {
-                    match_(check, node, scrutinee, branches, asked)
-                })?;
+            let writes = crate::writes::writing_part(
+                check,
+                node,
+                (Some(motive), true),
+                |check| scrutinee_of_match(check, scrutinee, branches),
+                |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
+            )?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => match_(check, node, scrutinee, branches, motive),
             }
         }
         Expression::Block { items, has_value } => {
-            let writes = crate::writes::writing_part(check, node, (None, true), |check, asked| {
-                block(check, node, items, has_value, Some(asked))
-            })?;
+            let writes = crate::writes::writing_part(
+                check,
+                node,
+                (None, true),
+                |_| Ok(()),
+                |check, (), asked| block(check, node, items, has_value, Some(asked)),
+            )?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => block(check, node, items, has_value, None),
@@ -686,7 +693,8 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 check,
                 node,
                 (Some(expected), true),
-                |check, asked| match_(check, node, scrutinee, branches, asked),
+                |check| scrutinee_of_match(check, scrutinee, branches),
+                |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
             )?;
             match writes {
                 Some(typed) => Ok(typed),
@@ -699,7 +707,8 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 check,
                 node,
                 (Some(expected), true),
-                |check, asked| block(check, node, items, has_value, Some(asked)),
+                |_| Ok(()),
+                |check, (), asked| block(check, node, items, has_value, Some(asked)),
             )?;
             match writes {
                 Some(typed) => Ok(typed),
@@ -2489,12 +2498,22 @@ fn match_<'s>(
     branches: Children<'s>,
     expected: Expected,
 ) -> Stopping<Typed> {
+    let walked = scrutinee_of_match(check, scrutinee, branches)?;
+    match_on(check, node, scrutinee, branches, walked, expected)
+}
+
+/// The scrutinee of a `match` walked, with the pattern of its first
+/// branch as the first row (`scrutinee_walked`).
+fn scrutinee_of_match<'s>(
+    check: &mut Walking<'s>,
+    scrutinee: Node,
+    branches: Children<'s>,
+) -> Stopping<Settled<Scrutinee>> {
     let first = branches
         .clone()
         .find_map(|branch| check.state.statement().branch(branch))
         .map(|branch| branch.pattern);
-    let walked = scrutinee_walked(check, scrutinee, first)?;
-    match_on(check, node, scrutinee, branches, walked, expected)
+    scrutinee_walked(check, scrutinee, first)
 }
 
 /// The walk of the scrutinee of a `match`, or of the value of a binding

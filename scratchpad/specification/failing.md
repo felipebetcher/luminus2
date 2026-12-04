@@ -515,6 +515,17 @@ below is one defect; "small" is the shortest program that shows it.
   token. `halves.lus` passes. Program:
   `tokens/a_token_the_same_by_what_its_path_holds.lus`.
 
+- The scrutinee before the paths, found beside E3: a `match` began its
+  meeting before it walked its scrutinee, so what the scrutinee binds in
+  front stood past `depth`, and a part of what crosses that names it
+  opened (`meetings.rs`, `inside`). syntax.md, `match`, The scrutinee:
+  "The scrutinee is a statement of its own"; Lean's compiler binds a
+  discriminant before the alternatives it joins (`ToLCNF.lean`,
+  `visitCases`). `writing_part` walks what stands before the paths
+  first. Program: `tokens/the_scrutinee_stands_before_the_paths.lus`, a
+  content that names the new value of the scrutinee's call (LUS3002
+  before).
+
 **Open, each with its small program.**
 
 - D. The rule of a decided hole types its closed goal where no local is
@@ -527,20 +538,6 @@ below is one defect; "small" is the shortest program that shows it.
   `number = memory.address(at); untagged: natural_total_remainder(number,
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
-- The scrutinee before the paths, beside E3: a `match` begins its
-  meeting before it walks its scrutinee (`expression.rs`,
-  `Expression::Match`: `writes::writing_part` calls `meetings::begin`,
-  which takes `depth`, the log starts and whether it begins unreached,
-  and then `match_` walks the scrutinee). So what the scrutinee binds in
-  front stands past `depth`, and `fixed` (`meetings.rs`, `inside`) opens
-  every part that names it. syntax.md, `match`, The scrutinee: "The
-  scrutinee is a statement of its own", so its locals are no path's;
-  Lean's compiler binds a discriminant before the alternatives it joins
-  (`ToLCNF.lean`, `visitCases`). Fixed on the branch
-  `fix/scrutinee-stands-before-the-match` (`writing_part` takes what
-  stands before the paths and walks it before `begin`), with
-  `tokens/the_scrutinee_stands_before_the_paths.lus`, whose program is
-  M's shape. Not landed: it lands with a program that shows it alone.
 - M2. A part kept with a place (`waiting.rs`, `reserve_place`) whose
   block writes a move or runs a call is a new value where it is taken
   up (`settle_reserved`), where the text reads a term over names in

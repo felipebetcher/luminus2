@@ -844,12 +844,18 @@ pub(crate) fn opened<'s>(
 /// A block or a `match` that writes locals bound outside it, or whose
 /// ends meet where code runs, where its value is no end of a part in
 /// work: it gives its writes and the tokens that leave it beside its
-/// value, opened in front of the statement in work.
-pub(crate) fn writing_part<'s>(
+/// value, opened in front of the statement in work. What stands before
+/// its paths, the scrutinee of a `match`, is walked first (`before`), so
+/// its paths begin after it: what it binds in front is no path's
+/// (`language/syntax.md`, `match`, The scrutinee), as Lean's compiler
+/// binds a discriminant before the alternatives it joins (`ToLCNF.lean`,
+/// `visitCases`).
+pub(crate) fn writing_part<'s, B>(
     check: &mut Walking<'s>,
     node: Node,
     (expected, meets): (Option<Expected>, bool),
-    walk: impl FnOnce(&mut Walking<'s>, Expected) -> Stopping<Typed>,
+    before: impl FnOnce(&mut Walking<'s>) -> Stopping<B>,
+    walk: impl FnOnce(&mut Walking<'s>, B, Expected) -> Stopping<Typed>,
 ) -> Stopping<Option<Typed>> {
     if ends_at(check, node).is_some() || check.statement_walk.body() == Some(node) {
         return Ok(None);
@@ -875,6 +881,7 @@ pub(crate) fn writing_part<'s>(
             check.as_expected(&typed)?
         }
     };
+    let before = before(check)?;
     // The ends of a `match` meet: what crosses is decided once each is
     // walked, and its result waits until then (`meetings.rs`).
     let (asked, meeting) = match meets {
@@ -917,9 +924,11 @@ pub(crate) fn writing_part<'s>(
     // name of its tuple: it is walked apart, as that value, and stands
     // where the statement in front takes it.
     let walked = luminus_rules::Typing::part_apart(check, |check| {
-        luminus_rules::Typing::given_to_name(check, asked.type_(), |check| walk(check, asked))
-            .map_err(Stop::from)
-            .and_then(|walked| walked)
+        luminus_rules::Typing::given_to_name(check, asked.type_(), |check| {
+            walk(check, before, asked)
+        })
+        .map_err(Stop::from)
+        .and_then(|walked| walked)
     });
     end_ends(check, ends)?;
     let walked = walked?;
