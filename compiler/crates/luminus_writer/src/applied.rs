@@ -497,7 +497,8 @@ impl<'s> Writing<'s> {
 
     /// A value whose type is not on its head, written back where the
     /// writer stands and checked against the binder where nothing is
-    /// counted, as a proof is checked where it is solved.
+    /// counted, as a proof is checked where it is solved. The part is
+    /// read for its verdict alone and stands nowhere: it is given up.
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
         let term = self.stated_value(value, binder, &[])?;
         let environment = self.work().environment_now();
@@ -505,7 +506,10 @@ impl<'s> Writing<'s> {
         let checked = TypingForRules::check_term(&mut **self, term, environment, binder);
         self.leave();
         match checked {
-            Ok(_) => Ok(()),
+            Ok(part) => {
+                self.given_up(part);
+                Ok(())
+            }
             Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),
             Err(other) => Err(other),
         }
