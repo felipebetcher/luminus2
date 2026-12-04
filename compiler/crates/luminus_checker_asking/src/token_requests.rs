@@ -620,16 +620,32 @@ pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
 /// The binders of the calls in work given last that a value names,
 /// anywhere in it: under a call, a constructor, a list seen as an array or
 /// any other form (`Check::names_local`), as `append(d, done)` or
-/// `.Initialized(v)` with `d` or `v` given last. The one reader of what a
-/// value leaves open by a binder given last: `is_open` reads it, and so
-/// does whoever must not write in front of a statement what is bound after
-/// it begins (`luminus_checker_tokens`, `names_given_last`), so an argument
-/// the search compares never names one. O(the binders given last, each a
-/// walk of the value).
+/// `.Initialized(v)` with `d` or `v` given last, or that an unknown it
+/// waits on may name once solved. An unknown that is a proof names none:
+/// two proofs of one proposition convert (`language/theory.md`,
+/// Propositions), so what solves it fixes nothing (`holds_unknown`). The
+/// one reader of what a value leaves open by a binder given last:
+/// `is_open` reads it, and so does whoever must not write in front of a
+/// statement what is bound after it begins (`luminus_checker_tokens`,
+/// `names_given_last`), so an argument the search compares never names
+/// one. O(the binders given last, each a walk of the value).
 pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
     let standing: Vec<Local> = check.given_last_standing().collect();
+    if standing.iter().all(|local| found.contains(local)) {
+        return Ok(());
+    }
+    // Named through a wait only where the value waits on an unknown that
+    // is no proof; otherwise as written.
+    let waits = holds_unknown(check, value)?;
     for local in standing {
-        if !found.contains(&local) && check.names_local(value, local)? {
+        if found.contains(&local) {
+            continue;
+        }
+        let named = match waits {
+            true => check.names_local(value, local)?,
+            false => check.names_any_through(value, &[local], &[])?,
+        };
+        if named {
             found.push(local);
         }
     }
