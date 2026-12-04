@@ -426,9 +426,23 @@ below is one defect; "small" is the shortest program that shows it.
   token found in the field `access` is compared with the old content:
   LUS3002 at 430, LUS2001 at 597. memory.md, The mend: "The erased
   fields a mend leaves open are found from what the statement asks of
-  the record", here `ArrayList(set_nth(held.items, index, value))`, and
-  then the token is the field by decided equality, with
-  `update_inside_items_sets_element` in scope. Not built.
+  the record". Read further: at the end of `set` the mend is asked with
+  a content that is an unknown, `_ : Content((items: ghost List(T),
+  self: ArrayList(items)))`, tied to `after: ArrayList(set_nth(held.items,
+  index, value))` only by a comparison made after the request. So
+  nothing the statement asks is known where the mend runs; leaving
+  `items` open does not help, since the token's content
+  (`update(update(...))`) cannot fix `contents(?items)` by unification,
+  and only decided equality, with `update_inside_items_sets_element`,
+  shows the two the same once `items` is fixed. Needed: the mend as a
+  request that waits where its part cannot be compared yet (tokens.md,
+  A request that waits), taken up once the statement's comparison fixes
+  the content. A mechanism, not built. The token's content also holds
+  the cut's `update` at `truncated_difference(natural(index) + 0, 0)`,
+  so the decision needs I too. Small: a `Vec(items)` record behind
+  `Pointer(Vec)`, written through `mutable vector.buffer[index] =
+  value;`, asked at `Access(vector, after)` with `after: ghost
+  Vec(set_nth(held.items, index, value)) = _`.
 - L3. `linked_list.lus` 597 and 678, which L1 uncovered (`add_last`
   stands now, so the `cast` that reads its proofs is checked): LUS2029,
   "a `constant` is stuck ... at `instance`, a variable that is no key",
