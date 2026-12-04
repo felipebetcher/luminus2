@@ -665,29 +665,20 @@ fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Val
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
-/// The equations that step each `length` read as an atom, one step each,
-/// skipping the atoms of `done`, which it adds them to.
+/// The equations that step each `length` read as an atom, one step each.
+/// `unknowns` are new to the problem, and its reading made two atoms of a
+/// sort that convert one (`luminus_conversion`, `reading.rs`, An atom
+/// found), so each is stepped once and none is compared here. A `length`
+/// is of the `Natural`, so an atom of another sort is none.
 pub(crate) fn length_steps(
     check: &mut Searching<'_>,
     unknowns: &[StandsFor],
-    done: &mut Vec<Value>,
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
     for stands in unknowns {
-        let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
+        let StandsFor::Natural(atom) = stands else {
             continue;
         };
-        let mut seen = false;
-        for before in done.iter() {
-            if check.converts_where_it_stands(*before, *atom)? {
-                seen = true;
-                break;
-            }
-        }
-        if seen {
-            continue;
-        }
-        done.push(*atom);
         if let Some(step) = length_step(check, *atom)? {
             made.push(step);
         }

@@ -116,12 +116,12 @@ pub const OWED: [(&str, Taken, &str); 7] = [
     (
         "library/system.lus",
         Taken::KeptOut,
-        "line 360 passes `steps`, not read",
+        "lines 489 and 1550 say LUS9003: unification gives `after`, an array, the list a pair at a list of its cells offers",
     ),
     (
         "library/stream.lus",
         Taken::KeptOut,
-        "reaches `library/system.lus`; line 312 passes `splits`, not read",
+        "reaches `library/system.lus`; lines 262, 315 and 448 not read",
     ),
     (
         "loops/server_read.lus",

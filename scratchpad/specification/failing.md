@@ -1555,8 +1555,8 @@ in `OWED`.
 |---|---|
 | `library/rounding.lus` | 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, finds a few equalities a round over a tableau made anew at each node |
 | `examples/error.lus` | reaches `rounding.lus` |
-| `library/system.lus` | 360 passes `steps`, not read |
-| `library/stream.lus` | reaches `system.lus`; 312 passes `splits`, not read |
+| `library/system.lus` | 489 and 1550 say LUS9003: unification gives `after`, an array, the list a pair at a list of its cells offers |
+| `library/stream.lus` | reaches `system.lus`; says LUS4008 at 262 and 315 and LUS2002 at 448, not read |
 | `loops/server_read.lus` | reaches `system.lus` |
 | `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |

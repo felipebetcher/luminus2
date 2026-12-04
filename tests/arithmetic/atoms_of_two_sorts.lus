@@ -1,0 +1,36 @@
+// proofs.md, Decided arithmetic, Terms: two atoms of one type are one
+// unknown when they convert, and atoms of two types are never compared.
+// Where the paths of the `match` meet, the cases of `k` close the call of
+// `bitwise` that `or` states, an atom of the `Natural`, beside
+// `integer(flags)`, an atom of the `Integer`. Compared, the two open the
+// call of `bitwise` at every level, past every budget.
+//~ RULE proofs.md#decided-arithmetic/terms
+(Event, Effects) = std.effects;
+
+Choice = free type { One, Two };
+
+pick = function (k: Choice) -> i32 {
+    match k {
+        .One { 0 }
+        .Two { 1 }
+    }
+};
+
+external open: function (done: List(Event) = _, effects: Effects(done) = _, flags: i32)
+    -> (effects: Effects(append(_, done)), descriptor: i32);
+
+external last: function (done: List(Event) = _, effects: Effects(done) = _)
+    -> (effects: Effects(append(_, done)), error: i32);
+
+opened = function (done: List(Event) = _, effects: Effects(done) = _, k: Choice)
+    -> (effects: Effects(append(_, done)) = _, code: i32) {
+    (result = flags) = or(a = pick(k = k), b = 0);
+    (descriptor) = open(flags);
+    match descriptor < 0 {
+        .Yes {
+            (error) = last();
+            (code = error)
+        }
+        .No { (code = descriptor) }
+    }
+};

@@ -85,8 +85,6 @@ pub(crate) struct Held {
     /// How many unknowns were given what the checker states of their
     /// atoms: those before this.
     stated: usize,
-    /// The lists whose `length` was stepped (`contents.rs`).
-    stepped: Vec<Value>,
     /// The addresses whose bound was stated.
     bounded: Vec<Local>,
     /// What the facts of tokens tried (`token_facts.rs`).
@@ -144,7 +142,6 @@ impl Held {
             hypotheses: Vec::new(),
             read: Set::default(),
             stated: 0,
-            stepped: Vec::new(),
             bounded: Vec::new(),
             facts: None,
             conditions: Vec::new(),
@@ -226,8 +223,7 @@ impl Held {
             )?);
             let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
-            let stepped = &mut self.stepped;
-            made.extend(crate::contents::length_steps(check, &new, stepped)?);
+            made.extend(crate::contents::length_steps(check, &new)?);
             if let Some(stepping) = rules.as_deref_mut() {
                 let roots = crate::decided::typed_atoms(check, &new)?;
                 if !roots.is_empty() {
