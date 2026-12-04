@@ -769,11 +769,16 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether a value is an occurrence of another, for a type written
-    /// over the other: the two convert as they stand, and the value is a
-    /// variable or waits, what a member with no body gives included, and
-    /// is no value of a type of one value.
-    /// Conversion takes such a value as equal to any value of its type,
-    /// so it would occur wherever a value of its type stands.
+    /// over the other: the value is a variable or waits, what a member
+    /// with no body gives included, the two convert as they stand, and
+    /// the value is no value of a type of one value. Conversion takes
+    /// such a value as equal to any value that waits (`unless_one_value`),
+    /// so it would occur wherever a value that waits stands, of its type
+    /// or not: `s.below`, a proof in a field of a record, is no
+    /// occurrence of a variable of `Natural`. Whether it is of one value
+    /// is asked as conversion asks it (`waits_at_one_value`), and only
+    /// where the two convert. O(the comparison), and for a value that
+    /// converts O(its eliminations) the first time its type is found.
     ///
     /// # Errors
     ///
@@ -797,10 +802,10 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => false,
         };
-        if !waits || self.single(forced)? {
+        if !waits || !self.converts_as_it_stands(forced, of)? {
             return Ok(false);
         }
-        self.converts_as_it_stands(forced, of)
+        Ok(!self.waits_at_one_value(forced)?)
     }
 
     /// Whether a type found fits a type expected: the two convert, but
@@ -4205,11 +4210,20 @@ impl<'s> Converting<'s> {
         if !written.differs() {
             return Ok(written);
         }
-        let Some(type_) = self.type_of_waiting(waiting)? else {
-            return Ok(written);
-        };
-        let one = self.one_value_type(type_)?;
+        let one = self.waits_at_one_value(waiting)?;
         Ok(self.equal_if(one))
+    }
+
+    /// Whether a value that waits is of a type of one value, read off
+    /// its type as a comparison finds it (`type_of_waiting`): what makes
+    /// two values that wait one (`unless_one_value`), and so what no
+    /// value is read as an occurrence of (`occurs_as`). False where its
+    /// type is not found.
+    fn waits_at_one_value(&mut self, waiting: Value) -> Answer<bool> {
+        let Some(type_) = self.type_of_waiting(waiting)? else {
+            return Ok(false);
+        };
+        self.one_value_type(type_)
     }
 
     /// Equal, or different as the turn in work found (`different`).

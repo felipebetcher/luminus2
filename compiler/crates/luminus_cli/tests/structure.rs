@@ -488,8 +488,8 @@ const DECIDERS: &[Decider] = &[
                 "the record a projection reads its field through",
             ),
             (
-                "luminus_conversion/src/convert.rs method unless_one_value",
-                "whether the type of a value that waits has one value",
+                "luminus_conversion/src/convert.rs method waits_at_one_value",
+                "whether the type of a value that waits has one value, which conversion and an occurrence ask alike",
             ),
             (
                 "luminus_conversion/src/atom_keys.rs method waited_kind",

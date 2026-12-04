@@ -1,0 +1,19 @@
+//~ RULE proofs.md#equal-types
+// The family of a cast is the type with a variable at the place of its
+// pair, and takes that place alone. `s.below` is a proof in a field of a
+// record: conversion takes it as equal to any value that waits, so it is
+// no place of the variable, of `Natural`, beside it.
+
+Small = type { (n: Natural, below: n < 10) };
+
+Tagged = type (k: Natural, n: Natural, below: n < 10) { Make };
+
+cast_beside_a_proof_in_a_field = function (
+    s: Small,
+    a: Natural,
+    b: Natural,
+    same: a == b,
+    t: Tagged(a, s.n, s.below),
+) -> Tagged(b, s.n, s.below) {
+    t
+};

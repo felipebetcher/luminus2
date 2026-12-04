@@ -82,7 +82,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "examples/lend.lus",
         Taken::Failing,
-        "the error of `library/array_list.lus` its `main` reaches, 797 (U2) (group 16)",
+        "the error of `library/array_list.lus` its `main` reaches, 797 (U3) (group 16)",
     ),
     (
         "examples/tagged.lus",
@@ -102,7 +102,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
+        "797, LUS3002: the range after the element, cut as a take of a drop of a drop, compared with `drop(.Successor(index), cells)` with no lemma of lists in scope (U3) (group 16)",
     ),
     (
         "library/chain.lus",

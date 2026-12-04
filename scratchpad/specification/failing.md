@@ -793,14 +793,31 @@ request, and fixes what it can reach. Each is a cause of its own.
   };
   ```
 
-- U2. `array_list.lus` 797, which U1 hid: LUS2001 with no types. In
-  the tuple `trade.make` leaves out, `Kept`, the search for a token
-  casts one in front (`address.rs`, `cast_to`, `cast_in_front`;
-  `proof_casts.rs`, `casts_over`) along an equation of an address of
-  `Pointer(Array(T, truncated_difference(truncated_difference(natural(
-  held.self.1), natural(index)), 1)))`, the range `right` of `Rest`, and
-  the rules refuse the family it proposes (`family_of`); the mismatch
-  leaves the attempt as an error, bare. Not read further.
+- U2. `array_list.lus` 797, which U1 hid: LUS2001 with no types, the
+  family of a cast in front refused. Closed. The family is the type with
+  a fresh variable at the place of the pair, written back by
+  `quote_abstracting`, which reads as the variable each value that waits
+  and converts with it (`occurs_as`). It left out only what `single`
+  reads in O(1) as a proof, the type of the head of a neutral; but
+  conversion takes any value that waits as equal to any other where the
+  type of the first, found through its eliminations, has one value
+  (`unless_one_value`). So `held.length_ok`, a proof in a field of a
+  record, was written as the variable of `Pointer(..)`, and the family
+  was no type. Both now ask one reader (`luminus_conversion`,
+  `convert.rs`, `waits_at_one_value`). proofs.md, Equal types: the
+  family is `function (x) { F(b1, .., x, .., an) }`, the pair's place
+  alone. Program: `equality/casts_beside_a_proof_in_a_field.lus`.
+- U3. `array_list.lus` 797, which U2 hid: LUS3002. The search cuts the
+  range after the element out of the block, and the piece holds
+  `take(c, drop(.Successor(i) - i, drop(i, cells)))`, where `Rest` asks
+  `drop(.Successor(i), cells)`. They are equal by
+  `drop_one_more_is_drop_of_successor` and `take_past_end_is_whole_list`
+  of the prelude, which are lemmas and no rules, and `lend` brings
+  neither into scope. proofs.md, Decided equality: "what the closure
+  knows of a function of lists is a rule the library states or the
+  instance of a lemma a program brings into scope". So the error is the
+  text's answer, and the library owes the two lemmas in `lend`, as
+  `resize_to` brings its own.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
   failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
   since V and X; `arc_shared.lus` at 41 and,
