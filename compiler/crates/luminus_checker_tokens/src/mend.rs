@@ -84,6 +84,24 @@ pub(super) fn mended_at(
     };
     let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
     let whole = luminus_checker_asking::heads::is_whole(check, token_type, part)?;
+    // A content asked that packs other parameters than the shell's asks
+    // each `tracked` field at another type than the one it had: the first
+    // mend does not answer, and each such field is asked as a request is,
+    // by conversion, then by decided equality, its cells asked empty
+    // forgotten first (`language/memory.md`, The mend and Forgetting).
+    let repacked = match (
+        asks,
+        luminus_checker_asking::heads::content_value(
+            check,
+            luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+            held_content,
+        )?,
+    ) {
+        (Some(asks), Some(Some(before))) => {
+            crate::pieces::packs_other_parameters(check, of, before, asks)?
+        }
+        _ => false,
+    };
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
     let kept = luminus_checker_asking::heads::kept_constructor(check, kept)?;
@@ -163,6 +181,7 @@ pub(super) fn mended_at(
                 } else {
                     named.next().flatten()
                 };
+                let token = token.filter(|_| !repacked);
                 match token {
                     Some(token) => found.push((field, token)),
                     // No token holds what the shell's content has there:

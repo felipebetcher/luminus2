@@ -717,6 +717,34 @@ pub(crate) fn every_field_given(
     Ok((0..signs.count as u32).all(|field| fields.iter().any(|&(at, _)| at == field)))
 }
 
+/// Whether `asks`, the value a statement asks of a cell of the cell type
+/// `of` where it is open in part, fixes a parameter of its some-type
+/// other than the one `before`, the shell's content, packs: the record is
+/// then mended at other parameters than the shell's, and no field of it
+/// holds what the shell's content has there as it stands. O(the
+/// parameters) comparisons.
+pub(crate) fn packs_other_parameters(
+    check: &mut Tokens<'_>,
+    of: Value,
+    before: Value,
+    asks: Value,
+) -> Stopping<bool> {
+    let Some(count) = crate::pieces::fields(check, of)? else {
+        return Ok(false);
+    };
+    for field in 0..count as u32 - 1 {
+        let asked = check.field_of(asks, field)?;
+        if luminus_checker_asking::token_requests::is_open(check, asked)? {
+            continue;
+        }
+        let had = check.field_of(before, field)?;
+        if !check.converts_where_it_stands(asked, had)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The record a cell of the some-type `of`, of `count` fields, holds, and
 /// the parameters it is at: those `asks` fixes, each where it holds
 /// nothing open, and otherwise those `before` packs. O(the parameters).
