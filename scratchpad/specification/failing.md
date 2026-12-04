@@ -990,6 +990,15 @@ request, and fixes what it can reach. Each is a cause of its own.
     record walked later where it is placed, as the replay does, or the
     meeting write the refutation of an end it reads refuted where the
     end stands. Not built.
+
+    Closed by the second: an end whose hypotheses contradict gives its
+    refutation in `met`, where it stands, at the result whatever it
+    comes to (a `match` with no branch takes any motive), not as a step
+    that waits for the meeting; `give` meets none. The index reads it as
+    it reads a body's own (`LoggedEvent::Placed`). The text asks this
+    order: "an end no value reaches gives the refutation, and its path
+    ends there". The index still reads no part walked later where it is
+    placed; no part walked later ends a path now. 27 passes.
   - W. 724 (`get`), LUS4001 "`_` is used once, and is used here
     again": `arc.block.value` cuts the access to `arc` by field, and the
     shell's piece `Parts(...)` comes into scope with no name, `_`. The
@@ -1034,6 +1043,31 @@ request, and fixes what it can reach. Each is a cause of its own.
     log of a use carries no class. One reader would give the index the
     class of the part a use took, as the count reads it, or have the
     count say which locals a statement spent.
+
+    Closed, two causes. (1) The index gives a use the class of the part
+    it took, read as the count reads it: `LoggedEvent::Projected` carries
+    the type and the mark of the field, and a use of a part below the
+    path asked spends it where `held` of that part, from `held_local`
+    through each field, is once (`path_index.rs`, `spent_after`). A use
+    of `_.1` spends `_`; one of `h.block` of a free pointer spends
+    nothing. rustc keeps one source for what was moved by path
+    (`rustc-dev-guide`, move paths): a move is recorded only where the
+    operand moves, decided once from its type, and a path counts moved
+    where it, a parent or a child was
+    (`find_in_move_path_or_its_descendants`); here the class is that
+    decision, asked of the count's own function. The questions of the
+    index wait where a class waits (`Stopping`). Program:
+    `tokens/a_record_a_use_took_a_part_of_is_spent.lus`. (2) Then LUS4018
+    at the result: the mend had no token for the piece `parts`, since the
+    one the shell names was spent. memory.md, The mend: a token holds what
+    the shell's content has where it is the one the shell names. A tuple
+    built from `_.0` and the access the read gave back converts with `_`
+    (theory.md, Eta; `Access` has one value), so it is that token. The
+    mend asks such a token where the named one was spent, found or built
+    as a request is, in an attempt taken back where what is found does
+    not convert with the named one (`mend.rs`, `rebuilt`). `Seen` has no
+    `OneValue`, so the test of one value does not serve. Program:
+    `tokens/a_token_rebuilt_from_its_parts_is_the_one_the_shell_names.lus`.
   - X. 1107 and 1130, one cause, in the tracked lambda `step` of
     `one_less`: LUS4001 "`.Last` is erased" and "`.Dropped(rest = mine
     + before)` is erased, and is used here where a value must exist".
@@ -1120,6 +1154,47 @@ request, and fixes what it can reach. Each is a cause of its own.
     split is what is taken over; or `waited` would read only what quote
     keeps, which would leave `count_rule(x)` unsplit. The first is what
     the text asks (proofs.md, Cases: "each hypothesis that reads `e`").
+
+    Closed for a binder the goal opens, which is 1257's shape: the goal
+    is `function (any: u64) -> rule(any) != .Held`, so `h` is a binder
+    of the goal, not of the scope. Three parts, one cause. `waited` keeps,
+    for each scrutinee that is no variable, the root it was found from
+    and each value on the way with the weak head it read
+    (`Waited::Value`); `over_variable` writes those values as those weak
+    heads (`quote_abstracting`, `through`; a weak head asked again is a
+    new value about one time in five, so the walk's own are kept), for
+    the root alone and only where it is a binder the goal opened. A case
+    whose value taken apart is the scrutinee abstracted is written over
+    the motive's binder, not over its sequence's variable
+    (`quote.rs`, `of_neutral`): there `x == 0` stands before it unfolds.
+    And where the decider read atoms, the binders the goal opened that it
+    did not read are walked after them (`split`, from the counterexample's
+    hypotheses), as the doc of `Refutation::read` says ("where a proof by
+    cases looks first"). Program:
+    `propositions/cases_on_a_value_a_call_unfolds_to.lus`.
+
+    Still refused, accepted by the text, no program owed: the same with
+    `h` a parameter of the scope (`f = function (x: u64, h: count_rule(x)
+    == .Held) -> Empty { _ }`). Read so, a fact of the scope as
+    `Filled(q)` is split at what its definition unfolds to, `rep_cells`
+    of each tail, and `memory/filled_by_field.lus` runs the budget of
+    splits out where it says LUS4005. It wants the rule `Within::made`
+    keeps for variables ("not of what a recursion unfolds to") applied to
+    a value taken over; a first try did not end the splits.
+  - Then 1267 (`drop`), LUS4020, hidden until now behind 1257: `one_less`
+    asks `seen: At(Seen(block.count.pointer, id, mine), here)` with `id`
+    open, and two tokens answer, `At(Seen(...))` and `At(TurnOf(...))`,
+    whose `TurnOf` is a `match` on `count_rule(after)` that waits.
+    tokens.md, The search: "one that unification cannot tell yet, as a
+    call that waits, answers as well, so the call names the token it
+    means". So the text refuses `drop` as written: it now names the Seen
+    the instruction gives (`seen = seen_written`). What the text could
+    decide instead: a candidate whose argument is a `match` that waits,
+    every branch of which has another former (`Turn`, `Unit`), does not
+    answer. Beside it, `matching` holds two declared formers of two
+    members in doubt (`data_member` counts no `external`), where the
+    text says "a candidate whose argument has another former ... does
+    not answer"; no program needs it yet.
   - Z. `arc_shared.lus` 41, LUS4001 "`_.state` is used once, and a path
     ends without using it": `arc.drop` gives back a `Heap` that nothing
     takes, and `close_heap` takes the one `open_heap` gave. `drop`

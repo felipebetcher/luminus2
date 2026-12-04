@@ -73,12 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 16] = [
-    (
-        "examples/arc_shared.lus",
-        Taken::Failing,
-        "what `library/arc.lus` says at 724 and 1257 (group 16)",
-    ),
+pub const OWED: [(&str, Taken, &str); 14] = [
     (
         "examples/lend.lus",
         Taken::Failing,
@@ -93,11 +88,6 @@ pub const OWED: [(&str, Taken, &str); 16] = [
         "judgments/objective_in_a_field.lus",
         Taken::Failing,
         "LUS4028 at 16: a capture is judged by the locals whose type is a fact, not the erased fields of a record in scope (group 2)",
-    ),
-    (
-        "library/arc.lus",
-        Taken::Failing,
-        "724, LUS4001: a use of a field does not spend its record for the search (W); 1257, LUS3001: a hypothesis that reaches a scrutinee by unfolding is not read over its variable (Y) (group 16)",
     ),
     (
         "library/array_list.lus",
