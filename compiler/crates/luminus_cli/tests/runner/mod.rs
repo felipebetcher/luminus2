@@ -112,7 +112,7 @@ pub const OWED: [(&str, Taken, &str); 20] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J), 430, 597 and 671 (K2, a mend that cannot wait), 492 (J4), and the fault LUS9003 at 797, not read (group 16)",
+        "160 (J), 430, 597 and 671 (K2, the mend packs the shell's `items` where the request fixes them), 492 (J4), and the fault LUS9003 at 797, not read (group 16)",
     ),
     (
         "library/chain.lus",
