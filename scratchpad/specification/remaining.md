@@ -18,7 +18,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 780 on `build/four-mechanisms`, 15 fail: 14 of the line and 1 that states a decision the compiler does not follow yet (`failing.md`, group 19), with what it needs |
+| Programs of the net | 785 on `fix/request-waits-for-its-statement`, 12 fail, all of the line |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -45,7 +45,7 @@ round was given.
 | 19 | Where `layout` is stuck: the text's list, or a size of `2^64` bytes too? | that size too, as compilation.md, Layout, already says: no word holds the size | memory.md, Layout, "and a type of `2^64` bytes or more" | `memory/no_layout.lus`, `huge` | yes |
 | 21 | Is a bell a form of the library, or an example of a wait? | an example: any form a program builds to wait for another agent is a wait; the library has none | concurrency.md, Waits, A wait, "as a bell one thread rings" | none: no form to write | yes |
 | `rules_have_programs` | 5 rules |
-| `sections_have_refusals` | 1 pair |
+| `sections_have_refusals` | none |
 | Decisions open | none: 29 made (`remaining.md`, Decisions open) |
 
 ## The groups in order
@@ -216,7 +216,7 @@ whether the compiler agrees.
 | # | Question | Made | The text | Program | Compiler |
 |---|---|---|---|---|---|
 | 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | yes |
-| 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | the 23 yes, and 6 of the 7; the search's LUS2002 no (group 19) |
+| 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | yes |
 | 22, 7 | Which code, where a failing goal belongs to two procedures | LUS3001, the counterexample of decided arithmetic | proofs.md, Decided equality, Two procedures, "A goal both read"; Decided holes, Failure | `equality/decided_errors.lus` 33, `propositions/proof_at_the_top_level.lus` 7 | yes |
 | 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | yes, but one copy per instance (`failing.md`, group 20) |
 | 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
@@ -255,9 +255,8 @@ other.
 | `compilation.md#compilation`, `#values`, `#symbols`, `#atomics` | the backend: a program that runs |
 | `theory.md#where-marks-are-written/three-kinds-of-function` | a program to fix: its one program, `elaboration/function_fields.lus`, marks it on the whole file, and `6550f1e16` added an error at line 59, so the file accepts no rule; the mark moves to an accepted statement |
 
-`sections_have_refusals`, 1 pair, a rule of its own whose program
-passes a budget where it should be refused with the code (`failing.md`,
-group 19): tokens.md#the-search-for-tokens LUS2002.
+`sections_have_refusals` passes: the last pair, tokens.md#the-search-for-tokens
+LUS2002, closed with `failing.md`, group 19.
 
 ## Whether the fixes are at the root
 

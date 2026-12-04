@@ -412,8 +412,8 @@ below is one defect; "small" is the shortest program that shows it.
   tokens, `_` and `_.0`, answer what crosses the meeting. With no call
   left in the branch it stays. Not read to the code.
   Where it is said: `luminus_checker_tokens`, `errors.rs`, `several`,
-  called from `request.rs` (217, 251), `address.rs` (195) and `lib.rs`
-  (896); which of the four is not read.
+  called from `request.rs`, `address.rs`, `cases.rs` and `lib.rs`; which
+  is not read.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses
@@ -547,13 +547,13 @@ a `tracked` field whose token is not the one the shell had there holds
 the token in scope of its type. `memory/mend_after_a_write_through_a_field.lus`
 passes.
 
-## 19. The section a diagnostic names
+## 19. Closed
 
 Kind: a rule built with a defect. errors.md: "A section writes a code
 only where its own rule asks the check that fails with it [...] a
 comparison names the rule that asked it." Decision 20.
 
-Six of the seven pairs of `sections_have_refusals` are closed. The rule
+The seven pairs of `sections_have_refusals` are closed. The rule
 that asks a check of a part of its own names itself there: a setting of
 the checker's state, the place of the part and the section
 (`luminus_checker_state`, `checker.rs`, `CheckAsked`), put around that
@@ -570,31 +570,19 @@ a loop at each call and at a `break` (`loops.rs`, `call_join`, `jumped`),
 which `no_value` reads too. A `free type` with a field used once is a
 fault kind of its own (`FreeTypeFieldUsedOnce`), in Inductive types.
 
-What is left: `tokens.md#the-search-for-tokens LUS2002`, the program
-`tokens/answered_where_the_statement_ends.lus`, `two`, which says LUS4019:
-the request is answered at its call by the sum of the two allocations.
-The text has it wait for the end of its statement, since its part
-`same(x = _)` mentions an unknown that is no open argument of its call,
-and there be LUS2002, since two tokens as they stand answer it.
-
-The code leaves a request to the end of its statement in two cases
-only: the head of its type is a binder its call gives last
-(`luminus_checker_tokens`, `lib.rs`, `requests`,
-`token_requests::head_given_last`), or its address holds an unknown
-(`address.rs`, `at_open_address`, `holds_unknown`). An unknown in
-another argument, here the part, is searched at the call: `by_address`
-finds both tokens at `at`, mends them (`taken`), and the comparison of
-the part (`request::same_argument`) solves `_` to the sum.
-
-What the rule needs is more than one cause: the test of `at_open_address`
-read of every argument of the request, not only its address; and at the
-end of the statement a count of the tokens that answer as they stand.
-`answer_at_end` asks `find` with no move, where `by_address` refuses
-several tokens at one address with `no_room` before any part is
-compared. Each candidate must be compared in an attempt taken back,
-since the comparison of the first solves `_`, and the second is then
-compared with `same(p)`, not `same(_)`. Exactly one answers: its
-comparison is kept. None or several: LUS2002, said by this section.
+The seventh, `tokens.md#the-search-for-tokens LUS2002`: a request that
+mentions an unknown that is no open argument of its call, in any
+argument, waits for the end of its statement
+(`luminus_checker_asking`, `token_requests.rs`, `waits_for_its_statement`,
+which the requests of a call ask). The open arguments are the binders
+the call gives last and what the values it made for those it leaves out
+hold open where the search runs (`luminus_checker_tokens`,
+`CallInWork::left_out`). There the search reads the tokens as
+they stand, with no move: the address chooses, an argument that holds
+the unknown is not compared, and several tokens that answer so are
+LUS2002 in that section, named (`luminus_checker_tokens`, `errors.rs`,
+`several`, whose code follows whether the search may move tokens).
+`tokens/answered_where_the_statement_ends.lus` passes.
 
 ## 20. Closed, but one copy per instance
 
