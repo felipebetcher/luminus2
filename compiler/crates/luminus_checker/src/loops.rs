@@ -1039,10 +1039,10 @@ fn join_in<'s>(
                         .enter_standing_for(carried[at].name, local, mark, origin);
                 }
                 Place::Carried(at) => check.state.enter_marked(carried[at].name, local, mark),
-                Place::Opened => check.state.enter_marked(None, local, mark),
+                Place::Opened => check.state.enter_own(local, mark),
                 Place::Fuel => {
                     crate::measure::binder_entered(check, local);
-                    check.state.enter_marked(None, local, mark);
+                    check.state.enter_own(local, mark);
                 }
                 // An invariant stands for what the entry found, which the
                 // search inside does not offer.
@@ -1697,14 +1697,14 @@ fn signature<'s>(
                 opened.set(Some(local));
                 check
                     .state
-                    .enter_marked(None, local, Some(luminus_rules::terms::Class::Ghost));
+                    .enter_own(local, Some(luminus_rules::terms::Class::Ghost));
             }
             Place::Carried(index) => {
                 check
                     .state
                     .enter_marked(carried[index].name, local, marks[index]);
             }
-            Place::Fuel => check.state.enter_marked(None, local, None),
+            Place::Fuel => check.state.enter_own(local, None),
             Place::Invariant(at) => source.bound(check, at, local),
         },
         |check, _| match meeting {
@@ -2588,7 +2588,7 @@ fn recursive_join<'s>(
                 Some(name) => check.state.enter(*name, local),
                 None => {
                     crate::measure::binder_entered(check, local);
-                    check.state.enter_marked(None, local, mark);
+                    check.state.enter_own(local, mark);
                 }
             },
             |check, _, asked| {

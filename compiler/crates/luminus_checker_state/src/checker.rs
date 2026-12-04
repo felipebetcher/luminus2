@@ -699,6 +699,9 @@ pub struct BinderRecord<'s> {
     /// Whether it is a binding of the source that hides a variable a
     /// loop in work writes (`luminus_checker`, `writes.rs`, `hiding`).
     hides: bool,
+    /// Whether the checker made it for itself, and no program wrote it
+    /// (`enter_own`).
+    own: bool,
 }
 
 /// A comparison kept to the end of the block: it waited on the value of
@@ -1005,7 +1008,27 @@ impl<'s> CheckerState<'s> {
     /// leave the scope between them, so no token used up by entering
     /// can stand for this.
     pub fn enter_marked(&mut self, name: Option<&'s str>, local: Local, mark: Option<Class>) {
-        self.enter_for(name, local, mark, None);
+        self.enter_for(name, local, mark, None, false);
+    }
+
+    /// Brings into scope a binder the checker makes for itself, which no
+    /// program writes and whose name it never reads: the parts a loop's
+    /// head opens and the fuel of a measure (`luminus_checker`,
+    /// `loops.rs`, `measure.rs`). It is no hypothesis of a hole
+    /// (`language/proofs.md`, Decided arithmetic, Hypotheses, which are
+    /// the program's), so no reading of the scope reads its type, which
+    /// may hold unknowns that only the end of its part solves
+    /// (`is_own`). O(1).
+    pub fn enter_own(&mut self, local: Local, mark: Option<Class>) {
+        self.enter_for(None, local, mark, None, true);
+    }
+
+    /// Whether a local in scope is a binder the checker made for itself
+    /// (`enter_own`). O(1).
+    pub fn is_own(&self, local: Local) -> bool {
+        self.locals
+            .get(&local)
+            .is_some_and(|&binder| self.binders[binder as usize].own)
     }
 
     /// Brings into scope a binder that stands for `origin`, a local
@@ -1018,7 +1041,7 @@ impl<'s> CheckerState<'s> {
         mark: Option<Class>,
         origin: Local,
     ) {
-        self.enter_for(name, local, mark, Some(origin));
+        self.enter_for(name, local, mark, Some(origin), false);
     }
 
     fn enter_for(
@@ -1027,6 +1050,7 @@ impl<'s> CheckerState<'s> {
         local: Local,
         mark: Option<Class>,
         origin: Option<Local>,
+        own: bool,
     ) {
         {
             assert!(
@@ -1043,6 +1067,7 @@ impl<'s> CheckerState<'s> {
             local,
             origin,
             hides: false,
+            own,
         });
         self.locals.insert(local, binder);
         self.push_entry(name, local, binder);

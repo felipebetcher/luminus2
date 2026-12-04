@@ -1,0 +1,32 @@
+// values.md, How it ends: no binder of `turns` goes down by itself, so
+// the checker finds its measure, `limit - moved`, once the body is walked.
+// The search for the token of `wait_once` meets two of one stuck head,
+// `May(a, thread)` and `May(b, thread)`, and tells them apart by decided
+// equality over the hypotheses in scope (proofs.md, Decided arithmetic,
+// Hypotheses), which are the program's: the binder of the measure, whose
+// order is not known while the body is walked, is none of them, and the
+// request does not wait on it.
+//~ RULE values.md#loop/how-it-ends
+(ThreadId) = std.invariant;
+(Waits, May) = std.system;
+
+external wait_once: function (waits: Waits, thread: ThreadId = _, may: May(waits, thread) = _) -> (may);
+
+both = function (
+    a: constant Waits = _,
+    thread: ThreadId = _,
+    may_a: May(a, thread) = _,
+    b: constant Waits = _,
+    may_b: May(b, thread) = _,
+    limit: u64,
+) -> (may_a = _, may_b = _) {
+    moved: u64 = 0;
+    loop turns (below: natural(moved) <= natural(limit)) {
+        .Yes = moved < limit else {
+            .No { (may_a = _, may_b = _) }
+        };
+        wait_once(waits = a);
+        mutable moved = moved + 1;
+        turns()
+    }
+};

@@ -6,7 +6,11 @@
 //!
 //! **One walk.** Each definition of the part has one more binder, last,
 //! `fuel`, of the type `Accessible(T, less, m)` with three unknowns
-//! (below), `m` the measure, of the scope of its other binders. Whether
+//! (below), `m` the measure, of the scope of its other binders. It is a
+//! binder the checker makes for itself (`luminus_checker_state`,
+//! `enter_own`), no hypothesis of a hole: its unknowns are solved only
+//! once the bodies are walked, and a decision in them that read it would
+//! wait past every meeting there. Whether
 //! its calls go down by a list is known only once its body is walked, and
 //! walking a body again with a fuel would bind and count each part twice
 //! (`steps.rs` says why no walk is done again). So a call of a definition
@@ -1735,7 +1739,7 @@ fn walk_fueled<'s>(
                         Some(name) => check.state.enter(*name, local),
                         None => {
                             binder_entered(check, local);
-                            check.state.enter_marked(None, local, mark);
+                            check.state.enter_own(local, mark);
                         }
                     },
                     |check, _, asked| {

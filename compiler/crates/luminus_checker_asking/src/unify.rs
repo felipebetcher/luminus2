@@ -1400,11 +1400,14 @@ fn entered_scope(
         if check.is_join_point(local) {
             continue;
         }
-        // The binder of the parts a loop's head opens is no hypothesis
-        // either: its fields are the checker's names for what the head
-        // opens, which the program never wrote, and a binder left out
-        // found among them would take the part of another token.
-        if crate::heads::is_opened_binder(check, local) {
+        // A binder the checker made for itself is no hypothesis either:
+        // the parts a loop's head opens, whose fields are its names for
+        // what the head opens, so a binder left out found among them
+        // would take the part of another token; and the fuel of a
+        // measure, whose type holds the unknowns of the order, solved
+        // only once the bodies of its part are walked, so a decision
+        // that read it would wait past every meeting in them.
+        if check.state.is_own(local) {
             continue;
         }
         let start = check.reading_starts();

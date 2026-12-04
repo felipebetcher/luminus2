@@ -664,18 +664,6 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
     Ok((rested, reached))
 }
 
-/// Whether `local` is the binder of the opened parts of a head, as its
-/// signature or its body holds it.
-pub(crate) fn is_opened_binder(check: &Asking<'_>, local: luminus_rules::Local) -> bool {
-    check.heads.iter().any(|head| {
-        head.opened.is_some_and(|(binder, _)| binder == local)
-            || head
-                .body
-                .as_ref()
-                .is_some_and(|body| body.spine.last() == Some(&local))
-    })
-}
-
 /// Whether `unknown` is a part of a head that waits.
 pub(crate) fn waiting_part(check: &Asking<'_>, unknown: Unknown) -> bool {
     check.heads.iter().any(|head| {
