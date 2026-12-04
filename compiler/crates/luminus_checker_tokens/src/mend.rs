@@ -348,9 +348,7 @@ pub(super) fn mended_at(
                 },
                 None,
             ) if in_field.contains(&field) => {
-                let Found::Token(held) = crate::find(check, node, type_, false)? else {
-                    return Err(missing(check, node, None, None));
-                };
+                let held = token_in_field(check, node, type_)?;
                 let holds = held_value(check, &held)?;
                 match single || check.converts_where_it_stands(holds, value)? {
                     true => Ok(held),
@@ -361,6 +359,24 @@ pub(super) fn mended_at(
         }
     })?;
     Ok(Some(mended))
+}
+
+/// The token in scope that answers the type of a `tracked` field whose
+/// token the shell names is gone: found as a request is, by conversion,
+/// then by decided equality and cast to the field's type, with its moves
+/// written in front of the statement (`language/memory.md`, The mend).
+/// The one reader of it, for the record of the fields as they are
+/// (`pieces.rs`, `record_of`) and for a content asked.
+pub(super) fn token_in_field(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Held> {
+    match crate::find(check, node, type_, true)? {
+        Found::Token(held) => Ok(held),
+        Found::Fact(_)
+        | Found::AtItsStatementEnd
+        | Found::Built
+        | Found::Missing(_)
+        | Found::Refuted(_)
+        | Found::Deferred { .. } => Err(missing(check, node, None, None)),
+    }
 }
 
 /// LUS4005: a record asked whole, a field of it in the program holding

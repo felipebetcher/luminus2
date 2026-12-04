@@ -1,0 +1,15 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: a `tracked` field whose token the shell names is
+// gone holds the token in scope of its type, found as a request is, with
+// its moves. Here the record is cut to read `count`, `held` goes to
+// `halves`, and the content asked is the one the cell had: the halves
+// are joined into the field.
+(Pointer, Access) = std.memory;
+Boxed = type { (count: u64, inner: ghost Pointer(u64), cell: ghost u64, held: Access(inner, cell) = _) };
+external halves: tracked function (p: ghost Pointer(u64), x: ghost u64 = _, whole: Access(p, x) = _)
+    -> (left: Access(p, x, part = 1/2), right: Access(p, x, part = 1/2));
+split_and_mended = function (at: Pointer(Boxed), v: ghost Boxed, whole: Access(at, v)) -> (count: u64, whole: Access(at, v)) {
+    c = at.count;
+    halves(p = v.inner);
+    (count = c, whole = _)
+};

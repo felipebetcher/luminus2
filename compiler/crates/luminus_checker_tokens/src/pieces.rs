@@ -845,14 +845,9 @@ fn record_of_cell(
             Some(&(_, value)) => value,
             // The token in scope that answers the field's type, at the
             // fields before it: what it holds fixes the erased fields
-            // left open before it. It is found as a request is, by
-            // conversion, then by decided equality and cast to the
-            // field's type, in front of the statement
-            // (`language/memory.md`, The mend).
+            // left open before it.
             None if in_field.contains(&field) => {
-                let crate::Found::Token(held) = crate::find(check, node, type_, true)? else {
-                    return Err(crate::errors::missing(check, node, None, None));
-                };
+                let held = crate::mend::token_in_field(check, node, type_)?;
                 let value = crate::mend::held_value(check, &held)?;
                 tokens.push((field, held));
                 value
