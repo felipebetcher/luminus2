@@ -112,15 +112,10 @@ reads a failed definition's value (`failing.md`, group 5), which the
 owner decided is not built now: no failing program rests on it alone,
 and its write-up stays as the starting point.
 
-**6. A log whose join takes apart what was added.** Program:
-`loops/log_of_its_own_in_a_loop.lus`. Its three programs before,
-traces taken off a log, pass on `build/traces`. File:
-`luminus_checker_asking/src/log_entries.rs`, `layer`. Text: syntax.md,
-Where paths meet, Logs; When a definition unfolds. At a loop's exit the
-index is `join(t, o)` opened at the variable `o` to a `match`, which the
-taking off does not read as a join (`failing.md`). Must not: name a
-monoid or a former; read a join by a shape the monoid's own `join`
-does not give.
+**6. A log whose join takes apart what was added.** Closed on
+`fix/log-join-in-a-loop` (`failing.md`). A turn that ticks and then
+spends is another cause, with no program (`failing.md`, Refused where
+the text accepts).
 
 ## What remains that no failing program shows
 

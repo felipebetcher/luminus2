@@ -224,10 +224,13 @@ fn stated<'s>(
     Ok(Some((of, arguments, stated)))
 }
 
-/// Whether the former of a token type declares a log: what `logs_of`
-/// reads, with no monoid made. O(1) past the reading of the type's head.
-pub fn declares_log(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(stated(check, type_)?.is_some_and(|(_, _, logs)| !logs.is_empty()))
+/// The positions among its binders of the logs the former of a token
+/// type declares: what `logs_of` reads, with no monoid made. O(the logs)
+/// past the reading of the type's head.
+pub fn log_positions(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<usize>> {
+    Ok(stated(check, type_)?.map_or_else(Vec::new, |(_, _, logs)| {
+        logs.iter().map(|log| log.binder as usize).collect()
+    }))
 }
 
 impl Log {

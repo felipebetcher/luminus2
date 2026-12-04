@@ -97,8 +97,9 @@
 //! logs the index there of the one it stands for: itself, the outside
 //! token a loop's binder stands for, or else the one of its former that
 //! keeps the most of its other arguments, where those that keep as much
-//! have one index there (`logged`); with none its index is a part as any
-//! other. At each end a value reaches, once what crosses is answered,
+//! have one index there, and the log's monoid at that one's arguments,
+//! which stand at every end and after the meeting (`logged`); with none
+//! its index is a part as any other. At each end a value reaches, once what crosses is answered,
 //! the start is taken off the index its token has there
 //! (`log_entries::taken_off`, `entries_left`). Where the index differs
 //! between the ends, the part opened there is the entries, a part of its
@@ -385,7 +386,7 @@ pub(crate) fn begin<'s>(
         check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some();
     let mut starts = Vec::new();
     for (_, held) in luminus_checker_asking::unify::live_held(check)? {
-        if luminus_checker_asking::log_entries::declares_log(check, held.type_)? {
+        if !luminus_checker_asking::log_entries::log_positions(check, held.type_)?.is_empty() {
             starts.push(held);
         }
     }
@@ -855,8 +856,8 @@ fn logged(
     if starts.is_empty() {
         return Ok(Vec::new());
     }
-    let logs = luminus_checker_asking::log_entries::logs_of(check, held.type_)?;
-    if logs.is_empty() {
+    let positions = luminus_checker_asking::log_entries::log_positions(check, held.type_)?;
+    if positions.is_empty() {
         return Ok(Vec::new());
     }
     let itself = starts.iter().find(|start| {
@@ -877,9 +878,9 @@ fn logged(
                 }
                 let mut differ = differing(check, held.type_, &[], start.type_)?;
                 differ.retain(|path| {
-                    !logs
+                    !positions
                         .iter()
-                        .any(|log| path.first() == Some(&(log.position as u32)))
+                        .any(|&position| path.first() == Some(&(position as u32)))
                 });
                 candidates.push((start, differ));
             }
@@ -889,6 +890,10 @@ fn logged(
     let Some(first) = chosen.first() else {
         return Ok(Vec::new());
     };
+    // The monoid takes the index too: read at an end's, it would hold a
+    // variable of that end's scope, and the type written after the
+    // meeting would hold what `join(start, part)` opens to, not the call.
+    let logs = luminus_checker_asking::log_entries::logs_of(check, first.type_)?;
     let mut logged = Vec::with_capacity(logs.len());
     for log in logs {
         let at = [log.position as u32];

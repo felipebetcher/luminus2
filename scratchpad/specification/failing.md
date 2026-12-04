@@ -102,42 +102,18 @@ was said, and the question to ask whether that refinement is in force
 where the search stands (`Converting::in_force`); an error said keeps
 only its place now.
 
-## 6. A log whose join takes apart what was added
+## 6. Closed
 
-The three programs of traces taken off a log pass on `build/traces`
-(`trace_at_an_exit`, `trace_after_a_call`, `server_after_calls`). What
-remains is a log whose join takes apart what the turns added, at a
-loop's exit.
-
-- `loops/log_of_its_own_in_a_loop.lus`: a `Tally` whose monoid is the
-  program's own, `add` on counts, recursing on its right side. At the
-  loop's exit the count is `join(count, o)`, `o` the part the exits
-  open, and `add(count, o)` unfolds at the variable `o`, as syntax.md,
-  When a definition unfolds, says it does: the index the taking off reads
-  is the `match` on `o`, no join, so it says LUS2001, "a log only grows"
-  (`luminus_checker_asking`, `log_entries.rs`, `layer`, which reads a
-  join, the start, or constructors over it; probed). A list monoid keeps
-  the call there, and the same monoid at a `match`'s ends passes
-  (`loops/log_of_its_own.lus`). Not caused by this branch: the same with
-  its change to evaluation taken out. A fix reads the body of a join
-  stuck on its entries as that join: the value a stuck `match` takes
-  apart, a question of values that does not exist (`AsItStands`), and
-  `join(start, e)` compared with the index.
-- Probed, no program: a turn that ticks and then calls `spend`, whose
-  count is `add(count, _)` with the field of its result, says LUS2001 at
-  the call. `add(a, s)` with `s` that field is held where the token's
-  type was evaluated and unfolded where the taking off makes it again
-  (`as_join`), since the binding of the result opens to a projection of
-  a call of an `external`, no piece of a variable. One term, two values
-  by when and where it was evaluated: the class of the defect fixed for
-  an unknown (`luminus_values`, `evaluate.rs`, `waits_by_its_list`).
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `loops/log_of_its_own_in_a_loop.lus` | accepted | LUS2001 at 48 |
-
-`library/system.lus` 1675, 1713 (kept out) were read as this group's
-before; not run again.
+Closed on `fix/log-join-in-a-loop`. `loops/log_of_its_own_in_a_loop.lus`
+said LUS2001 at 48. The taking off was not at fault, nor the unfolding:
+the machine keeps the call `add(count, o)` beside the `match` it opens
+to. The meeting at the loop's exit read the log off the type of the
+token at its first end (`luminus_checker`, `meetings.rs`, `logged`), and
+a log's monoid takes the index too, here an index of the loop's body.
+So `join(count, o)` was `m(x).join(count, o)` with `x` out of scope after
+the meeting, and the quote of the type written there opened the call to
+the weak head of its cell, the `match` on `o`. The log is now read at the
+start's arguments, which stand at every end and after the meeting.
 
 ## 7. Closed
 
@@ -1516,6 +1492,26 @@ before.
 
 Run as written here, each at `8053e4ee6`.
 
+- A turn of a loop that ticks a log of the program's own monoid and
+  then calls `spend`, whose result's type is `Tally(add(count, spent))`
+  over its own field `spent`: LUS2001 at the call of the loop, where
+  syntax.md, Where paths meet, Logs, accepts it. Probed at
+  `fix/log-join-in-a-loop`, over the declarations of
+  `loops/log_of_its_own_in_a_loop.lus`. The index is held as the calls
+  `add(add(add(count, p), .More(.Nought)), s)`, and `as_join`
+  (`log_entries.rs`) makes `add(a, s)` again over its arguments, which
+  does not convert with the index though both print the same: one term,
+  two values by when and where it was evaluated, the binding of the
+  result opening to a projection of a call of an `external`, no piece
+  of a variable (the class of the defect fixed for an unknown,
+  `luminus_values`, `evaluate.rs`, `waits_by_its_list`). Not read further.
+
+  ```
+  external spend: function (count: Count = _, tally: Tally(count) = _)
+      -> (spent: Count, tally: Tally(add(count, spent)));
+  // in the loop of `counting`, in place of the second `tick();`:
+  spend();
+  ```
 - `decide(_)` whose `_` a later statement fixes, or the type expected
   of it (`c: Decision(Natural.Zero == .Zero) = decide(_);`): LUS2002 at
   the `_`, where syntax.md, Unification, accepts it. `P` is read where a

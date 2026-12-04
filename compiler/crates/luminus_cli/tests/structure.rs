@@ -2200,7 +2200,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker",
         &[(
             "luminus_checker_asking/src/log_entries.rs free stated",
-            "the logs of a token's former, which `logs_of` makes the monoids of at its arguments and `declares_log` asks of",
+            "the logs of a token's former, which `logs_of` makes the monoids of at its arguments and `log_positions` reads the positions of",
         )],
     ),
 ];

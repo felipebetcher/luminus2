@@ -61,7 +61,7 @@ What is written about a module is in the `//!` header of its file.
   (`library_call`), read through bindings, rigid or waiting.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the one reader of
   the logs of a token's former (`stated`, read by `logs_of` and
-  `declares_log`); and the taking off of the start of a log from an
+  `log_positions`); and the taking off of the start of a log from an
   index (`taken_off`), which the search reads where a type asks entries
   to be found (`answers`), where the step stands, and a meeting where an
   index differs and a loop's head at each call, as it stands.
