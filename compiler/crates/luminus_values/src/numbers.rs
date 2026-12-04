@@ -43,8 +43,14 @@
 //! The same equations give the steps taken where one side is not
 //! closed, with `k` closed and `x` any value: `sum(k, x)` is `k` more
 //! than `x`, and a difference or an order of `j + x` and `k + y` drops
-//! the lesser of `j` and `k` from both. A value `k + x` is one node, so
-//! none of this costs `k`.
+//! the lesser of `j` and `k` from both. A product of `k + x` by a closed
+//! `b` is `k * b` more than the product of `x` and `b`. A count of a
+//! division takes the closed units of `a` against a closed countdown at
+//! once, whatever `d` and `q` are, where the countdown does not reach
+//! zero or `d` is closed, and drops from `a` and from a countdown `j + y`
+//! the lesser of their closed parts. A value `k + x` is one node, so none
+//! of this costs `k`: where the definition went on, it would take `k`
+//! steps, one unit at a time.
 //!
 //! The number of an integer of a fixed type, `natural(x)` and
 //! `integer(x)`, is declared with no body: on a literal it is the
@@ -961,6 +967,17 @@ impl<'s> State<'s> {
                     Some(self.number(of, &[])?)
                 } else if left.rest.is_none() && right.rest.is_none() {
                     Some(self.number(of, &natural::product(&left.closed, &right.closed))?)
+                } else if right.rest.is_none() && !left.closed.is_empty() {
+                    // `f(S a, b) = sum(b, f(a, b))` a unit of `i` at a
+                    // time, over a closed `b`: `i * b` more than the
+                    // product of what the first is more than.
+                    let rest = self
+                        .as_held(call, opened, 0, left)
+                        .rest
+                        .ok_or(Wrong::malformed())?;
+                    let factor = self.number(of, &right.closed)?;
+                    let inner = self.called(call, &[rest, factor])?;
+                    Some(self.more(of, &natural::product(&left.closed, &right.closed), inner)?)
                 } else {
                     None
                 }
@@ -977,28 +994,7 @@ impl<'s> State<'s> {
                 Some(self.number(of, &natural::shifted_left(&[1], exponent))?)
             }
             Operation::QuotientCount | Operation::RemainderCount => {
-                if layers.iter().any(|layer| layer.rest.is_some()) {
-                    return Ok(None);
-                }
-                let dividend = &layers[0].closed;
-                let divisor = natural::sum(&layers[1].closed, &[1]);
-                let countdown = &layers.last().expect("the countdown").closed;
-                // The units taken after the countdown first reaches
-                // zero and starts again.
-                let after = natural::difference(dividend, &natural::sum(countdown, &[1]));
-                let words = match (operation, after) {
-                    (Operation::QuotientCount, None) => layers[2].closed.clone(),
-                    (Operation::QuotientCount, Some(after)) => {
-                        let (quotient, _) = natural::quotient_and_remainder(&after, &divisor);
-                        natural::sum(&natural::sum(&layers[2].closed, &[1]), &quotient)
-                    }
-                    (_, None) => natural::difference(countdown, dividend).expect("at most"),
-                    (_, Some(after)) => {
-                        let (_, remainder) = natural::quotient_and_remainder(&after, &divisor);
-                        natural::difference(&layers[1].closed, &remainder).expect("below")
-                    }
-                };
-                Some(self.number(of, &words)?)
+                self.counted(call, opened, &layers, of)?
             }
             Operation::Negation
             | Operation::Quotient
@@ -1010,6 +1006,110 @@ impl<'s> State<'s> {
             | Operation::Inverse
             | Operation::Less => None,
         })
+    }
+
+    /// A count of a division (the table at the top of the module), `(a,
+    /// d, q, u)` or `(a, d, u)`, its equations taken on the closed parts
+    /// of its operands at once: the units of `a` against a closed
+    /// countdown, with `d` closed or where the countdown does not reach
+    /// zero; one turn where it does and `d` is not closed, the count
+    /// starting again at `d`; and against a countdown `k + y`, the lesser
+    /// of the closed parts dropped from `a` and from it. What `a` is more
+    /// than is counted by the same function again, whose definition waits
+    /// on it, and so does `d` read where the countdown starts again at it.
+    /// None where neither `a` nor the countdown has a closed part to take.
+    /// O(the words of the operands).
+    fn counted(
+        &mut self,
+        call: &Call,
+        opened: Arguments,
+        layers: &[Layer],
+        of: Rigid,
+    ) -> Result<Option<Value>, Wrong> {
+        let quotient = layers.len() == 4;
+        let last = layers.len() as u32 - 1;
+        let (a, d, u) = (&layers[0], &layers[1], &layers[last as usize]);
+        if a.closed.is_empty() && a.rest.is_some() {
+            return Ok(None);
+        }
+        let held = |state: &Self, position: u32| {
+            state.as_held(call, opened, position, &layers[position as usize])
+        };
+        // The units of `a` taken, the quotients counted, and where the
+        // countdown stands after them.
+        let (taken, counted, at) = match u.rest {
+            None => match (d.rest, natural::compare(&a.closed, &u.closed)) {
+                (_, std::cmp::Ordering::Less | std::cmp::Ordering::Equal) => {
+                    let left = natural::difference(&u.closed, &a.closed).expect("at most");
+                    (a.closed.clone(), Vec::new(), self.number(of, &left)?)
+                }
+                (None, std::cmp::Ordering::Greater) => {
+                    let divisor = natural::sum(&d.closed, &[1]);
+                    let after = natural::difference(&a.closed, &natural::sum(&u.closed, &[1]))
+                        .expect("above");
+                    let (turns, remainder) = natural::quotient_and_remainder(&after, &divisor);
+                    let left = natural::difference(&d.closed, &remainder).expect("below");
+                    (
+                        a.closed.clone(),
+                        natural::sum(&turns, &[1]),
+                        self.number(of, &left)?,
+                    )
+                }
+                (Some(_), std::cmp::Ordering::Greater) => {
+                    let start = held(self, 1);
+                    (
+                        natural::sum(&u.closed, &[1]),
+                        vec![1],
+                        self.rebuilt(&start, of)?,
+                    )
+                }
+            },
+            Some(_) => {
+                let lesser = match natural::compare(&a.closed, &u.closed) {
+                    std::cmp::Ordering::Greater => u.closed.clone(),
+                    std::cmp::Ordering::Less | std::cmp::Ordering::Equal => a.closed.clone(),
+                };
+                if lesser.is_empty() {
+                    return Ok(None);
+                }
+                let countdown = held(self, last);
+                let left = Layer {
+                    closed: natural::difference(&u.closed, &lesser).expect("the lesser"),
+                    rest: countdown.rest,
+                    of: countdown.of,
+                };
+                (lesser, Vec::new(), self.rebuilt(&left, of)?)
+            }
+        };
+        let quotients = quotient.then(|| held(self, 2));
+        let quotients = match quotients {
+            Some(layer) => Some(self.rebuilt(
+                &Layer {
+                    closed: natural::sum(&layer.closed, &counted),
+                    rest: layer.rest,
+                    of: layer.of,
+                },
+                of,
+            )?),
+            None => None,
+        };
+        let dividend = held(self, 0);
+        let dividend = Layer {
+            closed: natural::difference(&dividend.closed, &taken).expect("taken from it"),
+            rest: dividend.rest,
+            of: dividend.of,
+        };
+        if dividend.is_zero() {
+            return Ok(Some(quotients.unwrap_or(at)));
+        }
+        let dividend = self.rebuilt(&dividend, of)?;
+        let start = self.rebuilt(&held(self, 1), of)?;
+        let operands: Vec<Value> = std::iter::once(dividend)
+            .chain(std::iter::once(start))
+            .chain(quotients)
+            .chain(std::iter::once(at))
+            .collect();
+        Ok(Some(self.called(call, &operands)?))
     }
 
     /// A layer of an operand with what it is more than as the call or a

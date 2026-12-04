@@ -1,0 +1,15 @@
+// values.md, `Natural`: the functions of `Natural` are definitions of the
+// prelude, and the steps they take on a closed part of an operand over a
+// value that waits are taken in one. `{ 10^9 + x } * 3` is `3 * 10^9` more
+// than `x * 3`, and a division of 10^9 by `2 * 10^9 + x` counts 10^9 units
+// against a countdown that never reaches zero, whatever `x` is: each is a
+// number above zero or zero with no step for each unit.
+positive = function (n: Natural) -> Natural {
+    match n {
+        .Zero { 0 }
+        .Successor(_) { 1 }
+    }
+};
+
+product = function (x: Natural) -> positive(truncated_difference({ 1000000000 + x } * 3, 2999999999)) == 1 { _ }; //~ RULE values.md#literals/natural
+quotient = function (x: Natural) -> positive(natural_total_quotient(1000000000, 2000000000 + x)) == 0 { _ };
