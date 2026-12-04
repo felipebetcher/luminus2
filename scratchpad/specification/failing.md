@@ -488,14 +488,9 @@ below is one defect; "small" is the shortest program that shows it.
   would pass `Stop::Waits` on it up to the existing keeper (tokens.md, "A
   request that mentions an unknown that is no open argument of its call
   waits for the end of its statement"). Not tried.
-- L3. `linked_list.lus` 597 and 678, which L1 uncovered (`add_last`
-  stands now, so the `cast` that reads its proofs is checked): LUS2029,
-  "a `constant` is stuck ... at `instance`, a variable that is no key",
-  at `relinked = cast(Family = function (list) { Chained(list, ...) },
-  ...)` in `push_back` and `pop_back`, `Chained` leaving out the key `A`
-  and `instance`. Not the lambda's inference: with `A` and `instance`
-  written there it says the same, and a small `cast` over a key in a
-  function that runs passes. Not read further.
+- L3. `linked_list.lus` 597 and 678: closed with group 20, a type
+  argument computed up to the variables it mentions. `linked_list.lus`
+  passes.
 - J3. `array_list.lus` 108 and 160, which J2 uncovered, and 492 behind
   484: LUS4019, "the cell holds a token whose former has no instance of
   `Fractional`, so its record is cut at part 1 only". A read through a
@@ -641,46 +636,35 @@ answered by joining the two allocations and cutting the sum, where the
 text answers by a token as it stands; the budget passed is in that move,
 not read to the function.
 
-## 20. A type argument that mentions a variable of the program
+## 20. Closed, but one copy per instance
 
-Kind: a rule built otherwise than the text. values.md, Keys: "The
-argument of a `Type` binder or of a binder of a family of types is a
-type, and a variable of the program it mentions is erased in it [...]
-instances that differ only in them are one". Decision 23.
+The one reading of which argument the checker computes says how
+(`luminus_conversion`, `checked.rs`, `ComputedArgument`): the argument
+of a `Type` binder or of a binder of a family of types is computed up
+to the variables of the program it mentions. The rule of a call enters
+it in a standing of its own (`Computes::UpToVariables`), whose end reads
+a variable of the program, and a call stopped only at one, as erased
+(`luminus_count`, `constant.rs`, `stuck_up_to_variables`; `closed.rs`).
+The copy a call demands is kept at that value (`replay/compiled.rs`,
+`demanded`), and the copy asks the layout of each binder that runs
+there: LUS6002 where it reads such a variable (`luminus_rules`,
+`copies.rs`). `constants/type_argument_mentions_a_variable.lus` passes,
+with that refusal, and so does `library/linked_list.lus`, whose `cast`
+in `push_back` and `pop_back` gave such an argument at 597 and 678.
 
-`pass(T = Box(u64, tag), x = b)`, `tag` a parameter of the caller, is
-LUS2029, "stuck at `tag`, a variable that is no key": the argument is
-asked closed as a key's is, the count's fault `Stuck`
-(`luminus_checker_report`, `usage.rs`). Not read further to the rule that
-asks it.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `constants/type_argument_mentions_a_variable.lus` | accepted | LUS2029 at 13 and 18 |
-
-
-Read on `build/decisions-built`, not built: a mechanism that does not
-exist. The argument of a binder chosen at compile time stands in a
-constant standing of the count (`luminus_typing`, `call.rs`, 1495;
-`computed_argument`), whose end asks it closed (`luminus_count`,
-`replay/closed.rs`, `stuck_at`): a variable of the program in it is
-`Stuck`. To accept it three things change together, and none alone:
-
-1. The closedness of an argument whose type is a sort or a family of
-   types reads a variable of the program inside it as erased, not stuck.
-2. The copy the call demands is at the value with each such variable
-   abstracted, so that two calls that differ only in one demand one
-   copy (`replay/compiled.rs`, `Demanded`; `luminus_rules`, `copies.rs`):
-   a copy at `Box(u64, tag)` walks a body where `tag` is out of scope.
-3. The copy asks the layout of each binder that runs at that value, and
-   where the layout reads an abstracted variable it has none: LUS6002,
-   with a program (`Array(u64, natural(n))` given for `T`).
-
-Options: (a) abstract at the demand, a new variable of the copy per
-variable of the program, read as a key the copy does not know, which the
-layout leaves stuck (LUS6002 as a type stuck on an erased value); (b)
-keep the call out of the copies and read the layout at the call, which
-loses "one copy per instance". (a) is the text's.
+Not built: the variables abstracted at the demand. The copy is keyed by
+its values as they stand, by conversion (`copies.rs`, `walked_before`),
+so two calls that differ only in such a variable are two copies, each
+walked once, with the same verdict: what is said does not change, the
+walks do. The demand is made in the replay of the count
+(`replay/compiled.rs`), below the writer, and no layer there rewrites a
+value over new variables: a value holds a local as a node of its runs,
+and only quote writes one over binders (`luminus_typing`, `quote.rs`,
+`quote_closed`). What it needs: the walk of the copies, at the top,
+keys each copy by its values written over a binder for each such
+variable in the order met, which interning makes one term for one
+shape, and walks it at a new variable for each, which no copy gives a
+value.
 
 ## 21. Closed
 
@@ -757,7 +741,7 @@ Here what else each says.
 | `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here: read in "8, 12 and 13. Closed" above. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
 | `library/arc.lus` | group 16 (its line of group 4, 667, is closed). No fault now. At 414 a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further. A binding reads what its split reads where its statement ends (syntax.md, Unification), so it says LUS2002 for `q` at 413: the wrong message for a program the text accepts, since the search should fix `q` from the token it finds; it stands for this defect of the search |
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
-| `library/linked_list.lus` | group 16; no fault now |
+| `library/linked_list.lus` | passes |
 
 ## Kept out of every run
 

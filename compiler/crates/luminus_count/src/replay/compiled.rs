@@ -41,6 +41,7 @@ use crate::log::Event;
 use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
+use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Declaration;
@@ -327,17 +328,30 @@ impl<'s> Counting<'s> {
             }
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            if self.computed_argument(telescope.kind(), &binder, type_)? {
-                match self.stuck_at(argument, Some(type_)) {
-                    Ok(None) if !self.names_a_constant(argument)? => {}
-                    Ok(_) => return Ok(None),
-                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-                    Err(Refusal::Stuck(_)) => return Ok(None),
+            let stuck = match self.computed_argument(telescope.kind(), &binder, type_)? {
+                ComputedArgument::Held => None,
+                ComputedArgument::Closed => Some(self.stuck_at(argument, Some(type_))),
+                // A type is the copy's up to the variables of the program
+                // it mentions, erased in it: the copy reads each as a
+                // variable it knows nothing of.
+                ComputedArgument::UpToVariables => {
+                    Some(self.stuck_up_to_variables(argument, Some(type_)))
                 }
-                values.push(Some(argument));
-                any = true;
-            } else {
-                values.push(None);
+            };
+            match stuck {
+                None => values.push(None),
+                Some(stuck) => {
+                    match stuck {
+                        Ok(None) if !self.names_a_constant(argument)? => {}
+                        Ok(_) => return Ok(None),
+                        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+                            return Err(wrong);
+                        }
+                        Err(Refusal::Stuck(_)) => return Ok(None),
+                    }
+                    values.push(Some(argument));
+                    any = true;
+                }
             }
             self.give(&mut telescope, argument)?;
         }

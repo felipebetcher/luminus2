@@ -20,6 +20,33 @@ use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
+/// How the checker computes the argument of a binder at a call that is
+/// compiled (`Check::computed_argument`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ComputedArgument {
+    /// Not: the program holds it.
+    Held,
+    /// To a value form that mentions no variable of the program: a key,
+    /// and an argument of a function the checker runs.
+    Closed,
+    /// To a type, up to the variables of the program it mentions, which
+    /// are erased in it: the argument of a `Type` binder or of a binder
+    /// of a family of types. Two that differ only in them are one
+    /// instance, and where the layout reads one the type has none.
+    UpToVariables,
+}
+
+impl ComputedArgument {
+    /// Whether the checker computes it at all.
+    #[must_use]
+    pub fn computed(self) -> bool {
+        match self {
+            Self::Held => false,
+            Self::Closed | Self::UpToVariables => true,
+        }
+    }
+}
+
 impl<'s> Converting<'s> {
     /// A call of a function the checker runs, at every argument, opened
     /// with the checker's memory (`language/values.md`, Functions the
@@ -149,28 +176,37 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// Whether the argument of a binder at a call that is compiled is a
-    /// value the checker computes (`language/values.md`, Keys, and
-    /// Functions the checker runs): a key, written `constant` or chosen
-    /// at compile time, and each argument in the program of a function
-    /// the checker runs. `kind` is the callee's. A parameter of the
+    /// How the argument of a binder at a call that is compiled is a value
+    /// the checker computes (`language/values.md`, Keys, and Functions the
+    /// checker runs): a key, written `constant` or chosen at compile time,
+    /// and each argument in the program of a function the checker runs.
+    /// The argument of a binder chosen at compile time, a `Type` binder or
+    /// a binder of a family of types, is a type, computed up to the
+    /// variables of the program it mentions, which are erased in it; any
+    /// other is computed closed. `kind` is the callee's. A parameter of the
     /// former of a constructor is no such argument: it is given where
-    /// nothing runs (`constructor_parameters`). The one reading of it:
-    /// the rule of a call, the copy a call demands, the cycles of
-    /// instance binders and the walk of a copy ask it. O(the binders of
-    /// the family of the type).
+    /// nothing runs (`constructor_parameters`). The one reading of it: the
+    /// rule of a call, the copy a call demands, the cycles of instance
+    /// binders and the walk of a copy ask it. O(the binders of the family
+    /// of the type).
     pub(crate) fn computed_argument(
         &mut self,
         kind: Option<luminus_terms::Kind>,
         binder: &luminus_terms::Binder,
         type_: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<ComputedArgument, Wrong> {
+        if self.chosen_at_compile_time(type_)? {
+            return Ok(ComputedArgument::UpToVariables);
+        }
         let checked = kind == Some(luminus_terms::Kind::Checked)
             && !matches!(
                 binder.mark,
                 Some(luminus_terms::Class::Ghost | luminus_terms::Class::Tracked)
             );
-        Ok(binder.constant || checked || self.chosen_at_compile_time(type_)?)
+        Ok(match binder.constant || checked {
+            true => ComputedArgument::Closed,
+            false => ComputedArgument::Held,
+        })
     }
 
     /// How many first binders of a callee are the parameters of the

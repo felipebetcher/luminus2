@@ -125,7 +125,7 @@ pub trait ConvertingForRules<'s> {
         kind: Option<luminus_terms::Kind>,
         binder: &luminus_terms::Binder,
         type_: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<crate::checked::ComputedArgument, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).computed_argument(kind, binder, type_)
     }
     fn constructor_parameters(

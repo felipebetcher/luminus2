@@ -3,8 +3,7 @@
 // variable of the program it mentions is erased in it (theory.md, Classes,
 // Counting). It is computed up to that variable, and the instances that
 // differ only in it are one (compilation.md, Instances): `pass` is
-// compiled once for `Box(u64, _)`. The compiler says LUS2029 at the call
-// (`failing.md`).
+// compiled once for `Box(u64, _)`.
 Box = type (T: Type, tag: u64) { (value: T) };
 
 pass = function (T: Type, x: T) -> T { x };
@@ -16,4 +15,11 @@ given = function (tag: u64, b: Box(u64, tag)) -> Box(u64, tag) {
 // The same, with `T` found from `x`.
 found = function (tag: u64, b: Box(u64, tag)) -> Box(u64, tag) {
     pass(x = b)
+};
+
+// Where the layout reads the variable, the type has no layout (Layout): the
+// copy of `pass` at `Array(u64, natural(n))` holds `x` in the program, and
+// so does `read`'s own binder.
+read = function (n: u64, cells: Array(u64, natural(n))) -> Array(u64, natural(n)) { //~ ERROR LUS6002
+    pass(T = Array(u64, natural(n)), x = cells) //~ ERROR LUS6002
 };

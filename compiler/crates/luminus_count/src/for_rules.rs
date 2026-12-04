@@ -119,6 +119,13 @@ pub trait CountingForRules<'s> {
     fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         CountingForRules::counting_for_rules_mut(self).stuck_at(value, type_)
     }
+    fn stuck_up_to_variables(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>> {
+        CountingForRules::counting_for_rules_mut(self).stuck_up_to_variables(value, type_)
+    }
 
     // entries.rs
     fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {

@@ -136,7 +136,21 @@ impl<'s> Counting<'s> {
     /// is stuck only at a constant of the definition in work.
     pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
-        self.in_checker(|check| check.stuck_in_checker(value, type_, true))
+        self.in_checker(|check| check.stuck_in_checker(value, type_, (true, false)))
+    }
+
+    /// What stops a type the checker computes up to the variables of the
+    /// program it mentions, which are erased in it, from coming to a value
+    /// form: the argument of a `Type` binder or of a binder of a family of
+    /// types (`language/values.md`, Keys). A variable of the program, and
+    /// what stops only at one, is no stop; none where nothing else stops
+    /// it.
+    pub(crate) fn stuck_up_to_variables(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>> {
+        self.in_checker(|check| check.stuck_in_checker(value, type_, (true, true)))
     }
 
     /// What stops a part the checker computes, read by its form alone:
@@ -147,14 +161,17 @@ impl<'s> Counting<'s> {
         value: Value,
         type_: Option<Value>,
     ) -> Rule<Option<StuckAt>> {
-        self.in_checker(|check| check.stuck_in_checker(value, type_, false))
+        self.in_checker(|check| check.stuck_in_checker(value, type_, (false, false)))
     }
 
+    /// What stops a part the checker computes: `copied` where it is
+    /// copied wherever it is read, so asked of its class, and `erased`
+    /// where the variables of the program it mentions are erased in it.
     fn stuck_in_checker(
         &mut self,
         value: Value,
         type_: Option<Value>,
-        copied: bool,
+        (copied, erased): (bool, bool),
     ) -> Rule<Option<StuckAt>> {
         // A constant is copied wherever it is read: a value used once,
         // a token among them, would be used again at each read. A value
@@ -261,7 +278,7 @@ impl<'s> Counting<'s> {
                         ) {
                             return Ok(Some(StuckAt::Allocated));
                         }
-                        if !self.is_constant(local) {
+                        if !self.is_constant(local) && !erased {
                             return Ok(Some(StuckAt::Local(local)));
                         }
                     }
@@ -287,7 +304,7 @@ impl<'s> Counting<'s> {
                     // whatever stops the subject (`language/values.md`,
                     // Constants that change).
                     let (subject, branches) = self.lowest_branch(neutral);
-                    match self.neutral_stops(subject)? {
+                    match self.neutral_stops(subject, erased)? {
                         Stops::Not => {}
                         Stops::Reads(rigid) => work.push((Value::Rigid(rigid), None)),
                         Stops::At(StuckAt::Local(_) | StuckAt::Call(_)) if branches => {
@@ -370,8 +387,10 @@ impl<'s> Counting<'s> {
     /// What stops a subject the checker computes, read off its head: a
     /// variable that is no constant, a call that does not unfold and
     /// names more than constants, or nothing, where each copy computes
-    /// it (`copies.rs`). O(the value, for a call).
-    fn neutral_stops(&mut self, subject: Subject) -> Rule<Stops> {
+    /// it (`copies.rs`). Where the variables of the program are `erased`,
+    /// one of them stops nothing, and a call that names only constants and
+    /// them stops nothing. O(the value, for a call).
+    fn neutral_stops(&mut self, subject: Subject, erased: bool) -> Rule<Stops> {
         let (head, elimination) = match subject {
             Subject::Node(neutral) => {
                 let node = self.state().region()[neutral];
@@ -398,19 +417,19 @@ impl<'s> Counting<'s> {
             // what it reads is constants of the definition alone.
             (Head::Unopened(_), _) => {
                 let value = self.subject_value(subject);
-                match self.stuck_only_at_constants(value)? {
+                match self.stuck_only_at_constants(value, erased)? {
                     true => Stops::Not,
                     false => Stops::At(StuckAt::Unknown),
                 }
             }
-            (Head::Local(local), _) if self.is_constant(local) => Stops::Not,
+            (Head::Local(local), _) if self.is_constant(local) || erased => Stops::Not,
             (Head::Local(local), _) => Stops::At(StuckAt::Local(local)),
             // A call that does not unfold here, but names constants of
             // the definition and nothing else that varies, is computed
             // in each copy, which gives them values (`copies.rs`).
             (Head::Definition(_) | Head::Member(_), _) => {
                 let value = self.subject_value(subject);
-                match self.stuck_only_at_constants(value)? {
+                match self.stuck_only_at_constants(value, erased)? {
                     true => Stops::Not,
                     false => Stops::At(StuckAt::Call(value)),
                 }
@@ -454,10 +473,18 @@ impl<'s> Counting<'s> {
     /// Whether a call that does not unfold waits only on constants of the
     /// definition in work: it names at least one, and every local it
     /// names is one (`is_constant`). Each copy gives them values and
-    /// computes it again (`language/values.md`, Keys). O(the value).
-    fn stuck_only_at_constants(&mut self, value: Value) -> Rule<bool> {
+    /// computes it again (`language/values.md`, Keys). Where the variables
+    /// of the program are `erased`, every local it names but an address
+    /// of the checker's memory is one of those or a constant. O(the
+    /// value).
+    fn stuck_only_at_constants(&mut self, value: Value, erased: bool) -> Rule<bool> {
         let named = self.locals_named(value)?;
-        Ok(!named.is_empty() && named.into_iter().all(|local| self.is_constant(local)))
+        Ok(!named.is_empty()
+            && named.into_iter().all(|local| {
+                self.is_constant(local)
+                    || (erased
+                        && !matches!(self.state().region()[local].origin(), Origin::Allocated))
+            }))
     }
 
     /// Whether a local is a constant of the definition in work, which each

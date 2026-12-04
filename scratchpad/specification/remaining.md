@@ -18,7 +18,7 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 778 on `build/four-mechanisms`, 17 fail: the 15 of the line and 2 that state a decision the compiler does not follow yet (`failing.md`, groups 19, 20), each with what it needs |
+| Programs of the net | 780 on `build/four-mechanisms`, 15 fail: 14 of the line and 1 that states a decision the compiler does not follow yet (`failing.md`, group 19), with what it needs |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |
@@ -218,7 +218,7 @@ whether the compiler agrees.
 | 25 | Is the second mend taken where the first does not answer? | yes: which mend is read, never tried; the second where a field holds a token the shell does not name | memory.md, The mend, "Which mend is taken is read, not tried" | `memory/mend_after_a_write_through_a_field.lus` | yes |
 | 20 | Which section a diagnostic names, where two sections write a code | the rule that asked the check; a section that says what another's rule makes of its form links to it and writes no code. 22 of the 29 pairs, and the thirtieth (tokens.md LUS4005), were such sections: each now links, and its section is out of the code's row (`code.rs`). 7 are rules of their own | errors.md, top, "A section writes a code only where its own rule asks the check" | the 7 programs of `failing.md`, group 19; `tokens/answered_where_the_statement_ends.lus` | the 23 yes; the 7 no (group 19) |
 | 22, 7 | Which code, where a failing goal belongs to two procedures | LUS3001, the counterexample of decided arithmetic | proofs.md, Decided equality, Two procedures, "A goal both read"; Decided holes, Failure | `equality/decided_errors.lus` 33, `propositions/proof_at_the_top_level.lus` 7 | yes |
-| 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | no: LUS2029 (`failing.md`, group 20) |
+| 23 | A `Type` argument that mentions a variable of the caller | accepted: a variable of the program is erased inside a type; the instance is computed up to it, and has no layout where its layout reads one | values.md, Keys, "The argument of a `Type` binder" | `constants/type_argument_mentions_a_variable.lus` | yes, but one copy per instance (`failing.md`, group 20) |
 | 24 | A lemma whose type is written through a name | it is a lemma and states no rule: a rule is read off the type as written, since `Computes` and `Gives` are definitions that compute to what they mark | theory.md, Rules of computation, "The type is read as the lemma's statement writes it"; Rules of a goal | `computation/rule_through_a_name.lus` | yes |
 | 29 | A rule of a goal with no binders | a rule: a function of no binders is a function, and its rule is its lemma called with no argument | theory.md, Rules of computation and Rules of a goal, "A function of no binders" | `computation/rule_of_no_binders.lus` | yes, built (`failing.md`, group 21) |
 

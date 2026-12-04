@@ -774,6 +774,10 @@ pub enum Computes {
     /// Whatever its class: a key, a constant, the value of a call of a
     /// function the checker runs where it leaves the checker's memory.
     Always,
+    /// Whatever its class, up to the variables of the program it
+    /// mentions, which are erased in it: the argument of a `Type` binder
+    /// or of a binder of a family of types (`language/values.md`, Keys).
+    UpToVariables,
     /// Where its type is of class `free`: the value of a definition at
     /// the top level (`language/syntax.md`, Definitions), while its class
     /// is not known.
@@ -2775,6 +2779,7 @@ impl<'s> Counting<'s> {
                 Computes::Never
             }
             other @ (Computes::Always
+            | Computes::UpToVariables
             | Computes::WhereFree
             | Computes::Never
             | Computes::Content) => other,

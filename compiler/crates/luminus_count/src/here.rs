@@ -629,6 +629,9 @@ impl Computes {
     /// stand.
     #[must_use]
     pub fn at_the_top_level(self) -> bool {
-        !matches!(self, Computes::Always)
+        match self {
+            Computes::Always | Computes::UpToVariables => false,
+            Computes::WhereFree | Computes::Never | Computes::Content => true,
+        }
     }
 }

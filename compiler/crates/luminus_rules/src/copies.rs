@@ -54,6 +54,7 @@
 //! copies of its member so far. Space: the copies and their values, and
 //! one entry of the work list for each part waiting to be walked.
 
+use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
@@ -739,17 +740,29 @@ impl<'s> Check<'s> {
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
             let runs = position as u32 >= parameters;
-            if runs && self.computed_argument(kind, &binder, type_)? {
-                if let Some(stuck) = self.stuck_at(value, Some(type_))? {
-                    return Ok(Some(CopyFails::Stuck(stuck)));
+            let computes = match runs {
+                true => self.computed_argument(kind, &binder, type_)?,
+                false => ComputedArgument::Held,
+            };
+            let stuck = match computes {
+                ComputedArgument::Held => None,
+                ComputedArgument::Closed => Some(self.stuck_at(value, Some(type_))?),
+                ComputedArgument::UpToVariables => {
+                    Some(self.stuck_up_to_variables(value, Some(type_))?)
                 }
-            } else if runs
-                && matches!(
-                    self.held(binder.mark, type_, Held::Linear)?,
-                    Held::Linear | Held::Free
-                )
-            {
-                parts.push(at(arguments[position]));
+            };
+            match stuck {
+                Some(Some(stuck)) => return Ok(Some(CopyFails::Stuck(stuck))),
+                Some(None) => {}
+                None if runs
+                    && matches!(
+                        self.held(binder.mark, type_, Held::Linear)?,
+                        Held::Linear | Held::Free
+                    ) =>
+                {
+                    parts.push(at(arguments[position]));
+                }
+                None => {}
             }
             self.give(&mut telescope, value)?;
         }

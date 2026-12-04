@@ -148,6 +148,7 @@
 //! a telescope again, each type asked again. Space: the parts and the
 //! values given, one slot for each binder.
 
+use luminus_conversion::checked::ComputedArgument;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
@@ -1295,7 +1296,10 @@ impl<'s> Typing<'s> {
                 .ok_or(Wrong::malformed())?;
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            if self.computed_argument(telescope.kind(), &binder, type_)? {
+            if self
+                .computed_argument(telescope.kind(), &binder, type_)?
+                .computed()
+            {
                 instances.push((position, value));
             }
             self.give(&mut telescope, value)?;
@@ -1443,7 +1447,12 @@ impl<'s> Typing<'s> {
             let position = locals.len();
             let binder = self.next_binder(&walk)?;
             let type_ = self.parameter(&walk)?;
-            computed.push(compiled && self.computed_argument(walk.kind(), &binder, type_)?);
+            computed.push(
+                compiled
+                    && self
+                        .computed_argument(walk.kind(), &binder, type_)?
+                        .computed(),
+            );
             // A token, or a binder whose type may be one where the call
             // fixes it, as a variable of `tracked Type`: its driver reads
             // what it is once the other arguments are walked.
@@ -1489,12 +1498,21 @@ impl<'s> Typing<'s> {
         // (`constant.rs`).
         let compiled = !erased && to.is_argument() && self.compiled_here();
         let mut computed = None;
-        if erased {
-            self.enter_erased();
-        } else if compiled && self.computed_argument(telescope.kind(), &binder, expected)? {
-            computed = Some(self.enter_constant(expected, Computes::Always));
-        } else {
-            self.enter_held(expected, mark, to)?;
+        let computes = match compiled {
+            true => self.computed_argument(telescope.kind(), &binder, expected)?,
+            false => ComputedArgument::Held,
+        };
+        match (erased, computes) {
+            (true, _) => self.enter_erased(),
+            (false, ComputedArgument::Closed) => {
+                computed = Some(self.enter_constant(expected, Computes::Always));
+            }
+            // A type, computed up to the variables of the program it
+            // mentions, which are erased in it.
+            (false, ComputedArgument::UpToVariables) => {
+                computed = Some(self.enter_constant(expected, Computes::UpToVariables));
+            }
+            (false, ComputedArgument::Held) => self.enter_held(expected, mark, to)?,
         }
         self.given_starts(to.builds());
         let parameter = Parameter {

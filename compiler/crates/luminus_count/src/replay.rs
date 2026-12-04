@@ -384,6 +384,20 @@ impl Paths {
         self.constant
             .is_some_and(|computing| binder < computing.first)
     }
+
+    /// Whether the outermost constant standing computes a type up to the
+    /// variables of the program it mentions (`Computes::UpToVariables`).
+    fn computes_a_type(&self, events: &[Event]) -> bool {
+        self.constant.is_some_and(|computing| {
+            matches!(
+                events.get(computing.event as usize),
+                Some(Event::EnterConstant {
+                    computes: Computes::UpToVariables,
+                    ..
+                })
+            )
+        })
+    }
 }
 
 /// A use of a local, as the engine resolved it: the local whose binder
@@ -1286,7 +1300,10 @@ impl<'s> Counting<'s> {
         });
         let at = match computes {
             Computes::Never => Some(At::Unheld),
-            Computes::Always | Computes::WhereFree | Computes::Content => {
+            Computes::Always
+            | Computes::UpToVariables
+            | Computes::WhereFree
+            | Computes::Content => {
                 self.computing(paths, index);
                 None
             }

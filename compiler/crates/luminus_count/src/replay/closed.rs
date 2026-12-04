@@ -203,7 +203,7 @@ impl<'s> Analysis<'s> for Closed {
         &mut self,
         check: &mut Counting<'s>,
         paths: &Paths,
-        _events: &[Event],
+        events: &[Event],
         using: &Using,
     ) -> Rule<()> {
         let Binder { closed, refused } = self.binders[using.binder as usize];
@@ -214,8 +214,8 @@ impl<'s> Analysis<'s> for Closed {
             self.refused_uses += 1;
         }
         // What the checker computes mentions no variable of the program
-        // bound outside it.
-        if paths.before_constant(using.binder) && !closed {
+        // bound outside it, but a type, in which one is erased.
+        if paths.before_constant(using.binder) && !closed && !paths.computes_a_type(events) {
             check.count.place = using.place;
             // A local whose value stops at a branch on a subject the
             // checker does not compute was written on a path it does not
@@ -268,13 +268,13 @@ impl<'s> Counting<'s> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
     fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {
-        let (type_, value, place, content) = match events[event as usize] {
+        let (type_, value, place, computes) = match events[event as usize] {
             Event::EnterConstant {
                 type_,
                 value: Some(value),
                 place,
                 computes,
-            } => (type_, value, place, computes == Computes::Content),
+            } => (type_, value, place, computes),
             Event::EnterSubject {
                 kind:
                     SubjectKind::Computed {
@@ -284,7 +284,15 @@ impl<'s> Counting<'s> {
                     },
                 place,
                 ..
-            } => (type_, value, place, content),
+            } => (
+                type_,
+                value,
+                place,
+                match content {
+                    true => Computes::Content,
+                    false => Computes::WhereFree,
+                },
+            ),
             Event::Nothing
             | Event::Holding
             | Event::HoldsNothing
@@ -322,10 +330,14 @@ impl<'s> Counting<'s> {
             | Event::Part { .. } => return Ok(()),
         };
         // The content a cell of static memory starts with is judged by its
-        // form alone: the cell holds it once, and nothing copies it.
-        let stuck = match content {
-            true => self.stuck_by_form(value, Some(type_))?,
-            false => self.stuck_at(value, Some(type_))?,
+        // form alone: the cell holds it once, and nothing copies it. A type
+        // is computed up to the variables of the program it mentions.
+        let stuck = match computes {
+            Computes::Content => self.stuck_by_form(value, Some(type_))?,
+            Computes::UpToVariables => self.stuck_up_to_variables(value, Some(type_))?,
+            Computes::Always | Computes::WhereFree | Computes::Never => {
+                self.stuck_at(value, Some(type_))?
+            }
         };
         if let Some(stuck) = stuck {
             // A call of the static cell where a mention of it was refused
