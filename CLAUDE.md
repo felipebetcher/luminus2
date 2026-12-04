@@ -27,11 +27,8 @@ is your call, and you will keep building on it.
   does not run the closing run: what is on `main` passes that too,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
   (`tests/CLAUDE.md`), about six minutes, which checks every tuning and
-  the meetings with every rewrite and pair. A finished branch is pushed
-  again as `ready/<branch>`; the one session that joins branches to
-  `main` merges it and lands it with `./land.sh`, which runs `check.sh`
-  on the commit that lands; `closing.sh` runs the closing run on `main`
-  after it.
+  the meetings with every rewrite and pair. `main` moves by a
+  fast-forward to a commit that passed both.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the rules that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two

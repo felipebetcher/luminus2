@@ -6,9 +6,8 @@
 #
 # On `main` a commit is also refused where it holds a path a test reads
 # (`.githooks/tested`): those reach `main` by the fast-forward of a branch
-# that passed `compiler/check.sh` and the closing run
-# (`scratchpad/foundation/units.md`), and a commit made here by hand is
-# tested by no one.
+# that passed `compiler/check.sh` and the closing run, and a commit made
+# here by hand is tested by no one.
 if [ "$(git symbolic-ref --short -q HEAD)" = main ]; then
     read=$(git diff --cached --name-only | grep -E -f .githooks/tested)
     if [ -n "$read" ]; then

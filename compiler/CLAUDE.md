@@ -263,9 +263,7 @@ why nothing can.
   `form.rs`), and each enum of the reduced form and each group its
   questions answer with is a line of `QUESTIONS` for every variant, but
   `Head` and `Step`, whose names mean other enums elsewhere and whose
-  lines name each variant. Otherwise a process: a unit's report names
-  what refuses each defect it fixed
-  (`scratchpad/foundation/units.md`).
+  lines name each variant. Otherwise a review refuses it.
 - **A limit only refuses.** Every integer constant is said a bound or
   not (`CONSTANTS`), and the nets of tunings and shortcuts compare each
   report with the check as written.
