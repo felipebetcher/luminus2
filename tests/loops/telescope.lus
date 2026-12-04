@@ -15,7 +15,9 @@ count = ghost function (n: Natural) -> Natural {
     }
 };
 // The witness written before `i` is of the old `i`: the call does not fit,
-// and the error stands at the call.
+// and the error stands at the call. The written variables are a telescope
+// in the order of their bindings, `i` then `witness`, whatever order the
+// body writes them in, so the witness is asked at the current `i`.
 early = ghost function (n: Natural) -> Natural {
     i = n;
     witness: Is(i) = .Shown;
@@ -25,7 +27,7 @@ early = ghost function (n: Natural) -> Natural {
             .Successor(p) {
                 mutable witness = Is.Shown;
                 mutable i = p;
-                walk() //~ ERROR LUS2001 expected="(witness: Is(i✝), i: Natural, value: Natural)" found="(witness: Is(i), i: Natural, value: Natural)"
+                walk() //~ ERROR LUS2001 expected="Is(i)" found="Is(i✝)"
             }
         }
     }

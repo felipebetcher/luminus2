@@ -367,25 +367,27 @@ pub(crate) fn written_by<'s>(
 /// where the walk stands, but a local with an address, whose write is
 /// one to its access, a token handed on as any other, and an address
 /// written only by a path, which writes the cell it points to and not
-/// the local.
+/// the local. They are in the order of their bindings, the order of the
+/// telescope they form (`language/values.md`, `loop`, Written variables),
+/// whatever order the part writes them in, so a type of one reads the
+/// current value of each bound before it. O(the names, and their sort).
 pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<&'s str>> {
     let mut locals = Vec::new();
     for written in written_by(check, node) {
-        let kept = match local_of(check, written.name) {
-            Some((local, _)) => {
-                crate::cells::cell_of(check, local).is_none()
-                    && (written.whole || {
-                        let type_ = check.local_type(local);
-                        !luminus_checker_asking::addresses::is_address_type(check, type_)?
-                    })
-            }
-            None => false,
+        let Some((local, depth)) = local_of(check, written.name) else {
+            continue;
         };
+        let kept = crate::cells::cell_of(check, local).is_none()
+            && (written.whole || {
+                let type_ = check.local_type(local);
+                !luminus_checker_asking::addresses::is_address_type(check, type_)?
+            });
         if kept {
-            locals.push(written.name);
+            locals.push((depth, written.name));
         }
     }
-    Ok(locals)
+    locals.sort_by_key(|&(depth, _)| depth);
+    Ok(locals.into_iter().map(|(_, name)| name).collect())
 }
 
 /// The value a name has where the walk stands, typed apart, for a rule
