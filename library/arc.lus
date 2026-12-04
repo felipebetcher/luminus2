@@ -40,6 +40,7 @@ memory = std.memory;
 (Pointer, Part, part_half, Access, Allocation, Shell, Heap) = std.memory;
 invariant = std.invariant;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(Obligations) = std.threads;
 atomic = std.atomic;
 (Phase, Write, View, ViewLessOrEqual, Wrote, view, none) = std.atomic;
 (Cell, Seen, Turn, TurnOf, At, Exchanged) = std.atomic;
@@ -919,16 +920,19 @@ one_more = tracked function (
 // that is already shared does no exchange that fails for a guess of 1, and
 // each exchange that fails gives the value it found for the next turn. Every
 // value a handle reads is above zero (`read_under_handle_is_positive`), so no turn tests it.
+// The loop may not end, so the thread that clones owes nothing
+// (syntax.md, May not end).
 public clone = function (
     T: free Type = _,
     objective: Objective(T) = _,
     value: ghost T = _,
     arc: Arc(value),
     thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
     bound: Bound = _,
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
-) -> (first: Arc(value), second: Option(Arc(value)), mask = _) {
+) -> (first: Arc(value), second: Option(Arc(value)), mask = _, obligations = _) {
     // The handle and its parts go into scope with no name.
     .(block, id = cell_id, handles = count_id, name = invariant_holds, q = mine, shared = fact) = arc;
     (saw = start) = atomic.in_none();

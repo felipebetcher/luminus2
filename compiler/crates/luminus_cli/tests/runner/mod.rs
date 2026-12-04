@@ -97,7 +97,7 @@ pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "library/arc.lus",
         Taken::Failing,
-        "413, 723, 948, 1103, 1126, 1253: a token's open argument the search leaves open; 948, `clone` enters an `unbounded` loop and takes no `Obligations` (Q); and others not read (group 16)",
+        "413, 723, 1103, 1126, 1253: a token's open argument the search leaves open; and others not read (group 16)",
     ),
     (
         "library/array_list.lus",
