@@ -1,0 +1,42 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: the erased fields a mend leaves open are found from
+// what the statement asks of the record. The cell holds a some-type, the
+// record with its `items` packed. The result asks `.Initialized((items,
+// after))` with `items` the list set at `index` and `after` a binder it
+// leaves out, so the mend packs that list, and the token written through
+// the field `access` is proved its content by `stored`. The compiler packs
+// the shell's `items` (`failing.md`, group 16, K2).
+(Pointer, Access) = std.memory;
+
+Vec = type (items: List(u64)) {
+    (
+        count: u64,
+        capacity: u64,
+        buffer: Pointer(Array(u64, capacity)),
+        length_ok: count == length(items) = _,
+        capacity_ok: natural(count) <= natural(capacity) = _,
+        access: Access(buffer, append(contents(items), [.Uninitialized; truncated_difference(capacity, count)])) = _,
+    )
+};
+
+set = function (
+    vector: Pointer(Vec),
+    held: ghost Vec,
+    access: Access(vector, held),
+    index: u64,
+    value: u64,
+    in_bounds: index < length(held.items),
+) -> (
+    after: ghost Vec(set_nth(held.items, index, value)) = _,
+    access: Access(vector, after) = _,
+) {
+    mutable vector.buffer[index] = value;
+    same_length = setting_element_keeps_length(held.items, index, value);
+    stored = update_inside_items_sets_element(
+        held.items,
+        [.Uninitialized; truncated_difference(held.capacity, held.count)],
+        index,
+        value,
+        in_bounds,
+    );
+};
