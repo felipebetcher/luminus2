@@ -807,8 +807,8 @@ impl Tunings {
 /// Whether a program is about how the machine computes: those are the
 /// programs a run before a commit checks with a collection at every
 /// turn. That check costs a collection for each turn of the machine,
-/// about seven times the check itself on every program, so the
-/// programs that run the machine the most at the least cost take it
+/// each what the check holds then, so the programs that run the
+/// machine the most at the least cost take it
 /// at every commit, and the run that closes a phase takes it on all.
 fn about_computing(program: &str) -> bool {
     ["computation/", "loops/"]

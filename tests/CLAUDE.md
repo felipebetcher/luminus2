@@ -172,7 +172,9 @@ so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
 rules gets its switch in `Shortcuts`, and a knob added to `Tuning` does
 not compile in `tunings` until it is run there. A collection at every
-turn costs about seven times the check, so the run before a push
+turn costs what the check holds at each turn: two or three times
+another tuning on most programs of `computation/` and `loops/`, and
+thirty times on one that holds much, so the run before a push
 takes it only on the programs of `computation/` and `loops/`, and
 `tunings=all` on every program.
 

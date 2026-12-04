@@ -222,8 +222,10 @@ fn main() -> ExitCode {
         tuned_failed.push(String::new());
         if let Some((program, _)) = &first.kept {
             for (tuning, (limits, _)) in tunings(run.tunings, &program.name).iter().enumerate() {
-                // A collection at every turn costs about seven times the
-                // check; another tuning, about the check.
+                // A collection at every turn costs two or three times
+                // the check on most programs and thirty on the costliest,
+                // which the weight puts first; another tuning, about the
+                // check.
                 let times = if limits.tuning.collection.during == 0 {
                     7
                 } else {
