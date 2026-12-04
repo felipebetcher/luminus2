@@ -328,12 +328,17 @@ impl<'s> Converting<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
+        self.parameter_at(telescope, telescope.given)
+    }
+
+    /// The type of the binder at `position`, one given or the next, under
+    /// the values given to those before it.
+    fn parameter_at(&mut self, telescope: &Telescope, position: u32) -> Result<Value, Wrong> {
         if let Some((types, parameters)) = self
             .row_of(telescope)
             .and_then(crate::value::RowNode::fields)
         {
-            let field = telescope
-                .given
+            let field = position
                 .checked_sub(parameters)
                 .filter(|field| *field < types.count())
                 .ok_or(Wrong::ArgumentCount)?;
@@ -343,11 +348,46 @@ impl<'s> Converting<'s> {
                 .argument(types, field)
                 .ok_or(Wrong::malformed());
         }
-        let binder = self.next_binder(telescope)?;
-        let instance = self.state().region()[telescope.closure].instance();
-        Ok(self.evaluating(|machine, work| {
-            machine.evaluate(work, instance, binder.type_, Self::inside(telescope))
-        })?)
+        let node = self.state().region()[telescope.closure];
+        let binder = self
+            .state()
+            .binder(self.work(), node, position as usize)
+            .map_err(|_| Wrong::ArgumentCount)?;
+        let instance = node.instance();
+        let inside = Environment::of(telescope.outside, telescope.frame, position);
+        Ok(self
+            .evaluating(|machine, work| machine.evaluate(work, instance, binder.type_, inside))?)
+    }
+
+    /// Each binder given so far that takes a value in hand
+    /// (`Binder::in_hand`), with the value given it and its type under
+    /// the values before it: what a call asks of its arguments. O(the
+    /// binders given) beside the types of those that take one.
+    ///
+    /// # Errors
+    ///
+    /// What evaluating a type refuses.
+    pub fn given_in_hand(&mut self, telescope: &Telescope) -> Result<Vec<(Value, Value)>, Wrong> {
+        let node = self.state().region()[telescope.closure];
+        let given = self.given(telescope);
+        let mut taken = Vec::new();
+        for position in 0..telescope.given {
+            let binder = self
+                .state()
+                .binder(self.work(), node, position as usize)
+                .map_err(|_| Wrong::ArgumentCount)?;
+            if !binder.in_hand {
+                continue;
+            }
+            let type_ = self.parameter_at(telescope, position)?;
+            let value = self
+                .state()
+                .region()
+                .argument(given, position)
+                .ok_or(Wrong::malformed())?;
+            taken.push((value, type_));
+        }
+        Ok(taken)
     }
 
     /// Gives the next binder its value, which a rule found of its type: a

@@ -276,6 +276,12 @@ pub struct Binder {
     /// that runs, given at each call a value the checker computes
     /// (`language/values.md`, Constants and keys).
     pub constant: bool,
+    /// Whether the value given it at each call is one the program has in
+    /// hand (`language/memory.md`, Arrays), so that it is in hand where
+    /// it is in scope: a binder of the goal of a decided hole for a local
+    /// of its site that was in hand there, "a local of a hole, as it was
+    /// at the site". The checker alone writes one.
+    pub in_hand: bool,
     pub default: Default,
 }
 
@@ -3722,15 +3728,12 @@ impl Binders<'_> {
     #[must_use]
     pub fn get(self, index: usize) -> Binder {
         let words = &self.words[index * 3..index * 3 + 3];
-        let (mark, constant, default) =
-            crate::store::unpack_mark_and_default(words[2], self.offsets.of(2 * index + 1));
-        Binder {
-            type_: self.offsets.term(words[0], 2 * index),
-            name: Id::from_word(words[1]),
-            mark,
-            constant,
-            default,
-        }
+        crate::store::unpack_binder(
+            self.offsets.term(words[0], 2 * index),
+            Id::from_word(words[1]),
+            words[2],
+            self.offsets.of(2 * index + 1),
+        )
     }
 }
 

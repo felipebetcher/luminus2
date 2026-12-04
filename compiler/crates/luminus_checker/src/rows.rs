@@ -1843,6 +1843,7 @@ impl Rows {
                         name: None,
                         mark: None,
                         constant: false,
+                        in_hand: false,
                         type_,
                     });
                 }
@@ -1858,6 +1859,7 @@ impl Rows {
                     name,
                     mark,
                     constant: false,
+                    in_hand: false,
                     type_,
                 })
             },
@@ -2836,6 +2838,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
                 name: None,
                 mark: None,
                 constant: false,
+                in_hand: false,
                 type_: check.written_typed(equal)?,
             })
         },

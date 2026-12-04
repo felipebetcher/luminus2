@@ -380,7 +380,7 @@ impl<'s> Counting<'s> {
 /// field of, is.
 fn closed_by_origin(origin: Origin) -> Option<bool> {
     match origin {
-        Origin::Made
+        Origin::Made { .. }
         | Origin::Constant
         | Origin::Allocated
         | Origin::Bound(Holding::Erased)

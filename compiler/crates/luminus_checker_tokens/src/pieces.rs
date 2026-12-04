@@ -353,6 +353,7 @@ fn pieces_type(
                 name: None,
                 mark: None,
                 constant: false,
+                in_hand: false,
                 type_: check.written_typed(type_)?,
             })
         },
@@ -1039,6 +1040,7 @@ pub fn cell_type(
                 name,
                 mark,
                 constant: false,
+                in_hand: false,
                 type_: check.written_typed(type_)?,
             })
         },

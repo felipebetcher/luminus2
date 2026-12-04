@@ -154,6 +154,7 @@ pub(crate) fn family_of(
                 name: None,
                 mark: None,
                 constant: false,
+                in_hand: false,
                 type_: check.written_typed(of)?,
             })
         },

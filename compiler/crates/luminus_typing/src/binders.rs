@@ -120,6 +120,11 @@ pub trait Closing: crate::waiting::sealed::Sealed + Sized {
     /// A binder bound, for what the rule records of it beyond the
     /// telescope.
     fn bound<'s>(&self, check: &mut Typing<'s>, local: Local);
+
+    /// Whether a binder may take a value in hand: one of a function type,
+    /// each call of which asks it of its argument (`call.rs`). A tuple is
+    /// made where nothing asks it.
+    const CALLED: bool;
 }
 
 /// The binders of a function type: what the function type states.
@@ -378,7 +383,13 @@ impl<'s, E: Closing> AskingDefault<E> {
         let mark = part.mark;
         let type_ = type_.type_();
         let type_term = check.here(&part.type_);
-        let local = check.state_mut().values().local(type_);
+        // A binder that takes a value in hand stands for one in what
+        // follows it: each call asks it of its argument.
+        let local = match (part.in_hand, E::CALLED) {
+            (false, _) => check.state_mut().values().local(type_),
+            (true, true) => check.state_mut().values().local_in_hand(type_),
+            (true, false) => return Err(Wrong::malformed().into()),
+        };
         check
             .state_mut()
             .values()
@@ -400,6 +411,7 @@ impl<'s, E: Closing> AskingDefault<E> {
                 name: part.name,
                 mark,
                 constant: part.constant,
+                in_hand: part.in_hand,
                 default,
             },
         ));
@@ -437,6 +449,8 @@ impl Closing for OfFunctionType {
             check.parameter_of_caller(local);
         }
     }
+
+    const CALLED: bool = true;
 }
 
 impl Closing for OfTupleType {
@@ -463,6 +477,8 @@ impl Closing for OfTupleType {
     }
 
     fn bound<'s>(&self, _: &mut Typing<'s>, _: Local) {}
+
+    const CALLED: bool = false;
 }
 
 impl AskingResult {
@@ -899,6 +915,7 @@ impl<'s> InAttempt<AskingFunctionBinder> {
             name,
             mark: binder.mark,
             constant: binder.constant,
+            in_hand: false,
             default: Default::Written,
         };
         function.entered_with(check, binder, written)?;
@@ -1015,11 +1032,17 @@ impl<'s> AskingFunctionDefault {
         if !check.marks_one(part.mark, binder.mark, found.type_())? {
             return Err(Wrong::Mark.into());
         }
+        // A function's own binder is held as its mark says: it takes no
+        // value in hand, whatever its type's binder takes.
+        if part.in_hand {
+            return Err(Wrong::malformed().into());
+        }
         let written = Binder {
             type_: check.here(&part.type_),
             name: part.name,
             mark: binder.mark,
             constant: part.constant,
+            in_hand: false,
             default,
         };
         function.entered_with(check, binder, written)?;

@@ -766,6 +766,7 @@ impl Quote {
                     name: None,
                     mark: closed.mark,
                     constant: closed.constant,
+                    in_hand: false,
                     default: Default::Written,
                 },
             ));
@@ -791,6 +792,7 @@ impl Quote {
                     name,
                     mark: shape.mark,
                     constant: shape.constant,
+                    in_hand: shape.in_hand,
                     default,
                 },
             ));
@@ -854,6 +856,7 @@ impl Quote {
                     name,
                     mark: shape.mark,
                     constant: shape.constant,
+                    in_hand: shape.in_hand,
                     default,
                 },
             ));
@@ -2000,6 +2003,7 @@ impl Quote {
             name: None,
             mark: None,
             constant: false,
+            in_hand: false,
             default: Default::Written,
         };
         // The type: the motive at the variable.

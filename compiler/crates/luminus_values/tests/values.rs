@@ -147,6 +147,7 @@ fn binder(type_: Term) -> Binder {
         name: None,
         mark: None,
         constant: false,
+        in_hand: false,
         default: Default::Written,
     }
 }

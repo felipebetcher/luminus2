@@ -811,6 +811,9 @@ pub struct BinderPart {
     pub mark: Option<Class>,
     /// Whether its type is written `constant T`: a key.
     pub constant: bool,
+    /// Whether it takes a value in hand at each call
+    /// (`luminus_terms::Binder::in_hand`): none the source writes.
+    pub in_hand: bool,
     pub type_: Typed,
 }
 
@@ -3233,6 +3236,7 @@ impl<'s> Typing<'s> {
             name: binder.name,
             mark: binder.mark,
             constant: binder.constant,
+            in_hand: binder.in_hand,
             type_: self.infer_written(binder.type_, inside)?,
         })
     }

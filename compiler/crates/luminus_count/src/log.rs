@@ -2342,17 +2342,20 @@ impl<'s> Counting<'s> {
         self.bound_since(mark);
     }
 
-    /// Enters a position where nothing is counted.
-    /// Whether a local was bound where uses are counted: a write to it
-    /// where nothing is counted changes nothing after it
-    /// (`language/syntax.md`, Blocks).
     /// Whether a local is a name the program holds where code runs: a
     /// value in hand (`language/memory.md`, Arrays), which `held` fills.
+    /// The binder of a function type that takes a value in hand is one in
+    /// its type, as the value each call gives it is: so a local of a
+    /// hole, written into its goal as a binder, is in hand there as it
+    /// was at the site.
     ///
     /// # Errors
     ///
     /// What reading the class of its type refuses.
     pub fn in_hand(&mut self, local: Local) -> Result<bool, Refusal> {
+        if let Origin::Made { in_hand } = self.state().region()[local].origin() {
+            return Ok(in_hand);
+        }
         let (Origin::Bound(Holding::Held {
             mark,
             tracked: false,

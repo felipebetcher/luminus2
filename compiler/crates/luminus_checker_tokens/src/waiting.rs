@@ -540,6 +540,7 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
                 name: None,
                 mark: None,
                 constant: false,
+                in_hand: false,
                 type_: check.written_typed(types[position])?,
             })
         },

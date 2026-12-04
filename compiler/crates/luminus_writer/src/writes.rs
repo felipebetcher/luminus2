@@ -149,7 +149,11 @@ impl<'s> Writing<'s> {
     /// local with a value is no binder: it is written where it is
     /// mentioned as its value under its type (`quote_closed`), so the goal
     /// mentions nothing of the scope and reads as the site does. The
-    /// locals and the hypotheses it is applied to are written at the site.
+    /// binder of a local in hand at the site takes a value in hand
+    /// (`Binder::in_hand`): it is in hand in the goal as the local was
+    /// at the site (`language/memory.md`, Arrays), and the call of the
+    /// term asks it of the local given. The locals and the hypotheses it
+    /// is applied to are written at the site.
     /// A local the term is applied to whose value is an unknown not solved
     /// yet is a name reserved in front of a statement still walked, as the
     /// one that binds this very hole: the term would be read through
@@ -179,11 +183,12 @@ impl<'s> Writing<'s> {
         // closes over: each binder is held `ghost`, so a token in scope is
         // no value used once it takes (`language/theory.md`, Where marks
         // are written).
-        let binder = |type_| luminus_terms::Binder {
+        let binder = |type_, in_hand| luminus_terms::Binder {
             type_,
             name: None,
             mark: Some(luminus_terms::Class::Ghost),
             constant: false,
+            in_hand,
             default: luminus_terms::Default::Written,
         };
         let mut naming = Vec::with_capacity(locals.len());
@@ -191,8 +196,9 @@ impl<'s> Writing<'s> {
         for local in locals {
             let type_ = self.state().region()[*local].type_();
             let type_ = quote_closed(self, type_, &naming)?;
+            let in_hand = self.in_hand(*local)?;
             let at = self.work_mut().builder.bind();
-            binders.push((at, binder(type_)));
+            binders.push((at, binder(type_, in_hand)));
             let level = at.level();
             naming.push((*local, level));
             // A branch of a proof by cases is written under its fields
@@ -209,7 +215,7 @@ impl<'s> Writing<'s> {
         for type_ in stated {
             let type_ = quote_closed(self, *type_, &naming)?;
             let at = self.work_mut().builder.bind();
-            binders.push((at, binder(type_)));
+            binders.push((at, binder(type_, false)));
         }
         let proved = quote_closed(self, *goal, &naming)?;
         let builder = &mut self.work_mut().builder;

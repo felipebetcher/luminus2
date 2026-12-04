@@ -283,6 +283,7 @@ fn label_signature<'s>(
                 name,
                 mark: None,
                 constant: false,
+                in_hand: false,
                 type_,
             })
         },

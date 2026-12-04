@@ -231,6 +231,7 @@ pub(crate) fn tuple_of<'s>(
                 name,
                 mark,
                 constant: false,
+                in_hand: false,
                 type_: typed,
             })
         },

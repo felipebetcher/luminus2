@@ -1195,7 +1195,7 @@ impl<'s> Converting<'s> {
                 let right_binder = self
                     .state()
                     .binder(self.work(), rest.right, rest.position)?;
-                let marks = self.marks_one(left_binder.mark, right_binder.mark, rest.type_);
+                let marks = self.binders_one(left_binder, right_binder, rest.type_);
                 let next = self.answer_of(marks)?;
                 rest.answer = self.and(rest.answer, next);
                 if rest.answer.ends() {
@@ -1218,11 +1218,11 @@ impl<'s> Converting<'s> {
                 if rest.answer.ends() {
                     return Ok(Step::Answer(rest.answer));
                 }
-                let marks = (
-                    self.next_binder(&rest.left)?.mark,
-                    self.next_binder(&rest.right)?.mark,
+                let binders = (
+                    self.next_binder(&rest.left)?,
+                    self.next_binder(&rest.right)?,
                 );
-                let held = self.marks_one(marks.0, marks.1, parameter);
+                let held = self.binders_one(binders.0, binders.1, parameter);
                 let next = self.answer_of(held)?;
                 rest.answer = self.and(rest.answer, next);
                 if rest.answer.ends() {

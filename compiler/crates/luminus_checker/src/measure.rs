@@ -217,6 +217,7 @@ pub(crate) fn fueled_type<'s>(
                     name: None,
                     mark: None,
                     constant: false,
+                    in_hand: false,
                     type_,
                 });
             }
@@ -229,6 +230,7 @@ pub(crate) fn fueled_type<'s>(
                 name,
                 mark: shape.mark,
                 constant: shape.constant,
+                in_hand: shape.in_hand,
                 type_: check.written_typed(parameter)?,
             })
         },

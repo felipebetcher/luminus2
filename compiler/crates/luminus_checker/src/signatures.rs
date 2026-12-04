@@ -98,6 +98,7 @@ impl<'a> SourceBinders<'a> {
                     name,
                     mark: Some(Class::Ghost),
                     constant: false,
+                    in_hand: false,
                     type_,
                 });
             }
@@ -117,6 +118,7 @@ impl<'a> SourceBinders<'a> {
                     name: None,
                     mark,
                     constant,
+                    in_hand: false,
                     type_,
                 });
             }
@@ -126,6 +128,7 @@ impl<'a> SourceBinders<'a> {
                     name: None,
                     mark: None,
                     constant: false,
+                    in_hand: false,
                     type_: check.written_typed(type_)?,
                 });
             }
@@ -143,6 +146,7 @@ impl<'a> SourceBinders<'a> {
                     name,
                     mark,
                     constant,
+                    in_hand: false,
                     type_,
                 })
             }
@@ -171,6 +175,7 @@ impl<'a> SourceBinders<'a> {
                     name,
                     mark,
                     constant: false,
+                    in_hand: false,
                     type_,
                 })
             }

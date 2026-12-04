@@ -299,7 +299,7 @@ impl<'s> Counting<'s> {
                 }));
             }
             // A constant is known: each copy is given its value.
-            Origin::Made | Origin::Constant | Origin::Allocated => Holding::Erased,
+            Origin::Made { .. } | Origin::Constant | Origin::Allocated => Holding::Erased,
             Origin::Bound(holding) | Origin::Field { holding, .. } => holding,
         };
         let mut ghost = match holding {
