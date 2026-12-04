@@ -353,7 +353,11 @@ below is one defect; "small" is the shortest program that shows it.
   where the head of its type is not known (`token_requests::head_waits`,
   which the role and the stage read), its open arguments found by
   unifying the request with the candidate (tokens.md, The search).
-  `linked_list.lus` 236, 420, 492. Program:
+  `linked_list.lus` 236, 420, 492, and 608 and 691 (L2): there three and
+  two lists answered the field `nodes` because the hypothesis stage had
+  given the calls of `add_last` before it the wrong lists, so a list a
+  call should have taken was still held. With L1 each request for a list
+  in the file has one candidate. Program:
   `tokens/tracked_binder_with_open_arguments.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
@@ -430,17 +434,9 @@ below is one defect; "small" is the shortest program that shows it.
   "a `constant` is stuck ... at `instance`, a variable that is no key",
   at `relinked = cast(Family = function (list) { Chained(list, ...) },
   ...)` in `push_back` and `pop_back`, `Chained` leaving out the key `A`
-  and `instance`. Not read. 608 and 691 (L2) stand behind them.
-- L2. `linked_list.lus` 608, 691: LUS4020, three and two `tracked
-  List(Entry(A, instance))` in scope answer the field `nodes` of the
-  record `.(head, tail = ...)` that a call builds. A `List` has no
-  argument that tells two lists apart, and tokens.md, The search, says
-  several that answer are LUS4020 and the call names the one it means.
-  The record's later field `chained: Chained(nodes, ...)` is answered by
-  one fact, which fixes `nodes` by unification; whether that chooses the
-  list ("In one call a request that exactly one candidate answers is
-  taken first") is not read to the code. It may be the library that
-  should name `nodes`. Not built.
+  and `instance`. Not the lambda's inference: with `A` and `instance`
+  written there it says the same, and a small `cast` over a key in a
+  function that runs passes. Not read further.
 - `arc.lus` 948: a loop's binder whose type is written as a block,
   `some: ghost { 0 < natural(guess) }`, reading the variable `guess` the
   loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
