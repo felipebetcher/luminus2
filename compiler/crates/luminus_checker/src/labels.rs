@@ -124,7 +124,7 @@ fn handed_to_label<'s>(
         .collect();
     after.sort_unstable();
     after.dedup();
-    let carried = handed_locals(check, after, &also, &written, false)?;
+    let carried = handed_locals(check, after, &also, &written, None)?;
     Ok((written, carried))
 }
 

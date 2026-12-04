@@ -317,6 +317,21 @@ below is one defect; "small" is the shortest program that shows it.
   `halves.lus` 81, 109. Program:
   `matching/binding_reads_a_proof_its_statement_answers.lus`.
 - J4. `array_list.lus` 492, in `resize_to`: passes, with K2 below.
+- G. `chain.lus` 162 passes, with its program
+  `loops/written_token.lus`. A token the body writes is a written
+  variable (values.md, `loop`, Written variables), and the loop carried
+  it as well: the loop is handed every live token of the scope
+  (`handed_locals`), and a record that holds one at a field was opened
+  into names in front of it (`opened_at_entry`), its written variables
+  among them. The entry passed the written variable, and then asked the
+  carried copy of a token it had just spent (LUS4018, "the token went
+  here" at the loop). Tokens: only what "the body uses and does not
+  write enters the loop, which carries it". Both now leave the written
+  variables out. The LUS2002 this item first read, a request waiting on
+  the opened binder's type, came from `stack` carried with `head` as a
+  part; written, it has no part. No program shows that wait now: a
+  request whose proof reads an opened part where it stands keeps the
+  part, LUS2001 at a call that changes it, as the text says.
 - E2. The end of a path asked what crosses one request at a time, in
   the order of the scope, and a token that answered one stayed a
   candidate of the next: the search where paths meet
@@ -692,16 +707,6 @@ request, and fixes what it can reach. Each is a cause of its own.
       pair.a
   }) }; meeting };
   ```
-- G. A request at a call of a loop waits on `gate`, the type of the
-  binder of the loop's opened parts (`loops.rs`, `signature`), which
-  only the decision over every path of the body fixes; the call presses
-  it where its path meets (`loop_heads.rs`, `path`, `meetings::pressed`),
-  LUS2002. In `drain`, the request is `nodes: Holds(A, instance, head,
-  .Prepend(_, rest))` of the `Stack` built for `pop`, a claim whose
-  candidate `whole` is compared with it by an argument that reads a
-  part of the head, a field of the opened binder, whose type is `gate`.
-  `chain.lus` 162. A mechanism of the head: what a part reads before the
-  paths are decided. Not built.
 - H. `.Reflexivity` on `Equal(keys.at(key), at)`, of `equal_positive`, in
   the lambda given to `maps_with_same_entries_are_equal`, whose binder is
   `at`: the term's type reads `keys.at(key)` and the type expected still

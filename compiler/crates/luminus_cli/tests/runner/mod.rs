@@ -73,7 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 18] = [
+pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
@@ -103,11 +103,6 @@ pub const OWED: [(&str, Taken, &str); 18] = [
         "library/array_list.lus",
         Taken::Failing,
         "806, LUS3006: `shallow` of `trade.make`, `depth(Rest(..)) < .Successor(depth(T))`, reads `depth(Rest(..))` as an atom (U10) (group 16)",
-    ),
-    (
-        "library/chain.lus",
-        Taken::Failing,
-        "LUS2002 at 162: a request at a call of a loop waits on the type of the opened parts, which only the paths decide (group 16, G)",
     ),
     (
         "library/logical.lus",

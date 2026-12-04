@@ -1,0 +1,45 @@
+// A token the body writes is a written variable of the loop, and enters
+// it as one: the loop does not carry it too, nor the tokens in it.
+(Allocator) = std.memory;
+external step: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance)) -> (state: A.State(instance));
+external burn: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance));
+
+// The state of an allocator, written by each turn.
+whole = function (A: constant Allocator, instance: A.Instance, state: A.State(instance), limit: u64) -> (state: A.State(instance)) { //~ RULE values.md#loop/written-variables
+    i: u64 = 0;
+    loop turn {
+        .Yes = i < limit else { .No { (state) } };
+        (state = next) = step(A = A, instance = instance, state);
+        mutable state = next;
+        mutable i = i + 1;
+        turn()
+    }
+};
+
+// A record that holds the token at a field, written whole: it is not
+// opened into names in front of the loop.
+in_a_record = function (
+    A: constant Allocator,
+    instance: A.Instance,
+    held: (count: u64, state: A.State(instance)),
+    limit: u64,
+) -> (held: (count: u64, state: A.State(instance))) { //~ RULE values.md#loop/tokens
+    loop turn {
+        .Yes = held.count < limit else { .No { (held) } };
+        (count, state) = held;
+        (state = next) = step(A = A, instance = instance, state);
+        mutable held = (count = count + 1, state = next);
+        turn()
+    }
+};
+
+// The turn spends the token and gives the call none.
+spent = function (A: constant Allocator, instance: A.Instance, state: A.State(instance), limit: u64) -> (state: A.State(instance)) {
+    i: u64 = 0;
+    loop turn {
+        .Yes = i < limit else { .No { (state) } };
+        burn(A = A, instance = instance, state);
+        mutable i = i + 1;
+        turn() //~ ERROR LUS4018
+    }
+};

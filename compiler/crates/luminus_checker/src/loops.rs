@@ -780,8 +780,14 @@ pub(crate) fn loop_<'s>(
         }
     }
     let named = named_in(check, body, &bound);
-    opened_at_entry(check, &named)?;
-    let mut carried = handed_locals(check, named, &[], &bound, true)?;
+    // A written variable is a binder of the loop's own, neither opened
+    // nor carried.
+    let written_locals: Vec<luminus_rules::Local> = written
+        .iter()
+        .filter_map(|name| local_of(check, name).map(|(local, _)| local))
+        .collect();
+    opened_at_entry(check, &named, &written_locals)?;
+    let mut carried = handed_locals(check, named, &[], &bound, Some(&written_locals))?;
     if let Some(entry) = &entry {
         carried
             .retain(|handed| handed.origin != entry.whole && !entry.found.contains(&handed.origin));
@@ -2185,15 +2191,21 @@ pub(crate) fn handed_type<'s>(
 /// a value or is of a `type` whose constructor this module does not see,
 /// it is handed as it stands; and so where the body reads it by name,
 /// since the body would read it as the constructor of the names outside
-/// and not of the loop's binders (`named`). Time: O(the tokens held) for each depth of
-/// fields opened, beside the fields written.
-fn opened_at_entry(check: &mut Walking<'_>, named: &[&str]) -> Stopping<()> {
+/// and not of the loop's binders (`named`). A written variable is no
+/// token the loop carries, and is left whole (`written`). Time: O(the
+/// tokens held) for each depth of fields opened, beside the fields
+/// written.
+fn opened_at_entry(
+    check: &mut Walking<'_>,
+    named: &[&str],
+    written: &[luminus_rules::Local],
+) -> Stopping<()> {
     let mut tried: Vec<luminus_rules::Local> = Vec::new();
     loop {
         let mut opened = false;
         for (_, held) in luminus_checker_asking::unify::live_held(check)? {
             let local = held.local;
-            if held.path.is_empty() || tried.contains(&local) {
+            if held.path.is_empty() || tried.contains(&local) || written.contains(&local) {
                 continue;
             }
             tried.push(local);
@@ -2234,7 +2246,7 @@ pub(crate) fn carried<'s>(
     written: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
     let named = named_in(check, body, written);
-    handed_locals(check, named, &[], written, true)
+    handed_locals(check, named, &[], written, Some(&[]))
 }
 
 /// The names of the locals around a part that its body reads and does
@@ -2263,7 +2275,10 @@ fn named_in<'s>(check: &Walking<'s>, body: Node, written: &[&'s str]) -> Vec<&'s
 /// once from before it (`luminus_rules`, `join.rs`), and each local of
 /// the scope whose type names one handed, read or not, with a name or
 /// with none, but a value used once it does not read, which handing
-/// would use. Its types are written over the
+/// would use. Where `tokens` is given, each token of the scope too, but
+/// the locals it names: a loop's written variables, which are binders
+/// of its own and enter as its written variables, not as what it
+/// carries (`language/values.md`, `loop`, Tokens). Its types are written over the
 /// binders before it (`Rebinding`), so a local left outside would keep
 /// a type over the local outside, which no longer converts with the
 /// binder's: a fact of the scope would not be found for the binder. In
@@ -2275,7 +2290,7 @@ pub(crate) fn handed_locals<'s>(
     read: Vec<&'s str>,
     also: &[Handed<'s>],
     bound: &[&'s str],
-    tokens: bool,
+    tokens: Option<&[luminus_rules::Local]>,
 ) -> Stopping<Vec<Handed<'s>>> {
     let mut read_locals = Vec::new();
     let mut handed: Vec<(usize, Handed<'s>, luminus_rules::Local)> = Vec::new();
@@ -2287,13 +2302,13 @@ pub(crate) fn handed_locals<'s>(
     }
     // Each token of the scope, where asked: the search may take it
     // inside, where no name reads it.
-    let live = if tokens {
-        luminus_checker_asking::unify::live_tokens(check)?
-    } else {
-        Vec::new()
+    let live = match tokens {
+        Some(_) => luminus_checker_asking::unify::live_tokens(check)?,
+        None => Vec::new(),
     };
+    let written = tokens.unwrap_or_default();
     for (position, local) in live {
-        if handed.iter().any(|&(_, _, at)| at == local) {
+        if handed.iter().any(|&(_, _, at)| at == local) || written.contains(&local) {
             continue;
         }
         let run = &check.below.state;
@@ -2415,7 +2430,7 @@ pub(crate) fn used_once_in_rest<'s>(
         .map(|(name, _)| *name)
         .collect();
     read.sort_unstable();
-    handed_locals(check, read, &[], bound, false)
+    handed_locals(check, read, &[], bound, None)
 }
 
 /// Whether the syntax of a part calls a loop in work around it.
