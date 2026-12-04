@@ -106,7 +106,16 @@ impl Spine {
 pub struct Stepped {
     below: usize,
     value: Value,
-    kept: Option<Neutral>,
+    kept: Option<(Neutral, Keeping)>,
+}
+
+/// How a step's value is kept in the cell of its node.
+#[derive(Clone, Copy)]
+enum Keeping {
+    /// Resting on the refinements in force (`Region::unfold_compared`).
+    Compared,
+    /// For as long as what it read holds (`Region::keep_computed`).
+    Computed,
 }
 
 impl Stepped {
@@ -115,7 +124,18 @@ impl Stepped {
         Self {
             below: at + 1,
             value,
-            kept: Some(spine.nodes[at]),
+            kept: Some((spine.nodes[at], Keeping::Compared)),
+        }
+    }
+
+    /// The value of the node at `at`, computed by a rule: kept in its cell
+    /// for as long as what the rule read holds, so it is one value
+    /// wherever the node is read.
+    pub fn computed(spine: &Spine, at: usize, value: Value) -> Self {
+        Self {
+            below: at + 1,
+            value,
+            kept: Some((spine.nodes[at], Keeping::Computed)),
         }
     }
 
@@ -186,10 +206,18 @@ impl<'s> Converting<'s> {
             mut value,
             kept,
         } = stepped;
-        if let Some(node) = kept {
-            self.state_mut()
-                .values()
-                .unfold_compared(node, value, spine.since);
+        match kept {
+            Some((node, Keeping::Compared)) => {
+                self.state_mut()
+                    .values()
+                    .unfold_compared(node, value, spine.since);
+            }
+            Some((node, Keeping::Computed)) => {
+                self.state_mut()
+                    .values()
+                    .keep_computed(node, value, spine.since);
+            }
+            None => {}
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
             if let Some(elimination) = self.state().region()[node].elimination() {

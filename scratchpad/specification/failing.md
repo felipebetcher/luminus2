@@ -1546,16 +1546,19 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 
 ## Kept out of every run
 
-`OWED` (`luminus_cli/tests/runner`) keeps out three programs that pass a
-budget of the default limits (`Taken::KeptOut`); the net leaves them out
-unless a filter names one. Not run here. Each cause is the one written
-in `OWED`.
+`OWED` (`luminus_cli/tests/runner`) keeps out one program that passes a
+budget of the default limits (`Taken::KeptOut`); the net leaves it out
+unless a filter names it. Not run here. Its cause is the one written in
+`OWED`.
 
 | Program | Cause |
 |---|---|
-| `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
-| `examples/error.lus` | 75 and 80 pass `steps`: `a`, `b` and `c` are closed floats, and the type `once` gives reads `value(.Double, bits_of(r))` at the float `fused_multiply_add` computes of them; without that field `once` passes, so the computation of the value of a closed float passes the budget, not read further |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
+
+`examples/floating.lus` and `examples/error.lus` pass: what a rule that
+compares computes of a declared call is kept in the cell of the node
+that holds the call, for as long as what it read holds
+(`luminus_conversion`, `equation.rs`, `kept_value`).
 
 ## What reached `system.lus`
 

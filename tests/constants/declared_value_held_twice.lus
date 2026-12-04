@@ -1,0 +1,11 @@
+// values.md, What the checker evaluates: a declared function reduces where
+// its type names its value. Its value is one value wherever the call is
+// held: a product of the call by a function of it is computed in binary,
+// not by the definition of the product a unit at a time.
+external large: function () -> (r: u64, same: natural(r) == 1000000001);
+
+times_less = function (b: Natural) -> Natural {
+    b * truncated_difference(b, 1000000000)
+};
+
+known: times_less(natural(large().r)) == 1000000001 = _; //~ RULE values.md#constants-and-keys/what-the-checker-evaluates

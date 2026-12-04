@@ -102,17 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 3] = [
-    (
-        "examples/floating.lus",
-        Taken::KeptOut,
-        "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",
-    ),
-    (
-        "examples/error.lus",
-        Taken::KeptOut,
-        "lines 75 and 80 pass `steps`: the type `once` gives reads `value(.Double, bits_of(r))` at the closed float `fused_multiply_add` computes of closed floats, whose computation passes the budget, not read",
-    ),
+pub const OWED: [(&str, Taken, &str); 1] = [
     (
         "examples/lanes.lus",
         Taken::KeptOut,

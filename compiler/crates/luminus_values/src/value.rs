@@ -1894,6 +1894,10 @@ pub struct NeutralNode {
     /// Whether the cell holds a step that went past a variable with no
     /// value (`Region::passed`), listed in `Region::passed_cells`.
     pub(crate) passed: bool,
+    /// Whether the cell holds what a rule computed under the refinements
+    /// in force where it wrote it, reading one of them: the cell goes
+    /// where the innermost of them ends (`Region::lift`).
+    pub(crate) while_refined: bool,
 }
 
 impl NeutralNode {
@@ -2550,6 +2554,13 @@ impl Values<'_> {
         self.0.unfold_compared(neutral, value, since)
     }
 
+    /// Keeps what a rule that compares computed a neutral to, found since
+    /// `since`, for as long as what it read holds (`Region::keep_computed`).
+    #[inline]
+    pub fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
+        self.0.keep_computed(neutral, value, since)
+    }
+
     /// Says that the rules stand at another position of the block: the
     /// answers that read a member of the block in work go, since its
     /// declaration and whether it unfolds may not be the same
@@ -2853,6 +2864,7 @@ impl Region {
                         node.unfolded = None;
                         node.whole = false;
                         node.passed = false;
+                        node.while_refined = false;
                     }
                 }
                 Cell::Forced(suspended) => {
@@ -3212,6 +3224,28 @@ impl Region {
         keeps
     }
 
+    /// Keeps what a rule that compares computed a neutral to, found since
+    /// `since`, for as long as what it read holds. Where it read no
+    /// refinement, or none is in force, it holds wherever the neutral is
+    /// read, as a forced suspension does (`keep_forced`). Where it read
+    /// one in force, a reader rests on the refinements in force, as on a
+    /// cell a rule that compares filled, and the cell goes where the
+    /// innermost ends (`lift`). Nothing is kept where it read the
+    /// position or went past a variable with no value. O(1).
+    #[inline]
+    pub(crate) fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) != since.positional
+            || self.passed_since(since)
+        {
+            return;
+        }
+        let rests = self.dependent != since.dependent;
+        self.write_cell(neutral, value, false);
+        let node = &mut self.neutrals[neutral.0];
+        node.compared = rests;
+        node.while_refined = rests && !self.in_force.is_empty();
+    }
+
     /// Keeps what a rule that compares opened a neutral to, found since
     /// `since`: a cell that rests on the refinements in force wherever it
     /// is read, where nothing read since rests on the position, which a
@@ -3238,6 +3272,7 @@ impl Region {
         self.neutrals[neutral.0].unfolded = Some(value);
         self.neutrals[neutral.0].whole = whole;
         self.neutrals[neutral.0].passed = false;
+        self.neutrals[neutral.0].while_refined = false;
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
@@ -3415,13 +3450,15 @@ impl Region {
         }
         for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
             // Only an unfolding through a variable reads what a variable
-            // is defined as: evaluation opens no binding.
+            // is defined as: evaluation opens no binding. A value a rule
+            // computed under the refinement reads it too.
             if let Cell::Unfolded(neutral) = cell
                 && let Some(node) = self.neutrals.get_mut(neutral.0)
-                && matches!(node.head, Head::Local(_))
+                && (matches!(node.head, Head::Local(_)) || node.while_refined)
             {
                 node.unfolded = None;
                 node.whole = false;
+                node.while_refined = false;
             }
         }
         if self.checkpoints == 0 {
@@ -3895,6 +3932,7 @@ impl Region {
             compared: false,
             plain,
             passed: false,
+            while_refined: false,
         })))
     }
 }

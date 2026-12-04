@@ -66,7 +66,14 @@
 //! computation is read (`computation.rs`): `Check::weak_head` asks it of
 //! a call used whole, a rigid value, and of a value that waits on such a
 //! call, through the projections and the `match` on it, and evaluation
-//! alone does not. A call at its keys and then at the rest is one call.
+//! alone does not. What it computes is kept in the cell of the node that
+//! holds the call (`kept_value`), for as long as what it read holds, so
+//! evaluation reads it at every value that holds the call from then on,
+//! as it reads a definition opened once: `b * f(b)` over a `b` that waits on such a call is a product of
+//! two numbers once `b` is computed, not a product by the definition, a
+//! unit of the first at a time, with `b` opened again at each. A field
+//! left to the call is kept nowhere, since the call would read itself
+//! through it. A call at its keys and then at the rest is one call.
 //!
 //! **One answer for each shape.** A call computed is kept by the shape
 //! of the member at its arguments as they stand (`luminus_values`,
@@ -146,12 +153,13 @@ impl<'s> Converting<'s> {
                         _ => None,
                     }
                 });
-                if self.leaves_to_call(computed)
-                    && projected.is_none_or(|field| self.left_to_call(computed, field))
-                {
-                    return Ok(None);
+                if self.leaves_to_call(computed) {
+                    if projected.is_none_or(|field| self.left_to_call(computed, field)) {
+                        return Ok(None);
+                    }
+                    return Ok(Some(Stepped::given(below, computed.value)));
                 }
-                return Ok(Some(Stepped::given(below, computed.value)));
+                return self.kept_value(spine, below, computed.value).map(Some);
             }
             let more = spine
                 .nodes()
@@ -165,6 +173,28 @@ impl<'s> Converting<'s> {
                 _ => return Ok(None),
             }
         }
+    }
+
+    /// The value a call computed to, kept in the cell of the node that
+    /// holds the call, or of the lowest node, eliminated by it, where the
+    /// call is the member at its arguments, which has no cell: evaluation
+    /// then reads it at every value that holds the call, as it reads a
+    /// definition opened once, for as long as what its computation read
+    /// holds (`Stepped::computed`). Kept nowhere, a value over the
+    /// call, a product by a closed number or the bits of a float, waits on
+    /// it again wherever it is held, and the steps that open it are taken
+    /// once for each, a unit at a time where a definition goes down a
+    /// closed number. O(one elimination).
+    fn kept_value(&mut self, spine: &Spine, below: usize, value: Value) -> Result<Stepped, Wrong> {
+        if below > 0 {
+            return Ok(Stepped::computed(spine, below - 1, value));
+        }
+        let Some(elimination) = self.state().region()[spine.lowest()].elimination() else {
+            return Ok(Stepped::given(below, value));
+        };
+        let value =
+            self.evaluating(|machine, work| machine.eliminate_value(work, value, elimination))?;
+        Ok(Stepped::computed(spine, 0, value))
     }
 
     /// What a call of a declared function at its arguments is, where its
