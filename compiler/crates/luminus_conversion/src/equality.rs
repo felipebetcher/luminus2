@@ -1396,16 +1396,21 @@ impl<'s> Converting<'s> {
     /// binder of the former is no type, `language/syntax.md`, A
     /// proposition left out), which no constructor builds and the search
     /// finds by its arguments. A former that takes no value, as `Name`, is
-    /// data. O(the binders of the former) past its weak head and its
-    /// class.
+    /// data. The answer reads the former's declaration alone, the class
+    /// its sort states among the rest, never its arguments: an argument
+    /// not known yet, as `T` of `Array(T, n)`, does not move it, so it
+    /// waits on none (Lean's `isClass?` and Rocq's `is_class_type` read
+    /// the head constant alone so too). O(the binders of the former)
+    /// past its weak head.
     ///
     /// # Errors
     ///
-    /// The unknown the type waits on, and the bound of the check.
+    /// The bound of the check.
     pub fn is_fact(&mut self, type_: Value) -> Rule<bool> {
         // A question of the search for tokens, which proposes and whose
-        // proposals the rules check: a type not known yet is no fact to
-        // it, read as it stands.
+        // proposals the rules check: a type whose head is not known yet is
+        // no fact to it, read as it stands. The stages ask again where its
+        // statement ends (`luminus_checker_tokens`, `stages.rs`).
         let type_ = self.weak_head(type_)?;
         let Some(former) = type_.as_it_stands().member_applied(self.state().region()) else {
             return Ok(false);
@@ -1418,7 +1423,7 @@ impl<'s> Converting<'s> {
         {
             return Ok(false);
         }
-        if self.class_of(type_)? != crate::class::TypeClass::GHOST {
+        if self.stated_class(former)? != Some(luminus_terms::Class::Ghost) {
             return Ok(false);
         }
         let declared =

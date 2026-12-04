@@ -1,0 +1,26 @@
+//~ RULE syntax.md#application/what-is-left-out
+//~ RULE tokens.md#the-search-for-tokens/facts
+// A binder left out is found by unification with the arguments and the
+// found tokens, and then by its type: by a fact in scope where its type is
+// a fact (syntax.md, Application, What is left out). A fact is a value of
+// a declared former of sort `ghost Type` (tokens.md, Facts), so whether a
+// type is one is read off its former, whatever its arguments are.
+// `move_array` leaves out `cells: ghost Array(T, n)`, which comes before
+// `source`, the one entry that fixes `T`. `Array` is no fact whatever `T`
+// becomes, and `cells` is fixed by the token `from` the search finds.
+(Pointer, Access) = std.memory;
+memory = std.memory;
+shift = function (
+    T: linear Type,
+    n: u64,
+    source: Pointer(Array(T, natural(n))),
+    target: Pointer(Array(T, natural(n))),
+    cells: ghost Array(T, natural(n)),
+    from: Access(source, cells),
+    to: Access(target, [.Uninitialized; natural(n)]),
+) -> (
+    from: Access(source, [.Uninitialized; natural(n)]) = _,
+    to: Access(target, cells) = _,
+) {
+    memory.move_array(count = n, source = source, target = target);
+};
