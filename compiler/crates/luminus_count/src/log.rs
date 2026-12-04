@@ -2342,10 +2342,6 @@ impl<'s> Counting<'s> {
         self.bound_since(mark);
     }
 
-    /// Enters a position where nothing is counted.
-    /// Whether a local was bound where uses are counted: a write to it
-    /// where nothing is counted changes nothing after it
-    /// (`language/syntax.md`, Blocks).
     /// Whether a local is a name the program holds where code runs: a
     /// value in hand (`language/memory.md`, Arrays), which `held` fills.
     ///
