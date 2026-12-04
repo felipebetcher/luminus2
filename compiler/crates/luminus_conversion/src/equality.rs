@@ -1445,7 +1445,9 @@ impl<'s> Converting<'s> {
     /// the hypotheses in scope (`language/syntax.md`, What is left out, A
     /// proposition left out): the type is known to be a proposition, or it
     /// is of class `ghost` and stated of values. A declared former of
-    /// class `ghost` applied is a fact; a `type` is stated of values where
+    /// class `ghost` applied to a value is a fact, the one question
+    /// `is_fact` asks: one that takes no value, as `Name`, is data and is
+    /// not looked for, so its default comes in; a `type` is stated of values where
     /// it has a parameter or index that is no type, or no constructor. A
     /// type that takes no value, as `List(T)`, is data and is not looked
     /// for. A function type to one of these is a fact of function type,
@@ -1466,7 +1468,7 @@ impl<'s> Converting<'s> {
         }
         match settled.member_applied(self.state().region()) {
             Some(former) => match self.state().declaration(self.work(), former.global()) {
-                Some(Declaration::External { .. }) => Ok(true),
+                Some(Declaration::External { .. }) => self.is_fact(type_),
                 Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
                 _ => Ok(false),
             },

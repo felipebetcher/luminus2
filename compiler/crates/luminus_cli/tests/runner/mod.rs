@@ -77,7 +77,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
-        "41, LUS4001: `drop` holds `Heap(arc.name)`, the `instance` of its `Heap` filled by the innermost `Name` in scope before its default (Z); and what `library/arc.lus` says at 724 and 1257 (group 16)",
+        "what `library/arc.lus` says at 724 and 1257 (group 16)",
     ),
     (
         "examples/lend.lus",

@@ -1,0 +1,23 @@
+//~ RULE syntax.md#application/a-proposition-left-out
+// syntax.md, A proposition left out: "A type that takes no value, as
+// `Natural` or `List(T)`, is data and never searched". `Name` is a
+// declared former of class `ghost` that takes no value, so the `instance`
+// that `Heap` leaves out takes its default, `heap_instance`, and no `Name`
+// in scope stands in for it: `pass` takes and gives the one `Heap` of the
+// program, and `close_heap` takes it back.
+(Heap) = std.memory;
+(Name) = std.logical;
+(Event, Effects, open_heap, close_heap) = std.effects;
+
+Named = type { (name: Name, x: u64) };
+
+pass = function (named: Named, state: Heap = _) -> (state = _) {
+    (state = _)
+};
+
+passed = function (done: List(Event), effects: Effects(done), named: Named) -> (effects: Effects(append(_, done)) = _) {
+    open_heap();
+    pass(named = named);
+    close_heap();
+    (effects = _)
+};

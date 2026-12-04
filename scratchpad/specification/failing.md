@@ -1128,6 +1128,11 @@ request, and fixes what it can reach. Each is a cause of its own.
     };
     ```
 
+    Closed. `found_in_scope` asks of an `external` what `is_fact` asks,
+    that it take a value, so `Name` is data, never searched, and the
+    `instance` of `Heap` takes its default. 41 passes. Program:
+    `propositions/data_left_out_takes_its_default.lus`.
+
     `luminus check` says LUS4018 at 61 too, and the net does not: the
     command checks no build, so `main` holds no `Mask` of its thread
     (`luminus_typing`, `main_type.rs`), and `new` finds none. The net
