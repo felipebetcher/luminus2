@@ -1596,21 +1596,43 @@ in `OWED`.
 reach it are checked in every run. `loops/server_read.lus` passes.
 `library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
 
-- `library/stream.lus`: LUS2001 at 469, the access `R.read` asks of
-  the slice `piece` of the buffer the loop of `copy` carries: expected
-  `Access(at_offset(buffer, 0), .Initialized(take(natural(asked),
-  append(take(0, now), append(_, drop(natural(asked), now))))))`, found
-  `Access(piece, .Initialized(_))`. Probed: the same with the loop
-  written `unbounded`, so no measure is in it; not read further. Its
-  LUS2002 at 455 was the fuel of the loop's measure read as a hypothesis
-  of every decision in the body, closed. Its LUS4008 at 262 and 315 were
-  the program: a read of a field of the cell of places cut its access,
-  and `Held` asked the whole access back, a mend that asks every other
-  access in scope proved apart from it. Those of the array and the
-  buffer are of other types at addresses of a parameter, which no law of
-  `memory.lus` tells apart (tokens.md, The address: "one neither proved
-  the same, apart, nor in one of those places is LUS4008"). The cell is
-  now read and written whole.
+- `library/stream.lus`, as written:
+  - LUS2001 at 462, the exit `.Yes { (moved, ...) }` where the read
+    into the slice `piece` of the buffer the loop of `copy` carries gave
+    no byte: expected
+    `Access(at_offset(buffer, 0), .Initialized(take(natural(asked),
+    append(take(0, now), append(_, drop(natural(asked), now))))))`,
+    found `Access(piece, .Initialized(_))`. Probed: the same with the
+    loop written `unbounded`, so no measure is in it. Not read further.
+  - LUS4008 at 262 and 315, where `read_memory` and `write_memory` give
+    `Held` back. Reading `at.start` and `at.end` cut the access to the
+    cell of places into its fields, so `Held` asks the whole access back
+    by a mend, and a mend asks every other access in scope proved the
+    same or apart (tokens.md, The address). The accesses to the array
+    and the buffer are of other types at addresses of a parameter, and
+    the search compares such a candidate only by an equation of one type
+    (`relation.rs`, `Relation::Other`; `request.rs`, `decided`), which
+    cannot be stated. The text accepts the file: fact 2 of tokens.md,
+    "two accesses whose parts sum above 1, on ranges that are not empty
+    | Their ranges are apart", has no condition on the types, and
+    values.md, Addresses, says the same: "Two live cells with accesses in
+    scope at parts that sum above 1 are apart". What the compiler lacks:
+    (1) `apart` of `memory.lus` takes one `T` and states
+    `Not(Equal(a, b))`, narrower than the table at one type too: two
+    cells of one type that do not start at one address may overlap; it
+    would state the ranges apart over the numbers of the addresses, in
+    the form the arithmetic reads, as `held_ranges_do_not_overlap` does;
+    (2) the checker would state it of each pair of accesses in hand
+    where the arithmetic reads their numbers, as it states `placed`
+    (`token_facts.rs`); (3) the search would decide a candidate of
+    another root apart by the arithmetic over the two ranges, with the
+    number of a field's address that of its root plus the field's offset
+    (memory.md, "the cell at the address of `p` plus the offset of
+    `f`"), which no law of `memory.lus` states yet. Here the cell of
+    places is in its two fields when `Held` asks it, so (3) needs the
+    numbers of both fields.
+  - LUS2002 at the loop head of `copy`, closed: the fuel of the loop's
+    measure was read as a hypothesis of every decision in the body.
 
 ## Refused where the text accepts, with no program yet
 

@@ -115,8 +115,12 @@ pub const OWED: [(&str, Taken, &str); 5] = [
     ),
     (
         "library/stream.lus",
-        Taken::Failing(&[Differs::Said("library/stream.lus", 469, "LUS2001")]),
-        "line 469 says LUS2001 at the access `R.read` asks of a slice of the buffer `copy` carries, not read",
+        Taken::Failing(&[
+            Differs::Said("library/stream.lus", 262, "LUS4008"),
+            Differs::Said("library/stream.lus", 315, "LUS4008"),
+            Differs::Said("library/stream.lus", 462, "LUS2001"),
+        ]),
+        "lines 262 and 315 say LUS4008: no access of another type at an address of a parameter is told apart, where fact 2 of tokens.md says ranges of two accesses are; line 462 says LUS2001 at the exit of the turn of `copy` where the read into a slice of the buffer gave no byte, not read",
     ),
     (
         "examples/floating.lus",

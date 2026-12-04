@@ -128,12 +128,7 @@ public of_socket: Stream(Descriptor) = .(
 //
 // The two places are in a cell of their own, `span`, so that the handle is
 // copied and the token says what the cell holds. Each operation is one loop
-// of one load and one store per byte, and reads and writes the cell of
-// places whole: a field read through it would cut its access, and the whole
-// access asked back by `Held` would then be mended, which asks every other
-// access in scope proved apart from it (tokens.md, The address). Those of
-// the array and of the buffer are of other types at addresses of a
-// parameter, which nothing proves apart.
+// of one load and one store per byte.
 
 public Span = type { public (start: u64, end: u64) };
 
@@ -232,9 +227,8 @@ read_memory = function (
 ) {
     .() = open;
     at = stream.span;
-    places = at.dereference;
-    start = places.start;
-    end = places.end;
+    start = at.start;
+    end = at.end;
     data = stream.data;
     (minimum = count) = minimum(a = end - start, b = size);
     i: u64 = 0;
@@ -261,7 +255,7 @@ read_memory = function (
     };
     fresh = read.got;
     long = read.long;
-    mutable at.dereference = .(start = start + count, end);
+    mutable at.start = start + count;
     first = taking_left_length_gives_left(left = contents(fresh), drop(length(fresh), before));
     same = contents_keep_length(fresh);
     came: Came(fresh) = .(count, long);
@@ -287,8 +281,7 @@ write_memory = function (
 ) -> (effects: Effects(append(_, done)) = _, open, may = _, access = _, result: Result(Wrote(count), Error)) {
     .() = open;
     at = stream.span;
-    places = at.dereference;
-    end = places.end;
+    end = at.end;
     data = stream.data;
     (minimum = taken) = minimum(a = stream.size - end, b = count);
     .No = taken == 0 else {
@@ -318,7 +311,7 @@ write_memory = function (
         mutable i = i + 1;
         bytes()
     };
-    mutable at.dereference = .(start = places.start, end = end + taken);
+    mutable at.end = end + taken;
     (open = .(data = stored.stored), result = .Ok(value = .(written = taken)))
 };
 
