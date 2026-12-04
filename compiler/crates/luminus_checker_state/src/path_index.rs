@@ -10,9 +10,10 @@
 //! - each use of a local, with the event it stands at: its own, or for
 //!   a part walked later (`Check::resumed`), the `Part` that stands for
 //!   that part where it was marked;
-//! - the binding of each local, and each local a pattern bound as a
-//!   field of another, with where the binding stands: a use of the other
-//!   through that field since is a use of it, as the count sends it there;
+//! - the binding of each local, with where it stands, and each local a
+//!   pattern bound as a field of another: a use of the other through that
+//!   field is a use of it, as the count sends it there, and one before
+//!   the binding took what the pattern then bound;
 //! - the `match`es whose branches are open where the log ends, with the
 //!   event of each branch, and as they were where each part walked later
 //!   was marked (`later`), for a search answered there (`StandingAt`);
@@ -561,9 +562,11 @@ impl Index {
     /// Where the path used `local`, or a part of it that holds `path`; a
     /// field a pattern bound out of a local is used too by a use of that
     /// local through the field since, as the count sends it there
-    /// (`luminus_rules`, `replay.rs`, `through_refined`). `whole` says
-    /// whether a use of the local itself counts, or only one that read a
-    /// field of it on the way.
+    /// (`luminus_rules`, `replay.rs`, `through_refined`), and by one before
+    /// the binding that read that field, which the pattern then bound
+    /// taken: a use of the local whole before it is what took it apart.
+    /// `whole` says whether a use of the local itself counts, or only one
+    /// that read a field of it on the way.
     fn spent(
         &self,
         check: &Checker<'_>,
@@ -583,8 +586,9 @@ impl Index {
         }
     }
 
-    /// As `spent`, of the uses of the local itself, those that stand after
-    /// `after` and before `before` alone where each is given.
+    /// As `spent`, of the uses of the local itself that stand before
+    /// `before` where it is given; of those that stand at or before
+    /// `after`, where it is given, only one that read a field.
     fn spent_after(
         &self,
         check: &Checker<'_>,
@@ -597,8 +601,8 @@ impl Index {
         'uses: for &used in uses.iter().rev() {
             let event = used.0;
             let order = (used.1, event);
-            if after.is_some_and(|after| order <= after)
-                || before.is_some_and(|before| order >= before)
+            let before_binding = after.is_some_and(|after| order <= after);
+            if before.is_some_and(|before| order >= before)
                 || !self.on_the_path(check, used)
                 || !counted(check, event)
             {
@@ -633,7 +637,7 @@ impl Index {
                 }
                 at = before;
             }
-            if (whole || !read.is_empty())
+            if ((whole && !before_binding) || !read.is_empty())
                 && read.len() <= path.len()
                 && read.iter().zip(path).all(|(one, other)| one == other)
             {

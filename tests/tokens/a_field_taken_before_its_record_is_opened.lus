@@ -1,0 +1,20 @@
+// A token taken out of a field of a record, and the record opened into
+// names after it: the name of that field holds nothing, at any depth, so
+// the token given back is the one that answers.
+A = tracked type { Made };
+B = tracked type { Made };
+C = tracked type { Made };
+external touch: function (a: A = _) -> (a: A);
+
+one_level = function (all: (inner: (a: A, b: B), c: C)) -> (a: A, b: B, c: C) { //~ RULE tokens.md#the-search-for-tokens/opening
+    touch();
+    (inner = i1, c = c1) = all;
+    (a = _, b = _, c = _)
+};
+
+two_levels = function (all: (inner: (a: A, b: B), c: C)) -> (a: A, b: B, c: C) {
+    touch();
+    (inner = i1, c = c1) = all;
+    (a = a2, b = b2) = i1;
+    (a = _, b = _, c = _)
+};
