@@ -1,13 +1,17 @@
 //~ RULE tokens.md#the-search-for-tokens/the-moves
 // tokens.md, The moves: a field of a key record whose type is `Fractional`
 // at a sibling field, as `fractional` of an `Allocator` at `A.Owned`, is
-// the instance at that field. So the cut of a record below part 1 gives it
-// at its part scaled (memory.md, The cut).
-(Access, Allocator, Pointer) = std.memory;
+// the instance at that field. So `A.Owned` splits as a former with an
+// instance does (proofs.md, `Splits`), and the cut of a record below part 1
+// gives it at its part scaled (memory.md, The cut).
+(Access, Allocator, Pointer, Part) = std.memory;
 
 Held = type (A: Allocator, instance: A.Instance, at: Pointer(u64)) {
     (count: u64, allocation: A.Owned(instance, at, 1) = _)
 };
+
+owned = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(A.Owned(instance, at, 1)) { _ }; //~ RULE proofs.md#splits
+held = function (A: ghost Allocator, instance: A.Instance, at: Pointer(u64)) -> Splits(Held(A, instance, at)) { _ }; //~ RULE proofs.md#splits
 
 // A read through any part cuts `Held` below part 1, and `allocation` comes
 // out at that part.
@@ -21,3 +25,9 @@ size = function ( //~ RULE memory.md#the-cut
 ) -> (count: u64, read) {
     (count = vector.count)
 };
+
+// A key record whose `Owned` has no instance at a field: it does not split.
+Key = free type {
+    public (Owned: function (part: Part) -> tracked Type),
+};
+unsplit = function (key: ghost Key) -> Splits(key.Owned(1)) { _ }; //~ ERROR LUS4019

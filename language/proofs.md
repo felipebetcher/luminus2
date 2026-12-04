@@ -752,6 +752,10 @@ every part splits:
   the walk into them ([A declared former](theory.md#what-a-type-is-made-of)).
   So an `Access` to a cell of `U` splits when `U` does, which its instance
   asks, and a `Prophecy`, which has none, does not split;
+- a token `r.f(...)` whose instance of `Fractional` is a field of the key
+  record `r` ([The moves](tokens.md#the-search-for-tokens)), as `A.Owned`
+  of an `Allocator`, splits where that instance's premises hold at its
+  arguments, as a declared former does;
 - a declared former of class `free` or `linear` splits where the arguments
   the walk enters split, as an `Array(T, n)` where `T` does and a `u64`
   always, and one of class `ghost` holds no token and splits

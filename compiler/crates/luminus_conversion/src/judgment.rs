@@ -47,7 +47,9 @@
 //! - a `match` that waits holds where each branch does;
 //! - a variable, an application of one, a projection and a call that does
 //!   not reduce hold only by a fact, but for `Splits` one whose sort is
-//!   `free Type` or `ghost Type`, for `NoMask` one whose sort is not
+//!   `free Type` or `ghost Type`, or a token `r.f(...)` whose instance of
+//!   `Fractional` is a field of `r` where its premises hold
+//!   (`Converting::fractional_at_field`), for `NoMask` one whose sort is not
 //!   `tracked Type` or `Type`, and for `NoSize` one whose sort is erased.
 //!
 //! `OneValue` (`language/proofs.md`, `OneValue`) reads the fields of a
@@ -993,7 +995,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 impl<'s> Judging<'_, '_> {
     /// A variable, an application of one, a projection and a call that
     /// does not reduce hold only by a fact, but for `Splits` one whose
-    /// sort is `free Type` or `ghost Type`; each reaches `depth` of
+    /// sort is `free Type` or `ghost Type`, or a token whose instance of
+    /// `Fractional` is a field of a key record; each reaches `depth` of
     /// itself.
     fn waiting(&mut self, check: &mut Converting<'s>, type_: Value) -> Rule<Option<Judged>> {
         if self.open {
@@ -1036,7 +1039,20 @@ impl<'s> Judging<'_, '_> {
                 true
             }
         };
-        Ok(Some(if by_sort { None } else { Some(type_) }))
+        if by_sort {
+            return Ok(Some(None));
+        }
+        // A token whose instance of `Fractional` is a field of a key record
+        // splits where its premises hold, as a declared former by its
+        // instance (`Converting::fractional_at_field`).
+        if self.judgment == Judgment::Splits
+            && let Some((crate::known::TokenHead::Spine(function), arguments)) =
+                check.token_call(type_)?
+            && let Some((_, premises)) = check.fractional_at_field(function, arguments)?
+        {
+            return self.premises_hold(check, premises, type_);
+        }
+        Ok(Some(Some(type_)))
     }
 
     /// A declared former: as the block states it, by the arguments the
@@ -1061,6 +1077,19 @@ impl<'s> Judging<'_, '_> {
         let Some(premises) = check.instance_premises(asked, node)? else {
             return Ok(Some(Some(type_)));
         };
+        self.premises_hold(check, premises, type_)
+    }
+
+    /// The premises of the instance at `type_`, each walked at its type
+    /// or answered as a fact (`premise`): none where all hold, and
+    /// otherwise the first part that fails.
+    fn premises_hold(
+        &mut self,
+        check: &mut Converting<'s>,
+        premises: crate::known::Premises,
+        type_: Value,
+    ) -> Rule<Option<Judged>> {
+        let judgment = self.judgment;
         for premise in premises {
             let failed = match premise {
                 Premise::Judged(premise, part) if premise == judgment => check.walk(self, part)?,
