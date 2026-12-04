@@ -77,7 +77,7 @@ pub const OWED: [(&str, Taken, &str); 20] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
-        "LUS4001 at 41, and what `library/arc.lus` says at 723, 948 and 1253 (group 16)",
+        "LUS4001 at 41, and what `library/arc.lus` says at 723 and 1253 (group 16)",
     ),
     (
         "examples/flag.lus",
@@ -107,7 +107,7 @@ pub const OWED: [(&str, Taken, &str); 20] = [
     (
         "library/arc.lus",
         Taken::Failing,
-        "413, 723, 948, 1103, 1126, 1253: a token's open argument the search leaves open, a loop's binder typed by a block, and others not read (group 16)",
+        "413, 723, 1004, 1103, 1126, 1253: a token's open argument the search leaves open, a `Stake` at a loop's call, and others not read (group 16)",
     ),
     (
         "library/array_list.lus",
