@@ -467,22 +467,29 @@ below is one defect; "small" is the shortest program that shows it.
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
 - E3. `halves.lus` 120, which E2 hid: LUS4008 at `mutable data[0] = 0`.
-  The access the thread gives back crosses the `match` with its address
-  opened, an erased value, which no address of `data` is proved the same
-  as or apart from. syntax.md, Where paths meet, Parts that differ: "A
-  part that is the same on every path, by conversion and by Decided
-  equality, is kept." On `.Ok` the address is `state.values` of the state
-  given, which converts to `left`; on `.Error` it is `back.values`, and
-  `same: back == state` proves it the same. So the text keeps it, and the
-  program goes on. The compiler opens it at the first end: a `match`
-  begins its meeting before it walks its scrutinee (`expression.rs`,
-  `Expression::Match`: `writes::writing_part` calls `meetings::begin`,
-  which takes `depth`, and then `match_` walks the scrutinee), so the
-  locals the scrutinee binds in front, the state of `spawn` among them,
-  stand past `depth`, and `fixed` (`meetings.rs`, `inside`) opens every
-  part that names them, as a part that names a local of the `match`. The
-  scrutinee is a statement of its own, in front of the `match`
-  (syntax.md, `match`, The scrutinee): its locals are no path's.
+  It is M's cause (below). The state `(values = left)` of
+  `threads.spawn` is checked at `S`, which only `run` fixes: it waits,
+  is kept with a place, and the place's first name is a new value, `_`.
+  So the access the thread gives back is `Access(_.values, ...)`, and
+  `_.values` is not `left`. Read as the tuple it is, `R(state)` would be
+  `Access(left, ...)`.
+  A second defect stands beside it: a `match` begins its meeting before
+  it walks its scrutinee (`expression.rs`, `Expression::Match`:
+  `writes::writing_part` calls `meetings::begin`, which takes `depth`,
+  the log starts and whether it begins unreached, and then `match_`
+  walks the scrutinee). So what the scrutinee binds in front stands past
+  `depth`, and `fixed` (`meetings.rs`, `inside`) opens every part that
+  names it. syntax.md, `match`, The scrutinee: "The scrutinee is a
+  statement of its own", so its locals are no path's; Lean's compiler
+  binds a discriminant before the alternatives it joins (`ToLCNF.lean`,
+  `visitCases`). Fixed on the branch `fix/scrutinee-stands-before-the-match`
+  (`writing_part` takes what stands before the paths and walks it before
+  `begin`), with the program below as
+  `tokens/the_scrutinee_stands_before_the_paths.lus`. Not landed: with M
+  fixed no program here would need it, and its program is M's shape; it
+  lands with a program that shows it alone. On that branch the address
+  crosses whole, and `halves.lus` stops at 120 still: the write cannot
+  place `_.values`, M's opaque name, against `data`.
   Small, LUS4008 at `touch`:
   ```
   (Pointer, Access) = std.memory;
@@ -503,9 +510,11 @@ below is one defect; "small" is the shortest program that shows it.
       (h = _)
   };
   ```
-  With `Summed` given in place of `R`, the state is read through its
-  value and nothing opens. Not built: where the meeting's depth is taken
-  is a change of how a `match` is walked, beyond E2.
+  Behind M in `halves.lus`, E4: with `R = Summed` written, so that the
+  state is read as its tuple, it stops at 104, LUS4008 at the end of the
+  `.Error` branch: `back.values` against `left`, where `same` says
+  `back == (values = left, ...)`. Decided equality does not seem to take
+  a field of both sides of an equation of records. Not read to the code.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses
@@ -772,6 +781,33 @@ below is one defect; "small" is the shortest program that shows it.
   the reading of a field of a local, and the three waiting parts
   alike. Not built: it is the naming of every move, not a mechanism of
   the place alone.
+  A fourth shape, read after: the entry read once its type is fixed,
+  before anything past its statement is written, in place of a place.
+  Lean 4 postpones an anonymous constructor whose expected type is a
+  metavariable (`Elab/BuiltinNotation.lean`, `tryPostponeIfNoneOrMVar`)
+  and assigns the term to the synthetic metavariable when it resumes; and
+  where an application is elaborated as an eliminator, it elaborates the
+  arguments that fix the motive first and the minor premises after
+  (`Elab/App.lean`). Neither writes anything to sequence. The rule of a
+  call here has the step already: a binder given last stands as a
+  variable while the others are walked, and is asked again at its type
+  under what is given then (`luminus_typing`, `call.rs`, Given last;
+  `Asking::answer_last`, `AsksAgain`), and what it writes in front stands
+  before the statement, past nothing written. So the tuple would be a
+  term over names in scope, and its moves in front of its statement,
+  with no place. Two things stop it:
+  - The rule gives last only a binder the call leaves out
+    (`Check::given_last`). Giving last a written entry whose type reads a
+    binder left out that a later binder fixes is a change of that rule
+    and of the walk of an entry (`luminus_checker`, `call.rs`,
+    `argument`), which would answer `Last` and walk the entry at
+    `AsksAgain`.
+  - syntax.md, Application: "Entries run in the order written." An entry
+    read last writes what it runs in front after what the later entries
+    ran. So either only an entry none of whose parts runs may be read
+    last, or what runs is placed in the written order before the types
+    are read, as Lean's `do` and Pulse hoist a stateful argument by
+    syntax. Which of the two is a decision of the design, to take first.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
   only through a root, an error is reported where a definition of those

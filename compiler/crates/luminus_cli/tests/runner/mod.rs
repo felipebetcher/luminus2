@@ -87,7 +87,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "examples/halves.lus",
         Taken::Failing,
-        "LUS4008 at 120: the scrutinee's locals read as the `match`'s open the address that crosses (group 16, E3)",
+        "LUS4008 at 120: the state of `spawn`, read once `run` fixes its type, is a new value, so the address that crosses is not `left` (group 16, E3 and M)",
     ),
     (
         "examples/lend.lus",
