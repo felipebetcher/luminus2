@@ -1544,15 +1544,6 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
-## `rounding.lus`
-
-- `library/rounding.lus` 3736 and `matching/refined_sum_occurrence.lus`:
-  a `match` on `x + 0` whose motive abstracts `x` is of a `match` that
-  waits on the sum opened by its body (`natural_sum` takes its first
-  operand apart); conversion compares that body with `x`, not the call,
-  so it never reads the sum (`convert.rs`, `spines_begin`;
-  `reading.rs`, `linear_operation`).
-
 ## Kept out of every run
 
 `OWED` (`luminus_cli/tests/runner`) keeps out three programs that pass a

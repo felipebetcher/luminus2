@@ -32,7 +32,9 @@
 //!   a comparison opens (`spine.rs`, `compared_step`) and a definition
 //!   held until its arguments are closed, which conversion opens against
 //!   another head: the key is of the value opened by all of them, so it
-//!   is the head of what conversion compares;
+//!   is the head of what conversion compares; but a `match` that waits,
+//!   which conversion compares as it stands, is keyed so, by the value
+//!   it was given (`convert.rs`, `waiting_match`);
 //! - linear arithmetic: a value a head of a number system reads is read
 //!   by the one reader at the extent of conversion (`reading.rs`), and
 //!   its key is its form over the keys of its atoms; one atom alone is
@@ -262,6 +264,19 @@ impl<'s> Converting<'s> {
             }
             if self.is_arithmetic(value) {
                 return Ok(Some(value));
+            }
+            // A `match` that waits is compared as it stands, and any
+            // other value with a case in it at its weak head
+            // (`convert.rs`, `waiting_match`).
+            if self.outermost_case(value).is_some() {
+                let (head, waits) = self.compared_head(value)?;
+                if waits {
+                    return Ok(Some(value));
+                }
+                if head != value {
+                    value = head;
+                    continue;
+                }
             }
             if let Some(neutral) = value.as_it_stands().neutral()
                 && let Some(read) = self.rule_step_where_stuck(neutral)?

@@ -34,6 +34,10 @@ pub struct ConversionMemos {
     pub types: Answers<(Term, Environment), Value, Stable>,
     /// The type found for a neutral (`convert.rs`, `type_of_waiting`).
     pub neutral_types: Answers<Neutral, Value, Stable>,
+    /// The head conversion compares a neutral that holds a case at, and
+    /// whether it is a `match` that waits: the neutral itself where it
+    /// is, else its weak head (`convert.rs`, `compared_head`).
+    pub compared_heads: Answers<Neutral, (Value, bool), Waiting>,
     /// What conversion left blocked (`undecided.rs`): each a pair or two
     /// lists joined, which a `Blocked` names.
     pub blocked: Vec<BlockedNode>,
@@ -69,7 +73,7 @@ pub struct Computed {
 
 /// What the answers were at a checkpoint (`ConversionMemos::mark`).
 pub struct ConversionMemosMark {
-    answers: [AnswersMark; 5],
+    answers: [AnswersMark; 6],
     shapes: ShapesMark,
     blocked: usize,
 }
@@ -86,6 +90,7 @@ impl ConversionMemos {
             pairs: Answers::new(),
             types: Answers::new(),
             neutral_types: Answers::new(),
+            compared_heads: Answers::new(),
             blocked: Vec::new(),
             walked: Answers::new(),
             called: Answers::new(),
@@ -103,6 +108,7 @@ impl ConversionMemos {
                 self.pairs.mark(),
                 self.types.mark(),
                 self.neutral_types.mark(),
+                self.compared_heads.mark(),
                 self.walked.mark(),
                 self.called.mark(),
             ],
@@ -113,10 +119,11 @@ impl ConversionMemos {
 
     /// Takes back what was kept since a mark. O(what was kept since).
     pub fn back(&mut self, mark: ConversionMemosMark) {
-        let [pairs, types, neutral_types, walked, called] = mark.answers;
+        let [pairs, types, neutral_types, compared_heads, walked, called] = mark.answers;
         self.pairs.truncate(pairs);
         self.types.truncate(types);
         self.neutral_types.truncate(neutral_types);
+        self.compared_heads.truncate(compared_heads);
         self.walked.truncate(walked);
         self.called.truncate(called);
         self.shapes.truncate(mark.shapes);
@@ -129,6 +136,7 @@ impl Follows for ConversionMemos {
         self.pairs.enter();
         self.types.enter();
         self.neutral_types.enter();
+        self.compared_heads.enter();
         self.walked.enter();
         self.called.enter();
     }
@@ -137,6 +145,7 @@ impl Follows for ConversionMemos {
         self.pairs.lift();
         self.types.lift();
         self.neutral_types.lift();
+        self.compared_heads.lift();
         self.walked.lift();
         self.called.lift();
     }
@@ -148,6 +157,7 @@ impl Follows for ConversionMemos {
         self.pairs.forget_positional();
         self.types.forget_positional();
         self.neutral_types.forget_positional();
+        self.compared_heads.forget_positional();
         self.walked.forget_positional();
         self.called.forget_positional();
         self.skipped.clear();

@@ -575,6 +575,10 @@ pub struct Shortcuts {
     /// A neutral found to open no further is not opened again while
     /// nothing it read changed (`Region::stuck`).
     pub stuck: bool,
+    /// The head conversion compares a value that holds a case at, and
+    /// whether it is a `match` that waits, is read again
+    /// (`luminus_conversion`, `convert.rs`, `compared_head`).
+    pub compared_heads: bool,
     /// A call of a declared member computed is read again by the shape of
     /// the call (`luminus_conversion`, `equation.rs`, `called_value`).
     /// Off, it is computed again wherever it is opened.
@@ -595,6 +599,7 @@ impl Shortcuts {
         computing: true,
         single: true,
         stuck: true,
+        compared_heads: true,
         called: true,
     };
     /// None taken.
@@ -610,6 +615,7 @@ impl Shortcuts {
         computing: false,
         single: false,
         stuck: false,
+        compared_heads: false,
         called: false,
     };
 }

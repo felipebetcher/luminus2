@@ -163,6 +163,19 @@
 //! never end. A `match` on a proof is its branch once its indices convert
 //! (`proposition.rs`).
 //!
+//! A `match` that waits is compared as it stands, over the value it was
+//! given, and not opened (`waiting_match`): its weak head is the same
+//! `match` over that value opened, so opening it says nothing more and
+//! loses the value as written. `match pick(b) + 0` and `match pick(b)`
+//! then wait on `pick(b) + 0` and `pick(b)`, which the reading of numbers
+//! makes one, where opened they wait on the body of the sum, which is no
+//! number. Lean's `whnfCore` leaves a stuck matcher as written so, and
+//! `isDefEq` compares two by their discriminants. Its other side is
+//! opened in its place. Cost: the weak head of each side with a case in
+//! it, which the old order took for the side it opened, kept for the
+//! neutral (`compared_head`); and one turn for each pair of such
+//! `match`es, which compares the two values they were given.
+//!
 //! **Equalities and casts.** Two `Equal`s are compared as written, and
 //! by what each stands for where that would say they differ
 //! (`equality.rs`). A `cast` at the head of a value is opened by its
@@ -334,6 +347,27 @@ impl<'s, L: crate::layer::ConvertingLayer<'s>> luminus_structures::setting::Sett
 
     fn put_back(before: u32, check: &mut L, _: luminus_structures::setting::Bracket) {
         check.converting().comparisons.levels_aside = before;
+    }
+}
+
+/// A side of two values that wait, opened for their comparison
+/// (`Check::side_opened`).
+#[derive(Clone, Copy)]
+enum Opened {
+    /// Opened to this value.
+    To(Value),
+    /// A `match` that waits, compared as it stands (`waiting_match`).
+    Waits,
+    /// Nothing opens it.
+    Not,
+}
+
+impl Opened {
+    fn value(self) -> Option<Value> {
+        match self {
+            Self::To(value) => Some(value),
+            Self::Waits | Self::Not => None,
+        }
     }
 }
 
@@ -1104,8 +1138,8 @@ impl<'s> Converting<'s> {
                     }
                     self.state_mut().values().unmet(met);
                 }
-                left = self.weak_head(left)?;
-                right = self.weak_head(right)?;
+                (left, _) = self.compared_head(left)?;
+                (right, _) = self.compared_head(right)?;
                 if left == right {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -1985,9 +2019,11 @@ impl<'s> Converting<'s> {
         Ok(Step::Answer(self.and(written, next)))
     }
 
-    /// Two values that wait on two heads, where each is a case: compared
-    /// as two of one head are, by what they wait on and by their terms.
-    /// Different for any other two.
+    /// Two values that wait on two heads, each with a case in its spine
+    /// under as many eliminations: compared as two of one head are, by
+    /// what the cases wait on and by their terms, then the eliminations
+    /// above. Different for any other two. O(the two spines) beside the
+    /// pairs it asks.
     fn cases_alike<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1995,15 +2031,16 @@ impl<'s> Converting<'s> {
         right: Value,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (Some(left), Some(right)) = (
-            left.as_it_stands().neutral(),
-            right.as_it_stands().neutral(),
-        ) else {
+        let (Some((_, one)), Some((_, other))) =
+            (self.outermost_case(left), self.outermost_case(right))
+        else {
             return Ok(Step::Answer(self.different()));
         };
-        let (left_node, right_node) = (self.state().region()[left], self.state().region()[right]);
-        match (left_node.elimination(), right_node.elimination()) {
-            (Some(Elimination::Case(..)), Some(Elimination::Case(..))) => {
+        match (
+            left.as_it_stands().neutral(),
+            right.as_it_stands().neutral(),
+        ) {
+            (Some(left), Some(right)) if one == other => {
                 self.spines_begin(rests, left, right, mode)
             }
             _ => Ok(Step::Answer(self.different())),
@@ -2075,7 +2112,8 @@ impl<'s> Converting<'s> {
             return self.written_or_alike(rests, same, left, right, mode);
         }
         // A held definition opens against a value of another head,
-        // whatever its arguments.
+        // whatever its arguments, but in a `match` that waits, which
+        // opens to no other head (`waiting_match`).
         if !same {
             for (one, one_head, other, left_side) in [
                 (left, left_head, right, true),
@@ -2084,6 +2122,7 @@ impl<'s> Converting<'s> {
                 if let (Some(neutral), Some(held)) =
                     (one.as_it_stands().neutral(), one_head.definition())
                     && self.state().only_when_closed(self.work(), held.global())
+                    && !self.waiting_match(one)?
                 {
                     // Against a number the call is an atom, and the
                     // linear forms, read before, have answered.
@@ -2140,33 +2179,41 @@ impl<'s> Converting<'s> {
             self.passed_over(trial);
         }
         // Of two different heads the one that opens first is opened, and
-        // both where neither comes first; of two of one head, both.
+        // both where neither comes first; of two of one head, both. A
+        // `match` that waits stays as it stands, and then the other side
+        // is opened.
         let (open_left, open_right) = if same || mode == Mode::Opened {
             (true, true)
         } else {
             (left_order >= right_order, right_order >= left_order)
         };
-        let mut left_opened = if open_left {
-            self.opened_side(left, mode)?
+        let mut left_side = if open_left {
+            self.side_opened(left, mode)?
         } else {
-            None
+            Opened::Not
         };
-        let mut right_opened = if open_right {
-            self.opened_side(right, mode)?
+        let mut right_side = if open_right {
+            self.side_opened(right, mode)?
         } else {
-            None
+            Opened::Not
         };
-        if left_opened.is_none() && right_opened.is_none() && !same {
+        if !same && left_side.value().is_none() && right_side.value().is_none() {
             // The one chosen does not open: the other may.
-            left_opened = self.opened_side(left, mode)?;
-            right_opened = self.opened_side(right, mode)?;
-        }
-        Ok(match (left_opened, right_opened) {
-            (None, None) => {
-                rests.push(Rest::Unopened { left, right, mode });
-                return self.written_or_alike(rests, same, left, right, mode);
+            if !open_left {
+                left_side = self.side_opened(left, mode)?;
             }
-            (Some(left_value), Some(right_value)) if same => {
+            if !open_right {
+                right_side = self.side_opened(right, mode)?;
+            }
+        }
+        Ok(match (left_side, right_side) {
+            // Two `match`es that wait: by the values they were given and
+            // their cases.
+            (Opened::Waits, Opened::Waits) => {
+                rests.push(Rest::UnlessOneValue { waiting: left });
+                return self.cases_alike(rests, left, right, mode);
+            }
+            (Opened::To(left_value), Opened::To(right_value)) if same => {
                 rests.push(Rest::Opened { left, right });
                 Step::Ask {
                     left: left_value,
@@ -2175,13 +2222,44 @@ impl<'s> Converting<'s> {
                     fit,
                 }
             }
-            (left_value, right_value) => Step::Pair {
+            (Opened::To(left_value), _) => Step::Pair {
                 before: Conversion::Equal,
-                left: left_value.unwrap_or(left),
-                right: right_value.unwrap_or(right),
+                left: left_value,
+                right: right_side.value().unwrap_or(right),
                 mode,
                 keeps: true,
             },
+            (_, Opened::To(right_value)) => Step::Pair {
+                before: Conversion::Equal,
+                left,
+                right: right_value,
+                mode,
+                keeps: true,
+            },
+            _ => {
+                rests.push(Rest::Unopened { left, right, mode });
+                return self.written_or_alike(rests, same, left, right, mode);
+            }
+        })
+    }
+
+    /// A side of two values that wait, opened (`opened_side`), but a
+    /// `match` that waits, which stays as it stands: its test is the
+    /// weak head that opens it otherwise.
+    fn side_opened(&mut self, value: Value, mode: Mode) -> Answer<Opened> {
+        if self.outermost_case(value).is_some() {
+            let (head, waits) = self.compared_head(value)?;
+            return Ok(if waits {
+                Opened::Waits
+            } else if head == value {
+                Opened::Not
+            } else {
+                Opened::To(head)
+            });
+        }
+        Ok(match self.opened_side(value, mode)? {
+            Some(opened) => Opened::To(opened),
+            None => Opened::Not,
         })
     }
 
@@ -4162,6 +4240,73 @@ impl<'s> Converting<'s> {
         }
         let weak = self.weak_head(value)?;
         Ok((weak != value).then_some(weak))
+    }
+
+    /// The outermost case of a value that waits, as it stands, and how
+    /// many eliminations stand above it; none where its spine holds no
+    /// case. O(that count).
+    pub(crate) fn outermost_case(&self, value: Value) -> Option<((Closure, u32), u32)> {
+        let mut neutral = value.as_it_stands().neutral()?;
+        let mut depth = 0;
+        loop {
+            let node = self.state().region()[neutral];
+            if let Some(case) = node.elimination().and_then(Elimination::case) {
+                return Some((case, depth));
+            }
+            neutral = node.of()?;
+            depth += 1;
+        }
+    }
+
+    /// Whether a value is a `match` that waits: a case stands in its
+    /// spine, and its weak head holds that same case at the same place,
+    /// waiting on no unknown. A case that waits is taken up where it
+    /// stopped (`evaluate.rs`, `sequence_taken_up`), so the weak head is
+    /// then the value with what the case was given opened, which says
+    /// nothing the value as it stands does not: conversion compares it as
+    /// it stands, by the value its case was given, as Lean's `whnfCore`
+    /// gives a matcher that `reduceMatcher?` finds stuck back as written,
+    /// over its discriminant (`src/Lean/Meta/WHNF.lean`). So `match
+    /// pick(b) + 0` is compared with `match pick(b)` by `pick(b) + 0`,
+    /// which the reading of numbers reads, and not by the body of the
+    /// sum. O(the spine) beside the weak head, which is kept.
+    fn waiting_match(&mut self, value: Value) -> Answer<bool> {
+        if self.outermost_case(value).is_none() {
+            return Ok(false);
+        }
+        Ok(self.compared_head(value)?.1)
+    }
+
+    /// A value at its head as conversion compares it, and whether it is
+    /// a `match` that waits (`waiting_match`): such a value as it stands,
+    /// any other at its weak head. Kept for a neutral with a case in it,
+    /// with what it read: a turn reads it, then the comparison of the
+    /// two that wait. O(the spine) beside the weak head, the first time.
+    pub(crate) fn compared_head(&mut self, value: Value) -> Answer<(Value, bool)> {
+        let Some(case) = self.outermost_case(value) else {
+            return Ok((self.weak_head(value)?, false));
+        };
+        let neutral = value.as_it_stands().neutral().ok_or(Wrong::malformed())?;
+        if self.limits().tuning.shortcuts.compared_heads
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .compared_heads
+                    .get(neutral, |unknown| work.solution(unknown).is_none())
+            }
+        {
+            return Ok(self.state_mut().values().answer(kept));
+        }
+        let start = self.reading_starts();
+        let weak = self.weak_head(value)?;
+        let waits =
+            self.state().flexible(weak).is_none() && self.outermost_case(weak) == Some(case);
+        let head = if waits { value } else { weak };
+        let reads = self.reads_since(start);
+        self.conversion_memos
+            .compared_heads
+            .keep(neutral, (head, waits), reads);
+        Ok((head, waits))
     }
 
     /// When the head of a value that waits is opened, among heads that

@@ -102,21 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 5] = [
-    (
-        "library/rounding.lus",
-        Taken::Failing(&[Differs::Said("library/rounding.lus", 3736, "LUS2001")]),
-        "line 3736: a `match` on `sign_bit(b) + 0` whose motive abstracts `sign_bit(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum (`matching/refined_sum_occurrence.lus`)",
-    ),
-    (
-        "matching/refined_sum_occurrence.lus",
-        Taken::Failing(&[Differs::Said(
-            "matching/refined_sum_occurrence.lus",
-            10,
-            "LUS2001",
-        )]),
-        "a `match` on `pick(b) + 0` whose motive abstracts `pick(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum",
-    ),
+pub const OWED: [(&str, Taken, &str); 3] = [
     (
         "examples/floating.lus",
         Taken::KeptOut,
@@ -833,6 +819,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 computing: _,
                 single: _,
                 stuck: _,
+                compared_heads: _,
                 called: _,
             },
         stacks: Stacks { room: _, first: _ },
