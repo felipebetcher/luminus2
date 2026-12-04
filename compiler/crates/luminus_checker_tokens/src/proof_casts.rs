@@ -635,9 +635,14 @@ pub(crate) fn waiting_proof(
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Hole,
     )?;
+    let place = check.state.place(at_node(node));
+    let section = check
+        .state
+        .check_asked_at(place)
+        .unwrap_or("proofs.md#equal-types");
     check.fails_saying(
         hole,
-        luminus_checker_search::deciders::Failing::Cast(types.0, types.1),
+        luminus_checker_search::deciders::Failing::Cast(types.0, types.1, section),
     );
     Ok(check.value(&typed)?)
 }

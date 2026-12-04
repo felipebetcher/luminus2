@@ -268,15 +268,9 @@ fn settled_question<T>(check: &mut Asking<'_>, fitted: Fitted<T>) -> Result<T, R
 pub fn fitted_at<T>(check: &mut Asking<'_>, fitted: Fitted<T>, at: impl Where) -> Stopping<T> {
     match answered_kept(check, fitted) {
         Ok(answer) => Ok(answer),
-        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
-            Err(luminus_checker_report::printer::mismatch(
-                check,
-                differ.found,
-                differ.expected,
-                "theory.md#conversion-and-equality",
-                at,
-            ))
-        }
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
+            luminus_checker_report::blame::mismatch(check, differ.found, differ.expected, at),
+        ),
         Err(refusal) => Err(blame(check, refusal.into(), at)),
     }
 }
@@ -872,7 +866,8 @@ fn owed_waits(check: &mut Asking<'_>, owed: Owed, on: Option<Unknown>) {
 
 /// `owed_waits`, blamed at `place` where it is refused.
 fn owed_waits_at(check: &mut Asking<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
-    let step = Waiting::new(Waits::Owed(owed), place);
+    let asked = check.state.check_asked_at(place);
+    let step = Waiting::new(Waits::Owed(owed, asked), place);
     let unknowns = luminus_checker_state::checker::unknowns(check);
     match on {
         Some(on) => {
@@ -924,13 +919,7 @@ fn compare_refused(
     place: Place,
 ) -> Stop {
     match refusal.is_mismatch() {
-        true => luminus_checker_report::printer::mismatch(
-            check,
-            found,
-            expected,
-            "theory.md#conversion-and-equality",
-            place,
-        ),
+        true => luminus_checker_report::blame::mismatch(check, found, expected, place),
         false => blame(check, refusal.into(), place),
     }
 }

@@ -87,7 +87,8 @@ use crate::layer::Walking;
 use crate::signatures::{as_written, binders_to};
 use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
-    Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name, node as at_node,
+    CheckAsked, Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name,
+    node as at_node,
 };
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
@@ -1707,8 +1708,12 @@ fn declaration_converts(
     let declared_type = check.evaluate(type_, environment)?;
     let (_, written) = declared(check, written_type, ends, None)?;
     let at = at_node(written_type);
-    luminus_checker_asking::woken::fits(check, written, declared_type, at)?;
-    luminus_checker_asking::woken::fits(check, declared_type, written, at)
+    // Definitions asks the comparison: a mismatch names it.
+    let asked = CheckAsked(Some((check.state.place(at), "syntax.md#definitions")));
+    luminus_structures::setting::with(check, asked, |check| {
+        luminus_checker_asking::woken::fits(check, written, declared_type, at)?;
+        luminus_checker_asking::woken::fits(check, declared_type, written, at)
+    })
 }
 
 /// The body of a member declared ahead, against its declared type.
@@ -2489,11 +2494,10 @@ fn block_end_said<'s>(
         )]
         match unmet.reason {
             Wrong::Mismatch => {
-                let reported = luminus_checker_report::printer::mismatch(
+                let reported = luminus_checker_report::blame::mismatch(
                     check,
                     unmet.found,
                     unmet.expected,
-                    "theory.md#conversion-and-equality",
                     place,
                 );
                 debug_assert!(matches!(reported, Stop::Reported), "a mismatch is said");

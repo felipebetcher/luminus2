@@ -850,6 +850,10 @@ pub struct CheckerState<'s> {
     /// The definition in work ends (`luminus_checker`, `ends.rs`, `finish`): what is still
     /// open now is open for good. Set by `Finishing` alone.
     finishing: bool,
+    /// The rule that asks the check in work of a part of its own: the
+    /// place of the part, and the section of the rule. Set by
+    /// `CheckAsked` alone.
+    check_asked: Option<(Place, &'static str)>,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
@@ -934,6 +938,7 @@ impl<'s> CheckerState<'s> {
             logs: Logs::default(),
             statement_facts: StatementFacts::default(),
             finishing: false,
+            check_asked: None,
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
             index: crate::path_index::Index::default(),
@@ -1402,6 +1407,8 @@ impl<'s> CheckerState<'s> {
             errors_said,
             statement_facts,
             finishing,
+            // Put back by the bracket that set it, on every path.
+            check_asked: _,
         } = self;
         let StatementFacts {
             mentions_untyped,
@@ -1594,7 +1601,29 @@ impl CheckerState<'_> {
     pub fn is_finishing(&self) -> bool {
         self.finishing
     }
+
+    /// The section of the rule that asked the check in work of the part
+    /// at `place`, where one did (`CheckAsked`).
+    pub fn check_asked_at(&self, place: Place) -> Option<&'static str> {
+        self.check_asked
+            .and_then(|(asked, section)| (asked == place).then_some(section))
+    }
 }
+
+luminus_structures::field_setting!(
+    /// The rule that asks a check of a part of its own, a comparison or
+    /// that a block gives a value, for the extent of that check
+    /// (`luminus_structures`, `setting.rs`): the place of the part and the
+    /// section of the rule. A diagnostic names the rule that asked the
+    /// check (`language/errors.md`, top), so a refusal of that check said
+    /// at that place names that section, and one said anywhere else,
+    /// inside the part, names its own (`luminus_checker_report`,
+    /// `blame.rs`). A comparison owed keeps it, and is asked again under
+    /// it (`unknowns.rs`, `Waits::Owed`), and so does the proof of a cast
+    /// it wrote (`luminus_checker_search`, `deciders.rs`, `Failing`).
+    pub CheckAsked(Option<(Place, &'static str)>) for ['s, L: CheckerLayer<'s>] L,
+    |check| &mut check.checker().state.check_asked
+);
 
 /// What the layers above read of the state, and the one method that
 /// changes each thing the logs (`Logs`) and the cycles (`Cycles`) hold;

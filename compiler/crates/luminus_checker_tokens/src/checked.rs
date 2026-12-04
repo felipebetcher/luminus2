@@ -287,11 +287,10 @@ pub(crate) fn met(
     }
     // The comparison says where the two differ.
     fits(check, found, wanted, at_node(node))?;
-    Err(luminus_checker_report::printer::mismatch(
+    Err(luminus_checker_report::blame::mismatch(
         check,
         found,
         wanted,
-        "theory.md#conversion-and-equality",
         at_node(node),
     ))
 }

@@ -76,6 +76,33 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
     );
 }
 
+/// The section a mismatch blamed at `at` names: that of the rule that
+/// asked the comparison of the part there (`CheckAsked`), and
+/// Conversion and equality, whose comparison refused, where no rule of
+/// its own asked it. O(1).
+pub fn mismatch_section<'s, C: crate::printer::Says<'s>>(
+    check: &Checker<'s, C>,
+    at: impl Where,
+) -> &'static str {
+    let place = at.place(&check.state);
+    check
+        .state
+        .check_asked_at(place)
+        .unwrap_or("theory.md#conversion-and-equality")
+}
+
+/// LUS2001 at `at`, both types named, in the section of the rule that
+/// asked the comparison there (`mismatch_section`).
+pub fn mismatch<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    found: luminus_rules::Value,
+    expected: luminus_rules::Value,
+    at: impl Where,
+) -> Stop {
+    let section = mismatch_section(check, at);
+    crate::printer::mismatch(check, found, expected, section, at)
+}
+
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule. A wait is no refusal, and passes up to whoever keeps it
 /// (`luminus_checker_state`, `Stop`), but where the definition ends,
@@ -115,13 +142,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
         // `Refused` is never a wait (`Stop`).
         Refusal::Stuck(_) => return luminus_rules::Wrong::malformed().into(),
         Refusal::Differs(Wrong::Mismatch, differ) => {
-            return crate::printer::mismatch(
-                check,
-                differ.found,
-                differ.expected,
-                "theory.md#conversion-and-equality",
-                at,
-            );
+            return mismatch(check, differ.found, differ.expected, at);
         }
         Refusal::Differs(Wrong::ConstructorResult, differ) => {
             return crate::printer::mismatch(
@@ -151,7 +172,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                     passed("the check", budget),
                 );
             }
-            Wrong::Mismatch => (Code::TypeMismatch, "theory.md#conversion-and-equality", ""),
+            Wrong::Mismatch => (Code::TypeMismatch, mismatch_section(check, at), ""),
             Wrong::ConstructorResult => (
                 Code::TypeMismatch,
                 "syntax.md#inductive-types",

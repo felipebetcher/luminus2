@@ -72,6 +72,7 @@
 //! Space: one entry for each loop in work.
 
 use luminus_checker_asking::heads::Handed;
+use luminus_checker_state::checker::CheckAsked;
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
@@ -384,12 +385,18 @@ pub(crate) fn jumped<'s>(
     if jump.breaks {
         // A `break` is said at itself where it makes no type.
         crate::writes::exit_tried(check, jump.call, gives)?;
-        return match check.frames.get::<Ends>(gives).meeting {
-            Some(meeting) => {
-                crate::meetings::broken(check, node, (gives, meeting), closed, expected)
+        // The loop asks what its `break` gives (`language/values.md`,
+        // `loop`): a block of no value there names it.
+        let place = check.state.place(at_node(node));
+        let asked = CheckAsked(Some((place, "values.md#loop")));
+        return luminus_structures::setting::with(check, asked, |check| {
+            match check.frames.get::<Ends>(gives).meeting {
+                Some(meeting) => {
+                    crate::meetings::broken(check, node, (gives, meeting), closed, expected)
+                }
+                None => exit(check, node, gives, closed, expected),
             }
-            None => exit(check, node, gives, closed, expected),
-        };
+        });
     }
     // A call of a loop stands where it is written.
     let node = jump.call;
@@ -506,6 +513,33 @@ fn call_loop<'s>(
 /// and its invariants as `entries` writes them, by name, and found where
 /// they are left out.
 fn call_join<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),
+    (opened, answered): (
+        Option<Operand>,
+        Vec<luminus_checker_asking::heads::Answered>,
+    ),
+    entries: Option<Children<'s>>,
+) -> Stopping<Typed> {
+    // The loop asks that what each call hands its head be of the type
+    // there (`language/values.md`, `loop`): a mismatch said at the call
+    // names it, and so does the proof of a cast written for it.
+    let place = check.state.place(at_node(node));
+    let asked = CheckAsked(Some((place, "values.md#loop")));
+    luminus_structures::setting::with(check, asked, |check| {
+        join_called(
+            check,
+            node,
+            (join, written, carried),
+            (opened, answered),
+            entries,
+        )
+    })
+}
+
+/// `call_join`, under the setting that names the loop.
+fn join_called<'s>(
     check: &mut Walking<'s>,
     node: Node,
     (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),

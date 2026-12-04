@@ -703,9 +703,15 @@ pub fn refuted_body(
 /// The error of a block with no value where the type expected has no
 /// value with every entry left out.
 pub fn no_value(check: &mut Tokens<'_>, node: Node) -> Stop {
+    // Blocks asks it, but where a loop asks what its `break` gives.
+    let place = check.state.place(at_node(node));
+    let section = check
+        .state
+        .check_asked_at(place)
+        .unwrap_or("syntax.md#blocks");
     check.state.error_found_by(
         Code::BlockHasNoValue,
-        "syntax.md#blocks",
+        section,
         at_node(node),
         Message::new(""),
     )

@@ -2133,14 +2133,8 @@ fn reported(
     );
     // A hole a part left to the stages says the part's error.
     match check.logs.hole_fails.get(&hole).cloned() {
-        Some(Failing::Cast(found, expected)) => {
-            return luminus_checker_report::printer::mismatch(
-                check,
-                found,
-                expected,
-                "proofs.md#equal-types",
-                at,
-            );
+        Some(Failing::Cast(found, expected, section)) => {
+            return luminus_checker_report::printer::mismatch(check, found, expected, section, at);
         }
         Some(Failing::Literal(type_)) => {
             // The literal is said where the walk stands in its statement.
@@ -2195,8 +2189,11 @@ pub enum Failing {
     /// the checker computes it (`luminus_checker`, `literals.rs`, `converted`): LUS2015.
     Literal(Value),
     /// The proof of a cast between two types, found and expected
-    /// (`luminus_checker_tokens`, `proof_casts.rs`, `waiting_proof`): LUS2001 of them.
-    Cast(Value, Value),
+    /// (`luminus_checker_tokens`, `proof_casts.rs`, `waiting_proof`): LUS2001 of them,
+    /// in the section of the rule that asked the cast
+    /// (`luminus_checker_state`, `CheckAsked`), Equal types where none
+    /// of its own did.
+    Cast(Value, Value, &'static str),
     /// What the part says, with the section of its rule (`luminus_checker`, `rows.rs`, the
     /// proof a `match` on a class of a quotient owes).
     Said(Code, &'static str, Message),

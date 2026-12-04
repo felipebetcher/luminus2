@@ -10,7 +10,7 @@
 use crate::layer::Asking;
 use crate::unify::{at_an_end, compare, owed_compared};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{CheckAsked, Stopping};
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
 use luminus_rules::Value;
 
@@ -34,10 +34,14 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::step(check, kept);
     match waiting.what {
         Waits::Done => Ok(()),
-        Waits::Owed(owed) => {
+        Waits::Owed(owed, asked) => {
             let place = waiting.place;
-            luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
-                owed_compared(check, owed, place, kept)
+            // Asked again by the rule that asked it.
+            let asked = CheckAsked(asked.map(|section| (place, section)));
+            luminus_structures::setting::with(check, asked, |check| {
+                luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
+                    owed_compared(check, owed, place, kept)
+                })
             })?
         }
         Waits::Kind(ref question) => {

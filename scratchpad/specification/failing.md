@@ -592,49 +592,35 @@ passes.
 
 Kind: a rule built with a defect. errors.md: "A section writes a code
 only where its own rule asks the check that fails with it [...] a
-comparison names the rule that asked it." Decision 20. Seven pairs of
-`sections_have_refusals` are such a rule: each program below is refused
-with the code its marks say, so the net passes it, but its diagnostic
-names another section than the rule that asked the check.
+comparison names the rule that asked it." Decision 20.
 
-| Pair | Program | Names now |
-|---|---|---|
-| syntax.md#definitions LUS2001 | `elaboration/declared_type_converts.lus`, `elaboration/forward_typed.lus` | theory.md#conversion-and-equality |
-| syntax.md#blocks LUS2001 | `elaboration/rebound_local.lus` | theory.md#conversion-and-equality |
-| theory.md#where-marks-are-written LUS2001 | `usage/kind_marks.lus` | theory.md#conversion-and-equality: the kind asked is compared as a mismatch, and `Wrong::Kind` (`blame.rs`), which names the section, is not reached |
-| values.md#loop LUS2001 | `loops/type_changes.lus`, `loops/kept_where_read.lus` | proofs.md#equal-types |
-| values.md#loop LUS2012 | `loops/break_with_no_value.lus` | syntax.md#blocks (`called.rs`, 697), where LUS2027 at a loop names values.md#loop (`paths.rs`, 449) |
-| syntax.md#inductive-types LUS2018 | `inductive/free_type_used_once.lus` | theory.md#where-marks-are-written: the fault `MarkDoesNotFit` of a `free type` (`usage.rs`, `section`) |
-| tokens.md#the-search-for-tokens LUS2002 | `tokens/answered_where_the_statement_ends.lus`, `two` | LUS9002 (`stack`, then `steps`) and LUS4019: the search joins the two allocations and answers the request with their sum, where the text answers by a token as it stands. The maker that names the section is built (`stages.rs`, `unanswered`) and no program reaches it |
+Six of the seven pairs of `sections_have_refusals` are closed. The rule
+that asks a check of a part of its own names itself there: a setting of
+the checker's state, the place of the part and the section
+(`luminus_checker_state`, `checker.rs`, `CheckAsked`), put around that
+one check, and read by `blame` for a refusal said at that place
+(`luminus_checker_report`, `blame.rs`, `mismatch_section`, `mismatch`),
+so a mismatch inside the part names its own. A comparison owed keeps it
+and is asked again under it (`unknowns.rs`, `Waits::Owed`), and so does
+the proof of a cast it wrote (`luminus_checker_search`, `deciders.rs`,
+`Failing::Cast`). Put by Definitions (`definition.rs`,
+`declaration_converts`; `expression.rs`, `against_declared`), by Blocks
+at a write (`statements.rs`, `bind_written`), by a kind mark where the
+type expected is of another kind (`expression.rs`, `kind_asked`), and by
+a loop at each call and at a `break` (`loops.rs`, `call_join`, `jumped`),
+which `no_value` reads too. A `free type` with a field used once is a
+fault kind of its own (`FreeTypeFieldUsedOnce`), in Inductive types.
 
-The program `two` is the one that fails in the net.
-
-
-Read on `build/decisions-built`, not built. The four LUS2001 pairs are
-one cause: the blame of a refusal names Conversion and equality for every
-`Wrong::Mismatch` (`luminus_checker_report`, `blame.rs`), whatever rule
-asked the comparison, and the loop's two name Equal types, the decider of
-the cast its comparison wrote (`luminus_checker_search`, `deciders.rs`).
-The structure that serves all of them: the rule that asks a comparison
-of its own names itself where it asks, and the blame reads it only for a
-refusal at that part. A setting of the walk (`luminus_structures`,
-`setting.rs`), the node and the section, put by the driver around the
-one comparison: `declaration_converts` and the signature against the
-declared type (`definition.rs`, `define_ahead`), the rebinding write
-(`writes.rs`), the kind a mark asks (`functions.rs`), a written variable
-at a call and a kept part (`loops.rs`, `loop_heads.rs`); a refusal
-elsewhere in the part keeps its own section. Not a section held for the
-whole walk of the part, which would name the definition for a mismatch
-inside its body. LUS2012 at a loop is the maker of a block with no value
-(`luminus_checker_tokens`, `called.rs`, 697), which names Blocks, where
-LUS2027 at a loop names the loop (`luminus_checker`, `paths.rs`, 449): the
-same setting, put by the jump. LUS2018 of a `free type` is the count's
-`MarkDoesNotFit` (`usage.rs`, `section`), which knows no type statement:
-a fault kind of its own for a mark of a `type` statement. The search's
-LUS2002 (`two`): the request `Allocation(at, by, part = same(_))` is
-answered by joining the two allocations and cutting the sum, where the
-text answers by a token as it stands; the budget passed is in that move,
-not read to the function.
+What is left: `tokens.md#the-search-for-tokens LUS2002`, the program
+`tokens/answered_where_the_statement_ends.lus`, `two`, which passes the
+budget `stack` at any size (400 MB too). The walk that does not end is
+quote: `Quote::value`, `of_shape`, `of_neutral`, `sequence_from`,
+`branches_written`, `body`, `value` again. Who asks it: `printer::printed`
+(`quote_settled`) of the case a refuted branch fails in, or of its
+variable or motive, in `cases::split_variable`, inside a proof by cases
+four splits deep (`deciders::proved`, `cases::split`), which the
+request asks to compare its part `same(x = _)` with a token's
+(`request::same_argument`, `compared_same`, `decided`). Not read further.
 
 ## 20. Closed, but one copy per instance
 

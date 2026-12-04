@@ -546,7 +546,7 @@ pub(crate) fn own_body<'s>(
                 (Some(kind), _) => {
                     let kind = Some(kind);
                     let written = self::function(check, function, kind, Before::Nothing, awaited)?;
-                    checked(check, value, written.typed, expected)
+                    against_declared(check, value, written.typed, expected)
                 }
                 // A lambda writes no signature.
                 (None, Some(FunctionWritten::Lambda { parameters, body })) => {
@@ -556,7 +556,7 @@ pub(crate) fn own_body<'s>(
                     let kind = expected_kind(check, expected)?;
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
-                    checked(check, value, written.typed, expected)
+                    against_declared(check, value, written.typed, expected)
                 }
                 (None, Some(FunctionWritten::Type { .. }) | None) => {
                     Err(luminus_rules::Wrong::malformed().into())
@@ -565,6 +565,24 @@ pub(crate) fn own_body<'s>(
         })
     })
     .map_err(|stop| blame(check, stop, at_node(value)))
+}
+
+/// The function a member's value writes, with its signature, against the
+/// type the member declares: Definitions asks that comparison
+/// (`language/syntax.md`, Definitions), and a mismatch said at the value
+/// names it (`CheckAsked`). O(1) beside the comparison.
+fn against_declared(
+    check: &mut Walking<'_>,
+    value: Node,
+    written: Typed,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let at = at_node(value);
+    let place = check.state.place(at);
+    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#definitions")));
+    luminus_structures::setting::with(check, asked, |check| {
+        checked(check, value, written, expected).map_err(|stop| blame(check, stop, at))
+    })
 }
 
 fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> Stopping<Typed> {
@@ -741,18 +759,53 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 Some(expected),
             )
         }
+        Expression::Marked { .. } => marked_against(check, node, expected),
         Expression::Name(_)
         | Expression::Literal { .. }
         | Expression::Sort
         | Expression::SelfValue
         | Expression::SelfType
-        | Expression::Marked { .. }
         | Expression::Operand { .. }
         | Expression::TupleType { .. }
         | Expression::Type { .. }
         | Expression::FunctionType { .. }
         | Expression::Error => check_inferred(check, node, expected),
     }
+}
+
+/// A marked form against the type expected, inferred and compared. A
+/// kind mark asks for its kind (`language/theory.md`, Where marks are
+/// written): where the type expected is a function type of another kind,
+/// the comparison that refuses is the mark's, and a mismatch said at the
+/// form names it (`CheckAsked`), as where it is asked again once
+/// owed. O(1) beside the walk.
+fn marked_against(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
+    let Marking::Kind(kind, _) = marking(check.state.statement(), node) else {
+        return check_inferred(check, node, expected);
+    };
+    let asked = kind_asked(check, node, Some(kind), expected)?;
+    luminus_structures::setting::with(check, asked, |check| check_inferred(check, node, expected))
+}
+
+/// Where a function written with a kind mark stands where a function type
+/// of another kind is expected, the comparison of the two is the mark's
+/// (`language/theory.md`, Where marks are written): the setting that
+/// names it at the function (`CheckAsked`), none elsewhere. O(1)
+/// beside the kind of the type expected.
+fn kind_asked(
+    check: &mut Walking<'_>,
+    node: Node,
+    kind: Option<Kind>,
+    expected: Expected,
+) -> Stopping<luminus_checker_state::checker::CheckAsked> {
+    let section = match (kind, expected_kind(check, expected)?) {
+        (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
+        (Some(_) | None, _) => None,
+    };
+    let place = check.state.place(at_node(node));
+    Ok(luminus_checker_state::checker::CheckAsked(
+        section.map(|section| (place, section)),
+    ))
 }
 
 /// Whether a node is a `function` written with its signature and its
@@ -1212,7 +1265,7 @@ fn lifts(check: &Walking<'_>) -> bool {
 /// function and of its type.
 fn lifted<'s>(
     check: &mut Walking<'s>,
-    node: Node,
+    (node, kind): (Node, Option<Kind>),
     expected: Expected,
     walk: impl FnOnce(
         &mut Walking<'s>,
@@ -1222,7 +1275,10 @@ fn lifted<'s>(
 ) -> Stopping<Typed> {
     let member = lifted_member(check, node, walk)?;
     let mention = check.mention(Fresh::NEW, Target::Own(member))?;
-    checked(check, node, mention, expected)
+    let asked = kind_asked(check, node, kind, expected)?;
+    luminus_structures::setting::with(check, asked, |check| {
+        checked(check, node, mention, expected)
+    })
 }
 
 /// The member `lifted` writes, which nothing mentions yet: a field's
@@ -1301,11 +1357,16 @@ fn lifted_lambda<'s>(
     body: Node,
     expected: Expected,
 ) -> Stopping<Typed> {
-    lifted(check, node, expected, |check, awaited, signature| {
-        let signature = check.written_signature(expected.type_(), signature)?;
-        let function = lambda(check, node, (parameters, body), expected, Some(awaited))?;
-        Ok((signature, expected.type_(), function))
-    })
+    lifted(
+        check,
+        (node, None),
+        expected,
+        |check, awaited, signature| {
+            let signature = check.written_signature(expected.type_(), signature)?;
+            let function = lambda(check, node, (parameters, body), expected, Some(awaited))?;
+            Ok((signature, expected.type_(), function))
+        },
+    )
 }
 
 /// A `function` with its binders written, as a member of the block of
@@ -1317,7 +1378,7 @@ fn lifted_function(
     kind: Option<Kind>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    lifted(check, node, expected, |check, body, signature| {
+    lifted(check, (node, kind), expected, |check, body, signature| {
         let kind = match kind {
             None => expected_kind(check, expected)?,
             kind => kind,

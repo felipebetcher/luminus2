@@ -813,19 +813,25 @@ pub(crate) fn bind_unnamed(
 }
 
 /// The statement of a write, `mutable name = value;`: a new local of the
-/// name, of the type of the local it hides (`writes.rs`, `write`).
+/// name, of the type of the local it hides (`writes.rs`, `write`). Blocks
+/// asks that the value be of that type (`language/syntax.md`, Blocks),
+/// and a mismatch said at the value names it (`CheckAsked`).
 pub(crate) fn bind_written(
     check: &mut Walking<'_>,
     name: Name,
     (type_, constant): (Value, bool),
     value: Node,
 ) -> Stopping<luminus_rules::Local> {
-    bind(
-        check,
-        Some(name),
-        Some(Declared::Of(type_, constant)),
-        value,
-    )
+    let place = check.state.place(at_node(value));
+    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#blocks")));
+    luminus_structures::setting::with(check, asked, |check| {
+        bind(
+            check,
+            Some(name),
+            Some(Declared::Of(type_, constant)),
+            value,
+        )
+    })
     .map(|(_, local)| local)
 }
 

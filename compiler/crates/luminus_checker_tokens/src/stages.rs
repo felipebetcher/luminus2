@@ -658,10 +658,12 @@ pub(crate) fn answered_where_it_stands(check: &mut Tokens<'_>, unknown: Unknown)
 pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> Stopping<()> {
     for kept in kept {
         let waiting = luminus_checker_state::checker::step(check, kept as u32);
-        let Waits::Owed(owed) = waiting.what else {
+        let Waits::Owed(owed, asked) = waiting.what else {
             continue;
         };
         let place = waiting.place;
+        let asked =
+            luminus_checker_state::checker::CheckAsked(asked.map(|section| (place, section)));
         let comparison = owed.comparison();
         let (found, expected) = (comparison.found(), comparison.expected());
         // Kept where the rules discharge it; what any other answer did is
@@ -709,14 +711,10 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
             }
             Ok(AtLast::Apart) if !blames => {}
             Ok(AtLast::Apart) => {
-                let error = luminus_rules::Typing::where_asked(check, &comparison, |check| {
-                    luminus_checker_report::printer::mismatch(
-                        check,
-                        found,
-                        expected,
-                        "theory.md#conversion-and-equality",
-                        place,
-                    )
+                let error = luminus_structures::setting::with(check, asked, |check| {
+                    luminus_rules::Typing::where_asked(check, &comparison, |check| {
+                        luminus_checker_report::blame::mismatch(check, found, expected, place)
+                    })
                 })?;
                 return Err(error);
             }

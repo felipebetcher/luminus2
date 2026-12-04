@@ -193,7 +193,7 @@ impl Waits {
     /// The layer that takes the step up.
     fn layer(&self) -> TakenUpBy {
         match self {
-            Waits::Owed(_) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
+            Waits::Owed(..) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
             Waits::Stages { .. } => TakenUpBy::Tokens,
             Waits::Walk(_) | Waits::Tokens(_) => TakenUpBy::Walk,
         }
@@ -203,8 +203,10 @@ impl Waits {
 pub enum Waits {
     /// A comparison the rules owe (`luminus_rules`, `owed.rs`), asked
     /// again under the refinement it was asked under
-    /// (`Check::where_asked`).
-    Owed(Owed),
+    /// (`Check::where_asked`), and the section of the rule that asked it
+    /// where one of its own did (`checker.rs`, `CheckAsked`), which
+    /// a mismatch at its place names when it is asked again.
+    Owed(Owed, Option<&'static str>),
     /// A part of the source whose walk goes on once a type is known,
     /// kept by the walk at this index (`luminus_checker`, `layer.rs`, `Walking::keep_walk`).
     Walk(u32),
@@ -369,7 +371,7 @@ impl Unknowns {
             let mut next = entry.waiting;
             while let Some(step) = next {
                 let waiting = &self.steps[step as usize];
-                if let Waits::Owed(owed) = waiting.what {
+                if let Waits::Owed(owed, _) = waiting.what {
                     out.push((entry.entry.unknown, owed.comparison()));
                 }
                 next = waiting.next;
@@ -511,7 +513,7 @@ impl Unknowns {
         if self.attempts > 0 {
             // A walk taken up is consumed where it is taken up.
             let again = match &what {
-                Waits::Owed(owed) => Some(Waits::Owed(*owed)),
+                Waits::Owed(owed, asked) => Some(Waits::Owed(*owed, *asked)),
                 Waits::Kind(question) => Some(Waits::Kind(question.clone())),
                 Waits::Stages { unknown, ended } => Some(Waits::Stages {
                     unknown: *unknown,
@@ -637,7 +639,8 @@ pub(crate) fn told(check: &mut Checker<'_>) {
             Some(entry) => crate::checker::unknowns(check).entry(entry).place,
             None => crate::checker::standing_place(check),
         };
-        let step = Waiting::new(Waits::Owed(made.owed), place);
+        let asked = check.state.check_asked_at(place);
+        let step = Waiting::new(Waits::Owed(made.owed, asked), place);
         let unknowns = &mut crate::checker::unknowns(check);
         match made.on {
             Some(on) => {

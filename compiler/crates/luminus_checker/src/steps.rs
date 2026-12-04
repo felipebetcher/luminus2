@@ -298,7 +298,7 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool
                 check.nested(|check| take_up_alone(check, kept, None))?;
                 mark = 0;
             }
-            Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
+            Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
                 luminus_checker_tokens::stages::taken_up(check, kept)?
             }
         }
@@ -324,7 +324,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
         Waits::Tokens(index) => Waits::Tokens(index),
-        Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => return Ok(()),
+        Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => return Ok(()),
     };
     waiting.what = Waits::Done;
     let walk = match what {
@@ -333,7 +333,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
             .tokens()
             .take_step(index)
             .map(|kept| kept.map(Taken::Tokens)),
-        Waits::Owed(_) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => None,
+        Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => None,
     };
     let Some(walk) = walk else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -481,15 +481,9 @@ fn solved_meanwhile(
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
     match check.given_for_solved(placeholder, typed) {
         Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
-        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
-            Err(luminus_checker_report::printer::mismatch(
-                check,
-                differ.found,
-                differ.expected,
-                "theory.md#conversion-and-equality",
-                at,
-            ))
-        }
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
+            luminus_checker_report::blame::mismatch(check, differ.found, differ.expected, at),
+        ),
         Err(refusal) => Err(blame(check, refusal.into(), at)),
     }
 }

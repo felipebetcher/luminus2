@@ -848,11 +848,10 @@ fn record_of_cell(
         match luminus_checker_asking::unify::give_fitted(check, &mut telescope, value) {
             Ok(()) => {}
             Err(luminus_rules::Refusal::Differs(luminus_rules::Wrong::Unfitted, differ)) => {
-                return Err(luminus_checker_report::printer::mismatch(
+                return Err(luminus_checker_report::blame::mismatch(
                     check,
                     differ.found,
                     differ.expected,
-                    "theory.md#conversion-and-equality",
                     luminus_checker_state::checker::node(node),
                 ));
             }
