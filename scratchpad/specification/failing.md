@@ -426,6 +426,17 @@ below is one defect; "small" is the shortest program that shows it.
   (`path_index.rs`, `spent`), which straight code showed two levels
   down. Programs: `loops/carries_what_is_held.lus`,
   `tokens/a_field_taken_before_its_record_is_opened.lus`.
+- S. `array_list.lus` 516, in `resize_to`: LUS9003. `move_array` leaves
+  out `cells: ghost Array(T, n)`, before `source`, the one entry that
+  fixes `T`. Whether its type is a fact read the class of the type, and
+  the class of `Array(T, n)` is that of `T`, so the question waited on
+  `T` and nothing kept the wait. A fact is a value of a declared former
+  of sort `ghost Type` (tokens.md, Facts), so the question now reads
+  the class the former states (`luminus_conversion`, `equality.rs`,
+  `is_fact`, `stated_class`), which no argument moves: it waits on
+  nothing, as Lean's `isClass?` and Rocq's `is_class_type` read the head
+  constant alone. An `Array` of a `ghost` type is no fact now either.
+  Program: `tokens/a_binder_left_out_before_the_entry_that_fixes_its_type.lus`.
 
 **Open, each with its small program.**
 
@@ -525,35 +536,17 @@ below is one defect; "small" is the shortest program that shows it.
     them empty; with it, the token would be forgotten (`forgotten`) and
     spread to its cells (`sliced.rs`, `spread_whole`), then compared.
     Not built. Program: `memory/mend_asks_the_cells_empty.lus`.
-- S. `array_list.lus` 516, in `resize_to`, which 492 hid: LUS9003
-  "this reads what is not known yet". `memory.move_array(count, source,
-  target)` leaves out `T`, and `cells: ghost Array(T, n) = _`, which
-  comes before `source`, the one entry that fixes `T`. Where the call is
-  written, a binder left out that goes last is asked whether its type is
-  a fact (`luminus_checker_tokens`, `called.rs`, `left_out`;
-  `luminus_checker_asking`, `unify.rs`, `is_fact`), which reads the class
-  of `Array(T, n)` and waits on `T`. Nothing keeps that wait, and it
-  reaches the end of the statement. Not read further. Small, the same
-  fault at the call:
-
-  ```
-  (Pointer, Access) = std.memory;
-  memory = std.memory;
-  shift = function (
-      T: linear Type,
-      n: u64,
-      source: Pointer(Array(T, natural(n))),
-      target: Pointer(Array(T, natural(n))),
-      cells: ghost Array(T, natural(n)),
-      from: Access(source, cells),
-      to: Access(target, [.Uninitialized; natural(n)]),
-  ) -> (
-      from: Access(source, [.Uninitialized; natural(n)]) = _,
-      to: Access(target, cells) = _,
-  ) {
-      memory.move_array(count = n, source = source, target = target);
-  };
-  ```
+- T. `array_list.lus` 520, in `resize_to`, branch `.Error`, which S
+  hid: LUS2001 where the branch ends and the ArrayList is mended. It
+  expects `Access(at_offset(fresh, 0), .Initialized(take(natural(
+  capacity), append(contents(held.items), replicate(truncated_difference(
+  natural(bigger), natural(held.self.0)), .Uninitialized)))))` and finds
+  the token `move_array` gave, `Access(front, .Initialized(append(
+  contents(held.items), replicate(truncated_difference(natural(
+  held.self.1), natural(held.self.0)), .Uninitialized))))`. The lemmas
+  in scope, `all_kept`, `regrouped` and `joined`, say the two contents
+  are one. The same with `T = T` written at the call. Not read to the
+  code.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
