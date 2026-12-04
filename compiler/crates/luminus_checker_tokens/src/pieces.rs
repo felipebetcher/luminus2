@@ -792,21 +792,33 @@ fn record_of_cell(
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 let was = old_types.get(field as usize).copied();
                 match (unwritten(check, mark, type_, was)?, inner_before) {
-                    // Decided where it is a proposition, by the deciders
-                    // where the statement ends, which wait on what it
-                    // reads (`owed_proof`).
-                    (Unwritten::Decided, _) => crate::owed_proof(
-                        check,
-                        node,
-                        type_,
-                        (
-                            luminus_diagnostics::Code::ArithmeticHoleFails,
-                            "proofs.md#decided-arithmetic",
-                            luminus_diagnostics::Message::new(
-                                "a record is mended from the fields as they are, and a fact of it does not hold of them",
+                    // Decided where it is a proposition, as a proposition
+                    // a call leaves out (`language/syntax.md`, A
+                    // proposition left out; `called.rs`, `left_out`):
+                    // where its type holds no unknown, where it stands,
+                    // so what reads the record reads it decided; otherwise
+                    // by the deciders where the statement ends, which wait
+                    // on what it reads (`owed_proof`).
+                    (Unwritten::Decided, _) => {
+                        let proof = crate::owed_proof(
+                            check,
+                            node,
+                            type_,
+                            (
+                                luminus_diagnostics::Code::ArithmeticHoleFails,
+                                "proofs.md#decided-arithmetic",
+                                luminus_diagnostics::Message::new(
+                                    "a record is mended from the fields as they are, and a fact of it does not hold of them",
+                                ),
                             ),
-                        ),
-                    )?,
+                        )?;
+                        if !check.holds_unknown(type_)?
+                            && let Some(hole) = check.waits_on(proof)?
+                        {
+                            crate::stages::answered_where_it_stands(check, hole)?;
+                        }
+                        proof
+                    }
                     // Open where a token found after it may fix it.
                     (Unwritten::AsItWas, Some(inner_before))
                         if was.is_some()
