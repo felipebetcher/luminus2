@@ -1,0 +1,21 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: a token holds what the shell's content has where it
+// is the one the shell names. The read of `h.block.value` takes the access
+// in the field `access` of the piece `parts` of the cut and gives it back;
+// the piece is built again from its field `seen` and that access, which
+// converts with the piece the shell names (theory.md, Eta), so the access
+// to `h` is mended at the content it had.
+(Pointer, Access, Part) = std.memory;
+(Seen) = std.atomic;
+(Name) = std.logical;
+Pair = type { (count: u64, value: u64) };
+Parts = function (block: Pointer(Pair), id: Name, value: u64, q: Part) -> tracked Type {
+    (seen: Seen(block.count.pointer, id, q), access: Access(block.value.pointer, value, part = q))
+};
+Handle = type (value: u64) {
+    (block: Pointer(Pair), id: Name = _, q: Part = _, parts: Parts(block, id, value, q) = _),
+};
+get = function (value: ghost u64 = _, h: Pointer(Handle(value)), held: ghost Handle(value) = _, access: Access(h, held) = _)
+    -> (got: u64, access = _) {
+    (got = h.block.value)
+};

@@ -179,7 +179,13 @@ pub(super) fn mended_at(
                 let token = if single {
                     token_of_type(check, type_)?
                 } else {
-                    named.next().flatten()
+                    match named.next().flatten() {
+                        Some(Named::InHand(held)) => Some(held),
+                        Some(Named::Spent(local)) if !repacked => {
+                            rebuilt(check, node, type_, local)?
+                        }
+                        Some(Named::Spent(_)) | None => None,
+                    }
                 };
                 let token = token.filter(|_| !repacked);
                 match token {
@@ -477,9 +483,17 @@ pub(super) fn asked_content(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<O
     }
 }
 
-/// The tokens a shell names in `taken`, in order, each a local no use on
-/// the path to here spent, where it is one.
-pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Held>>> {
+/// A token a shell names, as the path to here leaves it.
+pub(super) enum Named {
+    /// In hand: a local no use spent, or a field of a local
+    /// (`field_named`).
+    InHand(Held),
+    /// A local a use spent, or a part of it held once (`rebuilt`).
+    Spent(Local),
+}
+
+/// The tokens a shell names in `taken`, in order, where each is one.
+pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -487,13 +501,13 @@ pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec
     for (_, token) in named {
         let token = check.read_through(token)?;
         tokens.push(match token.as_it_stands().local() {
-            Some(local)
-                if luminus_checker_state::path_index::spent(check, local, &[])?.is_none() =>
-            {
-                Some(held_local(check, local)?)
-            }
-            Some(_) => None,
-            None => field_named(check, token)?,
+            Some(local) => Some(
+                match luminus_checker_state::path_index::spent(check, local, &[])? {
+                    None => Named::InHand(held_local(check, local)?),
+                    Some(_) => Named::Spent(local),
+                },
+            ),
+            None => field_named(check, token)?.map(Named::InHand),
         });
     }
     Ok(tokens)
@@ -519,6 +533,78 @@ fn field_named(check: &mut Tokens<'_>, named: Value) -> Stopping<Option<Held>> {
         }
     }
     Ok(None)
+}
+
+/// A token that converts with the one the shell names, where a use on
+/// the path took a part of that one: a value of a tuple type, or of a
+/// type of one constructor, converts with that constructor applied to its
+/// projections (`language/theory.md`, Eta), and a token of a type of one
+/// value with any other of its type, so one built from the fields of the
+/// named token still in hand and the token a use gave back for the field
+/// it took is the named token, and holds what the shell's content has
+/// (`language/memory.md`, The mend). Found as a request is, with the
+/// moves it takes written in front of the statement, or, where no
+/// candidate answers and the module may build its type, built there and
+/// bound with no name, each `tracked` field a request
+/// (`language/tokens.md`, Building); all of it taken back where what is
+/// found does not convert with the named token. None where none does.
+/// O(one search, a build, and one comparison).
+fn rebuilt(
+    check: &mut Tokens<'_>,
+    node: Node,
+    type_: Value,
+    named: Local,
+) -> Stopping<Option<Held>> {
+    use luminus_checker_state::checker::Tried;
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        let held = match crate::find(check, node, type_, true)? {
+            Found::Token(held) => held,
+            Found::Built => built_in_front(check, node, type_)?,
+            Found::Fact(_)
+            | Found::AtItsStatementEnd
+            | Found::Missing(_)
+            | Found::Refuted(_)
+            | Found::Deferred { .. } => return Ok(Tried::GivenUp(())),
+        };
+        let holds = held_value(check, &held)?;
+        Ok(
+            match check.converts_where_it_stands(holds, Value::Local(named))? {
+                true => Tried::Kept(held),
+                false => Tried::GivenUp(()),
+            },
+        )
+    })?;
+    Ok(match tried {
+        Tried::Kept(held) => Some(held),
+        Tried::GivenUp(()) => None,
+    })
+}
+
+/// A value of `type_` built in front of the statement in work with every
+/// entry left out (`called.rs`, `built`), bound with no name: the token
+/// it is.
+fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Held> {
+    let Some(statement) = crate::in_front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        let asked = check.written_typed(type_)?;
+        let asked = check.as_expected(&asked)?;
+        let typed = luminus_rules::Typing::part_apart(check, |check| {
+            luminus_rules::Typing::given_to_name(check, asked.type_(), |check| {
+                crate::called::built(check, node, asked)?
+                    .ok_or_else(|| luminus_rules::Wrong::malformed().into())
+            })
+            .map_err(Stop::from)
+            .and_then(|typed| typed)
+        })?;
+        crate::in_front::bound_local(check, node, began, typed)
+    })?;
+    match made {
+        Some(local) => held_local(check, local),
+        None => Err(no_room(check, node)),
+    }
 }
 
 /// A token in scope of a type all of whose values are one.

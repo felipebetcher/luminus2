@@ -1035,6 +1035,11 @@ const DECIDERS: &[Decider] = &[
                  case found, bound in front and opened as a call's are",
             ),
             (
+                "luminus_checker_tokens/src/mend.rs free built_in_front",
+                "a token the mend builds from the fields of the one the shell names, a statement \
+                 in front with every entry left out, as a request no candidate answers is built",
+            ),
+            (
                 "luminus_checker_tokens/src/lib.rs free refuted_in_front",
                 "the contradiction that answered a request, a statement of `Empty` bound in front \
                  so that what follows reads it in one lookup",
