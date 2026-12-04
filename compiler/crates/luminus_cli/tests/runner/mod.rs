@@ -73,7 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 21] = [
+pub const OWED: [(&str, Taken, &str); 20] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
@@ -112,7 +112,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J), 430, 492 and 597 (K2, the token at the field is cast only by a move the mend's search for it does not write), 671 (K2, the cells `.Nil` asks empty are not forgotten), and the fault LUS9003 at 797, not read (group 16)",
+        "160 (J); 492 and 597, a record packed as a tuple inferred where an unknown is solved to it (K2); 671, the cells `.Nil` asks empty not forgotten (K2); and the fault LUS9003 at 797, not read (group 16)",
     ),
     (
         "library/chain.lus",
@@ -123,11 +123,6 @@ pub const OWED: [(&str, Taken, &str); 21] = [
         "library/logical.lus",
         Taken::Failing,
         "LUS2001 at 2162: the refinement of a branch not in force where `.Reflexivity` is compared, not reduced (group 16, H)",
-    ),
-    (
-        "memory/mend_at_what_the_statement_asks.lus",
-        Taken::Failing,
-        "LUS2002 at 32: the token at the field, proved the same by decided equality, is cast only by a move the mend's search for it does not write (group 16, K2)",
     ),
     (
         "tokens/a_tuple_whose_type_a_later_entry_fixes.lus",
