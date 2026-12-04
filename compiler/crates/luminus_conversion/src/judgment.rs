@@ -582,8 +582,8 @@ impl<'s> Converting<'s> {
     /// Whether `pattern`, a value over the variables `binders`, matches
     /// `target`: a binder is given the value at its place, or, given one
     /// already, that value converts with this one; a mention of one
-    /// former, and a call of one variable, are matched argument by
-    /// argument; anything else converts. A match only proposes, and
+    /// former, and a call of one variable or of a field of one, are
+    /// matched argument by argument; anything else converts. A match only proposes, and
     /// whoever asks checks what it found. O(the nodes of the pattern), a
     /// level of the stack for each level of it.
     fn matched(
@@ -655,8 +655,10 @@ impl<'s> Converting<'s> {
     }
 
     /// Two calls of one variable matched argument by argument, the calls
-    /// they apply first first (`matched`); none for two neutrals of
-    /// another kind, which convert or not.
+    /// they apply first first, a field read of it on the way matched by
+    /// its number, as `A.Owned(instance, at, part)` of a key `A`
+    /// (`matched`); none for two neutrals of another kind, which convert
+    /// or not.
     fn spine_matched(
         &mut self,
         pattern: Neutral,
@@ -671,11 +673,21 @@ impl<'s> Converting<'s> {
         let (Some(head), Some(other_head)) = (one.head().local(), other.head().local()) else {
             return Ok(None);
         };
-        let (Some(arguments), Some(other_arguments)) = (
-            one.elimination().and_then(Elimination::arguments),
-            other.elimination().and_then(Elimination::arguments),
-        ) else {
-            return Ok(None);
+        let (elimination, other_elimination) = (one.elimination(), other.elimination());
+        let arguments = match (
+            elimination.and_then(Elimination::arguments),
+            other_elimination.and_then(Elimination::arguments),
+        ) {
+            (Some(arguments), Some(other_arguments)) => Some((arguments, other_arguments)),
+            (None, None) => match (
+                elimination.and_then(Elimination::projection),
+                other_elimination.and_then(Elimination::projection),
+            ) {
+                (Some(field), Some(other_field)) if field == other_field => None,
+                (Some(_), Some(_)) => return Ok(Some(false)),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
         };
         if head != other_head {
             return Ok(Some(false));
@@ -693,12 +705,12 @@ impl<'s> Converting<'s> {
             }
             _ => return Ok(Some(false)),
         }
-        Ok(Some(self.arguments_matched(
-            arguments,
-            other_arguments,
-            binders,
-            found,
-        )?))
+        Ok(Some(match arguments {
+            Some((arguments, other_arguments)) => {
+                self.arguments_matched(arguments, other_arguments, binders, found)?
+            }
+            None => true,
+        }))
     }
 
     /// The first part of a type that mentions a former of its thread

@@ -1,0 +1,27 @@
+//~ RULE theory.md#what-a-type-is-made-of/leaves
+// theory.md, What a type is made of, Leaves: a call that does not reduce
+// is answered by a fact in scope at that part, and a fact of function type
+// at the part its result matches. `P.Owned(at, part)` of a record `P` is a
+// call of a field of `P`: the fact's result is matched field and argument
+// at a time, which finds its binders, as `A.Owned` of an allocator `A`
+// held as a key is (`lend` of `array_list.lus`).
+(Pointer, Part) = std.memory;
+
+Pool = type { (Owned: function (at: Pointer(u64), part: Part) -> tracked Type, Shared: function (at: Pointer(u64), part: Part) -> tracked Type) };
+
+objective = function (P: ghost Pool, at: Pointer(u64), owned: function (part: Part) -> Objective(P.Owned(at, part))) -> Unit {
+    found: Objective(P.Owned(at, 1)) = _;
+    .()
+};
+
+// `NoMask`, which `make` of `trade.lus` owes of a kept part.
+plain = function (P: ghost Pool, at: Pointer(u64), owned: function (at: Pointer(u64), part: Part) -> NoMask(P.Owned(at, part))) -> Unit {
+    found: NoMask(P.Owned(at, 1)) = _;
+    .()
+};
+
+// A fact of another field of `P` says nothing of this one.
+other = function (P: ghost Pool, at: Pointer(u64), shared: function (part: Part) -> Objective(P.Shared(at, part))) -> Unit {
+    found: Objective(P.Owned(at, 1)) = _; //~ ERROR LUS3007
+    .()
+};
