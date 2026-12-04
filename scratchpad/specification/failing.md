@@ -466,6 +466,46 @@ below is one defect; "small" is the shortest program that shows it.
   `number = memory.address(at); untagged: natural_total_remainder(number,
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
+- E3. `halves.lus` 120, which E2 hid: LUS4008 at `mutable data[0] = 0`.
+  The access the thread gives back crosses the `match` with its address
+  opened, an erased value, which no address of `data` is proved the same
+  as or apart from. syntax.md, Where paths meet, Parts that differ: "A
+  part that is the same on every path, by conversion and by Decided
+  equality, is kept." On `.Ok` the address is `state.values` of the state
+  given, which converts to `left`; on `.Error` it is `back.values`, and
+  `same: back == state` proves it the same. So the text keeps it, and the
+  program goes on. The compiler opens it at the first end: a `match`
+  begins its meeting before it walks its scrutinee (`expression.rs`,
+  `Expression::Match`: `writes::writing_part` calls `meetings::begin`,
+  which takes `depth`, and then `match_` walks the scrutinee), so the
+  locals the scrutinee binds in front, the state of `spawn` among them,
+  stand past `depth`, and `fixed` (`meetings.rs`, `inside`) opens every
+  part that names them, as a part that names a local of the `match`. The
+  scrutinee is a statement of its own, in front of the `match`
+  (syntax.md, `match`, The scrutinee): its locals are no path's.
+  Small, LUS4008 at `touch`:
+  ```
+  (Pointer, Access) = std.memory;
+  Half = (values: Pointer(u64), item: ghost u64 = _, read: Access(values, item) = _);
+  Summed = function (state: Half) -> Type { (read: Access(state.values, state.item)) };
+  external Handle: function (R: Type) -> linear Type;
+  external give: function (S: Type = _, R: function (state: ghost S) -> Type = _, state: S, run: function (state: S) -> R(state))
+      -> (made: Result(Handle(R(state)), (back: S, same: back == state)));
+  external taken: function (R: Type = _, handle: Handle(R)) -> (result: R);
+  external sum_half: function (state: Half) -> Summed(state);
+  external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+  f = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (w: ghost u64 = _, h: Access(at, w)) {
+      match give(state = (values = at), run = sum_half).made {
+          .Ok(value = handle) { taken(handle); }
+          .Error(reason = (back, same = same)) { }
+      };
+      touch(at = at);
+      (h = _)
+  };
+  ```
+  With `Summed` given in place of `R`, the state is read through its
+  value and nothing opens. Not built: where the meeting's depth is taken
+  is a change of how a `match` is walked, beyond E2.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses
