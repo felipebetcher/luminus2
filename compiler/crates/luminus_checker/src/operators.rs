@@ -472,12 +472,44 @@ fn arithmetic<'s>(
     node: Node,
     operation: Operation,
     spelling: Spelling<'s>,
-    [left, right]: [Operand; 2],
+    operands: [Operand; 2],
     expected: Option<Value>,
     whole: bool,
     forced: bool,
 ) -> Stopping<Typed> {
-    let began = check.began();
+    // Where the walk of the operator began, taken on every path that
+    // answers: a `Began` left open stands above the one of whoever walks
+    // the operator, which then cannot take its own, as a step taken up
+    // in its place does (`luminus_checker_tokens`, `waiting.rs`,
+    // `place_written`).
+    let mut began = Some(check.began());
+    let answer = arithmetic_begun(
+        check,
+        node,
+        (operation, spelling),
+        operands,
+        (expected, whole, forced),
+        &mut began,
+    );
+    match (answer, began) {
+        (Ok(typed), Some(began)) => {
+            check.began_unused(began)?;
+            Ok(typed)
+        }
+        (answer, _) => answer,
+    }
+}
+
+/// `arithmetic`, given where its walk began, which a statement in front
+/// takes where the operator is bound there.
+fn arithmetic_begun<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (operation, spelling): (Operation, Spelling<'s>),
+    [left, right]: [Operand; 2],
+    (expected, whole, forced): (Option<Value>, bool, bool),
+    began: &mut Option<luminus_rules::Began>,
+) -> Stopping<Typed> {
     // The type expected says which operation it is.
     let mut domain = None;
     let mut tuple_expected = whole;
@@ -622,9 +654,9 @@ fn arithmetic<'s>(
     if bound {
         // Bound in front already: the operator is the first field of its
         // name.
-        check.began_unused(began)?;
         return field_written(check, typed, 0);
     }
+    let began = began.take().ok_or(luminus_rules::Wrong::malformed())?;
     machine_result(check, node, began, typed)
 }
 
