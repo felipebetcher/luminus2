@@ -451,14 +451,31 @@ below is one defect; "small" is the shortest program that shows it.
   and `instance`. Not the lambda's inference: with `A` and `instance`
   written there it says the same, and a small `cast` over a key in a
   function that runs passes. Not read further.
+- J2. `array_list.lus` 484, `A.resize(instance, state, at = buffer, ...)`
+  in `grow`: LUS4018, "no token in scope answers `A.Owned(instance,
+  Array(T, ...), buffer, 1 / 1)`: none of its former is in scope". The
+  token is the field `allocation` of the record in the content of the
+  access to `vector`. Small (13 lines): a record `Vec(A, instance)` with
+  a field `owned: A.Owned(instance, buffer, 1) = _`, behind `Pointer(Vec(A,
+  instance))`, and an external `touch` that asks `owned: A.Owned(instance,
+  at, 1) = _`: asking it alone fails, an `Access` field alone passes, and
+  a token of a declared former in the content passes. Read: no token of
+  the scope is indexed under a head rooted at the local the request's
+  head is rooted at (`Head::Spine`), and the content of the access is
+  never read for it (`lib.rs`, `opened_content`, `reaches`). Likely the
+  request's `A.Owned` is read rooted at the variable that stands for the
+  binder `A` given last, written `A = A` or not; not confirmed. With `A`
+  and `instance` left out the call says LUS2001 "a type is expected
+  here", the message of `arc.lus` 948, which may be the same cause.
+- `array_list.lus` 671 (`clear`) is K2: the mend packs the shell's
+  `items` where `after: ArrayList(.Nil)` asks `.Nil`.
 - `arc.lus` 948: a loop's binder whose type is written as a block,
   `some: ghost { 0 < natural(guess) }`, reading the variable `guess` the
   loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
   in the result of the tracked lambda `step`, said erased where a value
   must exist. Not reduced.
 - Not read in this round beyond the leads: `array_list.lus` 160 (J),
-  484, 671, 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162;
-  `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+  797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162; `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
   its own 41.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
