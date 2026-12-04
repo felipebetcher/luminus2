@@ -1569,17 +1569,12 @@ and 5057 say nothing.
 ## What reached `system.lus`
 
 `library/system.lus` passes, and the two programs kept out because they
-reach it are checked in every run, each failing at the lines `OWED`
-lists (`Taken::Failing`).
+reach it are checked in every run. `loops/server_read.lus` passes.
+`library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
 
 - `library/stream.lus`: LUS4008 at 262 and 315, "two addresses neither
   the same nor apart: the two are not of one type", and LUS2002 at 448,
   "nothing fixes the type this reads". Not read.
-- `loops/server_read.lus`: LUS2002 at 52 and 78, "cannot infer
-  `thread`", at `system.read_into(file, waits = .NonBlocking, ...)`.
-  `May(.NonBlocking, thread)` computes to `Unit`, so nothing at the call
-  fixes `thread`, and syntax.md, What is left out, refuses it: "What is
-  still open is LUS2002". The program is owed its `thread`.
 
 ## Refused where the text accepts, with no program yet
 

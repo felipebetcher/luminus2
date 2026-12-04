@@ -2,7 +2,9 @@
 // with `.WouldBlock` is no event. A server loop whose every turn is a read
 // of the library that does not wait, and nothing else, may make no progress
 // at any turn: LUS5005. The same turn ends with a limit that it makes go
-// down, or with a put, an event at every turn.
+// down, or with a put, an event at every turn. A read that does not wait
+// names its thread: it asks `May(.NonBlocking, thread)`, which is `Unit`,
+// so nothing else fixes `thread` (syntax.md, What is left out).
 //~ RULE values.md#loop/how-it-ends
 (ThreadId) = std.invariant;
 (Event, Effects, puts) = std.effects;
@@ -23,7 +25,7 @@ polls = function (
     access: Access(buffer, before) = _,
 ) -> (effects: Effects(append(_, done)) = _) {
     loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) { //~ ERROR LUS5005
-        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        system.read_into(file, waits = .NonBlocking, thread = thread, buffer, size = 16);
         poll()
     }
 };
@@ -49,7 +51,7 @@ limited = function (
     tries: u64 = 0;
     loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) {
         .Yes = tries < limit else { .No { poll.break() } };
-        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        system.read_into(file, waits = .NonBlocking, thread = thread, buffer, size = 16);
         mutable tries = tries + 1;
         poll()
     };
@@ -75,7 +77,7 @@ echoes = function (
     access: Access(buffer, before) = _,
 ) -> (effects: Effects(append(_, done)) = _) {
     loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) {
-        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        system.read_into(file, waits = .NonBlocking, thread = thread, buffer, size = 16);
         polled();
         poll()
     }

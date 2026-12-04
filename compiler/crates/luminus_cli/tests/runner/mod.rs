@@ -102,7 +102,7 @@ impl Differs {
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 6] = [
+pub const OWED: [(&str, Taken, &str); 5] = [
     (
         "library/rounding.lus",
         Taken::KeptOut,
@@ -121,14 +121,6 @@ pub const OWED: [(&str, Taken, &str); 6] = [
             Differs::Said("library/stream.lus", 448, "LUS2002"),
         ]),
         "lines 262 and 315 say LUS4008 and 448 LUS2002, not read",
-    ),
-    (
-        "loops/server_read.lus",
-        Taken::Failing(&[
-            Differs::Said("loops/server_read.lus", 52, "LUS2002"),
-            Differs::Said("loops/server_read.lus", 78, "LUS2002"),
-        ]),
-        "lines 52 and 78 say LUS2002: nothing fixes `thread` of a read that does not wait",
     ),
     (
         "examples/floating.lus",
