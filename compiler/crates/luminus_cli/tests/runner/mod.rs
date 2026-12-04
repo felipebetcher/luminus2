@@ -102,7 +102,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J); 520, LUS2002: `after` is not inferred where `room` reads it and the new block is mended from its pieces (T); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); 797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
+        "520, LUS2002: `after` is not inferred where `room` reads it and the new block is mended from its pieces (T); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); 797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
     ),
     (
         "library/chain.lus",

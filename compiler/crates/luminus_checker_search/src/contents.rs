@@ -12,7 +12,13 @@
 //! `contents` of cells, each with its conditions.
 //!
 //! - `Full(content)`: a content `.Initialized(v)` is the one constructor
-//!   of `Full` at `v`, with `Filled(v)` a part.
+//!   of `Full` at `v`, with `Filled(v)` a part. A content that is no
+//!   constructor as it stands, as a cell read off a list of contents,
+//!   is first brought to one by the closure with the rules of Contents
+//!   (`equality.rs`, `constructed`; `language/proofs.md`, Contents), and
+//!   the proof cast along the equation of the two goals, a part the
+//!   closure proves. Dafny reads a cell of a sequence the same way, by
+//!   the axioms of `Seq#Index` over each function that builds one.
 //! - `Filled(v)`: a fact in scope, or `Solid` of the type at `v`; an
 //!   array, whose `Filled` computes to `FilledCells` of its cells
 //!   (`luminus_rules`, `rep.rs`), that a part, and nothing else of the
@@ -46,7 +52,9 @@
 //! condition).
 //!
 //! Time: O(the hypotheses) for a fact, beside the weak heads of the type
-//! and of the content; a list written out, O(its cells) parts in a loop;
+//! and of the content; a content no constructor as it stands, two
+//! searches of the closure, one that finds the constructor and the part
+//! that proves the equation; a list written out, O(its cells) parts in a loop;
 //! a record, O(the links of its layout) parts in a loop, beside the weak
 //! heads of the goal and of `rep` at each link; a step of a length, O(1)
 //! beside the reading of `array_length`.
@@ -62,8 +70,9 @@ use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
-/// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`
-/// a part. Any other content is the rules' (`Gives`).
+/// `.Initialized(v)`, as it stands or as the closure brings it to one, is
+/// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
+/// content is the rules' (`Gives`).
 pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((full_block, full)) = check.state.role(Role::Full) else {
         return Ok(Answer::NotMine);
@@ -90,13 +99,38 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     if let Some(on) = check.waits_on(content)? {
         return Ok(Answer::Waits(on));
     }
-    let Some(value) = initialized_value(check, content)? else {
-        return Ok(not_full());
+    // A content that is no constructor as it stands, a cell read off a
+    // list of contents, is brought to one by the closure with the rules
+    // of Contents (`language/proofs.md`, Contents), and the proof cast
+    // along the equation of the two goals, which the closure proves.
+    let (value, mut brought) = match initialized_value(check, content)? {
+        Some(value) => (value, None),
+        None => {
+            let Some(of) = library_value(check, Role::Content, &[held])? else {
+                return Ok(Answer::NotMine);
+            };
+            match crate::equality::constructed(check, goal, of, content)? {
+                crate::equality::Constructed::Found(found, conditions) => {
+                    match initialized_value(check, found)? {
+                        Some(value) => (value, Some((found, conditions))),
+                        None => return Ok(not_full()),
+                    }
+                }
+                crate::equality::Constructed::None => return Ok(not_full()),
+                crate::equality::Constructed::Stopped(budget) => {
+                    return Ok(Answer::Fails(Failure::Stopped(budget)));
+                }
+            }
+        }
     };
     let Some(asked) = library_value(check, Role::Filled, &[held, value])? else {
         return Ok(Answer::NotMine);
     };
-    let mut steps = Vec::new();
+    // The proofs of the conditions the value found names come first.
+    let mut steps = match &mut brought {
+        Some((_, conditions)) => std::mem::take(conditions),
+        None => Vec::new(),
+    };
     let filled = match goal.named_part(check, asked, &[], &mut steps)? {
         Ok(filled) => filled,
         Err(answer) => return Ok(failed(answer)),
@@ -119,7 +153,31 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
         &[held, value, filled],
     )?
     .0;
-    Ok(proved(steps, proof))
+    let Some((found, _)) = brought else {
+        return Ok(proved(steps, proof));
+    };
+    let former = check.rules.import(full_block, full);
+    let (built, sort) = luminus_checker_asking::unify::applied(
+        check,
+        luminus_rules::Callee::Member(former),
+        &[held, found],
+    )?;
+    let Some(equation) = library_value(check, Role::Equal, &[sort, built, goal.type_()])? else {
+        return Ok(Answer::NotMine);
+    };
+    let same = match goal.named_part(check, equation, &[], &mut steps)? {
+        Ok(same) => same,
+        Err(answer) => return Ok(failed(answer)),
+    };
+    Ok(Answer::Proved(Proof {
+        steps,
+        result: ProofPart::Cast {
+            from: Box::new(ProofPart::Value(built)),
+            to: Box::new(ProofPart::Value(goal.type_())),
+            proof: Box::new(ProofPart::Value(same)),
+            value: Box::new(ProofPart::Value(proof)),
+        },
+    }))
 }
 
 /// The decider of `Filled(value)` (`deciders.rs`): a fact, `Solid` of the

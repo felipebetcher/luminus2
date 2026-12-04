@@ -535,14 +535,18 @@ equality, with the rules of Contents the library states
 does not ask it, or a rule the library does not state.
 
 - J asks: is the cell at `index` full? The decider of `Full`
-  (`contents.rs`, `full`, `initialized_value`) reads `.Initialized(v)`
-  as the content stands, and otherwise only the rules of the goal
+  (`contents.rs`, `full`, `initialized_value`) read `.Initialized(v)`
+  as the content stood, and otherwise only the rules of the goal
   (`content_of_filled_cells_is_full`, which asks `FilledCells` of the
-  whole list). The closure proves `content_at(append(contents(items),
-  [.Uninitialized; s]), i) == .Initialized(nth(items, i, _))` today
-  (probed as a hole), so proofs.md, Contents, "brings each cell read off
-  a list of contents ... to a constructor", is the closure, asked by
-  no one here.
+  whole list). The closure proved `content_at(append(contents(items),
+  [.Uninitialized; s]), i) == .Initialized(nth(items, i, _))` already,
+  so proofs.md, Contents, "brings each cell read off a list of contents
+  ... to a constructor", is the closure, which no one asked. Closed: the
+  decider asks it (`equality.rs`, `constructed`: the closure read over
+  the content, a constructor of its class with the proofs of the
+  conditions it names), and casts along the equation of the two goals,
+  a part. `array_list.lus` 160 passes. Program:
+  `memory/full_of_a_cell_read_off_an_append.lus`.
 - K2 asks: is every cell asked empty? `content_taken` (`moves.rs`) reads
   `.Uninitialized` as the content stands (`is_empty`). The content asked,
   `.Initialized(append(contents(.Nil), [.Uninitialized; n - 0]))`, is

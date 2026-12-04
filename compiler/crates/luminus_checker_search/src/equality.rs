@@ -82,6 +82,12 @@
 //! conversion: `x == [a, b]` gives `contents(x) == [.Initialized(a),
 //! .Initialized(b)]`.
 //!
+//! **A value brought to a constructor** (`constructed`): the closure of
+//! the hypotheses read over the value alone, to the round that gives
+//! nothing new, and a constructor of its class, with the proofs of the
+//! conditions of the instances it names. A search: whoever asks proves
+//! the equation as a part of its goal.
+//!
 //! **What it names for cases.** Where the goal is not proved, the closure
 //! names the variable each inverted call in a class with a constructor
 //! waits on, and the pairs of numbers the arithmetic did not decide
@@ -1137,6 +1143,133 @@ enum Searched {
     Unproved(Place, Vec<Value>, Vec<Split>),
 }
 
+/// What the closure read of a scope: whether it closed, what it and the
+/// arithmetic told each other, and the problem the arithmetic holds.
+struct Scope {
+    closed: Closed,
+    exchange: Exchange,
+    held: crate::held::Held,
+}
+
+/// The hypotheses given to a reader that holds the values asked of, the
+/// calls those values and the equations write met as written, and the
+/// closure and the arithmetic closed together with the rules with a
+/// condition, until the goal, where there is one, is proved or nothing
+/// is new (`exchanged`).
+fn read_scope(
+    check: &mut Searching<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value, Value)],
+    (asked_of, goal): (&[Value], Option<(Node, Node)>),
+    (asked, matching): (&deciders::Goal<'_>, &mut crate::conditional::Matching),
+) -> Stopping<Scope> {
+    for &(proof, type_) in hypotheses {
+        given(check, reader, proof, type_)?;
+    }
+    // The calls the values asked of and the equations write, which the
+    // rules with a condition meet as written.
+    let mut sides = asked_of.to_vec();
+    for &(_, type_) in hypotheses {
+        if let Some([_, left, right]) = check.equal_sides(type_)? {
+            sides.extend([left, right]);
+        }
+    }
+    for side in sides {
+        written_calls(check, reader, side)?;
+    }
+    let mut exchange = Exchange::default();
+    exchange.hypotheses_given(check, reader, 0)?;
+    // The arithmetic the pairs are asked of, read where one is.
+    let mut held = crate::held::Held::new();
+    let closed = exchanged(
+        check,
+        reader,
+        lemmas,
+        (hypotheses, &mut held),
+        &mut exchange,
+        goal,
+        (asked, Some(matching)),
+    )?;
+    Ok(Scope {
+        closed,
+        exchange,
+        held,
+    })
+}
+
+/// What the closure finds a value to be built by
+/// (`language/proofs.md`, Contents: each cell read off a list of
+/// contents brought to a constructor where it can).
+pub(crate) enum Constructed {
+    /// A value headed by a constructor that the closure, with the rules
+    /// in scope, holds equal to the value asked of, and the proofs of the
+    /// conditions of the instances it was read off, which it names: the
+    /// steps before any that mentions it.
+    Found(Value, Vec<ProofStep>),
+    /// No constructor is in its class.
+    None,
+    /// This budget was spent: nothing is known.
+    Stopped(Budget),
+}
+
+/// The value of a constructor the closure of the hypotheses of `goal`
+/// holds equal to `value` of type `of`, the rules with a condition read
+/// at its calls in its rounds: a search, which proposes the constructor;
+/// whoever asks proves the equation as a part of its goal, so the
+/// closure that decides it is the one that decides every equation.
+///
+/// Time: the closure's (`search`), with no goal, to the round that gives
+/// nothing new; a lookup of the class of the value.
+pub(crate) fn constructed(
+    check: &mut Searching<'_>,
+    goal: &deciders::Goal<'_>,
+    of: Value,
+    value: Value,
+) -> Stopping<Constructed> {
+    let Some(lemmas) = lemmas(check)? else {
+        return Ok(Constructed::None);
+    };
+    let hypotheses = goal.hypotheses(check)?;
+    let mut matching = crate::conditional::Matching::default();
+    matching.facts = crate::token_facts::Facts::default();
+    let found = check.nested(|check| -> Stopping<Result<Option<Value>, Budget>> {
+        let mut reader = new_reader();
+        let node = intern(check, &mut reader, value, of)?;
+        let Scope { closed, .. } = read_scope(
+            check,
+            &mut reader,
+            &lemmas,
+            &hypotheses,
+            (&[value], None),
+            (goal, &mut matching),
+        )?;
+        Ok(match closed {
+            Closed::Stopped => Err(Budget::Merges),
+            // A scope that contradicts proves the goal by its
+            // contradiction, which the driver asks where this fails.
+            Closed::Contradiction(_) => Ok(None),
+            Closed::Consistent => Ok(reader
+                .closure
+                .constructor_in(node)
+                .map(|found| reader.value_of(found))),
+        })
+    })?;
+    let mut steps = matching.steps;
+    if let Some(budget) = steps.stopped {
+        return Ok(Constructed::Stopped(budget));
+    }
+    Ok(match found {
+        Err(budget) => Constructed::Stopped(budget),
+        Ok(None) => Constructed::None,
+        Ok(Some(found)) => {
+            let mut conditions = Vec::new();
+            steps.proof_placed(&mut conditions);
+            Constructed::Found(found, conditions)
+        }
+    })
+}
+
 /// The closure of the hypotheses and the goal, and the proof it finds.
 fn search(
     check: &mut Searching<'_>,
@@ -1159,46 +1292,26 @@ fn search(
         ));
     }
     let mut reader = new_reader();
-    let goal = match opened.goal {
+    let (goal, sides) = match opened.goal {
         Goal::Equal { of, left, right } => {
-            let left = intern(check, &mut reader, left, of)?;
-            let right = intern(check, &mut reader, right, of)?;
-            Some((left, right))
+            let left_node = intern(check, &mut reader, left, of)?;
+            let right_node = intern(check, &mut reader, right, of)?;
+            (Some((left_node, right_node)), vec![left, right])
         }
-        Goal::Empty => None,
+        Goal::Empty => (None, Vec::new()),
     };
-    for &(proof, type_) in hypotheses {
-        given(check, &mut reader, proof, type_)?;
-    }
-    // The calls the goal and the equations write, which the rules with a
-    // condition meet as written.
-    {
-        let mut sides = Vec::new();
-        if let Goal::Equal { left, right, .. } = opened.goal {
-            sides.extend([left, right]);
-        }
-        for &(_, type_) in hypotheses {
-            if let Some([_, left, right]) = check.equal_sides(type_)? {
-                sides.extend([left, right]);
-            }
-        }
-        for side in sides {
-            written_calls(check, &mut reader, side)?;
-        }
-    }
-    let mut exchange = Exchange::default();
-    exchange.hypotheses_given(check, &reader, 0)?;
     let (asked, matching) = rules;
-    // The arithmetic the pairs are asked of, read where one is.
-    let mut held = crate::held::Held::new();
-    let closed = exchanged(
+    let Scope {
+        closed,
+        mut exchange,
+        mut held,
+    } = read_scope(
         check,
         &mut reader,
         lemmas,
-        (hypotheses, &mut held),
-        &mut exchange,
-        goal,
-        (asked, Some(&mut *matching)),
+        hypotheses,
+        (&sides, goal),
+        (asked, &mut *matching),
     )?;
     if let Some(budget) = matching.steps.stopped {
         return Ok(Searched::Stopped(budget));

@@ -33,8 +33,9 @@ What is written about a module is in the `//!` header of its file.
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
-- `contents`: the deciders of `Full(content)`, which a read asks, of
-  `Filled` and of `FilledCells`, by the type then the value, a record
+- `contents`: the deciders of `Full(content)`, which a read asks, a
+  content brought to a constructor by the closure where it is none as
+  it stands, of `Filled` and of `FilledCells`, by the type then the value, a record
   field by field, each question a part of the goal; and the length of
   a list that is an array.
 - `decided`: the decider of a goal of arithmetic.
@@ -62,6 +63,7 @@ What is written about a module is in the `//!` header of its file.
 - `disjunction`: the decider of a goal whose constructors hold only
   goals, as `Or` and `Lexicographic`.
 - `equality`: decided equality, and its explanation written as a proof;
+  a value brought to the constructor its class holds (`constructed`);
   the equalities of the terms it and the arithmetic share, until
   nothing is new (`Exchange`), each pair of numbers asked of the problem
   the question holds (`held`).

@@ -1,0 +1,31 @@
+//~ RULE proofs.md#contents
+// proofs.md, Contents: before a read is checked, the cell read off a list
+// of contents is brought to a constructor by the rules the library
+// states, each condition decided where the rule is read. The block holds
+// the items, then empty cells; a cell below the length of the items holds
+// the item there, so it is full, though the cells as a whole are not
+// (`failing.md`, group 16, J).
+(Pointer, Access) = std.memory;
+
+get = function (
+    n: Natural,
+    items: List(u64),
+    spare: Natural,
+    buffer: Pointer(Array(u64, n)),
+    fits: n == length(items) + spare,
+    access: Access(buffer, append(contents(items), [.Uninitialized; spare])),
+    index: u64,
+    in_bounds: index < length(items),
+) -> (got: u64, access: Access(buffer, append(contents(items), [.Uninitialized; spare]))) {
+    (got = buffer[index])
+};
+
+// The same cell as a goal: full by the item, and past the items not full.
+cell = function (items: List(u64), spare: Natural, i: Natural, in_bounds: i < length(items))
+    -> Full(content_at(append(contents(items), [Content(u64).Uninitialized; spare]), i)) {
+    _
+};
+past = function (items: List(u64), spare: Natural, i: Natural, past: length(items) <= i)
+    -> Full(content_at(append(contents(items), [Content(u64).Uninitialized; spare]), i)) {
+    _ //~ ERROR LUS4005
+};
