@@ -526,6 +526,57 @@ below is one defect; "small" is the shortest program that shows it.
   content that names the new value of the scrutinee's call (LUS3002
   before).
 
+**J, K2 and T: what a content says of its cells.** Read to the code on
+`fix/content-cells`. Each asks a question of a list of cells built of
+`append`, `contents`, `replicate`, `take`, `drop`, whose answer is set
+cell by cell. The one answerer that reads such a list is decided
+equality, with the rules of Contents the library states
+(`equality.rs`, `conditional.rs`); the defect in each is a reader that
+does not ask it, or a rule the library does not state.
+
+- J asks: is the cell at `index` full? The decider of `Full`
+  (`contents.rs`, `full`, `initialized_value`) reads `.Initialized(v)`
+  as the content stands, and otherwise only the rules of the goal
+  (`content_of_filled_cells_is_full`, which asks `FilledCells` of the
+  whole list). The closure proves `content_at(append(contents(items),
+  [.Uninitialized; s]), i) == .Initialized(nth(items, i, _))` today
+  (probed as a hole), so proofs.md, Contents, "brings each cell read off
+  a list of contents ... to a constructor", is the closure, asked by
+  no one here.
+- K2 asks: is every cell asked empty? `content_taken` (`moves.rs`) reads
+  `.Uninitialized` as the content stands (`is_empty`). The content asked,
+  `.Initialized(append(contents(.Nil), [.Uninitialized; n - 0]))`, is
+  `[.Uninitialized; n]` by computation (probed: conversion proves it),
+  which memory.md, Arrays, takes as `.Uninitialized` with the whole
+  access. `gathered_whole` (`sliced.rs`) asks the same of a held token by
+  `same_argument` against `[.Uninitialized; n]`.
+- T asks: are two contents the same? The mend of array pieces
+  (`sliced.rs`, `mended`) casts the piece at `front`, holding `F`, to
+  `take(cap, A)`, `A` the content asked. Decided equality had no rule of
+  `take` or `drop` over `append`, so `take(cap, append(C, [.U; big -
+  count])) == F` failed even with `joined` and `regrouped` in scope.
+  The prelude now states them at a count equal to the left's length
+  (`take_at_left_length_is_left`, `drop_at_left_length_is_right`), as
+  Dafny's prelude does (`Seq#Take(Seq#Append(s, t), n) == s` where `n ==
+  Seq#Length(s)`). The general rules, at a count on either side, loop
+  under e-matching where `take(k, x) == x` is in scope, each instance
+  making a new `take`; at the exact length the result is a part of the
+  call and nothing new is made. `tests/memory/
+  mend_of_a_range_moved_into_a_larger_block.lus` passes with them.
+  What it hid, at the same line: with `room` read off `after`, `after`
+  is not inferred (LUS2002); without `room`, or with the block grown in
+  place, it is. Being read.
+
+Read: Dafny (`DafnyPrelude.bpl`: `Seq#Index` of each constructor, and
+`a == b` at a sequence translated to `Seq#Equal`, length and every
+index, so extensional by a skolem index); Verus (`=~=`, extensional by
+a lemma proved by recursion, asked by the user); VeriFast
+(`assertions.ml`, a slice over several chunks is the `append` of their
+contents, then compared whole by the prover). The Pulse copy holds no
+library. Extensionality would answer all three by one question at a
+fresh index, but proofs.md, Decided equality, says nothing of `List`
+is built in, so it is not taken here.
+
 **Open, each with its small program.**
 
 - D. The rule of a decided hole types its closed goal where no local is

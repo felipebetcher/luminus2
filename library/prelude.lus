@@ -2537,6 +2537,25 @@ public dropping_left_length_gives_right = function (T: Type = _, left: List(T), 
     }
 };
 
+// The same two as rules, at a count equal to the length of the left: a
+// content mended from its pieces is their append, and each piece is its
+// cut of it (memory.md, At an index). Each is a rule with a condition,
+// read by the decided procedures; what it gives is a part of the call, so
+// matched modulo the classes it makes no term.
+public take_at_left_length_is_left = function (T: Type = _, left: List(T), right: List(T), k: Natural, at: k == length(left))
+    -> Computes(take(k, append(left, right)), left) {
+    match at {
+        .Reflexivity { taking_left_length_gives_left(left = left, right) }
+    }
+};
+
+public drop_at_left_length_is_right = function (T: Type = _, left: List(T), right: List(T), k: Natural, at: k == length(left))
+    -> Computes(drop(k, append(left, right)), right) {
+    match at {
+        .Reflexivity { dropping_left_length_gives_right(left, right = right) }
+    }
+};
+
 // A list cut anywhere and put back is the list. Past the end the first piece
 // is the whole list and the second is empty. It is what the access to an array
 // holds once it was cut by range and mended (lang.md 4.6).
