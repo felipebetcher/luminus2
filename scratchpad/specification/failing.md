@@ -1012,6 +1012,15 @@ request, and fixes what it can reach. Each is a cause of its own.
     };
     ```
 
+    Not built; where it stands. Asking the whole spent where a use read
+    a field below it (`read` a longer path than the one asked) is not
+    enough alone: a use that reads a field copied out of the record,
+    `h.block` of a `free` pointer, does not spend the record for the
+    count, which weighs each part by its class (`luminus_count`,
+    `replay/uses.rs`, `used`, `held` over `using.parts`), and the index's
+    log of a use carries no class. One reader would give the index the
+    class of the part a use took, as the count reads it, or have the
+    count say which locals a statement spent.
   - X. 1107 and 1130, one cause, in the tracked lambda `step` of
     `one_less`: LUS4001 "`.Last` is erased" and "`.Dropped(rest = mine
     + before)` is erased, and is used here where a value must exist".
@@ -1090,6 +1099,14 @@ request, and fixes what it can reach. Each is a cause of its own.
     f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };
     ```
 
+    Not built; where it stands. The two readers: `waited` reads each part
+    at its weak head, so it meets the scrutinee inside `count_rule(x)`;
+    `over_variable` writes the hypothesis back by quote, which keeps
+    `count_rule(x)` a call. One reader would read the hypothesis over the
+    variable at the weak heads `waited` read it at, so what was found
+    split is what is taken over; or `waited` would read only what quote
+    keeps, which would leave `count_rule(x)` unsplit. The first is what
+    the text asks (proofs.md, Cases: "each hypothesis that reads `e`").
   - Z. `arc_shared.lus` 41, LUS4001 "`_.state` is used once, and a path
     ends without using it": `arc.drop` gives back a `Heap` that nothing
     takes, and `close_heap` takes the one `open_heap` gave. `drop`
