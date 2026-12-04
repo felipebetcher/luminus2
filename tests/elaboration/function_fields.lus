@@ -1,4 +1,3 @@
-//~ RULE theory.md#where-marks-are-written/three-kinds-of-function
 // A function written as a field of a constructor takes the kind of the
 // field's type. That kind is the one found where the `type` is declared,
 // whatever the parameters given later make of its result.
@@ -20,14 +19,14 @@ identity_functor = function (C: Category) -> Functor(C, C) {
 };
 
 // At the top level, where each function is a member of its own.
-categories: Category = .Category(
+categories: Category = .Category( //~ RULE theory.md#where-marks-are-written/three-kinds-of-function
     Object = Category,
     Arrow = function (C, D) { Functor(C, D) },
     identity = function (C) { identity_functor(C) },
 );
 
 // In a body, where each is a lambda.
-in_a_body = function () -> Category {
+in_a_body = function () -> Category { //~ RULE theory.md#where-marks-are-written/three-kinds-of-function
     Category.Category(
         Object = Category,
         Arrow = function (C, D) { Functor(C, D) },
