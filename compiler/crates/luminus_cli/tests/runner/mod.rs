@@ -82,7 +82,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "examples/lend.lus",
         Taken::Failing,
-        "the error of `library/array_list.lus` its `main` reaches, 811 (U4) (group 16)",
+        "the error of `library/array_list.lus` its `main` reaches, 806 (U10) (group 16)",
     ),
     (
         "examples/tagged.lus",
@@ -102,7 +102,7 @@ pub const OWED: [(&str, Taken, &str); 18] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "811, LUS4008: the result of `step` reads the `part` of `Get`, a default given only where the statement ends, so it is answered there with no move and the access is not mended (U4) (group 16)",
+        "806, LUS3006: `shallow` of `trade.make`, `depth(Rest(..)) < .Successor(depth(T))`, reads `depth(Rest(..))` as an atom (U10) (group 16)",
     ),
     (
         "library/chain.lus",

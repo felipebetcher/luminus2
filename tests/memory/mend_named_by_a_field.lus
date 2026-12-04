@@ -1,0 +1,15 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: a `tracked` field holds what the shell's content
+// has where the token in scope is the one the shell names. Here the shell
+// names `key`, a field of `parts`, not a local: the token in hand of that
+// value is the one named, and the record is mended to the shell's content.
+(Pointer, Access, Shell) = std.memory;
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Locked = type { (count: u64, key: Key) };
+mended = function (at: Pointer(Locked), v: ghost Locked,
+    parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
+    -> (whole: Access(at, v)) {
+    (whole = _)
+};

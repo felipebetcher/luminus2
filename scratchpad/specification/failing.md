@@ -819,72 +819,80 @@ request, and fixes what it can reach. Each is a cause of its own.
   text's answer, and the library owed the two lemmas in `lend`, as
   `resize_to` brings its own. Closed: `lend` brings them.
 - U4. `array_list.lus` 811, which U3 hid: LUS4008, in `step` of `lend`.
-  Read to its function, not fixed. `Get = Access(vector, held)` leaves
-  out `part`, whose default, 1, is put in where the statement of
-  `trade.make` ends (syntax.md, Defaults). The result of `step` is a
-  request of that type, so it mentions an unknown that is no open
-  argument of its call: it waits for the end of the statement
-  (`luminus_checker_tokens`, `lib.rs`, `requests`,
-  `waits_for_its_statement`; `called.rs`, `answered_last`) and is
-  answered there with no move (`stages.rs`, `token`, `answer_at_end`).
-  No token as it stands is `Access(vector, held)`: it is a mend, so the
-  first doubt the search noted is said. tokens.md, A request that
-  waits: a later request that reads what a waiting one takes presses
-  it, "the defaults it waits on are given", and is then answered with
-  its moves in front of its statement; syntax.md, Unification: "What
-  reads an unknown not fixed yet waits for it, and is read once it is
-  fixed, as where it stands". So the text answers the mend once the
-  default is given, and the code reads it as Where the search runs
-  does, "answered where exactly one token, as it stands, answers it".
-  Settled, to build: syntax.md, Defaults, puts a default in "once the
-  tokens and hypotheses of the statement are found", and the pressing of
-  A request that waits is a later request's, not this case. So, as Lean
-  orders `synthesizeSyntheticMVars` (resume with no postponing, then
-  `synthesizeUsingDefault`, then the loop again): where the statement
-  ends, a request that waits is first answered as it stands, and where
-  exactly one token answers, that answer fixes the unknown; where none
-  does and a default it waits on is not given, the defaults are given
-  and the request is answered once they fix it, as where it stands,
-  with its moves; only what is still open then is LUS2002. Where several
-  answer as they stand and such a default is open, the default is given
-  too: several fix nothing, so nothing in the statement fixed the
-  binder, which is when syntax.md puts its default in; the request is
-  then one as any other, and several answering it is LUS4020. That
-  sentence goes into tokens.md, Where the search runs, in the commit
-  that builds it, with a program of both sides (a token as it stands
-  wins over the default; none, and the default is given and the request
-  answered with its moves) and a line for several.
-  How to build it: the request is a `Purpose::Token` made at
-  `called.rs`, `answered_last` (`Answer::AtItsStatementEnd`), answered at
-  `stages.rs`, `token`, with no move (`answer_at_end`), whose errors at
-  `Ending::Statement` pass up (the LUS4008 said now). Where it holds a
-  `Purpose::Binder` with a default not given, the as-it-stands answer is
-  to be tried aside (as the other endings do) and, where it gives
-  nothing, the request is to wait on that unknown with a place kept in
-  front of its own statement for its moves (`waiting.rs`, `deferred`,
-  `reserve_place`), since in `lend` the body of `step` ends before the
-  statement of `trade.make`, whose end gives the default of `Get`'s
-  `part`: written once the default solves it, as A request that waits
-  writes its moves. Not built yet.
-  `Give` and `Get`, the request is asked with moves, and three more
-  stand behind it, read so far:
-  - U5. The record mend (`mend.rs`, `mended_at`) asks a `tracked` field
-    whose token is not in scope as it stands, `buffer_access`, with no
-    move where the request fixes the content (`find(.., false)` in the
-    closure of `pieces::mend`), and with moves where it leaves it open
-    (`pieces.rs`, `record_of`, `find(.., true)`): one question, two
-    readers. With moves, the block is mended from `left`, the cell and
-    `right`; `pieces::mend` asks every piece before it writes in front,
-    so the moves stand where `record_of`'s do.
-  - U6. The block's mend (`sliced.rs`, `mended`) takes pieces of one
-    part only, and the cell `give` holds is at the `part` of `Give`, the
-    same default not given yet (U4): it gives none. U4 built clears it:
-    the mend that reads that part is the request that waits on it.
-  - U7. With U5 changed and both parts written, the block mends, the
-    token of `A.Owned(..)` the shell names in `taken` is found (one
-    candidate), and the mend of the record then says LUS4018 from the
-    closure it gives `pieces::mend` (`mend.rs`, `mended_at`, an arm
-    that answers `missing`). Which arm, and why, not read further.
+  `Get = Access(vector, held)` leaves out `part`, whose default is put
+  in where the statement of `trade.make` ends, after the body of `step`.
+  The result of `step` waited for the end of its statement and was
+  answered there as it stands, with no move. Closed, as decided from
+  syntax.md, Defaults, and Lean's `synthesizeSyntheticMVars`: where the
+  statement ends a token as it stands that alone answers fixes the
+  binder; where none or several do, the default is given and the request
+  is answered once it is fixed, with its moves; several then are
+  LUS4020. tokens.md, Where the search runs, says it. Built so: a
+  request left to the end of its statement whose type holds a binder
+  left out whose default is not given yet keeps its moves in a place
+  from where its call stands, kept on that binder, and claims its type
+  (`waiting.rs`, `left_to_a_default`); its unknown carries the place
+  (`Purpose::Token`, `moves`), and its stage, where the statement ends,
+  answers it as it stands where its moves stand, the place's token set
+  aside, unifies with what answers alone, and is the place's token
+  (`stages.rs`, `token`). The moves are written once the binder is
+  fixed. With it, the search's index read a use inside the body of a
+  `tracked` lambda as uncounted once the lambda was placed, where nothing
+  is counted, even for a search standing inside it, so the moves of a
+  step taken up there later left their token twice (LUS4001): a record
+  around where the search stands now decides nothing
+  (`path_index.rs`, `counted`). Program:
+  `tokens/a_request_waits_for_a_default.lus`. 811 then says what it
+  said with both parts written by hand, U5 below.
+  With `Give` and `Get` written, the request is asked with moves, and
+  three more stand behind it, read so far:
+  - U5. Closed. The record mend asked a `tracked` field whose named
+    token is gone with no move where the request fixes the content (the
+    closure of `pieces::mend`) and with moves where it leaves it open
+    (`pieces.rs`, `record_of`): one question, two readers. Both ask
+    `mend.rs`, `token_in_field`, which finds it as a request is, with its
+    moves. Program: `memory/mend_asks_a_field_with_moves.lus`, the token
+    split in two halves and joined into the field.
+  - U6. Closed. The block's mend (`sliced.rs`, `mended`) read two pieces
+    whose parts did not convert as they stand as at two parts, and gave
+    none; in `lend` the cell's part is the default of `Give`'s `part`,
+    whose stage had waited and came after `Get`'s, so the moves met it
+    open, and the block request said LUS4008 for the pieces of other
+    types in doubt. The parts are compared by the one comparison of two
+    arguments (`request.rs`, `same_argument`), and the mend waits where
+    it reads an unknown: the request keeps its moves again. No small
+    program shows it: where a part a later statement fixes is open, a
+    reader before the mend already waits on it; `lend` shows it.
+  - U7, the LUS4018 seen with both parts written by hand, is not said
+    once U4 to U6 are built.
+  - U8. Closed. `array_list.lus` 806, behind U4 to U6: LUS4025, `plain:
+    NoMask(Kept)` of `trade.make` failed at the `A.Owned(instance,
+    held.buffer, 1)` of `Rest`, though `owned_plain` in scope says it. The
+    rules match the result of a fact of function type against the part
+    (`luminus_conversion`, `judgment.rs`, `matched`), and a spine of calls
+    of a variable was matched, but not one that reads a field of the
+    variable on the way, as `A.Owned(..)` of a key `A`: at the projection
+    it answered none, and conversion, which no binder passes, decided.
+    `spine_matched` now matches a field read by its number. Program:
+    `judgments/a_fact_over_a_call_of_a_field.lus`.
+  - U9. Closed. Then 811, LUS4018: the record mend read the token the
+    shell names (`taken = [.(allocation)]`) only where it is a local as
+    it stands (`mend.rs`, `named_tokens`); in `lend` it is the field
+    `allocation` of the kept part, a field of the binder `kept`, so it
+    read as gone, and the token in scope was asked to be
+    `held.allocation`. A named token that is no local is the token in
+    hand no use spent whose value is the one named (`field_named`).
+    `field_named` asks the type first: conversion takes two values as
+    one where the type of the first has one value, so the `count` cell
+    passed for `allocation`, which the rule of the mend then refused
+    (LUS2001 at 811, with no types). Program:
+    `memory/mend_named_by_a_field.lus`.
+  - U10. Then 806, LUS3006: `shallow: depth(Kept) < .Successor(bound)` of
+    `trade.make` fails, `depth(Rest(vector, held, index, in_bounds))`
+    read as an atom (the counterexample gives it 1 and `depth(T)` 0).
+    `Rest` is a definition whose body is a tuple type of accesses, a
+    shell and `A.Owned`, which `owned_shallow` (`A.shallow`, a fact of
+    function type over `A.Owned`) bounds. Not read yet.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
   failed at 414, 724, 1107, 1130 and 1257, and fails at 724 and 1257
   since V and X; `arc_shared.lus` at 41 and,

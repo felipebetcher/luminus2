@@ -485,16 +485,40 @@ pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec
     };
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
-        tokens.push(match check.read_through(token)?.as_it_stands().local() {
+        let token = check.read_through(token)?;
+        tokens.push(match token.as_it_stands().local() {
             Some(local)
                 if luminus_checker_state::path_index::spent(check, local, &[]).is_none() =>
             {
                 Some(held_local(check, local)?)
             }
-            Some(_) | None => None,
+            Some(_) => None,
+            None => field_named(check, token)?,
         });
     }
     Ok(tokens)
+}
+
+/// The token in hand a shell names that is a field of a local, at any
+/// depth, as the `allocation` of the kept part of a trade: the token no
+/// use spent, of the type of the one named, whose value, its local read
+/// through its fields, is that one. The type is asked first: conversion
+/// takes two values as one where the type of the first has one value.
+/// O(the tokens of the scope).
+fn field_named(check: &mut Tokens<'_>, named: Value) -> Stopping<Option<Held>> {
+    let Some(type_) = check.type_of_value(named)? else {
+        return Ok(None);
+    };
+    for (_, held) in luminus_checker_asking::unify::live_held(check)? {
+        if held.path.is_empty() || !check.converts_where_it_stands(held.type_, type_)? {
+            continue;
+        }
+        let holds = held_value(check, &held)?;
+        if check.converts_where_it_stands(holds, named)? {
+            return Ok(Some(held));
+        }
+    }
+    Ok(None)
 }
 
 /// A token in scope of a type all of whose values are one.
