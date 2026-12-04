@@ -381,12 +381,21 @@ pub(super) fn mended(
             Step::Cell(index) => (index, one, true),
             Step::Field(_) | Step::View(_) | Step::Retype(_) => continue,
         };
-        // The pieces of one mend are at one part.
+        // The pieces of one mend are at one part. Where whether two are
+        // reads an unknown, as a part a default gives where the statement
+        // ends, the mend waits for it.
         let their_part = argument_of(check, held.type_, part_position)?;
         match part {
             None => part = Some(their_part),
-            Some(part) if check.converts_where_it_stands(part, their_part)? => {}
-            Some(_) => return Ok(None),
+            Some(part) => {
+                let of = asked.types[part_position];
+                match same_argument(check, node, of, part, their_part, false) {
+                    Ok(Same::Converts) => {}
+                    Ok(Same::Proved(_) | Same::Apart | Same::Doubt(_)) => return Ok(None),
+                    Ok(Same::Stopped(spent)) => return Err(budget(check, node, spent)),
+                    Err(stop) => return Err(stop),
+                }
+            }
         }
         pieces.push(Piece {
             held,
