@@ -520,6 +520,10 @@ twice. That is a second reading of every hypothesis, which the decision
 rules out, so D is left. What would serve: the quote writing into a
 term that can take a binder in front of what it built, as a locally
 nameless builder would, which this builder is not.
+The walk that makes `closed_over` (`luminus_checker_search`,
+`decided.rs`, `read_locals`) never meets the call either: it asks of each
+local of the scope whether a value names it (`names_any_through`), and
+sees no node of the value, so listing `held` calls there is a new walk.
 
 
 ## 18. Closed
