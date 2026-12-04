@@ -21,7 +21,7 @@ round was given.
 | Programs of the net | 785 on `fix/request-waits-for-its-statement`, 12 fail, all of the line |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
-| Kept out (`KEPT_OUT`) | 7 |
+| Kept out (`OWED`, `Taken::KeptOut`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
 | 26 | `==` in tracked code at a type with a `DecidableEquality` and no `Order`: LUS2001? | no: accepted. The operation is erased in tracked code, so the decision the table gives is computed in an erased position | values.md, Where an operator stands, "Erased, it is the call of the instance's operation in an erased position"; tokens.md, Operators, "computed where the operation is erased" | `operators/erased_in_tracked_code.lus`, `compared` | yes |
 | 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed`, and `given` refused | yes |

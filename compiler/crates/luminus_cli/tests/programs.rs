@@ -12,8 +12,8 @@
 //!   one more feature is answered as it was (`meetings/`).
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
-//! one folder; with none, every program runs but those `runner::KEPT_OUT`
-//! lists, which a run takes where a filter names them. `tunings=all` takes
+//! one folder; with none, every program runs but those `runner::OWED`
+//! keeps out, which a run takes where a filter names them. `tunings=all` takes
 //! every tuning in the net of programs, as the run that closes a phase
 //! does.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
@@ -41,6 +41,12 @@
 //!   round brings no error that has no fix;
 //! - each tuning of the run reports what the check as written reports;
 //! - each diagnostic names the one section of its rule it was found by.
+//!
+//! A program `runner::OWED` lists is known to fail as written: the net
+//! passes where exactly those fail, and one that passes fails it, to be
+//! taken off the list. Each is written in a line with its cause, and
+//! with what it says where a filter of the run names it; a tuning that
+//! does not say what it says as written fails it as any program.
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -87,7 +93,8 @@ struct Run {
 struct First {
     /// Why the program could not be read or checked: it fails every net.
     broken: Option<String>,
-    /// How it fails the net of programs so far.
+    /// How it fails the net of programs as written: its marks and its
+    /// fixes.
     failed: String,
     /// The program and the report of its check, which its tunings are
     /// held against.
@@ -158,6 +165,12 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut programs = programs(&filters);
+    // A line of `OWED` no program has, which a run of every program finds.
+    let unknown_owed: Vec<&str> = runner::OWED
+        .iter()
+        .map(|(name, _, _)| *name)
+        .filter(|owed| filters.is_empty() && !programs.iter().any(|(name, _)| name == owed))
+        .collect();
     programs.retain(|(name, _)| !runner::kept_out(name, &filters));
     if programs.is_empty() {
         eprintln!("no program under tests/ matches");
@@ -185,15 +198,17 @@ fn main() -> ExitCode {
 
     let mut work: Vec<(Work, Duration)> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
+    let mut tuned_failed: Vec<String> = Vec::new();
+    let mut broken: Vec<bool> = Vec::new();
     let mut kept = Vec::new();
     let mut read = Vec::new();
-    let mut broken = 0;
     for (index, ((name, _), first)) in programs.iter().zip(firsts).enumerate() {
         if let Some(how) = &first.broken {
-            broken += 1;
             eprintln!("FAILED {name}\n{how}");
         }
+        broken.push(first.broken.is_some());
         failed.push(first.failed);
+        tuned_failed.push(String::new());
         if let Some((program, _)) = &first.kept {
             for (tuning, (limits, _)) in tunings(run.tunings, &program.name).iter().enumerate() {
                 // A collection at every turn costs about seven times the
@@ -224,25 +239,51 @@ fn main() -> ExitCode {
     });
     for done in done {
         match done {
-            Done::Program(index, how) => failed[index].push_str(&how),
+            Done::Program(index, how) => tuned_failed[index].push_str(&how),
             Done::Meetings(outcome) => total.join(outcome),
         }
     }
 
-    let mut passed = broken == 0;
+    let mut passed = !broken.contains(&true);
     let checked = programs
         .iter()
         .filter(|(name, _)| !name.starts_with("syntax/") && !runner::beside(name))
         .count();
     if run.nets.programs {
         let mut count = 0;
-        for ((name, _), how) in programs.iter().zip(&failed) {
+        let mut owing = 0;
+        for (index, (name, _)) in programs.iter().enumerate() {
+            if broken[index] {
+                continue;
+            }
+            let (written, tuned) = (&failed[index], &tuned_failed[index]);
+            let how = match runner::owed(name) {
+                Some(cause) if !written.is_empty() => {
+                    owing += 1;
+                    eprintln!("OWED {name}: {cause}");
+                    if !filters.is_empty() {
+                        eprintln!("{written}");
+                    }
+                    tuned.clone()
+                }
+                Some(_) => format!(
+                    "  passes, and `runner::OWED` lists it as failing: take it off the list\n{tuned}"
+                ),
+                None => format!("{written}{tuned}"),
+            };
             if !how.is_empty() {
                 count += 1;
                 eprintln!("FAILED {name}\n{how}");
             }
         }
-        eprintln!("programs: {} programs, {count} failed", programs.len());
+        for name in &unknown_owed {
+            count += 1;
+            eprintln!("FAILED {name}\n  `runner::OWED` lists it, and no program is at that path\n");
+        }
+        eprintln!(
+            "programs: {} programs, {count} failed, {owing} owed",
+            programs.len()
+        );
         passed &= count == 0;
     }
     if run.nets.meetings {

@@ -2,6 +2,9 @@
 
 What fails at `59f8ec609`, by cause, with groups 3, 4 and 17 closed since.
 Git keeps what was closed.
+The programs that fail now are the lines of `OWED`
+(`luminus_cli/tests/runner`), each naming its group here, and the net
+fails where another fails or one of them passes.
 
 The net of programs says `734 programs, 44 failed`. Each of the 44 was run
 with `cargo test -p luminus_cli --test programs -- net=programs PATH`,
@@ -693,9 +696,10 @@ Here what else each says.
 
 ## Kept out of every run
 
-`KEPT_OUT` (`luminus_cli/tests/runner`) holds seven programs that pass a
-budget of the default limits; the net leaves them out unless a filter
-names one. Not run here. Each cause is the one written in `KEPT_OUT`.
+`OWED` (`luminus_cli/tests/runner`) keeps out seven programs that pass a
+budget of the default limits (`Taken::KeptOut`); the net leaves them out
+unless a filter names one. Not run here. Each cause is the one written
+in `OWED`.
 
 | Program | Cause |
 |---|---|

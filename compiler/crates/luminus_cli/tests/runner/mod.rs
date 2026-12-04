@@ -54,39 +54,135 @@ pub fn beside(program: &str) -> bool {
     BESIDE.iter().any(|folder| program.starts_with(folder))
 }
 
-/// The programs that run a budget of the default limits out, each with
-/// the cause that keeps it here (`tests/CLAUDE.md`, Kept out): every run
-/// leaves them out, the run that closes a phase too, but a run whose
-/// filter names them. Each passes about a minute of checking at each
-/// place, so they made a run of the suite eight minutes in place of
-/// three. A name goes in the commit that closes its cause, and the list
-/// when it is empty; each is on `scratchpad/specification/failing.md`.
-pub const KEPT_OUT: [(&str, &str); 7] = [
+/// How a run takes a program it owes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// Checked as any program, and its marks are not what the compiler
+    /// says.
+    Failing,
+    /// Left out of every run but one whose filter names it: it runs a
+    /// budget of the default limits out, about a minute of checking at
+    /// each place it passes one, which made a run of the suite eight
+    /// minutes in place of three.
+    KeptOut,
+}
+
+/// The programs known to fail and owed (`tests/CLAUDE.md`, Owed), each
+/// with how a run takes it and its cause in a few words, whose whole is
+/// the group of `scratchpad/specification/failing.md` it names. The net
+/// of programs passes where exactly these fail: one that passes fails it,
+/// to be taken off. A line goes in the commit that closes its cause, and
+/// the list when it is empty.
+pub const OWED: [(&str, Taken, &str); 19] = [
+    (
+        "examples/arc_shared.lus",
+        Taken::Failing,
+        "LUS4001 at 41, and what `library/arc.lus` says at 723, 948 and 1253 (group 16)",
+    ),
+    (
+        "examples/flag.lus",
+        Taken::Failing,
+        "LUS4019 at 161 and 162, not read (group 16)",
+    ),
+    (
+        "examples/halves.lus",
+        Taken::Failing,
+        "LUS4020 at 104: two tokens answer what crosses the meeting of a branch (group 16, E2)",
+    ),
+    (
+        "examples/lend.lus",
+        Taken::Failing,
+        "the four errors of `library/array_list.lus` its `main` reaches (group 16)",
+    ),
+    (
+        "examples/tagged.lus",
+        Taken::Failing,
+        "LUS4005 at 41: a local with a value written into a decided goal is not in hand (group 16, D)",
+    ),
+    (
+        "judgments/objective_in_a_field.lus",
+        Taken::Failing,
+        "LUS4028 at 16: a capture is judged by the locals whose type is a fact, not the erased fields of a record in scope (group 2)",
+    ),
+    (
+        "library/arc.lus",
+        Taken::Failing,
+        "413, 723, 948, 1103, 1126, 1253: a token's open argument the search leaves open, a loop's binder typed by a block, and others not read (group 16)",
+    ),
+    (
+        "library/array_list.lus",
+        Taken::Failing,
+        "160 (J), 430, 597 and 671 (K2, a mend that cannot wait), 492 (J4), and the fault LUS9003 at 797, not read (group 16)",
+    ),
+    (
+        "library/chain.lus",
+        Taken::Failing,
+        "LUS2002 at 162: a request at a call of a loop waits on the type of the opened parts, which only the paths decide (group 16, G)",
+    ),
+    (
+        "library/logical.lus",
+        Taken::Failing,
+        "LUS2001 at 2162: the refinement of a branch not in force where `.Reflexivity` is compared, not reduced (group 16, H)",
+    ),
+    (
+        "loops/address_and_part.lus",
+        Taken::Failing,
+        "LUS4008 at 63 not said: what rests on a failure is read by statement, not by path (group 5)",
+    ),
+    (
+        "loops/log_of_its_own_in_a_loop.lus",
+        Taken::Failing,
+        "LUS2001 at 48: a log whose join takes apart what was added, at a loop's exit (group 6)",
+    ),
     (
         "library/rounding.lus",
+        Taken::KeptOut,
         "line 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, shows a few bounds no equality a round and spends the question's operations; the cases after it fill the bytes of the check",
     ),
-    ("examples/error.lus", "reaches `library/rounding.lus`"),
-    ("library/system.lus", "line 360 passes `steps`, not read"),
+    (
+        "examples/error.lus",
+        Taken::KeptOut,
+        "reaches `library/rounding.lus`",
+    ),
+    (
+        "library/system.lus",
+        Taken::KeptOut,
+        "line 360 passes `steps`, not read",
+    ),
     (
         "library/stream.lus",
+        Taken::KeptOut,
         "reaches `library/system.lus`; line 312 passes `splits`, not read",
     ),
-    ("loops/server_read.lus", "reaches `library/system.lus`"),
+    (
+        "loops/server_read.lus",
+        Taken::KeptOut,
+        "reaches `library/system.lus`",
+    ),
     (
         "examples/floating.lus",
+        Taken::KeptOut,
         "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",
     ),
     (
         "examples/lanes.lus",
+        Taken::KeptOut,
         "line 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; line 278 passes `steps`, not read",
     ),
 ];
 
-/// Whether a run leaves a program out: it is on `KEPT_OUT` and no filter
-/// of the run is a part of its path.
+/// The cause of a program owed, where `OWED` lists it.
+pub fn owed(program: &str) -> Option<&'static str> {
+    OWED.iter()
+        .find(|(name, _, _)| *name == program)
+        .map(|(_, _, cause)| *cause)
+}
+
+/// Whether a run leaves a program out: it is kept out (`Taken::KeptOut`)
+/// and no filter of the run is a part of its path.
 pub fn kept_out(program: &str, filters: &[String]) -> bool {
-    KEPT_OUT.iter().any(|(name, _)| *name == program)
+    OWED.iter()
+        .any(|(name, taken, _)| *name == program && *taken == Taken::KeptOut)
         && !filters
             .iter()
             .any(|filter| program.contains(filter.as_str()))

@@ -95,14 +95,22 @@ run that closes a phase: a definition of the library that passes a
 budget runs it out at each tuning, and a rewrite would check the whole
 module again at each of its places.
 
-**Kept out.** The programs that run a budget of the default limits out
-today, each about a minute of checking at each place it passes one,
-are one list, `KEPT_OUT` (`luminus_cli/tests/runner`), each with the
-cause that keeps it there; a program that reaches one of them is on it
-too. Every run leaves them out, `check.sh` and the run that closes a
-phase too, but a run whose filter names one. Each stays on
-`scratchpad/specification/failing.md`. A name comes off the list in
-the commit that closes its cause, and the list goes when it is empty.
+**Owed.** The programs known to fail as written, which the compiler
+owes, are one list, `OWED` (`luminus_cli/tests/runner`), each with a
+few words of its cause and the group of
+`scratchpad/specification/failing.md` that says it whole. The net of
+programs passes where exactly those fail: a program listed that passes
+is a failure, which says to take it off, so the list holds only what is
+still wrong. A tuning that does not say what a listed program says as
+written fails it as any other. A run writes each listed program in a
+line with its cause, and what it says where a filter names it. Of them,
+those that run a budget of the default limits out today, each about a
+minute of checking at each place it passes one, are kept out
+(`Taken::KeptOut`); a program that reaches one is too. Every run leaves
+those out, `check.sh` and the run that closes a phase too, but a run
+whose filter names one. It is no place for a defect to rest: a line is
+written only where its cause is known and owed, it comes off in the
+commit that closes its cause, and the list goes when it is empty.
 
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee
