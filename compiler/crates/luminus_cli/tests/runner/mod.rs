@@ -118,11 +118,6 @@ pub const OWED: [(&str, Taken, &str); 6] = [
         "a `match` on `pick(b) + 0` whose motive abstracts `pick(b)` is of a `match` that waits on the sum opened by its body, which conversion does not read as the sum",
     ),
     (
-        "examples/error.lus",
-        Taken::Failing(&[Differs::Said("examples/error.lus", 83, "LUS9003")]),
-        "line 83: the checker reads a hole over `bits_of(a)` as an atom, and the term it writes, closed over `a` written by its value, computes it: the rules read another problem than the certificate's",
-    ),
-    (
         "library/stream.lus",
         Taken::Failing(&[Differs::Said("library/stream.lus", 462, "LUS2001")]),
         "line 462 says LUS2001 at the exit of the turn of `copy` where the read into a slice of the buffer gave no byte, not read",
@@ -131,6 +126,11 @@ pub const OWED: [(&str, Taken, &str); 6] = [
         "examples/floating.lus",
         Taken::KeptOut,
         "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",
+    ),
+    (
+        "examples/error.lus",
+        Taken::KeptOut,
+        "lines 75 and 80 pass `steps`: the type `once` gives reads `value(.Double, bits_of(r))` at the closed float `fused_multiply_add` computes of closed floats, whose computation passes the budget, not read",
     ),
     (
         "examples/lanes.lus",

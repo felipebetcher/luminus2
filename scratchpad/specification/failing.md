@@ -1544,7 +1544,7 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
-## `rounding.lus` and `error.lus`
+## `rounding.lus`
 
 - `library/rounding.lus` 3736 and `matching/refined_sum_occurrence.lus`:
   a `match` on `x + 0` whose motive abstracts `x` is of a `match` that
@@ -1552,15 +1552,10 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
   operand apart); conversion compares that body with `x`, not the call,
   so it never reads the sum (`convert.rs`, `spines_begin`;
   `reading.rs`, `linear_operation`).
-- `examples/error.lus` 83, LUS9003: the checker reads the hole over
-  `bits_of(a)` as an atom and names facts of that problem; the term is
-  closed over `a` written by its value, at which `bits_of` computes, so
-  the rules read a problem with no unknown and the certificate names a
-  fact it lacks (`luminus_checker_search`, `decided.rs`, `read_locals`).
 
 ## Kept out of every run
 
-`OWED` (`luminus_cli/tests/runner`) keeps out two programs that pass a
+`OWED` (`luminus_cli/tests/runner`) keeps out three programs that pass a
 budget of the default limits (`Taken::KeptOut`); the net leaves them out
 unless a filter names one. Not run here. Each cause is the one written
 in `OWED`.
@@ -1568,6 +1563,7 @@ in `OWED`.
 | Program | Cause |
 |---|---|
 | `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
+| `examples/error.lus` | 75 and 80 pass `steps`: `a`, `b` and `c` are closed floats, and the type `once` gives reads `value(.Double, bits_of(r))` at the float `fused_multiply_add` computes of them; without that field `once` passes, so the computation of the value of a closed float passes the budget, not read further |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
 
 ## What reached `system.lus`

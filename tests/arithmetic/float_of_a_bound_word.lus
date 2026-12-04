@@ -1,0 +1,19 @@
+// A float `from_bits` made of a word a binding holds is the float literal
+// of that word, and `bits_of` of it is the word: a name a binding made a
+// number is that number. A decided hole reads it so where it stands and in
+// the term written for it, so the term holds the problem its certificate
+// refutes.
+//~ RULE proofs.md#decided-arithmetic/terms
+//~ RULE values.md#constants-and-keys/what-the-checker-evaluates
+
+(f64, bits_of, from_bits, exponent_field) = std.floats;
+
+exponents = function () -> u64 {
+    words: Array(u64, 2) = [4613937818241073152, 4611686018427387904];
+    (x = three) = from_bits(precision = .Double, bits = words[0]);
+    (x = two) = from_bits(precision = .Double, bits = words[1]);
+    bits: bits_of(three) == 4613937818241073152 = .Reflexivity;
+    same: exponent_field(.Double, bits_of(three)) == exponent_field(.Double, bits_of(two)) = _;
+    apart: bits_of(three) == bits_of(two) = _; //~ ERROR LUS3001
+    0
+};

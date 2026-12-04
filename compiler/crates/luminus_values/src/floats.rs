@@ -32,7 +32,8 @@ use crate::value::{Elimination, Head, LiteralNode, Value};
 impl<'s> State<'s> {
     /// The bits of a float literal, a value opened as far as evaluation
     /// opens it: `from_bits` at a precision and a closed word, projected
-    /// to its float. None for any other value. O(1).
+    /// to its float, the word read through the bindings it names. None
+    /// for any other value. O(1) beside the bindings read.
     pub fn float_bits(&mut self, work: &TermBuilder<'s>, value: Value) -> Option<Vec<u32>> {
         let (rigid, arguments) = self.first_of_call(value)?;
         let global = self.region.rigids[rigid.0].global();
@@ -40,7 +41,16 @@ impl<'s> State<'s> {
         {
             return None;
         }
-        let Value::Literal(word) = self.region.argument(arguments, 1)? else {
+        // A name a binding made a closed word is that word: the literal
+        // reads the same where the binding stands and where a term
+        // writes the binding as its value.
+        let mut word = self.region.argument(arguments, 1)?;
+        while let Value::Local(local) = word
+            && let Some(bound) = self.opened_local(local)
+        {
+            word = bound;
+        }
+        let Value::Literal(word) = word else {
             return None;
         };
         match self.region.literals[word.0] {
