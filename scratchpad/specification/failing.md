@@ -572,9 +572,25 @@ does not ask it, or a rule the library does not state.
   making a new `take`; at the exact length the result is a part of the
   call and nothing new is made. `tests/memory/
   mend_of_a_range_moved_into_a_larger_block.lus` passes with them.
-  What it hid, at the same line: with `room` read off `after`, `after`
-  is not inferred (LUS2002); without `room`, or with the block grown in
-  place, it is. Being read.
+  What it hid, at the same line, open: `after` is not inferred
+  (LUS2002). Small, 46 lines: `memory/
+  mend_of_a_range_moved_into_a_larger_block.lus` with one more result,
+  `room: Maybe(natural(after.capacity) == natural(bigger))`, written
+  `(room = .No)` or `.Yes`. Probed: it needs both a written entry of the
+  result whose type reads `after` (a left-out `kept: ... = _` of the
+  same type passes, and so does `room` of a type that does not read
+  `after`) and the block mended from its pieces (`sliced.rs`, `mended`;
+  the same with the block grown in place passes). The search takes the
+  same path with and without `room`: the request `Access(vector, after)`
+  does not wait, the record mend (`mend.rs`, `mended_at`) answers it
+  inside `fill_and_tuple`, `search_call`, and at the end of that
+  `search_call` `after` is still open; at the end of the definition it
+  is the one unknown open, none given up and no error said, so nothing
+  refused the token where the entry is given (`called.rs`,
+  `answered_last`). Next to read: what the entry `access` is checked
+  against there when a written entry read `after` first, and whether the
+  token is given to that entry at all. This is about how a binder left
+  out is fixed, not about contents: likely not of this family.
 
 Read: Dafny (`DafnyPrelude.bpl`: `Seq#Index` of each constructor, and
 `a == b` at a sequence translated to `Seq#Equal`, length and every

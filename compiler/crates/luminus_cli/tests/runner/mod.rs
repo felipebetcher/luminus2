@@ -82,7 +82,7 @@ pub const OWED: [(&str, Taken, &str); 17] = [
     (
         "examples/lend.lus",
         Taken::Failing,
-        "the three errors of `library/array_list.lus` its `main` reaches (group 16)",
+        "the two errors of `library/array_list.lus` its `main` reaches, 520 (T) and 797 (U2) (group 16)",
     ),
     (
         "examples/tagged.lus",
