@@ -29,13 +29,13 @@
 //!   one record and a use is read where its record stands in it; and a
 //!   record whose path never got to its end, as the body of a branch that
 //!   ends in a refutation, ends the path where it is placed
-//!   (`LoggedEvent::Placed`). Not read here: a path the replay ends where
+//!   (`LoggedEvent::Placed`), as an end whose hypotheses contradict,
+//!   which gives its refutation where it stands (`luminus_checker`,
+//!   `meetings.rs`, `met`). Not read here: a path the replay ends where
 //!   it binds a value of a type no constructor of which can be built
 //!   (rule 5), and a part walked later whose end is logged after the
-//!   record it is placed in was read past its place, as the refutation a
-//!   meeting writes at an end its hypotheses contradict once the meeting
-//!   is decided (`luminus_checker`, `meetings.rs`, `End::Refuted`): their
-//!   uses still count after the `match`.
+//!   record it is placed in was read past its place: their uses still
+//!   count after the `match`. No part walked later ends a path.
 //!
 //! A use stands where the count reads it: one of a part walked later, as
 //! the moves of a request that waited (`waiting.rs`), stands where that

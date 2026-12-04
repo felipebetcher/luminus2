@@ -726,6 +726,18 @@ fn met<'s>(
             crate::records::whole(check, node, name, local)?;
         }
     }
+    // An end no value reaches gives the refutation where it stands, at
+    // the result whatever it comes to: its path ends there, in its branch,
+    // and nothing it gives waits on the meeting (`language/syntax.md`,
+    // `match`, A branch that contradicts). So whoever reads the path
+    // after the `match`, as the search's index, reads the branch ended
+    // where it ends.
+    if matches!(check.meetings[meeting].ends[end], End::Refuted) {
+        return match value {
+            EndValue::Named(_) => refuted(check, node, expected),
+            EndValue::Part(_) => Err(luminus_rules::Wrong::malformed().into()),
+        };
+    }
     let given = Given {
         meeting,
         end,
@@ -1707,14 +1719,8 @@ pub(crate) fn give<'s>(
     // the type of the tuple (`language/syntax.md`, `match`, A branch that
     // contradicts).
     match check.meetings[meeting].ends[end] {
-        // Its value is a statement before it, and the path ends there
-        // with what it holds.
-        End::Refuted => {
-            return match value {
-                EndValue::Named(_) => refuted(check, node, expected),
-                EndValue::Part(_) => Err(luminus_rules::Wrong::malformed().into()),
-            };
-        }
+        // One whose hypotheses contradict gave it where it stood (`met`).
+        End::Refuted => return Err(luminus_rules::Wrong::malformed().into()),
         // Its value was walked as a part where no tuple was asked of an
         // end no value reaches: the refutation stands in its place.
         End::Ended if tuple => {

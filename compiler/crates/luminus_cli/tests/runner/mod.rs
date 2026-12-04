@@ -73,7 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 17] = [
+pub const OWED: [(&str, Taken, &str); 16] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
@@ -108,11 +108,6 @@ pub const OWED: [(&str, Taken, &str); 17] = [
         "library/logical.lus",
         Taken::Failing,
         "LUS2001 at 2162: the refinement of a branch not in force where `.Reflexivity` is compared, not reduced (group 16, H)",
-    ),
-    (
-        "tokens/used_where_no_value_reaches.lus",
-        Taken::Failing,
-        "LUS4018 at 27: the refutation a meeting writes at an end whose hypotheses contradict is a part walked later, whose end the search's index of the path does not read where it is placed (group 16, V2)",
     ),
     (
         "loops/address_and_part.lus",
