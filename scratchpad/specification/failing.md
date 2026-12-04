@@ -423,33 +423,35 @@ below is one defect; "small" is the shortest program that shows it.
   field of a record, `equal_positive` as the decision, a lambda whose
   type expected holds the callee's binders left out), so what differs
   is in the term `transitivity(...)` or its lemmas; 37 s a run.
-- I. `table.lus` 38, and 43, 48, 60 resting on it. Read: conversion
-  reads `truncated_difference(i + 0, 0)` as `i`, and applies
-  `update_of_update_at_one_index_computes` with that index: `update(update(items,
-  truncated_difference(i + 0, 0), .Uninitialized), i, .Initialized(bit))
-  == update(items, i, .Initialized(bit))` is `.Reflexivity`, at a list and
-  at an array. But the hole `FilledCells(update(update(items,
-  truncated_difference(i + 0, 0), .Uninitialized), i, .Initialized(bit)))`
-  under `Filled(items)` fails with a bare LUS2001, where with the index
-  written `i` twice it is decided. The deciders do not prove it, the
-  goal waits on a `match` on `i` (`update` takes its index apart), and
-  the driver's proof by cases on `i` (`cases.rs`, two branches) is
-  written and refused by the rules (`Wrong::Mismatch`, at `solve_proof`).
-  Read further: conversion fires the rule because a rule's reading
-  compares the call with the left side by conversion (`luminus_conversion`,
-  `computation.rs`, `rule_at`, `calls_one`), and `truncated_difference(i +
-  0, 0)` converts with `i`. The decider of `FilledCells` reads its cells
-  by evaluation alone (`luminus_checker_search`, `contents.rs`,
-  `filled_cells`: `force`, `constructor_written`), which fires no rule, so
-  it sees the double `update` as written, and so do the rules of the goal
-  the driver tries after. The fix to build: the deciders of contents take
-  their argument by conversion's reading of a stuck call, once where the
-  goal is taken. Open before building: whether that reading gives the
-  call the rule rewrote to (`update(items, i, .Initialized(bit))`) or its
-  opened body, since the decider and the rules of the goal read the call.
-  The proof by cases the rules refuse is a second defect only if it is
-  still reached then. Small (5 lines): the hole above, `items: Array(u64, 8)`, `all:
-  Filled(items)`, `small: i < 8`.
+- I. `table.lus` 38, and 43, 48, 60 resting on it. The hole
+  `FilledCells(update(update(items, truncated_difference(i + 0, 0),
+  .Uninitialized), i, .Initialized(bit)))` under `Filled(items)` fails with a
+  bare LUS2001; with the index written `i` twice it is decided. Read: the
+  decider's cells come from conversion's weak head, which asks the rule
+  `update_of_update_at_one_index_computes` (`luminus_conversion`,
+  `weak_head.rs`, `read_on_the_way`), so the decider needs no reader of its
+  own once the rule reads the call. It does not: the tree binds `i` at the
+  inner index, `truncated_difference(i + 0, 0)`, and `calls_one` compares
+  the outer `i` with it, and conversion answers apart. Conversion never
+  equates the two: the program that seemed to show it (`P(i)` against
+  `P(truncated_difference(i + 0, 0))`) is accepted by a cast along a decided
+  equation (`proof_casts.rs`), not by conversion. Why: one step of
+  `truncated_difference(i + 0, 0)` (`stepped`, `opened_value`) gives the
+  `match` of `natural_sum` on `i`, since the body returns `a` and the
+  machine runs `i + 0` to its weak head. So `i + 0`, the value the linear
+  reading reads, is never on the way, and `i` against a `match` on `i` is
+  apart. The text accepts the pair: `truncated_difference(i + 0, 0)`
+  computes to `i + 0`, and theory.md, Arithmetic: "Two values of one number
+  system ... convert where they are one linear form". The fix is a
+  mechanism of the machine, which this group does not build: a step that
+  meets a call of an operation the reading reads gives that call, so
+  conversion reads it as a number before it opens it, as it does a number
+  written so (`convert.rs`, the turn, "A number is read before it is
+  opened"). Once it does, the rule reads the call in the weak head and the
+  decider sees `update(items, i, .Initialized(bit))`. The proof by cases the
+  rules refuse is a second defect only if it is still reached then. Small
+  (5 lines): the hole above, `items: Array(u64, 8)`, `all: Filled(items)`,
+  `small: i < 8`.
 - J. `array_list.lus` 160: as "8, 12 and 13. Closed" says, not read
   again.
 - K2. `array_list.lus` 430, 597, which K hid: the cell holds a
