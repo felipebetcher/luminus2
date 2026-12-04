@@ -1,0 +1,29 @@
+//~ RULE syntax.md#application/unification
+// syntax.md, Unification: what reads an unknown not fixed yet waits for
+// it, and is read once it is fixed, as where it stands. The tuple given
+// for `state` is checked at `S`, which only `run` fixes, so it waits; read
+// where it stands, it is a term, with the split of the Stake in front of
+// its statement (tokens.md, The moves). So the result of `give` is a Stake
+// of `name`, and its half joins the half `f` kept: `need` takes the whole.
+// `threads.start` and `threads.finish` of `examples/flag.lus` are so.
+(Name) = std.logical;
+(Stake) = std.invariant;
+
+State = (name: Name = _, stake: Stake(name, 1/2) = _);
+Back = function (state: ghost State) -> Type {
+    (stake: Stake(state.name, 1/2))
+};
+
+give = function (S: Type = _, R: function (state: ghost S) -> Type = _, state: S, run: function (state: S) -> (result: R(state)))
+    -> (result: R(state)) {
+    run(state)
+};
+work = function (state: State) -> (result: Back(state) = _) {
+    (name) = state;
+};
+need = function (name: Name, stake: Stake(name, 1) = _) -> (stake = _) { };
+
+f = function (name: Name, stake: Stake(name, 1) = _) -> (stake = _) {
+    give(state = (name = name), run = work);
+    need(name);
+};
