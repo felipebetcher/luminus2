@@ -1,0 +1,22 @@
+// A local of a hole is in hand as it was at the site (memory.md, Arrays).
+// The operator of `number + 1` is bound in front, and its value holds the
+// proof that the sum fits, which reads `held_bounded(at)`. The hole of
+// `with_address` reads that value, and its goal is closed over `at`: in
+// hand there, as `at` is where the hole stands.
+//~ RULE memory.md#arrays
+memory = std.memory;
+in_hand_at_the_site = function () -> u64 {
+    cell: u64 = 42;
+    at = cell.pointer;
+    number = memory.address(at);
+    untagged: natural_total_remainder(number, 2) == 0 = _;
+    (to = tagged) = memory.with_address(at, a = number + 1);
+    0
+};
+// An address held `ghost` is in no hand: nothing bounds its number, and the
+// sum is refused where it stands.
+not_in_hand_at_the_site = function (at: ghost memory.Pointer(u64)) -> u64 {
+    number = memory.address(at);
+    sum = number + 1; //~ ERROR LUS3001
+    0
+};

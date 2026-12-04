@@ -102,8 +102,11 @@ only way to make one, and the block a finished one is frozen into.
 - A binder of a function or of a function type, and a statement that
   binds one name, hold whether their type is written `constant T`
   (`Binder::constant`, `Bound::Bind`): a key, or a constant of a
-  sequence. The bit is packed beside the mark, and `store.rs` reads the
-  default of a packed binder in one place (`default_word`).
+  sequence. A binder holds too whether it takes a value in hand at each
+  call (`Binder::in_hand`), which the checker alone writes, on the
+  binder of a decided goal for a local in hand at its site. The bits are
+  packed beside the mark, and `store.rs` reads the default of a packed
+  binder in one place (`default_word`).
 - A declared member holds the mark its name holds its value at, how
   many binders of its function type stand before `...` where it writes
   one, which only the C boundary reads, and the polarity of each binder
