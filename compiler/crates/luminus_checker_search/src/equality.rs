@@ -207,11 +207,26 @@ struct Read {
 
 /// What a head is beside its form: what it calls, how many of its
 /// arguments are parameters of a constructor, and for each argument the
-/// later ones of a proposition whose types read it.
+/// later ones whose types read it.
 struct Callee {
     kind: Calls,
     parameters: usize,
     dependents: Vec<Vec<usize>>,
+}
+
+/// Whether the argument at `position` of a call of `head` may be another
+/// node of its class while every other argument stays: it is compared or
+/// cast, and no later binder's type reads it. A later argument whose
+/// type reads it is of its type at the argument as it was, so the call
+/// on the other node alone is not one the rules type: `at_offset(at, n,
+/// ..)` at another `n` holds an `at` of `Pointer(Array(T, n))`. Each
+/// proposer of a call on other arguments asks this, as the congruence of
+/// two calls reads the same dependents (`congruence_of_tuple`). O(1).
+fn replaced_alone(reader: &Reader, head: Head, position: usize) -> bool {
+    matches!(
+        reader.closure.head_form(head).positions[position],
+        Position::Compared { .. } | Position::Cast { .. }
+    ) && reader.callees[head.0 as usize].dependents[position].is_empty()
 }
 
 /// What a head calls.
@@ -767,13 +782,9 @@ fn closed_arguments(
         return Ok(Vec::new());
     };
     let arguments = arguments.to_vec();
-    let positions = reader.closure.head_form(head).positions.clone();
     let mut replaced = Vec::new();
     for (position, &argument) in arguments.iter().enumerate() {
-        if !matches!(
-            positions[position],
-            Position::Compared { .. } | Position::Cast { .. }
-        ) {
+        if !replaced_alone(reader, head, position) {
             continue;
         }
         if let Some(closed) = closed_in_class(check, reader, argument)?
@@ -913,15 +924,11 @@ fn reduced(
             continue;
         }
         let arguments = arguments.to_vec();
-        let positions = form.positions.clone();
         let mut replaced = Vec::new();
         // A node of the class of an argument is of its type, so a cast
         // position takes it as a compared one does.
         for (position, &argument) in arguments.iter().enumerate() {
-            if !matches!(
-                positions[position],
-                Position::Compared { .. } | Position::Cast { .. }
-            ) {
+            if !replaced_alone(reader, head, position) {
                 continue;
             }
             // A closed argument is what its class can give; a closed value
@@ -945,9 +952,9 @@ fn reduced(
         // the laws of addresses read as `at_offset(at, 1)`: one argument
         // at a time, the first call of its class that gives something new.
         if replaced.is_empty() {
-            if let Some(made) = stepped_in_class(
-                check, reader, lemmas, exchange, node, &arguments, &positions,
-            )? {
+            if let Some(made) =
+                stepped_in_class(check, reader, lemmas, exchange, node, head, &arguments)?
+            {
                 let (given, computed) = made;
                 let place = reader.closure.equation(node, computed);
                 debug_assert_eq!(place as usize, reader.equations.len());
@@ -984,14 +991,11 @@ fn stepped_in_class(
     lemmas: &Lemmas,
     exchange: &mut Exchange,
     node: Node,
+    head: Head,
     arguments: &[Node],
-    positions: &[Position],
 ) -> Stopping<Option<(Given, Node)>> {
     for (position, &argument) in arguments.iter().enumerate() {
-        if !matches!(
-            positions[position],
-            Position::Compared { .. } | Position::Cast { .. }
-        ) {
+        if !replaced_alone(reader, head, position) {
             continue;
         }
         let members: Vec<Node> = reader.closure.class_of(argument).to_vec();

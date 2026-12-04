@@ -29,10 +29,13 @@ by_the_proof = ghost function (n: Natural, same: Equal(Natural.Zero, n))
     }
 };
 
-// And as it stands: the cast waits, and so does the `match` on it.
+// And as it stands: the cast waits, and so does the `match` on it, so
+// `.Reflexivity` is of another type than the one asked. The two sides
+// are proved equal by decided equality from `same`, and the checker
+// casts it (proofs.md, Equal types).
 as_it_stands = ghost function (n: Natural, same: Equal(Natural.Zero, n))
     -> Equal(count(n, cast(Family = function (k: Natural) -> Type { Vector(Natural, k) }, value = Vector(Natural, .Zero).Nil, equal = same)), Natural.Zero) {
-    .Reflexivity //~ ERROR LUS2001
+    .Reflexivity
 };
 
 // A cast between two function types that waits, compared with a value

@@ -1,0 +1,18 @@
+//~ RULE proofs.md#decided-holes/cases
+//~ RULE proofs.md#decided-equality/constructors
+// `more` makes `natural(c)` the constructor `.Successor(m)`. `at` holds
+// `at_offset(a, 0)`, whose `n` is `natural(c)` and whose `a` is of
+// `Pointer(Array(u64, natural(c)))`: that call with `.Successor(m)` for
+// `n` and `a` as it is is no call the rules type, so it is not read.
+(Pointer, at_offset) = std.memory;
+
+before = function (n: Natural) -> Natural { match n { .Zero { .Zero } .Successor(m) { m } } };
+
+predecessor = function (
+    c: u64,
+    m: Natural,
+    a: Pointer(Array(u64, natural(c))),
+    b: Pointer(Array(u64, 1)),
+    more: Equal(natural(c), .Successor(m)),
+    at: Equal(at_offset(a, 0, count = 1), b),
+) -> Equal(before(natural(c)), m) { _ };
