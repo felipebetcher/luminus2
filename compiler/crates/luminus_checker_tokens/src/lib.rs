@@ -930,7 +930,7 @@ pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(part) = asked.roles.part else {
-        return Err(several(check, node, std::iter::once(&held)));
+        return Err(several(check, node, true, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
     let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {

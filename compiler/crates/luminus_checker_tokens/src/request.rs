@@ -214,18 +214,24 @@ pub(super) fn by_arguments(
         for fit in rest {
             let theirs = argument_of(check, fit.held.type_, at)?;
             if !check.converts_where_it_stands(theirs, address)? {
-                return Err(several(check, node, fitting.iter().map(|fit| &fit.held)));
+                return Err(several(
+                    check,
+                    node,
+                    moves,
+                    fitting.iter().map(|fit| &fit.held),
+                ));
             }
         }
     }
     // A token with a part is taken by part: the pieces that answer but
     // for their part are one token (`address.rs`, `taken`).
     if asked.roles.part.is_some() && !fitting.is_empty() {
+        // A piece proved the same by no more than decided equality, or at
+        // a log, is cast, a move; several pieces are read by `taken`.
         if !moves
-            && (fitting.len() > 1
-                || fitting
-                    .iter()
-                    .any(|fit| !fit.proved.is_empty() || !fit.logged.is_empty()))
+            && fitting
+                .iter()
+                .any(|fit| !fit.proved.is_empty() || !fit.logged.is_empty())
         {
             return Err(no_room(check, node));
         }
@@ -248,7 +254,12 @@ pub(super) fn by_arguments(
         Err(fitting) if fitting.is_empty() => {
             Ok(Found::Missing(spent.first().and_then(|(_, place)| *place)))
         }
-        Err(fitting) => Err(several(check, node, fitting.iter().map(|fit| &fit.held))),
+        Err(fitting) => Err(several(
+            check,
+            node,
+            moves,
+            fitting.iter().map(|fit| &fit.held),
+        )),
     }
 }
 

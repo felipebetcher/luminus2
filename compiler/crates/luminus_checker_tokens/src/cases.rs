@@ -187,9 +187,11 @@ pub(super) fn under_each_case(
         match found {
             (answering, _) if answering.len() == 1 => chosen.push(answering[0]),
             (answering, _) if answering.len() > 1 => {
+                // Asked under each case only where moves are written.
                 return Err(several(
                     check,
                     node,
+                    true,
                     answering.iter().map(|&index| &live[index]),
                 ));
             }

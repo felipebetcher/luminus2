@@ -191,9 +191,16 @@ pub(super) fn by_address(
         return Ok(Found::Refuted(Some(same[0].0.type_)));
     }
     if same.len() > 1 && asked.roles.part.is_none() {
-        return Err(several(check, node, same.iter().map(|(held, _, _)| held)));
+        return Err(several(
+            check,
+            node,
+            moves,
+            same.iter().map(|(held, _, _)| held),
+        ));
     }
-    if !moves && (same.len() > 1 || same[0].1.is_some()) {
+    // A piece proved at the address by no more than decided equality is
+    // cast to it, a move.
+    if !moves && same.iter().any(|(_, proof, _)| proof.is_some()) {
         return Err(no_room(check, node));
     }
     // Each piece at the address asked.
@@ -405,8 +412,12 @@ pub(super) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop 
 /// it fixes its part and exactly one piece holds that part, that piece,
 /// and nothing is joined (The search: exactly one candidate answers, or
 /// pieces that together cover what is asked); otherwise the pieces joined
-/// into one, and the part asked taken of it. A former with no part has
-/// one piece. O(the pieces) comparisons of parts and joins.
+/// into one, and the part asked taken of it. With no move, as where its
+/// statement ends, nothing is joined: several pieces that each answer as
+/// they stand, of a part left open or several holding the part fixed,
+/// are several answers, and pieces none of which holds the part fixed
+/// answer only by a join. A former with no part has one piece. O(the
+/// pieces) comparisons of parts and joins.
 pub(super) fn taken(
     check: &mut Tokens<'_>,
     node: Node,
@@ -415,11 +426,13 @@ pub(super) fn taken(
     mut pieces: Vec<Held>,
     moves: bool,
 ) -> Stopping<Taken> {
+    // The pieces that hold the part fixed, where several do.
+    let mut holding = None;
     if pieces.len() > 1
         && let Some(part) = asked.roles.part
         && !is_open(check, asked.arguments[part])?
     {
-        let mut holding = Vec::new();
+        let mut holds = Vec::new();
         for (index, held) in pieces.iter().enumerate() {
             let theirs = argument_of(check, held.type_, part)?;
             match same_argument(
@@ -430,18 +443,23 @@ pub(super) fn taken(
                 asked.arguments[part],
                 false,
             )? {
-                Same::Converts | Same::Proved(_) => holding.push(index),
+                Same::Converts | Same::Proved(_) => holds.push(index),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
                 Same::Apart | Same::Doubt(_) => {}
             }
         }
-        if let [one] = holding[..] {
+        if let [one] = holds[..] {
             let piece = pieces.swap_remove(one);
             pieces = vec![piece];
         }
+        holding = Some(holds);
     }
     if !moves && pieces.len() > 1 {
-        return Err(no_room(check, node));
+        return Err(match holding {
+            None => several(check, node, moves, pieces.iter()),
+            Some(holds) if holds.is_empty() => no_room(check, node),
+            Some(holds) => several(check, node, moves, holds.iter().map(|&at| &pieces[at])),
+        });
     }
     let mut pieces = pieces.into_iter();
     let mut held = pieces.next().ok_or(luminus_rules::Wrong::malformed())?;

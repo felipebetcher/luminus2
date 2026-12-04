@@ -72,23 +72,42 @@ pub(crate) fn rests_on_a_failure(check: &mut Tokens<'_>) -> bool {
     luminus_checker_state::unknowns::a_part_failed(check)
 }
 
-/// The error of several tokens that answer one request: LUS4020, naming
-/// them.
+/// The error of several tokens that answer one request, naming them:
+/// LUS4020 where the search may move tokens, at its call, which names the
+/// one it means; LUS2002 where it reads them as they stand, where its
+/// statement ends, which no call names (`language/tokens.md`, Where the
+/// search runs).
 pub(crate) fn several<'h>(
     check: &mut Tokens<'_>,
     node: Node,
+    moves: bool,
     held: impl Iterator<Item = &'h Held>,
 ) -> Stop {
     if rests_on_a_failure(check) {
         return Stop::Reported;
     }
-    let names: Vec<String> = held.map(|held| named(check, held)).collect();
-    check.state.error(
-        Code::SeveralTokensAnswer,
-        at_node(node),
-        Message::new("several tokens answer this: {names}; name the one meant")
-            .with("names", Named::Text(names.join(", "))),
-    )
+    let names = Named::Text(
+        held.map(|held| named(check, held))
+            .collect::<Vec<String>>()
+            .join(", "),
+    );
+    match moves {
+        true => check.state.error(
+            Code::SeveralTokensAnswer,
+            at_node(node),
+            Message::new("several tokens answer this: {names}; name the one meant")
+                .with("names", names),
+        ),
+        false => check.state.error_found_by(
+            Code::CannotInfer,
+            "tokens.md#the-search-for-tokens",
+            at_node(node),
+            Message::new(
+                "several tokens in scope, as they stand where the statement ends, answer this: {names}; give the one meant by name",
+            )
+            .with("names", names),
+        ),
+    }
 }
 
 /// A token as the program names it: its local and its fields.
