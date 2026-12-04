@@ -412,10 +412,54 @@ below is one defect; "small" is the shortest program that shows it.
   the record", here `ArrayList(set_nth(held.items, index, value))`, and
   then the token is the field by decided equality, with
   `update_inside_items_sets_element` in scope. Not built.
-- Not read in this round beyond the leads: `array_list.lus` 484, 671,
-  797; `linked_list.lus` 236, 420, 492, 608, 691; `arc.lus` 413, 723,
-  948, 1103, 1126, 1253; `flag.lus` 161, 162. `arc_shared.lus` says
-  `arc.lus` 723, 948, 1253 and its own 41.
+- L1. `linked_list.lus` 236, and 420 and 492 by their shape: a call
+  that leaves out a binder declared `tracked` whose type reads other
+  binders it leaves out, `before_last: tracked List(Entry(A, instance))`
+  in `self(last)` of `add_last`, or `nodes` in `no_items()`. The class
+  of that type waits on `A` where the call is read, so the binder is
+  made a `Binder` and not a `Token` (`called.rs`, `left_out`); no stage
+  of the search takes a `Binder`, and the hypothesis stage fills it with
+  a variable of its type: in `add_last` the scrutinee the `match` took
+  apart, so `rest` is left (LUS4023). With `A` and `instance` written
+  it passes. tokens.md, A request: "A binder declared `tracked` that a
+  call ... leaves out is found", and its open arguments are "found by
+  unifying the request with the candidate". Tried: making such a binder
+  a `Token` where its class waits. 236 goes, but the stage of the search
+  then waits on `A`, which only the token found fixes (`stages.rs`,
+  `staged`, `waits_on(type)`), and 420, 492, 597 and 642 say LUS2002 or
+  LUS2029. Needed: the stage of the search reads a type that waits on
+  arguments the same call leaves open as a request with those open, not
+  as a wait. Small: `/tmp`-sized, an `Entry(A, instance)` of one field
+  `A.Owned(instance, at, 1)` and `add_last` over `tracked List(Entry)`.
+- L2. `linked_list.lus` 608, 691: LUS4020, three and two `tracked
+  List(Entry(A, instance))` in scope answer the field `nodes` of the
+  record `.(head, tail = ...)` that a call builds. A `List` has no
+  argument that tells two lists apart, and tokens.md, The search, says
+  several that answer are LUS4020 and the call names the one it means.
+  The record's later field `chained: Chained(nodes, ...)` is answered by
+  one fact, which fixes `nodes` by unification; whether that chooses the
+  list ("In one call a request that exactly one candidate answers is
+  taken first") is not read to the code. It may be the library that
+  should name `nodes`. Not built.
+- `arc.lus` 948: a loop's binder whose type is written as a block,
+  `some: ghost { 0 < natural(guess) }`, reading the variable `guess` the
+  loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
+  in the result of the tracked lambda `step`, said erased where a value
+  must exist. Not reduced.
+- Not read in this round beyond the leads: `array_list.lus` 160 (J),
+  484, 671, 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162;
+  `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+  its own 41.
+- `lend.lus` says the four errors of `array_list.lus` its `main`
+  reaches. errors.md, What a run reports: "Of a file the run reaches
+  only through a root, an error is reported where a definition of those
+  files that failed rests on it", "the first error on each such path is
+  reported once, at its own place, with a note at the definition that
+  reached it". `main` rests on `grow`, `push`, `clear` and `lend`, which
+  failed, so the four are what the text says. At the base only `main`'s
+  own error was said: the run left out the errors a definition that also
+  failed on its own rests on, which the same sentence asks. Not group 5,
+  which is about what is checked past a failed value.
 
 **D, asked.** The binders of a closed goal stand for the locals at its
 site, but the rule types the goal before it knows the site. Options:
