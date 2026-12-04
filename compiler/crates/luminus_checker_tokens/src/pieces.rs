@@ -621,8 +621,10 @@ pub(crate) type Mended = (Value, Vec<(u32, Held)>);
 /// The value of a record of the cell type `of` whose fields are the
 /// values given, what the second mend gives where no content is asked
 /// (`language/memory.md`, The mend). The parameters a some-type leaves
-/// out, the fields not given and the `tracked` ones are those of
-/// `before`, the content the shell holds; an erased field whose type is
+/// out are those `asks` fixes, the value the statement asks of the cell
+/// where it is open in part, each where it holds nothing open; the rest,
+/// the fields not given and the `tracked` ones are those of `before`,
+/// the content the shell holds; an erased field whose type is
 /// what it was is the shell's too where nothing else fixes it, and any
 /// other is decided at the new fields, where it is a proposition. A
 /// `tracked` field of `in_field`, whose token the shell names is gone, is
@@ -635,7 +637,8 @@ pub(crate) fn record_of(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,
-    (before, kept): (
+    (before, asks, kept): (
+        Option<Value>,
         Option<Value>,
         Option<luminus_rules::terms::ConstructorNumber>,
     ),
@@ -644,7 +647,7 @@ pub(crate) fn record_of(
     // A packed record is the record read through `unpack`, its fields
     // too, and the record built is packed again.
     let Some(inner) = check.unaligned_of(of)? else {
-        return record_of_cell(check, node, of, (before, kept), (fields, in_field));
+        return record_of_cell(check, node, of, (before, asks, kept), (fields, in_field));
     };
     let unpack = |check: &mut Tokens<'_>, type_, item| -> Stopping<Value> {
         check
@@ -653,6 +656,10 @@ pub(crate) fn record_of(
     };
     let before = match before {
         Some(before) => Some(unpack(check, inner, before)?),
+        None => None,
+    };
+    let asks = match asks {
+        Some(asks) => Some(unpack(check, inner, asks)?),
         None => None,
     };
     let Some((record, _)) = luminus_checker_report::printer::field_signs(check, inner)? else {
@@ -673,7 +680,13 @@ pub(crate) fn record_of(
         };
         unpacked.push((field, unpack(check, type_, value)?));
     }
-    match record_of_cell(check, node, inner, (before, kept), (&unpacked, in_field))? {
+    match record_of_cell(
+        check,
+        node,
+        inner,
+        (before, asks, kept),
+        (&unpacked, in_field),
+    )? {
         Some((built, tokens)) => Ok(check
             .packed_value(of, true, inner, built)?
             .map(|packed| (packed, tokens))),
@@ -704,44 +717,69 @@ pub(crate) fn every_field_given(
     Ok((0..signs.count as u32).all(|field| fields.iter().any(|&(at, _)| at == field)))
 }
 
+/// The record a cell of the some-type `of`, of `count` fields, holds, and
+/// the parameters it is at: those `asks` fixes, each where it holds
+/// nothing open, and otherwise those `before` packs. O(the parameters).
+fn record_in_cell(
+    check: &mut Tokens<'_>,
+    of: Value,
+    (count, before): (usize, Value),
+    asks: Option<Value>,
+) -> Stopping<(Value, Vec<Value>)> {
+    let weak = check.weak_head(of)?;
+    let mut telescope = check.open(weak)?;
+    let mut parameters = Vec::with_capacity(count - 1);
+    for field in 0..count as u32 - 1 {
+        let asked = match asks {
+            Some(asks) => Some(check.field_of(asks, field)?),
+            None => None,
+        };
+        let given = match asked {
+            Some(asked) if !luminus_checker_asking::token_requests::is_open(check, asked)? => asked,
+            Some(_) | None => check.field_of(before, field)?,
+        };
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
+        parameters.push(given);
+    }
+    Ok((check.parameter(&telescope)?, parameters))
+}
+
 /// The record of the fields given, in a cell of type `of` that is not
 /// packed.
 fn record_of_cell(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,
-    (before, kept): (
+    (before, asks, kept): (
+        Option<Value>,
         Option<Value>,
         Option<luminus_rules::terms::ConstructorNumber>,
     ),
     (fields, in_field): (&[(u32, Value)], &[u32]),
 ) -> Stopping<Option<Mended>> {
     // The record within the cell type: the type itself, or the value of
-    // a some-type at the parameters `before` packs.
+    // a some-type at the parameters the statement asks, where it fixes
+    // them, and otherwise at those `before` packs.
     let outer = crate::pieces::fields(check, of)?;
-    let record = match (outer, before) {
-        (Some(count), Some(before)) => {
-            let weak = check.weak_head(of)?;
-            let mut telescope = check.open(weak)?;
-            for field in 0..count as u32 - 1 {
-                let given = check.field_of(before, field)?;
-                luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
-            }
-            check.parameter(&telescope)?
-        }
+    let ((record, packed_at), was) = match (outer, before) {
+        (Some(count), Some(before)) => (
+            record_in_cell(check, of, (count, before), asks)?,
+            record_in_cell(check, of, (count, before), None)?.0,
+        ),
         (Some(_), None) => return Ok(None),
-        (None, _) => of,
+        (None, _) => ((of, Vec::new()), of),
     };
     let inner_before = match (outer, before) {
         (Some(count), Some(before)) => Some(check.field_of(before, count as u32 - 1)?),
         (_, before) => before,
     };
-    // The types of the fields as the shell's content has them.
+    // The types of the fields as the shell's content has them, at the
+    // parameters it packs.
     let mut old_types = Vec::new();
     if let Some(inner_before) = inner_before
         && let Some((old, _)) = luminus_checker_report::printer::constructor_field_signs(
             check,
-            record,
+            was,
             Some(inner_before),
         )?
         && let Some(mut telescope) = old.telescope
@@ -920,11 +958,10 @@ fn record_of_cell(
     };
     Ok(Some((
         match (outer, before) {
+            // Packed at the parameters the record was built at.
             (Some(count), Some(before)) => {
                 let mut packed = Vec::with_capacity(count);
-                for field in 0..count as u32 - 1 {
-                    packed.push(check.field_of(before, field)?);
-                }
+                packed.extend(packed_at);
                 packed.push(built);
                 let before_type = check
                     .type_of_value(before)?

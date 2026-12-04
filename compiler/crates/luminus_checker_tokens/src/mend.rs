@@ -12,7 +12,12 @@
 //! the second gives the content asked, or the record of the fields as
 //! they are, a `tracked` field holding the token in scope of its type at
 //! the fields before it, which fixes the erased fields before it, as a
-//! write through the field leaves. The rule reads the content the mend
+//! write through the field leaves. A content asked that is open in part,
+//! as `.Initialized((items, after))` with `after` a binder its call
+//! leaves out, chooses nothing, and the record is built at what it fixes:
+//! the parameters of a some-type it packs (`language/memory.md`, The
+//! mend: "The erased fields a mend leaves open are found from what the
+//! statement asks of the record"). The rule reads the content the mend
 //! states, so whichever is read is the one the rule takes
 //! (`luminus_rules`, `cells.rs`, `mend_stands`).
 //!
@@ -28,8 +33,9 @@ use crate::layer::Tokens;
 /// former: each piece is found at its own address, itself mended where
 /// its own shell is there, and the content is the one asked, the shell's
 /// where each piece holds what the shell's content has, or the record of
-/// what the pieces hold (`language/memory.md`, The mend). None where no
-/// such shell is at the address.
+/// what the pieces hold, at what a content asked open in part fixes of
+/// it (`language/memory.md`, The mend). None where no such shell is at
+/// the address.
 pub(super) fn mended_at(
     check: &mut Tokens<'_>,
     node: Node,
@@ -57,6 +63,20 @@ pub(super) fn mended_at(
     }
     let Some(shell) = shell else {
         return Ok(None);
+    };
+    // A content asked open in part is no content asked: it chooses
+    // nothing, and the record is built at the value it asks.
+    let (asked, asks) = match asked {
+        Some(content) if is_open(check, content)? => (
+            None,
+            luminus_checker_asking::heads::content_value(
+                check,
+                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+                content,
+            )?
+            .flatten(),
+        ),
+        asked => (asked, None),
     };
     let Some([of, at, held_content, part, taken, kept, family]) = check.shell_parts(shell.type_)?
     else {
@@ -226,7 +246,7 @@ pub(super) fn mended_at(
                     check,
                     node,
                     of,
-                    (before, constructor),
+                    (before, asks, constructor),
                     (&changed, &in_field),
                 )?,
             };
@@ -237,11 +257,18 @@ pub(super) fn mended_at(
             // The fields fix the index they fix: where it does not convert
             // with the cell's, the equation is owed and the record is cast
             // along it, as any part that meets its type
-            // (`language/memory.md`, An index).
-            let typed = check.written_typed(record)?;
-            let asked = check.as_type(of)?;
-            let cast = crate::checked::checked(check, node, typed, asked)?;
-            let record = check.value(&cast)?;
+            // (`language/memory.md`, An index). A cell of a some-type
+            // holds the record packed at the parameters it was built at,
+            // a value of the cell's type already, whatever they are.
+            let record = match crate::pieces::fields(check, of)? {
+                Some(_) => record,
+                None => {
+                    let typed = check.written_typed(record)?;
+                    let asked = check.as_type(of)?;
+                    let cast = crate::checked::checked(check, node, typed, asked)?;
+                    check.value(&cast)?
+                }
+            };
             crate::pieces::content(check, of, Some(record))?
         }
     };

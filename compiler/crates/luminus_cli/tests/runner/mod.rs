@@ -112,7 +112,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J), 430, 597 and 671 (K2, the mend packs the shell's `items` where the request fixes them), 492 (J4), and the fault LUS9003 at 797, not read (group 16)",
+        "160 (J), 430, 492 and 597 (K2, the token at the field is cast only by a move the mend's search for it does not write), 671 (K2, the cells `.Nil` asks empty are not forgotten), and the fault LUS9003 at 797, not read (group 16)",
     ),
     (
         "library/chain.lus",
@@ -127,7 +127,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "memory/mend_at_what_the_statement_asks.lus",
         Taken::Failing,
-        "LUS3002 at 32: the mend packs the shell's `items` where the request fixes them (group 16, K2)",
+        "LUS2002 at 32: the token at the field, proved the same by decided equality, is cast only by a move the mend's search for it does not write (group 16, K2)",
     ),
     (
         "tokens/a_tuple_whose_type_a_later_entry_fixes.lus",

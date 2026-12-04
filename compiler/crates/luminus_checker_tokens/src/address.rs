@@ -125,10 +125,14 @@ pub(super) fn by_address(
         // address.
         same.push((mended, None, true));
     } else if moves
-        && asked.roles.content.is_some()
-        && let content = asked_content(check, asked)?
+        && let Some(position) = asked.roles.content
         && let target = luminus_checker_asking::addresses::read(check, address)?
-        && let Some(mended) = mended_at(check, node, (content, &asked.head), &target)?
+        && let Some(mended) = mended_at(
+            check,
+            node,
+            (Some(asked.arguments[position]), &asked.head),
+            &target,
+        )?
     {
         same.push((mended, None, true));
     } else if moves
