@@ -1,0 +1,12 @@
+//~ RULE tokens.md#the-search-for-tokens/candidates
+// tokens.md, Candidates: a record one of whose fields a use took is no
+// candidate whole; its other fields are. `pass` takes `pair.a` and gives
+// back a token of its type, so the request of `take` is built from that
+// token and `pair.b`, and `pair` is not taken twice.
+external Tok: function (n: Natural) -> tracked Type;
+external pass: function (n: Natural = _, t: Tok(n)) -> (t: Tok(n));
+external take: function (pair: (a: Tok(0), b: Tok(1)) = _) -> Unit;
+spent_by_a_part = function (pair: (a: Tok(0), b: Tok(1))) -> Unit {
+    pass(t = pair.a);
+    take()
+};

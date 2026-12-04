@@ -92,7 +92,8 @@
 //! cut, O(log of the events) to find it and O(1) for each event undone.
 //! A question, O(the uses of the local, each the fields read on the way,
 //! the `match`es open, and for each record around it the log of its
-//! ranges). Space: an entry for each use and each field bound, the
+//! ranges), and of a use of a part below the path asked, the class of
+//! each field it read. Space: an entry for each use and each field bound, the
 //! `match`es open where each part walked later was marked, and a range
 //! for each branch that never returned, of the `match`es that ended
 //! outside every other such.
@@ -100,7 +101,7 @@
 use luminus_rules::{Later, Local, LoggedEvent, Spot};
 use luminus_structures::Map;
 
-use crate::checker::Checker;
+use crate::checker::{Checker, Stopping};
 
 /// A `match` whose branches are open: the event that began it, and that
 /// of each of its branches.
@@ -596,18 +597,20 @@ impl Index {
     /// that read a field of it on the way.
     fn spent(
         &self,
-        check: &Checker<'_>,
+        check: &mut Checker<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
         before: Option<Order>,
-    ) -> Option<Spot> {
+    ) -> Stopping<Option<Spot>> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
-            if let Some(place) = self.spent_after(check, local, &path, whole, (after, before)) {
-                return Some(place);
+            if let Some(place) = self.spent_after(check, local, &path, whole, (after, before))? {
+                return Ok(Some(place));
             }
-            let &(of, field, bound) = self.fields_out_of.get(&local)?;
+            let Some(&(of, field, bound)) = self.fields_out_of.get(&local) else {
+                return Ok(None);
+            };
             path.insert(0, field);
             (local, after) = (of, Some(bound));
         }
@@ -616,15 +619,26 @@ impl Index {
     /// As `spent`, of the uses of the local itself that stand before
     /// `before` where it is given; of those that stand at or before
     /// `after`, where it is given, only one that read a field.
+    ///
+    /// A use spends the path asked where the slot it fills and that of
+    /// the path are one or one holds the other, as the count reads it
+    /// (`luminus_count`, `replay/uses.rs`, `consume`): a use of the path
+    /// or of a whole above it, and a use of a part below it that is held
+    /// once. A part below held `free`, as a pointer copied out of a
+    /// record, fills no slot, and spends nothing. How a part is held is
+    /// the count's own reading: the class of the local where it is bound
+    /// (`held_local`), then each field read, by its type and its mark.
     fn spent_after(
         &self,
-        check: &Checker<'_>,
+        check: &mut Checker<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
         (after, before): (Option<Order>, Option<Order>),
-    ) -> Option<Spot> {
-        let uses = self.uses.get(&local)?;
+    ) -> Stopping<Option<Spot>> {
+        let Some(uses) = self.uses.get(&local) else {
+            return Ok(None);
+        };
         'uses: for &used in uses.iter().rev() {
             let event = used.0;
             let order = (used.1, event);
@@ -638,13 +652,16 @@ impl Index {
             let LoggedEvent::Use { place, .. } = check.logged(event) else {
                 continue;
             };
-            // The fields read of it, the first read first: the subjects
-            // around the use, innermost first.
+            // The fields read of it, the first read first, each with its
+            // type and its mark: the subjects around the use, innermost
+            // first.
             let mut read = Vec::new();
             let mut at = event;
             while let Some(before) = stands_after(check, at) {
                 match check.logged(before) {
-                    LoggedEvent::Projected { field } => read.push(field),
+                    LoggedEvent::Projected { field, type_, mark } => {
+                        read.push((field, type_, mark));
+                    }
                     // A record a pattern opens is not used: its names are.
                     LoggedEvent::Opened => continue 'uses,
                     LoggedEvent::Use { .. }
@@ -665,14 +682,23 @@ impl Index {
                 }
                 at = before;
             }
-            if ((whole && !before_binding) || !read.is_empty())
-                && read.len() <= path.len()
-                && read.iter().zip(path).all(|(one, other)| one == other)
+            if !read.iter().zip(path).all(|(one, other)| one.0 == *other)
+                || (read.is_empty() && !(whole && !before_binding))
             {
-                return Some(place);
+                continue;
+            }
+            if read.len() <= path.len() {
+                return Ok(Some(place));
+            }
+            let mut held = check.held_local(local)?;
+            for &(_, type_, mark) in &read {
+                held = check.held(mark, type_, held)?;
+            }
+            if held.once() {
+                return Ok(Some(place));
             }
         }
-        None
+        Ok(None)
     }
 }
 
@@ -750,7 +776,7 @@ fn stands_after(check: &Checker<'_>, mut at: u32) -> Option<u32> {
 }
 
 /// Reads the log as far as it is, and answers a question of the index.
-fn asked<T>(check: &mut Checker<'_>, question: impl FnOnce(&Index, &Checker<'_>) -> T) -> T {
+fn asked<T>(check: &mut Checker<'_>, question: impl FnOnce(&Index, &mut Checker<'_>) -> T) -> T {
     let mut index = std::mem::take(&mut check.state.index);
     index.read_log(check);
     let answer = question(&index, check);
@@ -762,7 +788,7 @@ fn asked<T>(check: &mut Checker<'_>, question: impl FnOnce(&Index, &Checker<'_>)
 /// it that holds the field path `path`: a use of the local, or of a field
 /// read of it on the way to the path, that stands on the path and not in
 /// an earlier branch of a `match` whose branches are still being walked.
-pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<Spot> {
+pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Stopping<Option<Spot>> {
     asked(check, |index, check| {
         index.spent(check, local, path, true, None)
     })
@@ -782,7 +808,7 @@ pub fn spent_before(
     local: Local,
     path: &[u32],
     before: Order,
-) -> Option<Spot> {
+) -> Stopping<Option<Spot>> {
     asked(check, |index, check| {
         index.spent(check, local, path, true, Some(before))
     })
@@ -791,7 +817,11 @@ pub fn spent_before(
 /// As `spent`, of a use that read a field of the local on the way: the
 /// field at `path` of a record a statement opened is the name it gave the
 /// field, and a use of the record whole is the opening's.
-pub fn spent_through_field(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<Spot> {
+pub fn spent_through_field(
+    check: &mut Checker<'_>,
+    local: Local,
+    path: &[u32],
+) -> Stopping<Option<Spot>> {
     asked(check, |index, check| {
         index.spent(check, local, path, false, None)
     })

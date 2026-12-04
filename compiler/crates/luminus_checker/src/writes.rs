@@ -752,7 +752,7 @@ pub(crate) fn searched(check: &mut Walking<'_>, handed: Handed<'_>) -> Stopping<
         return Ok(handed.cell);
     }
     let local = standing(check, handed)?;
-    Ok(luminus_checker_state::path_index::spent(check, local, &[]).is_some())
+    Ok(luminus_checker_state::path_index::spent(check, local, &[])?.is_some())
 }
 
 /// The result of a part opened in front of the statement in work: each

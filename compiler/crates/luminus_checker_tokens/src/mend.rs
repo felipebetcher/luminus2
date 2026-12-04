@@ -488,7 +488,7 @@ pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec
         let token = check.read_through(token)?;
         tokens.push(match token.as_it_stands().local() {
             Some(local)
-                if luminus_checker_state::path_index::spent(check, local, &[]).is_none() =>
+                if luminus_checker_state::path_index::spent(check, local, &[])?.is_none() =>
             {
                 Some(held_local(check, local)?)
             }

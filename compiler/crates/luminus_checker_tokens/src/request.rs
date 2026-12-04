@@ -141,7 +141,7 @@ pub(super) fn sorted(
                 check,
                 token.local,
                 &token.path,
-            ) {
+            )? {
                 by_path.push((field, place));
             }
             continue;

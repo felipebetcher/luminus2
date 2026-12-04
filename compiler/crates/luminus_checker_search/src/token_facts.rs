@@ -281,7 +281,7 @@ fn two(
     else {
         return Ok(None);
     };
-    Ok(together(check, &left.token, &right.token).then_some([left_access, right_access]))
+    Ok(together(check, &left.token, &right.token)?.then_some([left_access, right_access]))
 }
 
 /// The facts of the atoms a reading of the arithmetic read: of an atom
@@ -550,14 +550,18 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
 /// (`replay/uses.rs`, `looked`): no use of either stands before the
 /// later of their bindings, in the order the count reads (`path_index.rs`,
 /// `Order`). O(the uses of each).
-fn together(check: &mut Searching<'_>, left: &Held, right: &Held) -> bool {
+fn together(check: &mut Searching<'_>, left: &Held, right: &Held) -> Stopping<bool> {
     let point = [left.local, right.local]
         .into_iter()
         .map(|local| luminus_checker_state::path_index::bound_at(check, local).unwrap_or((0, 0)))
         .max()
         .unwrap_or((0, 0));
-    [left, right].into_iter().all(|token| {
-        luminus_checker_state::path_index::spent_before(check, token.local, &token.path, point)
-            .is_none()
-    })
+    for token in [left, right] {
+        if luminus_checker_state::path_index::spent_before(check, token.local, &token.path, point)?
+            .is_some()
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

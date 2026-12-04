@@ -1920,7 +1920,7 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
                 check,
                 token.local,
                 &token.path,
-            )
+            )?
             .is_some()
             {
                 by_path.push(field);
@@ -1956,7 +1956,7 @@ pub fn spent_whole(
     path: &[u32],
     type_: Value,
 ) -> Stopping<Option<Option<luminus_names::names::Place>>> {
-    if let Some(place) = luminus_checker_state::path_index::spent(check, local, path) {
+    if let Some(place) = luminus_checker_state::path_index::spent(check, local, path)? {
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.

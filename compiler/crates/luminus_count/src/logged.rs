@@ -23,6 +23,7 @@
 use crate::layer::Counting;
 use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use luminus_terms::Class;
 use luminus_work::for_rules::WorkForRules;
 
 use luminus_work::run::Spot;
@@ -68,10 +69,13 @@ pub enum LoggedEvent {
         began: u32,
     },
     FrontEnd,
-    /// A subject read through a field of it, and one a pattern opened
-    /// into names, as their rules said.
+    /// A subject read through a field of it, with the type and the
+    /// mark of the field, which say how the field is held inside it, and
+    /// one a pattern opened into names, as their rules said.
     Projected {
         field: u32,
+        type_: Value,
+        mark: Option<Class>,
     },
     Opened,
     /// The record `record` placed here, as the replay reads it: where
@@ -138,9 +142,12 @@ impl<'s> Counting<'s> {
             Event::Front { began } => LoggedEvent::Front { began },
             Event::EndFront => LoggedEvent::FrontEnd,
             Event::EnterSubject {
-                kind: SubjectKind::Project { field, .. },
+                kind:
+                    SubjectKind::Project {
+                        field, type_, mark, ..
+                    },
                 ..
-            } => LoggedEvent::Projected { field },
+            } => LoggedEvent::Projected { field, type_, mark },
             Event::EnterSubject {
                 kind: SubjectKind::Opened { .. },
                 ..

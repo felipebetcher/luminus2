@@ -966,7 +966,7 @@ pub(crate) fn answered(
             };
             // An outside token still unused on this path is that token.
             if let Some((local, path)) = outside
-                && luminus_checker_state::path_index::spent(check, local, &path).is_none()
+                && luminus_checker_state::path_index::spent(check, local, &path)?.is_none()
                 && let Some(held) = live_as(check, local, &path)?
             {
                 answers[at] = Some(held);

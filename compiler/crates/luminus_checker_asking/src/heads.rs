@@ -421,7 +421,7 @@ pub fn answering(
 ) -> Stopping<Option<crate::token_requests::Held>> {
     let local = crate::heads::standing(check, handed)?;
     let type_ = check.local_type(local);
-    if luminus_checker_state::path_index::spent(check, local, &[]).is_none() {
+    if luminus_checker_state::path_index::spent(check, local, &[])?.is_none() {
         return Ok(Some(crate::token_requests::Held {
             local,
             path: Vec::new(),
