@@ -1,0 +1,18 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
+// tokens.md, Where the hypotheses contradict: a path whose body ends in a
+// refutation is reached by no value, and a token it used is still in hand
+// after the `match`. Here `small` and `.Yes` contradict, and the body of
+// `.Yes` says so itself; the refutation stands in the record of the
+// body, which the branch places.
+(Effects, Event, puts) = std.effects;
+
+refuted_by_its_body = function (n: Natural, small: n < 3, done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
+    match decide(3 <= n) {
+        .Yes {
+            puts(text = "wrong");
+            match absurd(T = Empty) { }
+        }
+        .No { }
+    };
+    puts(text = "done");
+};

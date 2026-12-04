@@ -26,11 +26,16 @@
 //!   that `match` (`in_dead_branch`), as the count joins no such branch.
 //!   The log holds a part walked apart or later in a record of its own,
 //!   which the replay reads where the record is placed, so a range is of
-//!   one record and a use is read where its record stands in it. Not
-//!   read here: a path the replay ends where it binds a value of a type
-//!   no constructor of which can be built (rule 5), and an end that no
-//!   value reaches read in a record placed in the branch, not in the
-//!   branch's own: their uses still count after the `match`.
+//!   one record and a use is read where its record stands in it; and a
+//!   record whose path never got to its end, as the body of a branch that
+//!   ends in a refutation, ends the path where it is placed
+//!   (`LoggedEvent::Placed`). Not read here: a path the replay ends where
+//!   it binds a value of a type no constructor of which can be built
+//!   (rule 5), and a part walked later whose end is logged after the
+//!   record it is placed in was read past its place, as the refutation a
+//!   meeting writes at an end its hypotheses contradict once the meeting
+//!   is decided (`luminus_checker`, `meetings.rs`, `End::Refuted`): their
+//!   uses still count after the `match`.
 //!
 //! A use stands where the count reads it: one of a part walked later, as
 //! the moves of a request that waited (`waiting.rs`), stands where that
@@ -324,6 +329,16 @@ impl Index {
     /// Reads where control gets at one event of its record, as the
     /// replay does, and notes how to take it back.
     fn reach(&mut self, (record, at): (u32, u32), event: LoggedEvent) {
+        // Whether control never got past the end of a record placed here.
+        let placed_never = if let LoggedEvent::Placed {
+            record: placed,
+            erased: false,
+        } = event
+        {
+            self.reach.get(&placed).is_some_and(|inside| inside.never)
+        } else {
+            false
+        };
         let reach = self.reach.entry(record).or_default();
         let undo = match event {
             LoggedEvent::Unreached => ReachUndo::Never(std::mem::replace(&mut reach.never, true)),
@@ -421,12 +436,23 @@ impl Index {
                     inside,
                 }
             }
+            // A record placed here is read here, as the replay reads it:
+            // where control never got past its end, it never gets past
+            // here. A record of a part walked later, placed before its
+            // events are logged, has no end yet where it is placed.
+            LoggedEvent::Placed { erased: false, .. } => {
+                if !placed_never {
+                    return;
+                }
+                ReachUndo::Never(std::mem::replace(&mut reach.never, true))
+            }
             LoggedEvent::Use { .. }
             | LoggedEvent::Bound { .. }
             | LoggedEvent::Front { .. }
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
             | LoggedEvent::Opened
+            | LoggedEvent::Placed { erased: true, .. }
             | LoggedEvent::Other => return,
         };
         self.undo.push((at, Undo::Reach(record, undo)));
@@ -484,6 +510,7 @@ impl Index {
             | LoggedEvent::JoinCalled { .. }
             | LoggedEvent::Function
             | LoggedEvent::FunctionEnd
+            | LoggedEvent::Placed { .. }
             | LoggedEvent::Other => return,
         };
         self.undo.push((at, undo));
@@ -633,6 +660,7 @@ impl Index {
                     | LoggedEvent::FunctionEnd
                     | LoggedEvent::Front { .. }
                     | LoggedEvent::FrontEnd
+                    | LoggedEvent::Placed { .. }
                     | LoggedEvent::Other => break,
                 }
                 at = before;

@@ -74,6 +74,12 @@ pub enum LoggedEvent {
         field: u32,
     },
     Opened,
+    /// The record `record` placed here, as the replay reads it: where
+    /// nothing is counted where `erased`.
+    Placed {
+        record: u32,
+        erased: bool,
+    },
     /// Anything else.
     Other,
 }
@@ -159,8 +165,8 @@ impl<'s> Counting<'s> {
             | Event::Leans { .. }
             | Event::GivenBack { .. }
             | Event::Refine { .. }
-            | Event::Oblige(..)
-            | Event::Part { .. } => LoggedEvent::Other,
+            | Event::Oblige(..) => LoggedEvent::Other,
+            Event::Part { record, erased } => LoggedEvent::Placed { record, erased },
         }
     }
 
