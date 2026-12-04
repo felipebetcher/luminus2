@@ -191,7 +191,9 @@ impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
 /// makes the entry of each unknown the rules made since
 /// (`Check::take_made`), at its number, so no reader reads the table
 /// short of what the rules made. An entry made in the scope of another
-/// is of the other's statement and place; any other is of where the walk
+/// is of the other's statement and place, and stands for the one of a
+/// deeper scope solved to it: it has that one's role, so the stage that
+/// would have filled that one fills it; any other is of where the walk
 /// stands, at the place the rules say. O(1) beside the entries made.
 pub fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
     check: &'c mut Checker<'s, C>,
@@ -201,8 +203,8 @@ pub fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
         let standing = standing_place(check);
         let run = &mut check.state;
         let (in_statement, place, computed) = match made.as_ {
-            MadeAs::Beside(other) => {
-                let entry = run.unknowns.entry(other);
+            MadeAs::Beside { scope, .. } => {
+                let entry = run.unknowns.entry(scope);
                 (entry.in_statement, entry.place, entry.computed)
             }
             MadeAs::Here | MadeAs::Raised | MadeAs::Kind => {
@@ -211,8 +213,9 @@ pub fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
             }
         };
         let role = match made.as_ {
+            MadeAs::Beside { stands_for, .. } => run.unknowns.entry(stands_for).role.clone(),
             MadeAs::Kind => Purpose::Kind,
-            MadeAs::Here | MadeAs::Beside(_) | MadeAs::Raised => Purpose::Made,
+            MadeAs::Here | MadeAs::Raised => Purpose::Made,
         };
         let entry = UnknownEntry {
             unknown: made.unknown,

@@ -1,0 +1,19 @@
+// values.md, A name standing unapplied: `Less` in a written type is the
+// lambda that calls it, its `T` found and its `order` filled by the table.
+// Here no type is known where it is written: the call of `take` fixes `T`
+// at u64, through its own `order`, and the table then gives both orders.
+
+Sorted = proposition type (T: Type = _, less: function (a: T, b: T) -> proposition Type, items: List(T)) {
+    public Nil: Self(less, .Nil),
+    public One(item: T = _): Self(less, .Prepend(item, .Nil)),
+};
+
+take = function (T: Type = _, items: List(T), order: constant Order(T) = _, sorted: Sorted(order.Less, items)) -> Unit {
+    .()
+};
+
+taken = function () -> Unit { //~ RULE values.md#operators/a-name-standing-unapplied
+    in_order: Sorted(Less, [3]) = .One;
+    numbers: List(u64) = [3];
+    take(items = numbers, sorted = in_order)
+};

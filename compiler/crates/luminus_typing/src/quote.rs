@@ -1456,7 +1456,7 @@ impl Quote {
     ) -> Result<Inferable, Escape> {
         let type_ = check.entries().type_of(unknown).ok_or(Wrong::malformed())?;
         quote(check, type_, Target::ScopeOf(solved))?;
-        let restricted = check.unknown_beside(solved, type_)?;
+        let restricted = check.unknown_beside(solved, unknown, type_)?;
         let builder = Self::builder(check);
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);

@@ -25,7 +25,9 @@
 //! type theory", 2008; Abel and Pientka, "Higher-order dynamic pattern
 //! unification", 2011). An unknown of a deeper scope met on the way is
 //! solved to a new one of the shallower scope, which is their pruning for
-//! unknowns of scopes. Solving costs the size of the solution and nothing
+//! unknowns of scopes; the new one has the role of the one it stands for,
+//! so the stage that would fill that one fills it, as a binder of the
+//! table pruned out of a lambda is found by the table. Solving costs the size of the solution and nothing
 //! in the scope. Anything else waits on the unknown.
 //!
 //! An unknown read in another environment than that of its scope, as the

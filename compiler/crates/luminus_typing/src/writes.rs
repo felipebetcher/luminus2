@@ -253,10 +253,12 @@ impl<'s> Typing<'s> {
         })
     }
 
-    /// A new unknown of the scope of another, of a type. O(1).
+    /// A new unknown of the scope of another, `other`, of a type, to
+    /// stand for `stands_for`, of a deeper scope. O(1).
     pub(crate) fn unknown_beside(
         &mut self,
         other: Unknown,
+        stands_for: Unknown,
         type_: Value,
     ) -> Result<Unknown, Wrong> {
         let builder = &mut self.work_mut().builder;
@@ -268,7 +270,13 @@ impl<'s> Typing<'s> {
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         let refined = self.entries().refinement(other).flatten();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, luminus_work::entries::MadeAs::Beside(other));
+        self.made_as(
+            unknown,
+            luminus_work::entries::MadeAs::Beside {
+                scope: other,
+                stands_for,
+            },
+        );
         Ok(unknown)
     }
 

@@ -100,9 +100,9 @@ pub enum Purpose {
         default: Option<Value>,
         mark: Option<Class>,
     },
-    /// One the checker made on the way: the type of a `_`, an unknown of
-    /// a shallower scope that another was solved to, a type that is
-    /// written later.
+    /// One the checker made on the way: the type of a `_`, a type that
+    /// is written later. An unknown of a shallower scope that another
+    /// was solved to has the other's role.
     Made,
     /// The term of a part of the source whose walk waits (`luminus_checker`, `steps.rs`).
     Part,

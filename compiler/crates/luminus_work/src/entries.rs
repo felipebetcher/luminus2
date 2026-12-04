@@ -70,9 +70,10 @@ pub enum MadeAs {
     /// In the scope now, for a node a rule writes: what the end of its
     /// statement must see given.
     Here,
-    /// In the scope of another entry, at the type of one of a deeper
-    /// scope (quote's restriction).
-    Beside(Unknown),
+    /// In the scope of another entry, `scope`, to stand for one of a
+    /// deeper scope, `stands_for`, which is solved to it (quote's
+    /// restriction).
+    Beside { scope: Unknown, stands_for: Unknown },
     /// To stand for a part written under fewer binders, given its value
     /// at once (the raise).
     Raised,

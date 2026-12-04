@@ -382,6 +382,18 @@ below is one defect; "small" is the shortest program that shows it.
   (LUS4018). `lend.lus` 39; the file now says the four errors of
   `array_list.lus` its `main` reaches. Program:
   `tokens/open_arguments.lus`, `type_left_open`.
+- F. A name of an operation standing unapplied in a written type,
+  `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
+  Once a later call fixes `T`, the part is solved to the lambda that
+  calls `Less`, whose binder `order` was left out inside it. Quote
+  wrote that solution in the part's scope and pruned `order` to a new
+  unknown there (`luminus_typing`, `quote.rs`, `restrict`), with the
+  role `Made`, which no stage fills; so the table never gave the
+  instance, and the unknown was open where the definition ended
+  (LUS2002). The new unknown now has the role of the one it stands for
+  (`MadeAs::Beside`, `luminus_checker_state`, `checker.rs`,
+  `unknowns`), and the table fills it. `binary_search.lus` 160 passes.
+  Program: `operators/unapplied_whose_type_a_later_call_fixes.lus`.
 
 **Open, each with its small program.**
 
@@ -402,20 +414,6 @@ below is one defect; "small" is the shortest program that shows it.
   Where it is said: `luminus_checker_tokens`, `errors.rs`, `several`,
   called from `request.rs` (217, 251), `address.rs` (195) and `lib.rs`
   (896); which of the four is not read.
-- F. A name of an operation standing unapplied in a written type,
-  `Sorted(Less, [...])`, waits on `T` (`expression.rs`, `unapplied`).
-  Where a later call fixes `T` through an instance binder
-  (`order: constant Order(T) = _`, `sorted: Sorted(order.Less, items)`),
-  an unknown is left at the end of the definition: one the writer made
-  while it wrote a solution (`unify::solved_with`, `solve_to`), with the
-  role `Made`, which stands for `order` there and is met as
-  `?.0 := ghost function (u64, u64) { _ < _ }`, the field `Less` of it
-  against the function the step of `Less` wrote. No stage takes a `Made`
-  unknown, where the table would answer the instance binder. A later
-  plain binding at `T = u64` passes. `binary_search.lus` 160. Small:
-  `in_order: Sorted(Less, [3]) = .One; xs: List(u64) = [3];
-  take(items = xs, sorted = in_order)` with `take` as above. Which pair
-  made the unknown is not read.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses
