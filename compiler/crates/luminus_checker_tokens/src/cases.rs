@@ -83,6 +83,9 @@ pub(super) enum Cased {
 /// otherwise; its type; and the constructors that fit, by number.
 struct Scrutinee {
     value: Value,
+    /// The values read at their weak head on the way to it, where it is
+    /// no variable (`luminus_checker_search`, `cases.rs`, `Waited`).
+    through: Vec<(Value, Value)>,
     variable: Local,
     type_: Value,
     numbers: Vec<luminus_rules::terms::ConstructorNumber>,
@@ -99,7 +102,7 @@ impl Scrutinee {
             return Ok(value);
         }
         Ok(check
-            .over_variable(value, self.value, self.variable)
+            .over_variable(value, self.value, self.variable, &self.through)
             .refused_as_none()?
             .flatten()
             .unwrap_or(value))
@@ -279,17 +282,17 @@ fn scrutinee(
         read.extend(sides(check, theirs)?);
     }
     for waits in luminus_checker_search::cases::waited(check, &read)? {
-        let (value, variable, type_) = match waits {
+        let (value, through, variable, type_) = match waits {
             luminus_checker_search::cases::Waited::Variable(variable) => {
                 let type_ = check.local_type(variable);
-                (Value::Local(variable), variable, type_)
+                (Value::Local(variable), Vec::new(), variable, type_)
             }
             // A scrutinee that is no variable is first bound with no name
             // (`language/tokens.md`, An address that is a `match`): a new
             // variable stands for it in the cases.
-            luminus_checker_search::cases::Waited::Value(value) => {
+            luminus_checker_search::cases::Waited::Value { value, through, .. } => {
                 match check.matched_type(value)? {
-                    Some(type_) => (value, check.proof_binder(type_), type_),
+                    Some(type_) => (value, through, check.proof_binder(type_), type_),
                     None => continue,
                 }
             }
@@ -299,6 +302,7 @@ fn scrutinee(
         };
         let scrutinee = Scrutinee {
             value,
+            through,
             variable,
             type_,
             numbers: Vec::new(),

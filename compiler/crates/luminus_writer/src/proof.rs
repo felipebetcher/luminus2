@@ -185,7 +185,7 @@ impl<'s> Writing<'s> {
     pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
         let depth = self.work().builder.depth();
         let variable = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level());
+        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level(), &[]);
         self.work_mut().builder.abandon(depth);
         Ok(abstracted?.occurs)
     }
@@ -195,7 +195,13 @@ impl<'s> Writing<'s> {
     /// variable takes it over (`language/proofs.md`, Decided holes,
     /// Cases): the type of a hypothesis, or an address the search for
     /// tokens reads in each case. None where nothing in it converts with
-    /// the scrutinee. It is written once with the scrutinee as a binder
+    /// the scrutinee. Each value of `through` is read as the weak head it
+    /// is given with: those the walk that found the scrutinee unfolded on
+    /// its way to it, as it read them (`luminus_checker_search`,
+    /// `cases.rs`, `waited`), so a hypothesis that reads the scrutinee
+    /// only once a call in it unfolds is read over the variable there, as
+    /// the text asks of each hypothesis that reads it. It is written once
+    /// with the scrutinee as a binder
     /// and read again with the variable for it, and the binder is closed:
     /// nothing is left written. That term is typed again with the
     /// variable for its binder, and the answer is none where it does not
@@ -216,11 +222,12 @@ impl<'s> Writing<'s> {
         value: Value,
         scrutinee: Value,
         variable: Local,
+        through: &[(Value, Value)],
     ) -> Result<Option<Value>, Escape> {
         let environment = self.work().environment_now();
         let depth = self.work().builder.depth();
         let bound = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, value, scrutinee, bound.level());
+        let abstracted = quote_abstracting(self, value, scrutinee, bound.level(), through);
         self.work_mut().builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {

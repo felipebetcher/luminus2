@@ -23,9 +23,14 @@
 //! neutral eliminates. The first variable is split. Where there is none,
 //! the first other value is taken over by a new variable `s`, with
 //! `Equal(e, s)` and each hypothesis that reads `e` read over `s` where
-//! it types so (`over_variable`), the goal too, and `s` is split
-//! (`generalized`), as Lean's `split`
-//! generalizes the discriminant of a `match`. The proof is the `match` on
+//! it types so (`over_variable`), the goal too, and `s` is split. A
+//! binder the goal opened in which the walk found `e` is read at the weak
+//! heads the walk read on its way there, so one that reads `e` only once
+//! a call in it unfolds is read over `s` too; a fact of the scope is read
+//! as written, since at what a definition unfolds to it would be split
+//! without end (`generalized`), as Lean's `split` generalizes the
+//! discriminant of a `match`. The walk reads what the decider read first,
+//! where it says, then the binders the goal opened that it did not read. The proof is the `match` on
 //! `e` itself, whose motive takes the hypotheses read over its variable
 //! and whose branches have the rule's own `Equal(e, .C(fields))` for the
 //! equation: `(match e { .C(..) { function (h1: H1(.C(..)), ..) { .. } }
@@ -107,11 +112,18 @@ use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
-/// What a value waits on by a `match`.
-#[derive(Clone, Copy)]
+/// What a value waits on by a `match`: a variable, or a value with the
+/// root the walk found it from and the values it read at their weak head
+/// on its way there, outermost first, each with the weak head it read,
+/// which that root is read over the variable at (`over_variable`).
+#[derive(Clone)]
 pub enum Waited {
     Variable(Local),
-    Value(Value),
+    Value {
+        value: Value,
+        root: Value,
+        through: Vec<(Value, Value)>,
+    },
 }
 
 /// The goal decided by cases on what it or a hypothesis waits on: the
@@ -184,100 +196,51 @@ pub(crate) fn split(
             deciders::Split::Equality { .. } => {}
         }
     }
-    // What the decider read, where it says; else the goal and the
-    // hypotheses whole.
-    let roots: Vec<Value> = match read {
+    // What the decider read, where it says, then the binders the goal
+    // opened that it did not read, where it says which it read: they are
+    // of the goal, and one no procedure reads, as an equation of two
+    // heads, may wait on a `match` too. Else the goal and the hypotheses
+    // whole.
+    let first: Vec<Value> = match read {
         [] => std::iter::once(goal.type_())
             .chain(hypotheses.iter().map(|&(_, type_)| type_))
             .collect(),
         read => read.to_vec(),
     };
+    let unread: Vec<Value> = match (read, head.as_ref().and_then(|head| head.hypotheses_read())) {
+        ([_, ..], Some(read_hypotheses)) => goal
+            .parameters()
+            .map(|&(_, type_, _)| type_)
+            .filter(|type_| !read_hypotheses.contains(type_))
+            .collect(),
+        _ => Vec::new(),
+    };
     if !bounded && let Some(answer) = by_bounds(check, goal, read)? {
         return Ok(Some(answer));
     }
-    let found = waited(check, &roots)?;
-    for &waits in &found {
-        let Waited::Variable(variable) = waits else {
-            continue;
-        };
-        let type_ = check.local_type(variable);
-        let Some(former) = former_of(check, type_)? else {
-            continue;
-        };
-        let ancestry: Rc<[Former]> = made
-            .iter()
-            .find(|(local, _)| *local == variable)
-            .map_or_else(|| Rc::from([]), |(_, ancestry)| ancestry.clone());
-        if ancestry.contains(&former) {
+    let base = Within {
+        hypotheses,
+        made,
+        taken,
+        bounded,
+        decided,
+    };
+    for roots in [&first, &unread] {
+        if roots.is_empty() {
             continue;
         }
-        let Some(count) = check.constructors_split(type_)? else {
-            continue;
-        };
-        let base = Within {
-            hypotheses,
-            made,
-            taken,
-            bounded,
-            decided,
-        };
-        let split = Split {
-            variable,
-            type_,
-            count,
-            former,
-            ancestry,
-        };
-        return split_variable(check, goal, when, goal.type_(), base, split).map(Some);
-    }
-    for &waits in &found {
-        // A variable whose own type has no constructors to split is split as the
-        // value it is, taken over by a variable of the type the `match`
-        // takes it at: an array as the list of its cells
-        // (`Check::matched_type`).
-        let scrutinee = match waits {
-            Waited::Value(scrutinee) => scrutinee,
-            Waited::Variable(variable) => {
-                let own = check.local_type(variable);
-                if check.constructors_split(own)?.is_some() {
-                    continue;
-                }
-                Value::Local(variable)
-            }
-        };
-        let mut seen = false;
-        for &before in &taken {
-            if check.converts_where_it_stands(before, scrutinee)? {
-                seen = true;
-                break;
-            }
-        }
-        if seen {
-            continue;
-        }
-        let Some(type_) = check.matched_type(scrutinee)? else {
-            continue;
-        };
-
-        let Some(former) = former_of(check, type_)? else {
-            continue;
-        };
-        let Some(count) = check.constructors_split(type_)? else {
-            continue;
-        };
-        let base = Within {
-            hypotheses: hypotheses.clone(),
-            made: made.clone(),
-            taken: taken.clone(),
-            bounded,
-            decided: decided.clone(),
-        };
-        if let Some(answer) =
-            generalized(check, goal, when, base, (scrutinee, type_, count, former))?
-        {
+        let found = waited(check, roots)?;
+        if let Some(answer) = split_found(check, goal, when, &found, &base)? {
             return Ok(Some(answer));
         }
     }
+    let Within {
+        hypotheses,
+        made,
+        taken,
+        bounded,
+        decided,
+    } = base;
     // Two numbers the procedures did not decide, last: theory combination
     // for the integers, which are not convex.
     for &named in named {
@@ -297,6 +260,95 @@ pub(crate) fn split(
             decided: decided.clone(),
         };
         if let Some(answer) = split_decision(check, goal, when, base, equation, head)? {
+            return Ok(Some(answer));
+        }
+    }
+    Ok(None)
+}
+
+/// The goal split on the first of what the walk found that splits: a
+/// variable whose type has constructors, then a value taken over by a
+/// variable (`generalized`). None where none splits.
+fn split_found(
+    check: &mut Searching<'_>,
+    goal: &Goal<'_>,
+    when: When,
+    found: &[Waited],
+    base: &Within,
+) -> Stopping<Option<Answer>> {
+    for waits in found {
+        let &Waited::Variable(variable) = waits else {
+            continue;
+        };
+        let type_ = check.local_type(variable);
+        let Some(former) = former_of(check, type_)? else {
+            continue;
+        };
+        let ancestry: Rc<[Former]> = base
+            .made
+            .iter()
+            .find(|(local, _)| *local == variable)
+            .map_or_else(|| Rc::from([]), |(_, ancestry)| ancestry.clone());
+        if ancestry.contains(&former) {
+            continue;
+        }
+        let Some(count) = check.constructors_split(type_)? else {
+            continue;
+        };
+        let split = Split {
+            variable,
+            type_,
+            count,
+            former,
+            ancestry,
+        };
+        return split_variable(check, goal, when, goal.type_(), base.clone(), split).map(Some);
+    }
+    for waits in found {
+        // A variable whose own type has no constructors to split is split as the
+        // value it is, taken over by a variable of the type the `match`
+        // takes it at: an array as the list of its cells
+        // (`Check::matched_type`).
+        let (scrutinee, through) = match waits {
+            Waited::Value {
+                value,
+                root,
+                through,
+            } => (*value, Some((*root, through.as_slice()))),
+            &Waited::Variable(variable) => {
+                let own = check.local_type(variable);
+                if check.constructors_split(own)?.is_some() {
+                    continue;
+                }
+                (Value::Local(variable), None)
+            }
+        };
+        let mut seen = false;
+        for &before in &base.taken {
+            if check.converts_where_it_stands(before, scrutinee)? {
+                seen = true;
+                break;
+            }
+        }
+        if seen {
+            continue;
+        }
+        let Some(type_) = check.matched_type(scrutinee)? else {
+            continue;
+        };
+        let Some(former) = former_of(check, type_)? else {
+            continue;
+        };
+        let Some(count) = check.constructors_split(type_)? else {
+            continue;
+        };
+        if let Some(answer) = generalized(
+            check,
+            goal,
+            when,
+            base.clone(),
+            (scrutinee, through, type_, count, former),
+        )? {
             return Ok(Some(answer));
         }
     }
@@ -468,13 +520,19 @@ fn waited_variable(
 /// The scrutinees of the `match`es the values wait on, in the order the
 /// walk meets them: each value read at its weak head once, through the
 /// arguments of a call or a constructor, the fields of a tuple and the
-/// value a neutral eliminates, and not under a binder. O(the values
-/// read).
+/// value a neutral eliminates, and not under a binder. Of a scrutinee
+/// that is no variable, the values on the way to it whose weak head is
+/// another value, outermost first: where it was found. O(the values
+/// read, and the depth of each scrutinee found).
 pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
-    let mut work: Vec<Value> = roots.iter().rev().copied().collect();
-    while let Some(value) = work.pop() {
+    // Each value read, its weak head, and the one read before it whose
+    // part it is.
+    let mut read: Vec<(Value, Value, Option<usize>)> = Vec::new();
+    let mut work: Vec<(Value, Option<usize>)> =
+        roots.iter().rev().map(|&root| (root, None)).collect();
+    while let Some((value, parent)) = work.pop() {
         if !seen.insert(value) {
             continue;
         }
@@ -482,6 +540,25 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         if weak != value && !seen.insert(weak) {
             continue;
         }
+        let at = read.len();
+        read.push((value, weak, parent));
+        // The root of the walk to here, and the values read at their weak
+        // head from it to here, each with the weak head read.
+        let through = |read: &[(Value, Value, Option<usize>)]| {
+            let mut through = Vec::new();
+            let mut on = Some(at);
+            let mut root = value;
+            while let Some(index) = on {
+                let (value, weak, parent) = read[index];
+                if weak != value {
+                    through.push((value, weak));
+                }
+                root = value;
+                on = parent;
+            }
+            through.reverse();
+            (root, through)
+        };
         let mut next = Vec::new();
         match check.shape(weak)?.0 {
             Shape::Neutral(neutral) => {
@@ -493,12 +570,24 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                                 found.push(Waited::Variable(local));
                             }
                         }
-                        (Some(of), _) => found.push(Waited::Value(Value::Neutral(of))),
+                        (Some(of), _) => {
+                            let (root, through) = through(&read);
+                            found.push(Waited::Value {
+                                value: Value::Neutral(of),
+                                root,
+                                through,
+                            });
+                        }
                         // A member with no body is read by rules that
                         // need its arguments as constructors: a
                         // variable among them is one it waits on.
                         (None, HeadShape::Member(given)) => {
-                            found.push(Waited::Value(given));
+                            let (root, through) = through(&read);
+                            found.push(Waited::Value {
+                                value: given,
+                                root,
+                                through,
+                            });
                             if let Some((_, Some(arguments))) =
                                 check.shape(given)?.0.member_applied()
                             {
@@ -545,10 +634,14 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             | Shape::Unknown { .. }
             | Shape::Literal(_) => {}
         }
-        work.extend(next.into_iter().rev());
+        work.extend(next.into_iter().rev().map(|value| (value, Some(at))));
     }
     Ok(found)
 }
+
+/// The root a scrutinee was found in, and the values on the way read at
+/// their weak head, each with it (`Waited::Value`); none for a variable.
+type Through<'a> = Option<(Value, &'a [(Value, Value)])>;
 
 /// A variable a proof by cases takes apart: its type, how many
 /// constructors the probe is asked of, its former, and the formers of
@@ -932,7 +1025,7 @@ fn generalized(
     goal: &Goal<'_>,
     when: When,
     base: Within,
-    (scrutinee, type_, count, former): (Value, Value, usize, Former),
+    (scrutinee, through, type_, count, former): (Value, Through<'_>, Value, usize, Former),
 ) -> Stopping<Option<Answer>> {
     let Some((block, member)) = check.state.role(Role::Equal) else {
         return Ok(None);
@@ -949,9 +1042,18 @@ fn generalized(
     let mut binders = Vec::new();
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
+    // A binder the goal opened that the scrutinee was found in is read at
+    // the weak heads it was found through; any other value as it is
+    // written. A fact of the scope read so, as `Filled(q)`, would be split
+    // at what its definition unfolds to, without end.
+    let opened: Vec<Value> = goal.parameters().map(|&(_, type_, _)| type_).collect();
+    let through_of = |type_: Value| match through {
+        Some((root, through)) if root == type_ && opened.contains(&type_) => through,
+        Some(_) | None => &[],
+    };
     for &(proof, type_) in &base.hypotheses {
         match check
-            .over_variable(type_, scrutinee, variable)
+            .over_variable(type_, scrutinee, variable, through_of(type_))
             .refused_as_none()?
             .flatten()
         {
@@ -967,7 +1069,7 @@ fn generalized(
         }
     }
     let motive = check
-        .over_variable(goal.type_(), scrutinee, variable)
+        .over_variable(goal.type_(), scrutinee, variable, &[])
         .refused_as_none()?
         .flatten()
         .unwrap_or(goal.type_());

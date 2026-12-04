@@ -644,6 +644,11 @@ pub(crate) struct Counterexample {
 }
 
 impl Counterexample {
+    /// The types of the hypotheses the problem read.
+    pub(crate) fn hypotheses(&self) -> &[Value] {
+        &self.hypotheses
+    }
+
     /// What a failed goal of arithmetic names (`language/proofs.md`,
     /// Outcomes; `language/errors.md`): the goal, what asked for it, a
     /// value of every atom, the hypotheses the problem read, and the

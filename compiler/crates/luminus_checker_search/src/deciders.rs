@@ -302,6 +302,15 @@ impl Said {
 }
 
 impl Refutation {
+    /// The types of the hypotheses the decider read, where it says which:
+    /// those of a counterexample of arithmetic. None where it does not.
+    pub(crate) fn hypotheses_read(&self) -> Option<&[Value]> {
+        match &self.said {
+            Said::Counterexample(counterexample) => Some(counterexample.hypotheses()),
+            Said::Made(..) | Said::NotEqual(_) | Said::Judged(_) => None,
+        }
+    }
+
     /// Whether it read values that wait on what the decider cannot see
     /// into (`read`): a reading that a split may read again otherwise.
     pub(crate) fn at_atoms(&self) -> bool {
@@ -660,6 +669,7 @@ pub(crate) type Played = (Role, Decider);
 /// What a branch of a proof by cases holds: every hypothesis there, the
 /// variables the splits made, each with the formers of the splits it
 /// comes from, and the values taken over by a variable on the way.
+#[derive(Clone)]
 pub(crate) struct Within {
     pub(crate) hypotheses: Vec<(Value, Value)>,
     pub(crate) made: Vec<(Local, Ancestry)>,

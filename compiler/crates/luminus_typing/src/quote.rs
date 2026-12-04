@@ -73,7 +73,7 @@ use crate::shape::{
     ListShape, LiteralShape, Mentioned, SequenceReader, Shape, StatementShape,
 };
 use crate::value::{Arguments, Environment, Instance, Local, Neutral, Seen, Value};
-use luminus_structures::Set;
+use luminus_structures::{Map, Set};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -174,6 +174,11 @@ struct Quote {
     abstracted: Option<(Value, BinderLevel)>,
     /// Whether a value was written as that binder.
     occurred: bool,
+    /// Values written as a weak head of theirs: those a proof by cases
+    /// read so on its way to the scrutinee abstracted, each with the weak
+    /// head it read, so that the scrutinee is written where it was found
+    /// (`quote_abstracting`).
+    through: Map<Value, Value>,
     /// Whether a local with a value that is not bound is written as its
     /// value where it is mentioned: a term closed over its locals
     /// (`quote_closed`).
@@ -231,6 +236,7 @@ pub fn quote_settled<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: true,
@@ -268,6 +274,7 @@ pub fn quote_naming<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
@@ -300,6 +307,7 @@ pub fn quote_within<'s>(
         defines: false,
         in_place: true,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
@@ -330,6 +338,7 @@ pub fn quote_closed<'s>(
         defines: true,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
@@ -358,6 +367,7 @@ pub fn quote_renamed<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
@@ -397,6 +407,7 @@ pub fn quote_over_spine<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts,
         settled: false,
@@ -452,6 +463,7 @@ pub fn quote_over_locals<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
@@ -476,7 +488,13 @@ pub struct Abstracted {
 /// Writes a type as the motive of a `match`, in the scope as it is now:
 /// each value in it that converts with the scrutinee, as `occurs_as`
 /// reads an occurrence, is written as the binder of the motive, at
-/// `level` (`language/syntax.md`, Refinement). A `match` in the type on
+/// `level` (`language/syntax.md`, Refinement). Each value of `through` is
+/// written as the weak head it is given with: where a proof by cases
+/// found the scrutinee inside a call by unfolding it
+/// (`luminus_checker_search`, `cases.rs`, `waited`), the call is written
+/// as what it unfolded to there, which reads the scrutinee. The weak
+/// head is the one the walk read, not one asked again, so the values
+/// inside it are those the walk met. A `match` in the type on
 /// the scrutinee, or on a local whose value it is, is so a `match` on the
 /// variable, and its branches state no equation of the scrutinee
 /// (`case_written`). One comparison for each value of the type that
@@ -488,6 +506,7 @@ pub fn quote_abstracting<'s>(
     type_: Value,
     scrutinee: Value,
     level: BinderLevel,
+    through: &[(Value, Value)],
 ) -> Result<Abstracted, Escape> {
     let mut state = Quote {
         target: Target::Here,
@@ -501,10 +520,12 @@ pub fn quote_abstracting<'s>(
         defines: false,
         in_place: false,
         escaped: Set::default(),
+        through: Map::default(),
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
     };
+    state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
     Ok(Abstracted {
         family,
@@ -554,6 +575,9 @@ impl Quote {
         {
             self.occurred = true;
             return Ok(Self::builder(check).at(level).term());
+        }
+        if let Some(&weak) = self.through.get(&value) {
+            return check.nested(|check| self.of_shape(check, weak));
         }
         check.nested(|check| self.of_shape(check, value))
     }
@@ -1525,12 +1549,19 @@ impl Quote {
         }
         // A case is written from where its sequence stopped; one on a
         // variable that now stands for a value is written over the
-        // variable, before anything of the value is written.
+        // variable, before anything of the value is written, but where
+        // what it takes apart is the scrutinee abstracted: the case is on
+        // the binder of the motive then, below, however its sequence names
+        // what it takes apart.
         let stopped = match shape.elimination {
             Some(EliminationShape::Case(closure, cursor)) => {
                 let waits = check.state().region()[neutral].eliminated();
                 let reader = check.stopped_sequence(closure, cursor, waits)?;
-                if let Some(index) = check.taken_variable_at(&reader)? {
+                let on_scrutinee = match (self.abstracted, waits) {
+                    (Some((scrutinee, _)), Some(taken)) => check.occurs_as(taken, scrutinee)?,
+                    _ => false,
+                };
+                if !on_scrutinee && let Some(index) = check.taken_variable_at(&reader)? {
                     return self.case_over_variable(check, &reader, index);
                 }
                 Some(reader)

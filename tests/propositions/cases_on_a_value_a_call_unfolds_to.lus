@@ -1,0 +1,25 @@
+//~ RULE proofs.md#decided-holes/cases
+// proofs.md, Cases: each hypothesis that reads `e` is read with `s` in its
+// place. The binder `never` leaves out is a function to `rule(any) !=
+// .Held`, whose binder `rule(any) == .Held` reads the scrutinee of
+// `phase_of` once `count_rule(any)` unfolds: it is read over the variable
+// there, and each case refutes it by its head.
+(Phase) = std.atomic;
+phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+    match zero {
+        .Yes { .Final }
+        .No { .Open }
+    }
+};
+count_rule = function (value: u64) -> Phase {
+    phase_of(value == 0)
+};
+external needs: function (rule: function (value: u64) -> Phase, never: function (any: u64) -> rule(any) != .Held = _) -> Unit;
+never_held = function () -> Unit {
+    needs(rule = count_rule)
+};
+// Where the arithmetic reads a fact of the scope, the binder of the goal
+// it did not read is walked after what it read.
+beside_a_fact = function (x: u64, some: 0 < natural(x)) -> Unit {
+    needs(rule = count_rule)
+};
