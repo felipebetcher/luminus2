@@ -92,7 +92,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "examples/lend.lus",
         Taken::Failing,
-        "the four errors of `library/array_list.lus` its `main` reaches (group 16)",
+        "the three errors of `library/array_list.lus` its `main` reaches (group 16)",
     ),
     (
         "examples/tagged.lus",
@@ -112,7 +112,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J); 492 and 597, a proof written out as a tuple in an `ap`, which the record written back cannot type (K2); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); and the fault LUS9003 at 797, not read (group 16)",
+        "160 (J); 516, LUS9003: a binder `move_array` leaves out, whose class waits on `T`, asked whether it is a fact, does not wait (Q); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); and the fault LUS9003 at 797, not read (group 16)",
     ),
     (
         "library/chain.lus",

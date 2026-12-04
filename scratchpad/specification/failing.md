@@ -316,14 +316,16 @@ below is one defect; "small" is the shortest program that shows it.
   was taken up after its last round, so what it made was never asked.
   `halves.lus` 81, 109. Program:
   `matching/binding_reads_a_proof_its_statement_answers.lus`.
+- J4. `array_list.lus` 492, in `resize_to`: passes, with K2 below.
 - K. Which mend is taken was tried, the first, and a `tracked` field
   was answered only by the token the shell names: after a write
   through a field, LUS4018. It is now read, as memory.md, The mend, says
   since decision 25: a field holds what the shell's content has where
   its token is the named one or, of a type of one value, of the type it
   had; otherwise the second mend takes the token in scope of the field's
-  type, which fixes the erased fields before it. `array_list.lus` 430,
-  597 say K2 now. Program: `memory/mend_after_a_write_through_a_field.lus`.
+  type, which fixes the erased fields before it. `array_list.lus` 430
+  and 597 pass, with K2 below. Program:
+  `memory/mend_after_a_write_through_a_field.lus`.
 - C. `p as n` on a value used once counted the `match` and the name as
   two uses. memory.md, Records: in the branch `.C` of a `match` on `v`,
   `v` is `.C(...)`, and "`v` alone uses every field". The count read a
@@ -473,16 +475,6 @@ below is one defect; "small" is the shortest program that shows it.
   `.Initialized(v)`, so it says `not_full`; `in_bounds` would place
   `index` inside `contents(held.items)`, and nothing reads it there.
   Not reduced.
-- J4. `array_list.lus` 492, in `resize_to`, LUS2001: at the end of the
-  `.Ok` branch the ArrayList's `buffer_access` asks `Access(to,
-  .Initialized(append(contents(held.items), [.Uninitialized;
-  bigger - count])))` and the access at `to` that `A.resize` gave holds
-  `append(take(bigger, cells), [.Uninitialized; bigger - capacity])`;
-  `cast_where_equal` (`luminus_checker_tokens`, `proof_casts.rs`) proves
-  no cast from `all_kept`, `regrouped` and `joined` in scope, so `met`
-  (`checked.rs`) falls to `fits` and the rules' `Wrong::Mismatch`.
-  Which link of that chain decided equality misses is not read. Not
-  reduced.
 - K2. `array_list.lus` 430 passes, with its program
   `memory/mend_at_what_the_statement_asks.lus`: at the end of `set` the
   result asks `Access(S, vector, .Initialized((items, after)))`, `S` the
@@ -503,55 +495,24 @@ below is one defect; "small" is the shortest program that shows it.
   only once the proof of that cell's length is decided, so the closure
   (`equality.rs`, `closure`) and the arithmetic (`decided.rs`) wait on
   it, and must.
+  492 (`resize_to`) and 597 (`push`) pass, with their program
+  `memory/mend_read_through_a_cast_proved_by_fields.lus`. The search
+  proved the token at `buffer_access` the same by decided equality and
+  cast it in front (`address.rs`, `cast_in_front`), and decided equality
+  writes its proof out, as the tuple of the equalities of the fields,
+  which has no type of its own. A record read through the cast's local
+  was written back with the tuple bare where the `ap` infers its proof
+  (LUS2001). `cast_in_front` now plans its casts before it writes, binds
+  each proof written out in front as a `ghost` name at its `Equal`
+  (`proof_casts.rs`, `named_proofs`), then writes the cast's statement,
+  whose `ap` reads the name; and the proof of `Form::Ap` is an
+  `Inferable`. A cast written where it stands (`checked.rs`, `met`; a
+  `match` on a proof, `luminus_checker`, `casts.rs`) may read what its
+  statement binds, which a statement in front cannot hold, so its proof
+  is bound with its type where the `ap` reads it (`cast_over`): a value
+  that holds such a cast and is written back by quote is refused where
+  it meets the tuple (`quote.rs`, `of_class`). No program shows one.
   Left:
-  - 597 (`push`), and 492 (`grow`, J4 before it): LUS2001 "a tuple
-    stands where no tuple type is expected", one cause, read at both.
-    The search proves the token at `buffer_access` the same by decided
-    equality and casts it in front (`proof_casts.rs`, `cast_over`):
-    `cast(F(a), F(b), ap(F, a, b, proof), token)`, bound to a local with
-    no name. Where `proved` writes the proof out, "as the tuple of the
-    equalities of the fields of two values of one constructor ... which
-    has no type of its own", it is checked at the `Equal` of the sides
-    and given to the `ap` as its proof. The rule of `ap` infers its proof
-    (`luminus_typing`, `equality.rs`, `Ap::Right`, `PartAt::Any`), but the
-    form holds it as a plain `Term` (`luminus_terms`, `Form::Ap`), where
-    the proof of a `cast` and the family of an `ap` are `Inferable`. The
-    record mended reads the token through the local's value, so `after`
-    is solved to a record that holds that cast, and writing the record
-    back (`solve_to`, quote) writes the tuple bare where the driver of a
-    finished term infers it (`infer_ap`). Quote binds a value that only
-    checks with its type at a local with a value (`by_value`) and at the
-    family of an `ap` (`family`); for the proof of an `ap` no type is at
-    hand, since the rules cannot name `Equal` but from a type that holds
-    it. Not built: it asks where the type of a proof written out is kept
-    once it is a value (the proof of an `ap` an `Inferable`, bound with
-    its type; the type in the value of the `ap`; or the proof bound in
-    front as a local of its own, which `by_value` writes back), a choice
-    of the structure of terms and values.
-    Decided: the third, with the first as its guard. Tried and not kept:
-    `proved` (`proof_casts.rs`) binds the tuple in front as a `ghost`
-    name at that `Equal` (`in_front.rs`, `bound_ghost`, its binding
-    without the walk after it, and the value walked apart,
-    `Typing::part_apart`), and the `ap` takes a variable of it, made where
-    the proof part stands; `cast_over` takes the node of its cast. The
-    check of `set` and of what reaches 417 then says LUS9003 "the checker
-    gave a rule a part walked in another place", at 417, 584 and 680 and
-    at `memory.lus` 1936, 1951 and 1963 through 417, and LUS9003 "this
-    reads what is not known yet" at 516. `proved` runs inside the cast
-    the search is writing in front (`address.rs`, `cast_in_front`,
-    `write_in_front`, then `opened`), so the proof's statement is written
-    in front from inside another statement being written in front, and
-    the count reads a part out of its place. Not read further. What it
-    needs: the proof bound before the cast's statement begins, as a step
-    of `cast_in_front` or of the plan of `cast_where_equal`, not from
-    inside the part of the `ap`. The guard is not built either: `Form::Ap`
-    keeping `proof: Inferable` touches `luminus_terms` (`Form::Ap`,
-    `store.rs` reading `Tag::Ap`, `TermBuilder::ap`, `Form::ap`), the rule
-    of `ap` (`luminus_typing`, `equality.rs`, `here_inferred` of the
-    proof), the driver of a finished term (`forms.rs`, `infer_ap`) and
-    quote's arm for an `ap` (`quote.rs`, `inferring`), and no byte of a
-    block; alone, it moves the refusal of the tuple to where `proved`
-    gives it, which shows nothing more until the proof is a name.
   - 671 (`clear`): LUS3002. Where the content asked packs other
     parameters than the shell's, each `tracked` field is now asked as a
     request (`mend.rs`, `mended_at`; `pieces.rs`,
@@ -564,6 +525,35 @@ below is one defect; "small" is the shortest program that shows it.
     them empty; with it, the token would be forgotten (`forgotten`) and
     spread to its cells (`sliced.rs`, `spread_whole`), then compared.
     Not built. Program: `memory/mend_asks_the_cells_empty.lus`.
+- Q. `array_list.lus` 516, in `resize_to`, which 492 hid: LUS9003
+  "this reads what is not known yet". `memory.move_array(count, source,
+  target)` leaves out `T`, and `cells: ghost Array(T, n) = _`, which
+  comes before `source`, the one entry that fixes `T`. Where the call is
+  written, a binder left out that goes last is asked whether its type is
+  a fact (`luminus_checker_tokens`, `called.rs`, `left_out`;
+  `luminus_checker_asking`, `unify.rs`, `is_fact`), which reads the class
+  of `Array(T, n)` and waits on `T`. Nothing keeps that wait, and it
+  reaches the end of the statement. Not read further. Small, the same
+  fault at the call:
+
+  ```
+  (Pointer, Access) = std.memory;
+  memory = std.memory;
+  shift = function (
+      T: linear Type,
+      n: u64,
+      source: Pointer(Array(T, natural(n))),
+      target: Pointer(Array(T, natural(n))),
+      cells: ghost Array(T, natural(n)),
+      from: Access(source, cells),
+      to: Access(target, [.Uninitialized; natural(n)]),
+  ) -> (
+      from: Access(source, [.Uninitialized; natural(n)]) = _,
+      to: Access(target, cells) = _,
+  ) {
+      memory.move_array(count = n, source = source, target = target);
+  };
+  ```
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
