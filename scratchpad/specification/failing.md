@@ -1576,43 +1576,23 @@ in `OWED`.
 reach it are checked in every run. `loops/server_read.lus` passes.
 `library/stream.lus` fails at the lines `OWED` lists (`Taken::Failing`).
 
-- `library/stream.lus`, as written:
-  - LUS2001 at 462, the exit `.Yes { (moved, ...) }` where the read
-    into the slice `piece` of the buffer the loop of `copy` carries gave
-    no byte: expected
-    `Access(at_offset(buffer, 0), .Initialized(take(natural(asked),
-    append(take(0, now), append(_, drop(natural(asked), now))))))`,
-    found `Access(piece, .Initialized(_))`. Probed: the same with the
-    loop written `unbounded`, so no measure is in it. Not read further.
-  - LUS4008 at 262 and 315, where `read_memory` and `write_memory` give
-    `Held` back. Reading `at.start` and `at.end` cut the access to the
-    cell of places into its fields, so `Held` asks the whole access back
-    by a mend, and a mend asks every other access in scope proved the
-    same or apart (tokens.md, The address). The accesses to the array
-    and the buffer are of other types at addresses of a parameter, and
-    the search compares such a candidate only by an equation of one type
-    (`relation.rs`, `Relation::Other`; `request.rs`, `decided`), which
-    cannot be stated. The text accepts the file: fact 2 of tokens.md,
-    "two accesses whose parts sum above 1, on ranges that are not empty
-    | Their ranges are apart", has no condition on the types, and
-    values.md, Addresses, says the same: "Two live cells with accesses in
-    scope at parts that sum above 1 are apart". What the compiler lacks:
-    (1) `apart` of `memory.lus` takes one `T` and states
-    `Not(Equal(a, b))`, narrower than the table at one type too: two
-    cells of one type that do not start at one address may overlap; it
-    would state the ranges apart over the numbers of the addresses, in
-    the form the arithmetic reads, as `held_ranges_do_not_overlap` does;
-    (2) the checker would state it of each pair of accesses in hand
-    where the arithmetic reads their numbers, as it states `placed`
-    (`token_facts.rs`); (3) the search would decide a candidate of
-    another root apart by the arithmetic over the two ranges, with the
-    number of a field's address that of its root plus the field's offset
-    (memory.md, "the cell at the address of `p` plus the offset of
-    `f`"), which no law of `memory.lus` states yet. Here the cell of
-    places is in its two fields when `Held` asks it, so (3) needs the
-    numbers of both fields.
-  - LUS2002 at the loop head of `copy`, closed: the fuel of the loop's
-    measure was read as a hypothesis of every decision in the body.
+- `library/stream.lus`, as written. Two causes, both of the compiler:
+  - LUS2001 at 462. The mend that gives the buffer's access back casts
+    the slice's content `got` to `take(k, append(take(0, before),
+    append(got, drop(k, before))))`. Decided equality proves the lists
+    equal at `List(Content(u8))`, but the content holds them at
+    `Array(u8, k)`, and the closure keeps one node per value and type
+    read (`equality.rs`, `intern_level`), so the two never meet. Same
+    family: `Content(Array(u8, k)).Initialized(take(...))` written by
+    hand is LUS9003, a list built where an array is expected with no
+    `Sized`.
+  - LUS4008 at 262 and 315. Fact 2 of tokens.md ("ranges are apart") has
+    no condition on the types; `apart` of `memory.lus` takes one `T` and
+    states only `Not(Equal(a, b))`, and the search compares a candidate
+    of another root only by an equation of one type (`relation.rs`,
+    `Relation::Other`). Needs the law over two types as ranges apart,
+    the checker stating it of pairs in hand, and the number of a field's
+    address (memory.md: "the address of `p` plus the offset of `f`").
 
 ## Refused where the text accepts, with no program yet
 
