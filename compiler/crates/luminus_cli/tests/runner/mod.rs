@@ -73,7 +73,7 @@ pub enum Taken {
 /// of programs passes where exactly these fail: one that passes fails it,
 /// to be taken off. A line goes in the commit that closes its cause, and
 /// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 20] = [
+pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "examples/arc_shared.lus",
         Taken::Failing,
@@ -128,6 +128,11 @@ pub const OWED: [(&str, Taken, &str); 20] = [
         "tokens/a_tuple_whose_type_a_later_entry_fixes.lus",
         Taken::Failing,
         "LUS4019 at 26 and 28: the place of the tuple, which waits on `S`, makes it a new value (group 16, M)",
+    ),
+    (
+        "memory/mend_asks_the_cells_empty.lus",
+        Taken::Failing,
+        "LUS3002 at 21: the cells `.Nil` asks empty are compared, not forgotten (group 16, K2)",
     ),
     (
         "loops/address_and_part.lus",

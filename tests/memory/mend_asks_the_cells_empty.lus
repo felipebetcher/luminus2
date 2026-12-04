@@ -1,0 +1,23 @@
+//~ RULE memory.md#forgetting
+// memory.md, Forgetting, and tokens.md, The search: where a request asks a
+// cell empty, the search forgets its content first. The result asks the
+// record at `.Nil`, so the field `access` asks every cell of the buffer
+// empty, and the cells of `u64`, a `free` type, are forgotten. The
+// compiler compares them with the old items (`failing.md`, group 16, K2).
+(Pointer, Access) = std.memory;
+
+Vec = type (items: List(u64)) {
+    (
+        count: u64,
+        capacity: u64,
+        buffer: Pointer(Array(u64, capacity)),
+        length_ok: count == length(items) = _,
+        capacity_ok: natural(count) <= natural(capacity) = _,
+        access: Access(buffer, append(contents(items), [.Uninitialized; truncated_difference(capacity, count)])) = _,
+    )
+};
+
+clear = function (vector: Pointer(Vec), held: ghost Vec, access: Access(vector, held))
+    -> (after: ghost Vec(.Nil) = _, access: Access(vector, after) = _) {
+    mutable vector.count = 0;
+};
