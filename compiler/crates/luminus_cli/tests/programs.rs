@@ -42,11 +42,13 @@
 //! - each tuning of the run reports what the check as written reports;
 //! - each diagnostic names the one section of its rule it was found by.
 //!
-//! A program `runner::OWED` lists is known to fail as written: the net
-//! passes where exactly those fail, and one that passes fails it, to be
-//! taken off the list. Each is written in a line with its cause, and
-//! with what it says where a filter of the run names it; a tuning that
-//! does not say what it says as written fails it as any program.
+//! A program `runner::OWED` lists is known to fail as written, at the
+//! lines it lists: the net passes where exactly those fail, each at
+//! exactly its lines, and one that says more, or less, fails it as a
+//! program not listed does. Each is written in a line with its cause,
+//! and with what it says at its lines where a filter of the run names
+//! it; a tuning that does not say what it says as written fails it as
+//! any program.
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -64,7 +66,7 @@ use luminus_cli::{Report, available_threads, in_parallel};
 use luminus_rules::Limits;
 use luminus_structures::Map;
 use runner::{
-    Checked, Mark, Program, Tunings, caught, on_large_stack, programs, real, severity_word,
+    Checked, Mark, Program, Taken, Tunings, caught, on_large_stack, programs, real, severity_word,
     tuning_holds, tunings,
 };
 
@@ -96,6 +98,9 @@ struct First {
     /// How it fails the net of programs as written: its marks and its
     /// fixes.
     failed: String,
+    /// What it says where it differs from its marks as `runner::OWED`
+    /// owes, written where a filter of the run names it.
+    owing: String,
     /// The program and the report of its check, which its tunings are
     /// held against.
     kept: Option<(Program, Report)>,
@@ -198,6 +203,7 @@ fn main() -> ExitCode {
 
     let mut work: Vec<(Work, Duration)> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
+    let mut owed_said: Vec<String> = Vec::new();
     let mut tuned_failed: Vec<String> = Vec::new();
     let mut broken: Vec<bool> = Vec::new();
     let mut kept = Vec::new();
@@ -208,6 +214,7 @@ fn main() -> ExitCode {
         }
         broken.push(first.broken.is_some());
         failed.push(first.failed);
+        owed_said.push(first.owing);
         tuned_failed.push(String::new());
         if let Some((program, _)) = &first.kept {
             for (tuning, (limits, _)) in tunings(run.tunings, &program.name).iter().enumerate() {
@@ -258,7 +265,15 @@ fn main() -> ExitCode {
             }
             let (written, tuned) = (&failed[index], &tuned_failed[index]);
             let how = match runner::owed(name) {
-                Some(cause) if !written.is_empty() => {
+                Some((Taken::Failing(_), cause)) if written.is_empty() => {
+                    owing += 1;
+                    eprintln!("OWED {name}: {cause}");
+                    if !filters.is_empty() {
+                        eprintln!("{}", owed_said[index]);
+                    }
+                    tuned.clone()
+                }
+                Some((Taken::KeptOut, cause)) if !written.is_empty() => {
                     owing += 1;
                     eprintln!("OWED {name}: {cause}");
                     if !filters.is_empty() {
@@ -266,10 +281,10 @@ fn main() -> ExitCode {
                     }
                     tuned.clone()
                 }
-                Some(_) => format!(
+                Some((Taken::KeptOut, _)) => format!(
                     "  passes, and `runner::OWED` lists it as failing: take it off the list\n{tuned}"
                 ),
-                None => format!("{written}{tuned}"),
+                Some((Taken::Failing(_), _)) | None => format!("{written}{tuned}"),
             };
             if !how.is_empty() {
                 count += 1;
@@ -303,7 +318,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     if name.starts_with("syntax/") {
         if run.nets.programs {
             let checked = Checked::once(&program, &Map::default())?;
-            first.failed = written(&program, &checked, run.tunings)?;
+            (first.failed, first.owing) = written(&program, &checked, run.tunings)?;
         }
         return Ok(());
     }
@@ -318,7 +333,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
         report,
     };
     if run.nets.programs {
-        first.failed = written(&program, &checked, run.tunings)?;
+        (first.failed, first.owing) = written(&program, &checked, run.tunings)?;
     }
     // The library and the examples are checked by the net of programs
     // alone: a rewrite checks its whole program again at each place, and
@@ -352,8 +367,13 @@ fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> Str
 }
 
 /// What the net of programs finds of a program as written: what its check
-/// reports against its marks, and its fixes.
-fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result<String, String> {
+/// reports against its marks, but at the lines `runner::OWED` owes of it,
+/// and its fixes; and what it says at those lines.
+fn written(
+    program: &Program,
+    checked: &Checked<'_>,
+    tunings: Tunings,
+) -> Result<(String, String), String> {
     let mut marks = Vec::new();
     for file in &program.files {
         let text = runner::read_text(file)?;
@@ -389,6 +409,39 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
             None => unmarked.push(diagnostic),
         }
     }
+    // Each line owed is taken from what differs, and is a failure where
+    // the program does not differ there as owed.
+    let mut owing = String::new();
+    let owed = match runner::owed(&program.name) {
+        Some((Taken::Failing(owed), _)) => owed,
+        Some((Taken::KeptOut, _)) | None => &[],
+    };
+    for &differs in owed {
+        let (said, at) = differs.at()?;
+        let (file, line, code) = &at;
+        let file = file.file_name().unwrap_or_default().to_string_lossy();
+        if said && let Some(index) = unmarked.iter().position(|d| checked.expected(d) == at) {
+            checked.write(unmarked.remove(index), &mut owing);
+        } else if !said && let Some(index) = marks.iter().position(|mark| mark.at == at) {
+            marks.remove(index);
+            writeln!(
+                owing,
+                "  {file}, line {line}: marked {code}, and it is not reported"
+            )
+            .unwrap();
+        } else {
+            let owes = match said {
+                true => "said and not marked",
+                false => "marked and not said",
+            };
+            writeln!(
+                how,
+                "  {file}, line {line}: `runner::OWED` owes {code} {owes}, and it is not: \
+                 take the line off the list"
+            )
+            .unwrap();
+        }
+    }
     for Mark {
         at: (file, line, code),
         ..
@@ -418,7 +471,7 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
         }
     }
     fixes_hold(program, checked, tunings, &mut how)?;
-    Ok(how)
+    Ok((how, owing))
 }
 
 /// Applies one round of the fixes of a program and checks it again, as
