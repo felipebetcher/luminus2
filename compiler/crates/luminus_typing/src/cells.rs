@@ -963,10 +963,14 @@ impl<'s> Typing<'s> {
                 });
                 continue;
             }
-            let class = self.class_of(binder.type_)?;
-            let tracked = binder.mark == Some(Class::Tracked)
-                || (class.in_program == luminus_conversion::class::Answer::No
-                    && class.used_once == luminus_conversion::class::Answer::Yes);
+            // A field held `tracked` comes out of the cut, read as every
+            // binder is held, a type whose class only its sort bounds
+            // counted at that bound (`Converting::held`).
+            let tracked = self.held(
+                binder.mark,
+                binder.type_,
+                luminus_conversion::class::Held::Linear,
+            )? == luminus_conversion::class::Held::Tracked;
             if !tracked || value.is_none() {
                 continue;
             }

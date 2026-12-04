@@ -1,0 +1,19 @@
+//~ RULE memory.md#the-cut
+// memory.md, The cut: a cut by field gives the token at each field in the
+// program and the `tracked` fields of the content. `owned` is no field
+// marked `tracked`, but its type, `A.Owned(instance, buffer, 1)` of an
+// allocator `A`, is held `tracked` by its sort, as every binder of it is,
+// so the read of `vector.buffer` lets it out, and `touch` finds it.
+(Pointer, Access, Allocator) = std.memory;
+
+Vec = type (A: Allocator, instance: A.Instance) {
+    (capacity: u64, buffer: Pointer(Array(u64, capacity)), owned: A.Owned(instance, buffer, 1) = _),
+};
+
+external touch: tracked function (A: ghost Allocator = _, instance: A.Instance = _, n: Natural = _, at: Pointer(Array(u64, n)), owned: A.Owned(instance, at, 1) = _) -> (owned: A.Owned(instance, at, 1));
+
+some = function (A: constant Allocator, instance: A.Instance, vector: Pointer(Vec(A, instance)), held: ghost Vec(A, instance) = _, access: Access(vector, held) = _)
+    -> (after: ghost Vec(A, instance) = _, access: Access(vector, after) = _) {
+    buffer = vector.buffer;
+    touch(A = A, instance = instance, at = buffer);
+};
