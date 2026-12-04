@@ -23,12 +23,13 @@ is your call, and you will keep building on it.
   take seconds, then every test, with the two nets
   over every program, and meetings one check of each kind; it stops at
   the first failure. Fix a failure and rerun only what
-  failed, then `check.sh` once more before the push. `check.sh`
-  does not run the closing run: what is on `main` passes that too,
+  failed, then `check.sh` once more before the push. `main` moves
+  with the work, by a fast-forward to a commit whose checks passed.
+  `check.sh` does not run the closing run,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
-  (`tests/CLAUDE.md`), about six minutes, which checks every tuning and
-  the meetings with every rewrite and pair. `main` moves by a
-  fast-forward to a commit that passed both.
+  (`tests/CLAUDE.md`), which checks every tuning and the meetings with
+  every rewrite and pair and takes many minutes: it is run once, when a
+  phase closes, and not while the work iterates.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the rules that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
