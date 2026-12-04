@@ -24,7 +24,16 @@
 //! made of a field a walk in work bound (`each_field`), it is a value
 //! whoever builds the type chooses: the arms are joined by `either`, as
 //! constructors are, and an arm that is the same case again is a further
-//! value, which the walk assumes.
+//! value, which the walk assumes. Over any other scrutinee, an arm that is
+//! the same case again, the code of a recursion met at another argument,
+//! is not followed: it is read as a case that waits, as the case is
+//! where the walk meets it again at its start. So nothing is said of an
+//! arm the walk did not read: `2 <= n`, whose `.Successor` arm is the
+//! `match` of `NaturalLessOrEqual` again at `n`'s predecessor, waits on
+//! `n` and is not shown to have no value (rule 5 of Rules). Agda answers
+//! the same where a split is blocked (`Empty.hs`, `checkEmptyType`, "we
+//! cannot decide emptiness now"), and Lean refutes a hypothesis only
+//! where its cases close (`Contradiction.lean`, `elimEmptyInductive`).
 //!
 //! **The driver** (`walk`) reads a property through the parts, where the
 //! property says which it enters, what it answers at a leaf, and how the
@@ -54,8 +63,8 @@
 //!   arguments are each a part of those above it came from those
 //!   arguments, not from the fields, and is compared by conversion alone.
 //!   Any other mention is read again, within the bound of the stack. A
-//!   case met again on the same terms inside one of its arms adds
-//!   nothing;
+//!   case of the same code met again, where it begins or as one of its
+//!   arms, is not read again (above);
 //! - **provisional answers**. An answer that leaned on the assumption of a
 //!   type further out is not kept, since that type may yet add to it, and
 //!   neither is one that read a `type` of the block in work that lacks
@@ -896,18 +905,24 @@ impl<'s> Converting<'s> {
                 self.walking.chosen.extend(bound.iter().copied());
             }
             let branch = self.branch_answer(property, (elimination, closure), arm, bound.len());
-            self.walking.chosen.truncate(pieces);
-            self.refine_to(before);
             // An arm that is the same case again is, over a value whoever
             // builds the type chooses, a value further on, not the same:
-            // it is what the walk assumes until it knows.
+            // it is what the walk assumes until it knows. Over any other
+            // scrutinee it is read as a case that waits, where it stands,
+            // as one met again at its start is: an arm not read says
+            // nothing of what can be built.
             let branch = match branch {
-                Ok(None) if chosen => Ok(Some(property.assumed())),
-                branch => branch,
+                Ok(Arm::Again(_)) if chosen => Ok(property.assumed()),
+                Ok(Arm::Again(again)) => property
+                    .leaf(self, again, Shape::Waiting)
+                    .map(|leaf| leaf.unwrap_or_else(|| property.assumed())),
+                Ok(Arm::Read(answer)) => Ok(answer),
+                Err(refusal) => Err(refusal),
             };
+            self.walking.chosen.truncate(pieces);
+            self.refine_to(before);
             match branch {
-                Ok(None) => {}
-                Ok(Some(answer)) => {
+                Ok(answer) => {
                     let joined = whole.map_or(answer, |whole| match chosen {
                         true => property.either(whole, answer),
                         false => property.across(whole, answer),
@@ -940,8 +955,8 @@ impl<'s> Converting<'s> {
         Ok(whole.unwrap_or_else(|| property.assumed()))
     }
 
-    /// The answer of one arm of a case, none where it is the same case
-    /// again: the case taken at the value of a constructor, or its
+    /// The answer of one arm of a case, or the arm where it is the same
+    /// case again: the case taken at the value of a constructor, or its
     /// default branch.
     fn branch_answer<P: Property<'s>>(
         &mut self,
@@ -949,7 +964,7 @@ impl<'s> Converting<'s> {
         (elimination, closure): (Elimination, ClosureNode),
         arm: Picked,
         fields: usize,
-    ) -> Rule<Option<P::Answer>> {
+    ) -> Rule<Arm<P::Answer>> {
         let Some((stopped, cursor)) = elimination.case() else {
             return Err(Wrong::malformed().into());
         };
@@ -967,10 +982,10 @@ impl<'s> Converting<'s> {
         {
             let inner = self.state().region()[inner];
             if at == cursor && self.state().same_term(inner, closure) {
-                return Ok(None);
+                return Ok(Arm::Again(branch));
             }
         }
-        Ok(Some(self.walk(property, branch)?))
+        Ok(Arm::Read(self.walk(property, branch)?))
     }
 
     /// Whether a `type` met at `node` inside its reading at `before` is
@@ -1380,4 +1395,11 @@ impl<'s> Property<'s> for HoldsChosen {
 enum Picked {
     Constructor(ConstructorNumber, Value),
     Default(luminus_terms::Branch),
+}
+
+/// What one arm of a case gives: its answer, or the arm, where it is the
+/// same case again, which the walk does not read.
+enum Arm<A> {
+    Read(A),
+    Again(Value),
 }

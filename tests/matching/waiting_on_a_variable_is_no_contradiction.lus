@@ -1,0 +1,17 @@
+//~ RULE syntax.md#match/a-path-that-has-ended
+// theory.md, rule 5: a type that waits on a variable is not shown to have
+// no value. `2 <= n` is a `match` on `n` whose `.Successor` arm is the
+// same `match` again, at the predecessor of `n`; it holds at `n = 2`, so a
+// path that holds it has not ended, and a token it drops is an error.
+Tok = tracked type { Made };
+dropped = tracked function (n: Natural, more: 2 <= n, t: Tok) -> Unit { //~ ERROR LUS4001
+    .()
+};
+
+// Nor is it a contradiction to the search: the token in scope answers the
+// request, and fixes the `q` the call leaves out.
+external Tagged: function (q: Natural) -> tracked Type;
+external take: tracked function (q: Natural = _, t: Tagged(q) = _) -> (t: Tagged(q));
+found = tracked function (n: Natural, more: 2 <= n, q: Natural, t: Tagged(q)) -> (t: Tagged(q)) {
+    take()
+};

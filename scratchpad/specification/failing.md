@@ -802,7 +802,8 @@ request, and fixes what it can reach. Each is a cause of its own.
   the rules refuse the family it proposes (`family_of`); the mismatch
   leaves the attempt as an error, bare. Not read further.
 - `arc.lus` and `arc_shared.lus`, read to causes after Q. `arc.lus`
-  fails at 414, 724, 1105, 1128 and 1257; `arc_shared.lus` at 41 and,
+  failed at 414, 724, 1107, 1130 and 1257, and fails at the last four
+  since V; `arc_shared.lus` at 41 and,
   through the root, at 724 and 1257. Each line was reduced to a small
   program and read to the function that says it. Every line is accepted
   by the text: none is a correction of the library.
@@ -859,6 +860,39 @@ request, and fixes what it can reach. Each is a cause of its own.
     all`, the `cut` at `.Units(0, q)`). Not O: O is a projection of an
     open binder that no reader types (LUS2001); here the request is
     never searched.
+
+    Closed. An arm that is the same case again is not followed; over a
+    scrutinee no builder chooses it now answers as a case that waits,
+    as the case already did where the walk met it again at its start
+    (`walk.rs`, `walk_branches`, `Arm::Again`), so no arm unread says
+    `Never`. Agda's `checkEmptyType` answers "don't know" where a split
+    is blocked, and Lean refutes a hypothesis only where its cases
+    close (`elimEmptyInductive`). 414 passes. Program:
+    `matching/waiting_on_a_variable_is_no_contradiction.lus`, the token
+    dropped under `2 <= n` refused and the request under it answered.
+    One program of the nets moved, `tokens/used_where_no_value_reaches.lus`,
+    which rested on the hole (V2).
+  - V2. `tokens/used_where_no_value_reaches.lus`, `contradicts`, LUS4018
+    at 27 since V. Its mark is right: `small: n < 3` and the `.Yes` of
+    `decide(3 <= n)` contradict by decided arithmetic, so the branch is
+    reached by no value and the token its `puts` used is in hand after
+    the `match` (tokens.md, Where the hypotheses contradict). It passed
+    only because the walk read `3 <= n` as never built, so the branch
+    was one "of a constructor never built" (`matching.rs`,
+    `unreached_branch_begins`). Now the meeting reads the end as refuted
+    (`meetings.rs`, `reached`, `Reach::Refuted`) and writes the
+    refutation once it is decided, after its last path, in a part walked
+    later that the end placed: its events are logged after the branch
+    ended. The replay reads a record where it is placed; the search's
+    index of the path reads the log in the order it was written, so the
+    branch returned for it, and the use of `effects` in `.Yes` counts
+    after the `match`. A refutation the body writes itself is read since
+    `LoggedEvent::Placed`
+    (`tokens/a_branch_its_body_refutes_leaves_no_token.lus`); one a
+    meeting writes later is not. What would serve: the index read a
+    record walked later where it is placed, as the replay does, or the
+    meeting write the refutation of an end it reads refuted where the
+    end stands. Not built.
   - W. 724 (`get`), LUS4001 "`_` is used once, and is used here
     again": `arc.block.value` cuts the access to `arc` by field, and the
     shell's piece `Parts(...)` comes into scope with no name, `_`. The
@@ -894,7 +928,7 @@ request, and fixes what it can reach. Each is a cause of its own.
     };
     ```
 
-  - X. 1105 and 1128, one cause, in the tracked lambda `step` of
+  - X. 1107 and 1130, one cause, in the tracked lambda `step` of
     `one_less`: LUS4001 "`.Last` is erased" and "`.Dropped(rest = mine
     + before)` is erased, and is used here where a value must exist".
     Each is in the arm `.Dropped`, where the constructor's `parts` is
