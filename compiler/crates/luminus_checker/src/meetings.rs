@@ -9,7 +9,10 @@
 //! every other end each is asked: an outside token still unused on that
 //! path is that token, and any other is a request of the search at the
 //! type so far with its opened parts open; where no token answers, the
-//! token of its former that keeps the most of it. A token an end leaves
+//! token of its former that keeps the most of it. The end asks them as a
+//! call asks its found binders: those that fix their address and part
+//! first, and a token one answers is no candidate of another, so the
+//! order of the scope chooses nothing. A token an end leaves
 //! that nothing asked is LUS4023, and so is a request no token of its
 //! former answers, or two that keep as much. After the `match`, an outside
 //! token that every end left as it was is that token still, and does not
@@ -106,8 +109,9 @@
 //! before what an end leaves is read.
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
-//! and for each token that crosses one request of the search and one
-//! comparison, O(the parts of its type), and for each of its logs with a
+//! and for each token that crosses one request of the search, with the
+//! tokens answered before it aside, and one comparison, O(the parts of
+//! its type), and for each of its logs with a
 //! start one taking off, O(the layers its index adds); to decide, O(the
 //! opened parts squared times the ends) to share them. Space: for each
 //! end, one token for each that crosses, and the entries of each log.
@@ -926,7 +930,12 @@ fn entries_left(
 }
 
 /// What an end after the first answers for each token that crosses, and
-/// the parts its answers open.
+/// the parts its answers open. The end asks them as a call asks its
+/// found binders (`luminus_checker_tokens`, `search_call`): first an
+/// outside token still unused, which is that token, and each request
+/// whose address and part no opened part holds open, which its address
+/// chooses; then the rest in order. A token one answers answers no
+/// other, so the order of the tokens in scope changes nothing.
 pub(crate) fn answered(
     check: &mut Walking<'_>,
     node: Node,
@@ -937,39 +946,49 @@ pub(crate) fn answered(
         .crossing
         .as_ref()
         .map_or(0, Vec::len);
-    let mut answers: Vec<Held> = Vec::with_capacity(count);
-    for at in 0..count {
-        let (outside, type_, opened) = {
-            let crossing = &check.meetings[meeting].crossing.as_ref().unwrap()[at];
-            (
-                crossing.outside.clone(),
-                crossing.type_,
-                crossing.opened.clone(),
-            )
-        };
-        // An outside token still unused on this path is that token.
-        if let Some((local, path)) = outside
-            && luminus_checker_state::path_index::spent(check, local, &path).is_none()
-            && let Some(held) = live_as(check, local, &path)?
-        {
-            answers.push(held);
-            continue;
+    let mut answers: Vec<Option<Held>> = vec![None; count];
+    for first in [true, false] {
+        for at in 0..count {
+            if answers[at].is_some() {
+                continue;
+            }
+            let (outside, type_, opened) = {
+                let crossing = &check.meetings[meeting].crossing.as_ref().unwrap()[at];
+                (
+                    crossing.outside.clone(),
+                    crossing.type_,
+                    crossing.opened.clone(),
+                )
+            };
+            // An outside token still unused on this path is that token.
+            if let Some((local, path)) = outside
+                && luminus_checker_state::path_index::spent(check, local, &path).is_none()
+                && let Some(held) = live_as(check, local, &path)?
+            {
+                answers[at] = Some(held);
+                continue;
+            }
+            if first && !place_fixed(check, node, (type_, &opened))? {
+                continue;
+            }
+            let taken: Vec<Held> = answers.iter().flatten().cloned().collect();
+            let held = match request(check, node, (type_, &opened), (&taken, given))? {
+                Some(held) => held,
+                None => kept_most(check, node, (type_, &opened), (&taken, given))?,
+            };
+            let differ = differing(check, type_, &opened, held.type_)?;
+            if check.meetings[meeting].crossing.is_some() {
+                check.meetings.change(meeting, |meeting| {
+                    let opened = &mut meeting.crossing.as_mut().unwrap()[at].opened;
+                    let length = opened.len();
+                    opened.extend(differ);
+                    ((), Change::OpenedGrew { at, length })
+                });
+            }
+            answers[at] = Some(held);
         }
-        let held = match request(check, node, (type_, &opened), given)? {
-            Some(held) => held,
-            None => kept_most(check, node, (type_, &opened), (&answers, given))?,
-        };
-        let differ = differing(check, type_, &opened, held.type_)?;
-        if check.meetings[meeting].crossing.is_some() {
-            check.meetings.change(meeting, |meeting| {
-                let opened = &mut meeting.crossing.as_mut().unwrap()[at].opened;
-                let length = opened.len();
-                opened.extend(differ);
-                ((), Change::OpenedGrew { at, length })
-            });
-        }
-        answers.push(held);
     }
+    let answers: Vec<Held> = answers.into_iter().flatten().collect();
     // A token this end leaves that nothing asked crosses on no path.
     for (_, held) in left(check, given)? {
         let taken = answers
@@ -984,6 +1003,26 @@ pub(crate) fn answered(
         }
     }
     Ok(answers)
+}
+
+/// Whether the request of a token that crosses, its opened parts open,
+/// is at an address and fixes its part (`luminus_checker_tokens`,
+/// `part_fixed_at_address`), read on the request made and given up.
+fn place_fixed(
+    check: &mut Walking<'_>,
+    node: Node,
+    (type_, opened): (Value, &[Vec<u32>]),
+) -> Stopping<bool> {
+    use luminus_checker_state::checker::Tried;
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        let (asked, _) = open_arguments(check, node, type_, opened)?;
+        let fixed = luminus_checker_tokens::part_fixed_at_address(check, asked)?;
+        Ok(Tried::<(), bool>::GivenUp(fixed))
+    })?;
+    Ok(match tried {
+        Tried::GivenUp(fixed) => fixed,
+        Tried::Kept(()) => false,
+    })
 }
 
 /// The tokens an end leaves: those live there, but what its value holds.
@@ -1011,12 +1050,13 @@ fn live_as(
 /// The search asked for a token of `type_` with the arguments that hold
 /// an opened part open: the token, after its moves, or none where none
 /// answers, with nothing written. The end's value holds what it gives,
-/// and answers nothing.
+/// and answers nothing; a token that answered a request of the end
+/// before it answers it no more, as in a call.
 fn request(
     check: &mut Walking<'_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
-    given: Option<luminus_rules::Local>,
+    (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Option<Held>> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -1025,7 +1065,7 @@ fn request(
             check,
             (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
             asked,
-            given,
+            (given, answered),
         )?
         else {
             return Ok(Tried::GivenUp(()));

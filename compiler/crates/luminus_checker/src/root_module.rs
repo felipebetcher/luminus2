@@ -502,7 +502,7 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
                 check,
                 (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
                 type_,
-                None,
+                (None, &[]),
             )?
             else {
                 return Ok(Tried::GivenUp(()));

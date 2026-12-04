@@ -1909,7 +1909,7 @@ fn owed_at_entry(
                 check,
                 (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
                 type_,
-                None,
+                (None, &[]),
             )? {
                 Some(held) => Tried::Kept((type_, held)),
                 None => Tried::GivenUp(()),

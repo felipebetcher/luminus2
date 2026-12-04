@@ -720,8 +720,10 @@ fn emptied_first(
     Ok(())
 }
 
-/// Whether a request is at an address and fixes its part.
-fn part_fixed_at_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
+/// Whether a request is at an address and fixes its part: one its
+/// address chooses, which the requests of a call and of the end of a
+/// path ask before those that leave either open.
+pub fn part_fixed_at_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -1010,40 +1012,50 @@ pub(crate) fn answer_at_end(
 
 /// The token that answers a request where paths meet, with the moves it
 /// takes written in front: none where no token answers, and nothing is
-/// built (`luminus_checker`, `meetings.rs`). Where paths meet, what a
-/// path leaves is read there, so a request there that waits is pressed
-/// (`stages.rs`, `pressed`; `language/tokens.md`, A request that waits).
+/// built (`luminus_checker`, `meetings.rs`). The requests of one end are
+/// asked as those of a call are, so a token `taken` by one asked before
+/// it answers it no more. Where paths meet, what a path leaves is read
+/// there, so a request there that waits is pressed (`stages.rs`,
+/// `pressed`; `language/tokens.md`, A request that waits).
 pub fn answer(
     check: &mut Tokens<'_>,
     (node, at): (Node, crate::stages::Boundary),
     type_: Value,
-    given: Option<luminus_rules::Local>,
+    (given, taken): (Option<luminus_rules::Local>, &[Held]),
 ) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
     crate::stages::pressed(check, at, |check| {
-        let found = match asked.roles.address {
-            Some(at) => by_address(
-                check,
-                node,
-                (type_, &asked),
-                at,
-                HowAsked {
-                    moves: true,
-                    given,
-                    taken: &[],
-                    meeting: true,
-                },
-            ),
-            None => {
-                let (mut live, spent) = candidates(check, asked.key())?;
-                live.retain(|held| Some(held.local) != given);
-                by_arguments(check, node, &asked, live, &spent, true)
-            }
+        let asking = HowAsked {
+            moves: true,
+            given,
+            taken,
+            meeting: true,
         };
+        let found = by_head(check, node, (type_, &asked), asking);
         now_or_waits(check, found)
     })
+}
+
+/// A request answered by the tokens of its head in scope, those that are
+/// no candidate of it as it is asked aside: by its address where its
+/// former has one, else by its arguments. The one reader of which tokens
+/// a request may take, for a call and a meeting alike.
+fn by_head(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (type_, asked): (Value, &Asked),
+    asking: HowAsked<'_>,
+) -> Stopping<Found> {
+    match asked.roles.address {
+        Some(at) => by_address(check, node, (type_, asked), at, asking),
+        None => {
+            let (mut live, spent) = candidates(check, asked.key())?;
+            live.retain(|held| asking.candidate(held));
+            by_arguments(check, node, asked, live, &spent, asking.moves)
+        }
+    }
 }
 
 /// The token that answers a request of the type `type_` where the
@@ -1221,25 +1233,13 @@ fn chosen(
     moves: bool,
     taken: &[Held],
 ) -> Stopping<Found> {
-    let answer = |check: &mut Tokens<'_>| match asked.roles.address {
-        Some(at) => by_address(
-            check,
-            node,
-            (type_, asked),
-            at,
-            HowAsked {
-                moves,
-                given: None,
-                taken,
-                meeting: false,
-            },
-        ),
-        None => {
-            let (mut live, spent) = candidates(check, asked.key())?;
-            live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
-            by_arguments(check, node, asked, live, &spent, moves)
-        }
+    let asking = HowAsked {
+        moves,
+        given: None,
+        taken,
+        meeting: false,
     };
+    let answer = |check: &mut Tokens<'_>| by_head(check, node, (type_, asked), asking);
     let mut found = answer(check)?;
     // A token in the content of an access in scope is reached by cutting
     // the access (`language/tokens.md`, Opening), one cut at a time.

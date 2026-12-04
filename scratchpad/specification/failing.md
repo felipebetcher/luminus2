@@ -317,6 +317,22 @@ below is one defect; "small" is the shortest program that shows it.
   `halves.lus` 81, 109. Program:
   `matching/binding_reads_a_proof_its_statement_answers.lus`.
 - J4. `array_list.lus` 492, in `resize_to`: passes, with K2 below.
+- E2. The end of a path asked what crosses one request at a time, in
+  the order of the scope, and a token that answered one stayed a
+  candidate of the next: the search where paths meet
+  (`luminus_checker_tokens`, `answer`) kept no token aside, where a
+  call's keeps those its other requests took (`chosen`). syntax.md,
+  Where paths meet: "Each path is asked, at its end, for the tokens the
+  others leave, as a call asks a found binder". `halves.lus` 104: on
+  `.Error` the access to `right` answered its own request and then,
+  with `back.3`, the request of the access the thread gives back, whose
+  address had opened: LUS4020. One reader now gives the candidates of
+  a request for a call and a meeting alike (`by_head`, through
+  `HowAsked::candidate`), and an end asks as a call does: an outside
+  token still unused and the requests that fix their address and part
+  first (`part_fixed_at_address`), then the rest, each with every token
+  answered before it aside (`meetings.rs`, `answered`). Program:
+  `tokens/one_token_for_each_request_where_paths_meet.lus`.
 - K. Which mend is taken was tried, the first, and a `tracked` field
   was answered only by the token the shell names: after a write
   through a field, LUS4018. It is now read, as memory.md, The mend, says
@@ -450,13 +466,6 @@ below is one defect; "small" is the shortest program that shows it.
   `number = memory.address(at); untagged: natural_total_remainder(number,
   2) == 0 = _; memory.with_address(at, a = number + 1)`. A mechanism,
   asked of the owner (below).
-- E2. `halves.lus` 104, which E1 hid: LUS4020 at the end of the branch
-  `.Error(reason = (back, same = same))` of `threads.spawn`: two
-  tokens, `_` and `_.0`, answer what crosses the meeting. With no call
-  left in the branch it stays. Not read to the code.
-  Where it is said: `luminus_checker_tokens`, `errors.rs`, `several`,
-  called from `request.rs`, `address.rs`, `cases.rs` and `lib.rs`; which
-  is not read.
 - G. A request at a call of a loop waits on `gate`, the type of the
   binder of the loop's opened parts (`loops.rs`, `signature`), which
   only the decision over every path of the body fixes; the call presses

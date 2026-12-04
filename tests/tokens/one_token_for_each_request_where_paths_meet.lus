@@ -1,0 +1,31 @@
+// syntax.md, Where paths meet: each path is asked, at its end, for the
+// tokens the others leave, as a call asks its found binders, so a token
+// that answers one of them answers no other, and the order they are in
+// changes nothing. The first path leaves an access at an address of its
+// own, which opens, and one at `other`; the second path is asked for the
+// one at `other`, which `k` answers, and for an access at any address,
+// which only the one it made can answer.
+(Pointer, Access) = std.memory;
+external made: function () -> Result((at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _), Unit);
+external fresh: function () -> (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _);
+external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+
+// `k` is unused on the second path, so it is that token.
+unused = function (other: Pointer(u64), w: ghost u64, k: Access(other, w)) //~ RULE syntax.md#where-paths-meet/each-path-is-asked
+    -> (k: Access(other, w), at: ghost Pointer(u64) = _, v: ghost u64 = _, h: Access(at, v) = _) {
+    match made() {
+        .Ok(value = (at)) { }
+        .Error { fresh(); }
+    };
+    (k = _)
+};
+
+// The first path leaves the access at `other` after the one that opens.
+after = function (other: Pointer(u64), w: ghost u64, k: Access(other, w))
+    -> (k: Access(other, w), at: ghost Pointer(u64) = _, v: ghost u64 = _, h: Access(at, v) = _) {
+    match made() {
+        .Ok(value = (at)) { touch(at = other); }
+        .Error { fresh(); }
+    };
+    (k = _)
+};

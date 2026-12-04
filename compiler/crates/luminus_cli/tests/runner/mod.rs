@@ -87,7 +87,7 @@ pub const OWED: [(&str, Taken, &str); 21] = [
     (
         "examples/halves.lus",
         Taken::Failing,
-        "LUS4020 at 104: two tokens answer what crosses the meeting of a branch (group 16, E2)",
+        "LUS4008 at 120: the scrutinee's locals read as the `match`'s open the address that crosses (group 16, E3)",
     ),
     (
         "examples/lend.lus",
