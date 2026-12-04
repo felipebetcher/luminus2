@@ -877,7 +877,11 @@ impl<'s> State<'s> {
             | Operation::LessOrEqual { .. }
             | Operation::SignedDifference { .. } => {
                 let dropped = self.drop_common(&mut layers);
-                let (left, right) = (&layers[0], &layers[1]);
+                let (left, right) = (
+                    self.as_held(call, opened, 0, &layers[0]),
+                    self.as_held(call, opened, 1, &layers[1]),
+                );
+                let (left, right) = (&left, &right);
                 match operation {
                     Operation::Difference if right.is_zero() => Some(self.rebuilt(left, of)?),
                     Operation::Difference if left.is_zero() && right.is_positive() => {
@@ -912,22 +916,9 @@ impl<'s> State<'s> {
                         // The call again, on what each is more than as it
                         // was held: the definition peels the closed part
                         // a constructor at a time and calls itself on the
-                        // fields its `match` binds, never on what opening
-                        // gave, and its body then waits on those. Built on
-                        // the values opened, the call would wait on
-                        // another value than the definition's, and a rule
-                        // on a call there would be read by one and not by
-                        // the other.
-                        let held = |state: &Self, position: u32, layer: &Layer| Layer {
-                            closed: layer.closed.clone(),
-                            rest: layer.rest.and_then(|_| {
-                                let at = Self::operand_at(call, opened, position);
-                                state.region.argument(at.run, at.held)
-                            }),
-                            of: layer.of,
-                        };
-                        let (left, right) = (held(self, 0, left), held(self, 1, right));
-                        let (left, right) = (self.rebuilt(&left, of)?, self.rebuilt(&right, of)?);
+                        // fields its `match` binds, and its body then
+                        // waits on those.
+                        let (left, right) = (self.rebuilt(left, of)?, self.rebuilt(right, of)?);
                         Some(self.called(call, &[left, right])?)
                     }
                     Operation::Sum
@@ -1019,6 +1010,27 @@ impl<'s> State<'s> {
             | Operation::Inverse
             | Operation::Less => None,
         })
+    }
+
+    /// A layer of an operand with what it is more than as the call or a
+    /// constructor held it (`operand_opened`), never as opening gave it:
+    /// an answer built on it holds what the definition's holds, the
+    /// operand as written or the field its `match` binds. Built on the
+    /// value opened, a call there would wait on another value than the
+    /// definition's, and a rule on it would be read by one and not by the
+    /// other; and an answer that is the operand would pass over the call
+    /// the operand is, `i + 0` of `truncated_difference(i + 0, 0)`, which
+    /// the reading of numbers reads, to the `match` it waits as. O(the
+    /// words of the closed part).
+    fn as_held(&self, call: &Call, opened: Arguments, position: u32, layer: &Layer) -> Layer {
+        Layer {
+            closed: layer.closed.clone(),
+            rest: layer.rest.and_then(|_| {
+                let at = Self::operand_at(call, opened, position);
+                self.region.argument(at.run, at.held)
+            }),
+            of: layer.of,
+        }
     }
 
     /// Drops from two layers the lesser of their closed parts, and says

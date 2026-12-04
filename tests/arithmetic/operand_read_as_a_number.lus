@@ -1,0 +1,16 @@
+//~ RULE theory.md#conversion-and-equality/arithmetic
+// A call the machine computes gives its operand as the call held it, so
+// `truncated_difference(i + 0, 0)` steps to the call `i + 0`, which is one
+// linear form with `i`, and not to the `match` that `i + 0` waits as. Each
+// pair is the body of two functions compared by conversion: under a binder
+// no cast of the checker stands for it.
+
+difference_by_zero = ghost function () -> Equal(
+    function (i: Natural) -> Natural { truncated_difference(i + 0, 0) },
+    function (i: Natural) -> Natural { i },
+) { .Reflexivity };
+// Less than `i` where `i` is above zero: no linear form.
+difference_by_one = ghost function () -> Equal(
+    function (i: Natural) -> Natural { truncated_difference(i + 0, 1) },
+    function (i: Natural) -> Natural { i },
+) { .Reflexivity }; //~ ERROR LUS2001

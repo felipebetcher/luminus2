@@ -73,9 +73,8 @@ failed than the type it declares, its value [...], rests on it and is not
 checked." A failed definition is written as an `external`
 (`luminus_terms/src/builder.rs`, `assume`), which nothing tells from a
 declaration, so a comparison that reads its call answers apart (read).
-`examples/table.lus` 43, 48 and 60 say LUS2029 and LUS4005 after the
-fault at 38; `uses: Equal(bad(w = w), 1) = .Reflexivity` over a `bad`
-that failed says LUS2001 (probed). Decided: a declaration of its own for
+`uses: Equal(bad(w = w), 1) = .Reflexivity` over a `bad` that failed
+says LUS2001 (probed). Decided: a declaration of its own for
 a definition that failed, holding the evidence that an error was said,
 which conversion reads as a part that waits and is never said. What it
 needs beside the 31 matches on `Declaration` (21 files): conversion
@@ -263,17 +262,6 @@ What the files named there say now:
   condition among them. Needed: the content of a `Full` goal not written
   `.Initialized` asked of the closure, which holds the rules with a
   condition, for a constructor in its class. Not built.
-- `examples/table.lus` 38: LUS4005 still, a cause of its own, not
-  group 12's. Probed: `FilledCells(update(update(items, i,
-  .Uninitialized), i, .Initialized(bit)))` under `all: Filled(items)` is
-  decided; with the first index `truncated_difference(i + 0, 0)`, as the
-  cut of the cell writes it, it is LUS4005.
-  `update_of_update_at_one_index_computes` has no condition, so only
-  conversion applies it, and the two indices are one by arithmetic
-  alone: conversion reads `truncated_difference(i + 0, 0)` as an atom.
-  Needed: the index the cut writes as the number it is, or the rule
-  matched modulo what the arithmetic proves, as the rules with a
-  condition are. Not built.
 
 ## 14. Closed
 
@@ -377,6 +365,18 @@ below is one defect; "small" is the shortest program that shows it.
   `part_position`), `Splits` (`judgment.rs`, `waiting`) and the search
   (`moves.rs`, `field_instance`) read. `array_list.lus` 108. Program:
   `tokens/instance_at_a_field.lus`.
+- I. A call the machine computes in binary gave an operand as opening
+  gave it: `truncated_difference(i + 0, 0)` stepped to the `match` that
+  `i + 0` waits as, so conversion never met the call `i + 0`, the number
+  its reading reads, and said `i` and the call apart, where theory.md,
+  Arithmetic, makes them one linear form. A difference whose answer is an
+  operand is now built on what the call held, as the call again was
+  (`luminus_values`, `numbers.rs`, `operate`, `as_held`), as the definition
+  gives `a` as written. So the rule `update_of_update_at_one_index_computes`
+  reads the update at `truncated_difference(i + 0, 0)` and at `i` as one
+  index, and the decider of `FilledCells` sees `update(items, i,
+  .Initialized(bit))`. `table.lus` passes. Program:
+  `arithmetic/operand_read_as_a_number.lus`.
 - B. A request whose whole type is a binder the same call leaves open,
   `give: Give` of `trade.use`, was searched by that variable as a head
   (LUS4018). `lend.lus` 39; the file now says the four errors of
@@ -436,35 +436,6 @@ below is one defect; "small" is the shortest program that shows it.
   field of a record, `equal_positive` as the decision, a lambda whose
   type expected holds the callee's binders left out), so what differs
   is in the term `transitivity(...)` or its lemmas; 37 s a run.
-- I. `table.lus` 38, and 43, 48, 60 resting on it. The hole
-  `FilledCells(update(update(items, truncated_difference(i + 0, 0),
-  .Uninitialized), i, .Initialized(bit)))` under `Filled(items)` fails with a
-  bare LUS2001; with the index written `i` twice it is decided. Read: the
-  decider's cells come from conversion's weak head, which asks the rule
-  `update_of_update_at_one_index_computes` (`luminus_conversion`,
-  `weak_head.rs`, `read_on_the_way`), so the decider needs no reader of its
-  own once the rule reads the call. It does not: the tree binds `i` at the
-  inner index, `truncated_difference(i + 0, 0)`, and `calls_one` compares
-  the outer `i` with it, and conversion answers apart. Conversion never
-  equates the two: the program that seemed to show it (`P(i)` against
-  `P(truncated_difference(i + 0, 0))`) is accepted by a cast along a decided
-  equation (`proof_casts.rs`), not by conversion. Why: one step of
-  `truncated_difference(i + 0, 0)` (`stepped`, `opened_value`) gives the
-  `match` of `natural_sum` on `i`, since the body returns `a` and the
-  machine runs `i + 0` to its weak head. So `i + 0`, the value the linear
-  reading reads, is never on the way, and `i` against a `match` on `i` is
-  apart. The text accepts the pair: `truncated_difference(i + 0, 0)`
-  computes to `i + 0`, and theory.md, Arithmetic: "Two values of one number
-  system ... convert where they are one linear form". The fix is a
-  mechanism of the machine, which this group does not build: a step that
-  meets a call of an operation the reading reads gives that call, so
-  conversion reads it as a number before it opens it, as it does a number
-  written so (`convert.rs`, the turn, "A number is read before it is
-  opened"). Once it does, the rule reads the call in the weak head and the
-  decider sees `update(items, i, .Initialized(bit))`. The proof by cases the
-  rules refuse is a second defect only if it is still reached then. Small
-  (5 lines): the hole above, `items: Array(u64, 8)`, `all: Filled(items)`,
-  `small: i < 8`.
 - J. `array_list.lus` 160, in `get`, LUS4005: the decider of
   `Full(content)` (`luminus_checker_search`, `contents.rs`, `full`) is
   asked of the cell at `index` of the block, opened by
@@ -504,8 +475,8 @@ below is one defect; "small" is the shortest program that shows it.
   A request that waits), taken up once the statement's comparison fixes
   the content. A mechanism, not built. The token's content also holds
   the cut's `update` at `truncated_difference(natural(index) + 0, 0)`,
-  so the decision needs I too. Small: a `Vec(items)` record behind
-  `Pointer(Vec)`, written through `mutable vector.buffer[index] =
+  which steps to `natural(index) + 0` (I, closed). Small: a `Vec(items)`
+  record behind `Pointer(Vec)`, written through `mutable vector.buffer[index] =
   value;`, asked at `Access(vector, after)` with `after: ghost
   Vec(set_nth(held.items, index, value)) = _`.
   Where to start: the mend asks the content in `luminus_checker_tokens`,
@@ -533,7 +504,7 @@ below is one defect; "small" is the shortest program that shows it.
   loop writes: LUS2001 "a type is expected". 1103, 1126: constructors
   in the result of the tracked lambda `step`, said erased where a value
   must exist. Not reduced.
-- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162; `table.lus` 38 (I). `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
+- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253; `flag.lus` 161, 162. `arc_shared.lus` says `arc.lus` 723, 948, 1253 and
   its own 41.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
@@ -729,7 +700,7 @@ Here what else each says.
 
 | Program | Besides the fault |
 |---|---|
-| `examples/table.lus` | no fault now: LUS4005 at 38, the hole `filled: Filled(items)` of `fill()`, whose cells are `update(update(items, truncated_difference(natural(i) + 0, 0), .Uninitialized), natural(i), .Initialized(bit))`, the cut of the cell, then the write. proofs.md, `Filled`: "`update` of filled cells are filled", and `update_of_update_at_one_index_computes` keeps the last write; the decider proves neither here: read in "8, 12 and 13. Closed" above. Then LUS2029 at 43, LUS4005 at 48, 60, resting on it (group 5) |
+| `examples/table.lus` | passes (group 16, I) |
 | `library/arc.lus` | group 16 (its line of group 4, 667, is closed). No fault now. At 414 a binding by a pattern on `said: With(handles, out, q)`, whose `q` the call before, `weigh(count)`, left open. Its `handle: Handle(id, q) = _` is `logical.Token(counts, id, .(.Free, .Units(0, q)))`, answered by the search where the call is written (no LUS4018 there, and the stage of tokens at the end of the statement never sees it), from the enclosing `handle` of the same type at `q`; yet `q` stays open after it, so the request is answered without its open argument unified with the token's (tokens.md, The address: an argument a request leaves open "is found as any argument left open, from the candidates whose other arguments answer"). A request of the same shape whose former is a `type` of the program, not a `logical.Token`, is answered with its open argument fixed, so the cause is in how the search reads the part of a token of a resource algebra; not read further. A binding reads what its split reads where its statement ends (syntax.md, Unification), so it says LUS2002 for `q` at 413: the wrong message for a program the text accepts, since the search should fix `q` from the token it finds; it stands for this defect of the search |
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
