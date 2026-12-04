@@ -703,37 +703,38 @@ the table gives, the `ghost` one of the `Order` only where it gives none
 (`decision_at`). `operators/erased_in_tracked_code.lus` passes, with the
 value given where one must exist refused, LUS4001.
 
-## 23. A function inside a value of no written type
+## 23. Closed
 
-Kind: a rule built with a defect (a wait not kept). values.md, What runs:
-"Where a definition writes no type, that type is the one its value is
-found at, and what in the function's body reads whether it is code waits
-for it." Decision 28.
+A definition whose type is found from its value stands in a constant
+standing whose type is an unknown the driver makes before the walk
+(`luminus_checker`, `definition.rs`, `definition_of`; `luminus_typing`,
+`brackets.rs`, `found_definition`), and the type found solves after
+the walk, which takes up what waited on it: an operator inside a
+function in the value waits on it (`operators.rs`, `code_waits`).
+`operators/beside_a_constant_of_no_type.lus` passes, with the type
+written `_` beside it.
 
-`found = { meeting = function () -> Fixed { one + one }; meeting() };` is
-LUS2016 at the `+`, where `summed: Fixed = ...`, the same with its type
-written, is accepted (`operators/beside_a_constant.lus`). The operator
-asks whether the lambda's body is code while the type of `found` is an
-unknown, and reads the unknown as "it may hold a function" in place of
-waiting for it. Not read to the function.
+What remains of it, read and not built:
 
-| Program | Marks | Compiler |
-|---|---|---|
-| `operators/beside_a_constant_of_no_type.lus` | LUS2016 at 18 | LUS2016 at 14 too |
-
-
-Read on `build/decisions-built`, not built. A definition whose type is
-found from its value stands in a constant standing with no type
-(`luminus_count`, `layer.rs`, `found_definition_begins`, `Beside::Found`),
-so `code_waits` has no unknown to wait on and `code_runs_here` reads the
-body as code. The wait needs an unknown for the type: the checker's
-driver of a definition of no type makes it before the walk
-(`luminus_checker`, `definition.rs`), the rules' bracket
-(`luminus_typing`, `brackets.rs`, `found_definition`) puts it in the
-standing, `Beside::Of(unknown)`, and the checker unifies it with the type
-found after the walk, which wakes the operator's step (`steps.rs`,
-`Step::Operate`, already kept). Every other reader of `code_runs_here`
-reads an unknown type as now, the code that owes the most. Not built.
+- A function written with its signature and no type stands in a
+  standing of no type: its signature gives its type inside the walk,
+  and `declare` ends the definition so far (`finish`) before the body,
+  where an unknown made before the walk is still open (LUS2002). Solved
+  there by the rules' fit, the class of the function type is asked
+  again and its marks are said twice; by conversion it stays blocked
+  on the signature's own unknowns; `fill_unknown` refuses the
+  signature, a part of another place. Its body is code whatever, since
+  it is the whole value, so nothing waits there.
+- A definition with a type written, `_` among it, and one with none are
+  two paths, read in `definition_of`: the first declares the member at
+  its type and walks the value against it (`body_of`); the second
+  infers the value and declares the member at the type found after
+  (`found_definition`, `body_at_declared`), or at its signature for a
+  function written with one. Joining them is no type read as `_`: the
+  member would be declared at an unknown before its value is walked,
+  and a function written with its signature checked against that
+  unknown in place of giving the type. Not read further, and not this
+  task: it moves every definition of no type of the library.
 
 ## 24. Closed
 

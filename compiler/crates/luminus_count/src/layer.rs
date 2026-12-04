@@ -143,17 +143,19 @@ impl<'s> Counting<'s> {
     }
 
     /// Enters the value of a definition at the top level whose type is
-    /// found from it: the checker computes it where its type is `free`
+    /// found from it, `type_`, an unknown until the value is walked, none
+    /// for a function written with its signature: the checker computes
+    /// it where its type is `free`
     /// (`Computes::WhereFree`). The rule that takes the value says it is
     /// that (`SubjectKind::Computed`), which the replay reads; the walk
     /// stands in it meanwhile. Whether something was counted, for
     /// `found_definition_ends`. O(1).
-    pub(crate) fn found_definition_begins(&mut self) -> bool {
+    pub(crate) fn found_definition_begins(&mut self, type_: Option<crate::value::Value>) -> bool {
         let counted = self.count.positions.counted();
         if counted {
             self.count.positions.enter(crate::here::Standing::Constant {
                 computes: crate::log::Computes::WhereFree,
-                type_: None,
+                type_,
             });
         }
         counted

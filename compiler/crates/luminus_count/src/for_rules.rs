@@ -180,8 +180,8 @@ pub trait CountingForRules<'s> {
     fn definition_value_ends(&mut self, around: Option<(usize, u32)>) {
         CountingForRules::counting_for_rules_mut(self).definition_value_ends(around)
     }
-    fn found_definition_begins(&mut self) -> bool {
-        CountingForRules::counting_for_rules_mut(self).found_definition_begins()
+    fn found_definition_begins(&mut self, type_: Option<Value>) -> bool {
+        CountingForRules::counting_for_rules_mut(self).found_definition_begins(type_)
     }
     fn found_definition_ends(&mut self, counted: bool) {
         CountingForRules::counting_for_rules_mut(self).found_definition_ends(counted)

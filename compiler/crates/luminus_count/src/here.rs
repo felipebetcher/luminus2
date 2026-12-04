@@ -99,23 +99,16 @@ pub enum Standing {
     /// Computed by the checker, of this type: the argument of a key, the
     /// value of a constant, or that of a definition at the top level,
     /// which is not computed where its type is `ghost` (`computes`). The
-    /// type is none for the value of a definition whose type is found
-    /// from it, while the walk is inside it.
+    /// type of the value of a definition whose type is found from it is
+    /// an unknown until the value is walked, which its driver solves
+    /// then (`Check::found_definition`); it is none where that value is a
+    /// function written with its signature, whose type the signature
+    /// gives inside the walk, and whose body is code, since it is the
+    /// whole value.
     Constant {
         computes: Computes,
         type_: Option<Value>,
     },
-}
-
-/// The part the checker computes that a function is written in
-/// (`Here::beside`).
-#[derive(Clone, Copy, Debug)]
-pub enum Beside {
-    /// A part of this type.
-    Of(Value),
-    /// The value of a definition whose type is found from it, which the
-    /// walk inside it does not know.
-    Found,
 }
 
 /// What a position is. Only `Positions::here` makes one.
@@ -142,9 +135,9 @@ struct Counted {
     /// What the checker computes of the part around, the nearest before
     /// the body of a function.
     computes: Option<Computes>,
-    /// The outermost part the checker computes that a function around
-    /// stands in (`beside`).
-    beside: Option<Beside>,
+    /// The type of the outermost part the checker computes that a
+    /// function around stands in (`beside`).
+    beside: Option<Value>,
 }
 
 impl Here {
@@ -218,17 +211,19 @@ impl Here {
         self.compiled() && !self.computed()
     }
 
-    /// The outermost part the checker computes that a function around
-    /// the walk is written in, as the replay reads it (`replay.rs`,
+    /// The type of the outermost part the checker computes that a
+    /// function around the walk is written in, as the replay reads it (`replay.rs`,
     /// `Frame::beside`): that function is run by the checker as the part
     /// is computed, and its body is code only where the type of the part
     /// holds a code address, so that the value computed may hold it
     /// (`language/values.md`, What runs). Where the function is the
-    /// whole value, its type is that of the part, which holds it. None
-    /// where no function around stands in such a part, and where nothing
-    /// is counted.
+    /// whole value, its type is that of the part, which holds it. Where
+    /// the type is found from the value, it is an unknown while the value
+    /// is walked, which a reader waits on. None where no function around
+    /// stands in such a part, where it is a function written with its
+    /// signature that is the whole value, and where nothing is counted.
     #[must_use]
-    pub fn beside(&self) -> Option<Beside> {
+    pub fn beside(&self) -> Option<Value> {
         self.counted.and_then(|counted| counted.beside)
     }
 
@@ -317,8 +312,8 @@ struct Around {
     /// began: what the checker computes around it is read no further.
     flows: u32,
     /// The outermost part the checker computes that it, or a function
-    /// around it, stands in (`Here::beside`).
-    beside: Option<Beside>,
+    /// around it, stands in, by its type (`Here::beside`).
+    beside: Option<Value>,
     /// The erased positions it set aside, given back where it ends.
     set_aside: u32,
 }
@@ -526,11 +521,10 @@ impl Positions {
             self.since_function()
                 .iter()
                 .find_map(|(standing, _)| match standing {
-                    Standing::Constant { type_, .. } => {
-                        Some(type_.map_or(Beside::Found, Beside::Of))
-                    }
+                    Standing::Constant { type_, .. } => Some(*type_),
                     Standing::Held { .. } | Standing::Result { .. } | Standing::Untyped => None,
                 })
+                .flatten()
         });
         self.functions.push(Around {
             tracked: kind == Kinded::Is(Kind::Tracked)

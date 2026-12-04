@@ -176,19 +176,23 @@ impl<'s> Typing<'s> {
     /// found from it, the driver's `walk`, as `definition_walk` does, and
     /// takes it as `subject` (`defined`), where `typed` says it stands in
     /// what `walk` answers: it stands where the checker computes it, as
-    /// the value of a definition whose type is written does. O(1) beside
-    /// `walk`.
+    /// the value of a definition whose type is written does. `type_` is
+    /// its type, an unknown the driver made, which `walk` solves once
+    /// it knows it: whether a function written inside the value is code
+    /// waits for it (`language/values.md`, What runs). It is none where
+    /// the value is a function written with its signature, which gives
+    /// the type inside the walk: its body is code. O(1) beside `walk`.
     ///
     /// # Errors
     ///
     /// What `walk` refuses, and what `defined` does.
     pub fn found_definition<D: Driver<'s>, T, E: From<Wrong>>(
         driver: &mut D,
-        subject: &Subject,
+        (subject, type_): (&Subject, Option<Value>),
         walk: impl FnOnce(&mut D) -> Result<T, E>,
         typed: fn(&T) -> &Typed,
     ) -> Result<T, E> {
-        let counted = driver.check().found_definition_begins();
+        let counted = driver.check().found_definition_begins(type_);
         let answer = Self::definition_walk(driver, walk).and_then(|walked| {
             driver.check().defined(subject, typed(&walked))?;
             Ok(walked)

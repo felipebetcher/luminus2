@@ -93,6 +93,7 @@ use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
 use luminus_checker_state::roles::own;
+use luminus_checker_tokens::checked::{checked, unknown_type};
 use luminus_names::blocks::BlockSource;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{
@@ -1886,9 +1887,11 @@ fn definition_of<'s>(
                     signature: Some(signature),
                 };
                 let subject = check.subject();
+                // Its signature gives its type inside the walk, and its body
+                // is code, since it is the whole value.
                 luminus_rules::Typing::found_definition(
                     check,
-                    &subject,
+                    (&subject, None),
                     |check| {
                         function(
                             check,
@@ -1917,12 +1920,29 @@ fn definition_of<'s>(
         }
         return top_level_class(check, type_, false, None, value);
     }
+    // The type of what is computed is found from the value: an unknown
+    // until the value gives it, which whether a function written inside
+    // the value is code waits for (`language/values.md`, What runs). It
+    // is read for its value alone, and stands nowhere in the block.
+    let reading = check.read_type();
+    let found = unknown_type(check, at_node(value))?;
+    let expected = check.as_expected(&found)?;
+    reading.answer(check, found)?;
+    let found = expected;
     let subject = check.subject();
     let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
         let typed = luminus_rules::Typing::found_definition(
             check,
-            &subject,
-            |check| infer(check, value),
+            (&subject, Some(found.type_())),
+            |check| {
+                let mark = luminus_checker_state::unknowns::woken_so_far(check);
+                let typed = infer(check, value)?;
+                // The type found solves the unknown, and what waited on it
+                // is taken up.
+                let typed = checked(check, value, typed, found)?;
+                crate::steps::part_ends(check, mark)?;
+                Ok::<_, Stop>(typed)
+            },
             |typed| typed,
         )?;
         finish(check, first)?;

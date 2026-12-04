@@ -728,8 +728,8 @@ fn an_operand_waits(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stoppin
 /// O(1).
 fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
     match check.position_here().beside() {
-        Some(luminus_rules::Beside::Of(type_)) => Ok(check.waits_on(type_)?),
-        Some(luminus_rules::Beside::Found) | None => Ok(None),
+        Some(type_) => Ok(check.waits_on(type_)?),
+        None => Ok(None),
     }
 }
 

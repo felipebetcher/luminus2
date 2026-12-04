@@ -101,7 +101,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
-use crate::here::{Beside, Here, Positions, Standing};
+use crate::here::{Here, Positions, Standing};
 use crate::layer::Counting;
 use crate::value::{Global, Holding, ListItems, Local, Origin, Value};
 use luminus_conversion::class::{Answered, Held};
@@ -2949,10 +2949,8 @@ impl<'s> Counting<'s> {
     pub fn code_runs_here(&mut self) -> Rule<bool> {
         let here = self.position_here();
         match here.beside() {
-            Some(Beside::Of(type_)) if here.compiled_code() => self.holds_code(type_),
-            // A type found from the value is not known inside it: the
-            // body is read as code, which owes the most.
-            Some(Beside::Of(_) | Beside::Found) | None => Ok(here.compiled_code()),
+            Some(type_) if here.compiled_code() => self.holds_code(type_),
+            Some(_) | None => Ok(here.compiled_code()),
         }
     }
 
