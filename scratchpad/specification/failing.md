@@ -456,64 +456,38 @@ below is one defect; "small" is the shortest program that shows it.
   (`checked.rs`) falls to `fits` and the rules' `Wrong::Mismatch`.
   Which link of that chain decided equality misses is not read. Not
   reduced.
-- K2. `array_list.lus` 430 (LUS3002), 597 and 671 (LUS2001): `set`,
-  `push` and `clear`, each a write through a field of the `ArrayList`,
-  then the result `access: Access(vector, after)` with `after: ghost
-  ArrayList(set_nth(...))`, `ArrayList(with_last(...))` or
-  `ArrayList(.Nil)`. Program: `memory/mend_at_what_the_statement_asks.lus`,
-  LUS3002 at the end of `set`, where the text accepts it.
-  Read: the cell holds a some-type, so the request is
-  `Access(S, vector, .Initialized((set_nth(held.items, index, value),
-  after)))`, as `luminus dump core` writes the signature, with `after`
-  the binder the result leaves out and gives last. It mentions no
-  unknown that is no open argument of its call, so it does not wait
-  (`waits_for_its_statement`) and is searched at its call, as
-  tokens.md, Where the search runs, has it. Its content is open in part,
-  so `asked_content` gives none, and the mend (`mend.rs`, `mended_at`)
-  builds the record of the fields as they are at the parameters the
-  shell's content packs (`pieces.rs`, `record_of_cell`, `before`): the
-  old `items`, against which the token in the field `access` is
-  compared. memory.md, The mend: "A content `.Initialized(v)` with an
-  unknown in `v` is not known: it chooses nothing, and the mend fixes
-  `v`. The erased fields a mend leaves open are found from what the
-  statement asks of the record." What the statement asks is in the
-  request, before the mend: `items` is `set_nth(held.items, index,
-  value)`. No comparison after the mend is needed for it.
-  Probed, with a patch not kept, three steps, each needed for the next:
-  1. The mend reads what a content asked open in part fixes: `by_address`
-     hands it the content argument whatever it holds, and `record_of_cell`
-     packs each parameter the asked value fixes where that holds nothing
-     open, the shell's otherwise, and reads the types the fields had at
-     the shell's parameters. The record is then at `set_nth(...)`, and
-     430 says LUS2001: the token in `access` is taken uncompared.
-  2. Why uncompared: at the new `items`, `length_ok` has a new type, so
-     it is decided (`owed_proof`), a hole, and the array content of the
-     field `access` holds that proof. `given_last_in` takes a value that
-     waits on any unknown as naming every binder given last
-     (`names_local` answers `Waits`), so `is_open` reads the content as
-     open, where `holds_unknown` sets proofs aside (`is_open`: "A proof
-     left open ... fixes nothing"). Counting a wait only on an unknown
-     that is no proof (`names_any_through` where the value holds none)
-     makes the content closed, and it is compared.
-  3. That comparison, by decided equality, waits on the hole
-     (`Stop::Waits`). The hole was made inside the search's attempt
-     (`find_among`, `attempt`, around `mended_at` and `record_of_cell`),
-     which takes back what it made when a wait passes up: the request
-     waits on an unknown nothing keeps, and the definition ends in LUS2002
-     "nothing gives the type this reads". Decided where it stands
-     (`stages::answered_where_it_stands`, as a proposition a call leaves
-     out), the hole is solved there, and the token is proved the same; the
-     field's search runs with no move (`find(.., false)`) and refuses the
-     cast it needs, `no_room`. With moves there the token is cast and the
-     record built; the check then ends in LUS9003 "the checker built a
-     value whose argument is not of the type of its binder", blamed at the
-     body. Not read further.
-  Not built: steps 2 and 3 change two choices of the search that the text
-  does not settle: where a proof a mend owes is decided (`owed_proof`
-  leaves it to the end of the statement, so a move's proof is never
-  pressed where the move is written), and whether the search for a field
-  inside a mend writes moves. Step 1 alone trades LUS3002 for LUS2001 at
-  430. Needed: those two decisions, then the fault after them read.
+- K2. `array_list.lus` 430 passes, with its program
+  `memory/mend_at_what_the_statement_asks.lus`: at the end of `set` the
+  result asks `Access(S, vector, .Initialized((items, after)))`, `S` the
+  cell's some-type and `after` a binder the result leaves out, so it is
+  searched at its call, and the mend builds the record at the `items` it
+  fixes (memory.md, The mend: "The erased fields a mend leaves open are
+  found from what the statement asks of the record"; `pieces.rs`,
+  `record_in_cell`), packed at those. Three causes stood behind it: a
+  proof left open named every binder given last (`given_last_in`), so
+  the content of the field was read as open and its token taken
+  uncompared; the proof the record owes of `length_ok` at the new
+  `items` was left to the end of the statement, where syntax.md, A
+  proposition left out, answers one whose type holds no unknown where it
+  stands; and the search for the token of the field ran with no move, so
+  a token proved the same by decided equality was not cast. A proof
+  left open is not skipped by the decided procedures: at the write in
+  `set`, `content_at(take(1, drop(...)), 0)` is proved `.Uninitialized`
+  only once the proof of that cell's length is decided, so the closure
+  (`equality.rs`, `closure`) and the arithmetic (`decided.rs`) wait on
+  it, and must.
+  Left:
+  - 597 (`push`), and 492 (`grow`, J4 before it): LUS2001 "a tuple
+    stands where no tuple type is expected". The mend of a some-type's
+    cell now gives a record packed as a tuple, and where an unknown is
+    solved to it the solution is inferred (`luminus_checker_asking`,
+    `unify.rs`, `solved_with`), which a tuple cannot be. Read at 492,
+    at a meeting of `grow`; 597 not read.
+  - 671 (`clear`): LUS2001 at the record built. At `.Nil` the record
+    asks the field `buffer_access` with every cell empty, and the token
+    the shell names there, which still holds the old items, is taken as
+    it is (`mend.rs`, `mended_at`, `named_tokens`), where memory.md,
+    Forgetting, has the cells of a `free` type forgotten. Not built.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.
