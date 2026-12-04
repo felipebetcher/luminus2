@@ -1,6 +1,0 @@
-// compilation.md, Instances: a call whose type arguments erase a binder the
-// callee hands to an external at a binder in the program is LUS6008.
-external show: function (T: Type, x: T) -> u64;
-hand = function (T: Type, x: T) -> u64 { show(T, x) };
-kept = function (n: u64) -> u64 { hand(T = u64, x = n) };
-erases = function (n: Natural) -> u64 { hand(T = Natural, x = n) }; //~ ERROR LUS6008

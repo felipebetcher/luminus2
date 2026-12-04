@@ -1,4 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-two = function (n: u64) -> u64 { n };
-// constant f(x) + y is { constant f(x) } + y
-a: u64 = constant two(n = 1) + 2;

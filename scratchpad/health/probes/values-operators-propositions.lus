@@ -1,9 +1,0 @@
-// values.md, Operators: "`a != b` is `Not(Equal(a, b))`" as a proposition,
-// and anywhere else a comparison decides it: its value is a `Decision` of
-// the proposition as written. Two naturals, where nothing runs.
-differ = ghost function (n: Natural, m: Natural) -> Decision(n != m) {
-    n != m // expected: accepted, the decision of `Not(Equal(n, m))`
-};
-same = ghost function (n: Natural, m: Natural) -> Decision(n == m) {
-    n == m
-};

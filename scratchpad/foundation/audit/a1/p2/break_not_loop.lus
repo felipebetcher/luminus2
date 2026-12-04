@@ -1,2 +1,0 @@
-// `.break` stands only after the name of a loop; the text gives no code, LUS0001 is assumed.
-f = function (x: u64) -> u64 { x.break(1) }; //~ ERROR LUS0001

@@ -1,1 +1,0 @@
-#[budget] g = function (x: u64) -> u64 { x };

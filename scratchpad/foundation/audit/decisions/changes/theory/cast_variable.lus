@@ -1,2 +1,0 @@
-// proofs.md, Equal types: a cast along any function, a variable included.
-stuck_top = ghost function (G: function (n: Natural) -> Type, n: Natural, m: Natural, same: n == m, b: G(n)) -> G(m) { b };

@@ -1,5 +1,0 @@
-(f64, Float, Precision) = std.floats;
-// At `Float(precision)` with the precision a key, one literal for each value of the key.
-keyed = function (precision: constant Precision) -> Float(precision) { 1.5 };
-keyed_integer = function (precision: constant Precision) -> Float(precision) { 3 };
-used: f64 = keyed(precision = .Double);

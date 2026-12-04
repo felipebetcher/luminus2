@@ -1,4 +1,0 @@
-Counted = type (n: Natural) { (value: u64) };
-bare = function (p: Counted) -> Counted { p };
-Listed = type (T: linear Type = _, items: List(T)) { (count: u64) };
-named = function (p: Listed(T = u64)) -> Listed(T = u64) { p };

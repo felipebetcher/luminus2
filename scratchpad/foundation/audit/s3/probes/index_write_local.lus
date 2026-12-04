@@ -1,5 +1,0 @@
-g = function () -> u64 {
-    a: Array(u64, 4) = [0; 4];
-    mutable a[1] = 5;
-    a[1]
-};

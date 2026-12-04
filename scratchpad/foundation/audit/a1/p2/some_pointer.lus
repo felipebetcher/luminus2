@@ -1,5 +1,0 @@
-// A `Pointer` over a some-type points to the value only.
-(Pointer) = std.memory;
-Natural = type { Zero, Successor(predecessor: Self) };
-Counted = free type (count: ghost Natural) { (first: u64) };
-f = function (p: Pointer(Counted)) -> u64 { 1 };

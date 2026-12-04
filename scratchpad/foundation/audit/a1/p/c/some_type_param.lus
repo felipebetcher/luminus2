@@ -1,5 +1,0 @@
-// a former with a type parameter is no some-type by its bare name
-Natural = type { Zero, Successor(predecessor: Self) };
-Vector = ghost type (T: ghost Type, length: Natural) { Nil: Self(T, .Zero) };
-a = function (v: Vector(Natural)) -> Natural { v.length };
-b = function (v: Vector(T = Natural)) -> Natural { v.length };

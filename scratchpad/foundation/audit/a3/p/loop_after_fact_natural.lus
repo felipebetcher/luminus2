@@ -1,9 +1,0 @@
-after_fact = function (n: u64) -> (r: u64, same: natural(r) == natural(n)) {
-    i: u64 = 0;
-    loop walk (ok: i <= n) {
-        .Yes = i < n else { .No { } };
-        mutable i = i + 1;
-        walk()
-    };
-    (r = i, same = _)
-};

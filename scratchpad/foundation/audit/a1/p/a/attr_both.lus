@@ -1,1 +1,0 @@
-#[inline(always), inline(never)] f = function (x: u64) -> u64 { x };

@@ -1,3 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-external bad: Equal(Natural.Zero, Natural.Successor(.Zero));
-external worse: Empty;

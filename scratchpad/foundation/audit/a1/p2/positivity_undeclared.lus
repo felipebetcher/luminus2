@@ -1,3 +1,0 @@
-// A declared former that states no polarity is mixed: `Self` in it is refused.
-external Neg: function (T: ghost Type) -> ghost Type;
-Bad = ghost type { Make(n: Neg(Self)) }; //~ ERROR LUS5004

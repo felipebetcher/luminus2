@@ -1,7 +1,0 @@
-// At a type whose sign or width is a key, a literal owes that it fits, decided at the definition by cases.
-small = function (width: constant Width) -> FixedInteger(.Unsigned, width) { 200 };
-too_big = function (width: constant Width) -> FixedInteger(.Unsigned, width) { 300 }; //~ ERROR LUS2015
-fits = function (width: constant Width, fits: 300 < power_of_two(bits(width))) -> FixedInteger(.Unsigned, width) { 300 };
-signed_small = function (sign: constant Sign) -> FixedInteger(sign, .Bits16) { 1000 };
-negative_any = function (sign: constant Sign) -> FixedInteger(sign, .Bits16) { -1 }; //~ ERROR LUS2015
-use_small: u8 = small(width = .Bits8);

@@ -1,3 +1,0 @@
-Token = tracked type { public Make };
-f = function (t: Token) -> (r: u64, t) { (r = 1, t = t) };
-g = function (t: Token = _) -> (r: u64, t = _) { (r = 1, t = t) };

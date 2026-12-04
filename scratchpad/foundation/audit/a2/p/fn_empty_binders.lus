@@ -1,2 +1,0 @@
-// `function () { body }` with no expected type: a function with no value.
-nothing = function () { };

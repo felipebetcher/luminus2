@@ -1,4 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-Node: ghost Type;
-Of = function (n: Node) -> ghost Type { match n { .Leaf { Natural } .Inner(prev, payload) { Node } } };
-Node = ghost type { Leaf, Inner(prev: Node, payload: Of(prev)) };

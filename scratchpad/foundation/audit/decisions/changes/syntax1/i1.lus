@@ -1,2 +1,0 @@
-f = ghost function (T: free Type = _, x: T = 0) -> Natural { 0 };
-y = f(T = u64);

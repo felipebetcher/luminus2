@@ -1,8 +1,0 @@
-// memory.md, A cell and its content: "A `T` where a `Content(T)` is expected
-// is its `.Initialized`". The same value at `ghost Natural` is accepted (control).
-control = function () -> Unit {
-    c: ghost Natural = 1 + 2;
-};
-operation = function () -> Unit {
-    c: ghost Content(Natural) = 1 + 2;
-};

@@ -1,1 +1,0 @@
-Outer = type { (inner: type { A, B }) };

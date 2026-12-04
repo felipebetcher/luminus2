@@ -1,6 +1,0 @@
-(Pointer, Access, read) = std.memory;
-peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
-    -> (got: u64, held: Access(at, value)) {
-    (got, same, access) = read(at = at, access = held);
-    (got = got, held = access)
-};

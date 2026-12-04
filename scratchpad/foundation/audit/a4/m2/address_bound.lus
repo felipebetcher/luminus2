@@ -1,5 +1,0 @@
-// memory.md, Addresses: 0 < a and a + size(T) < 2^64 of every Pointer, with or
-// without an access; a Pointer in hand is Bounded.
-(Pointer, address) = std.memory;
-(Bounded) = std.bytes;
-in_hand = function (p: Pointer(u64)) -> Bounded(p) { _ };

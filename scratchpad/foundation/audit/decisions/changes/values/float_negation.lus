@@ -1,6 +1,0 @@
-// Old: the negation of x is `0 - x`. Now: for a float it is `negation(x)`; `0.0 - 0.0` is +0.0.
-(f64, bits_of, negation) = std.floats;
-zero: f64 = 0.0;
-by_subtraction = function (x: f64) -> f64 { 0.0 - x };
-by_negation = function (x: f64) -> f64 { negation(x = x).result };
-sub_bits: Equal(bits_of(0.0 - zero), 0) = .Reflexivity;

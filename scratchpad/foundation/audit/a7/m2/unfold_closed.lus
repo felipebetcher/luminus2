@@ -1,6 +1,0 @@
-// theory.md, Conversion: a definition written `#[unfolds_only_when_closed]` unfolds
-// only on closed arguments.
-#[unfolds_only_when_closed]
-double = function (n: Natural) -> Natural { n + n };
-closed: Equal(double(2), 4) = .Reflexivity;
-open = function (n: Natural) -> Equal(double(n), n + n) { .Reflexivity }; //~ ERROR LUS2001

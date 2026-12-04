@@ -1,3 +1,0 @@
-external a: function (x: u64) -> u64 = "c_a";
-external b: function (x: u64) -> u64 = "c_a";
-external c: function (x: u64) -> u64 = "_x9";

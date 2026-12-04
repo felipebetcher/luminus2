@@ -1,2 +1,0 @@
-Tagged = type (T: Type = _, x: T) { Make };
-f = function (t: Tagged(T = u64, 1)) -> Tagged(T = u32, 1) { t };

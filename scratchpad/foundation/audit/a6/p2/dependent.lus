@@ -1,7 +1,0 @@
-// proofs.md, Decided equality: a later argument whose type mentions a
-// differing position is cast along the equation and compared.
-external Map: free Type;
-Sized = type (n: Natural) { public (value: Natural) };
-external sized: function (n: Natural, s: Sized(n)) -> Map;
-written = function (n: Natural, k: Natural, v: Natural, same: Equal(n, k)) -> Equal(sized(n, s = Sized(n).(v)), sized(n = k, s = Sized(k).(v))) { _ };
-by_field = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k), st: Equal(s.value, t.value)) -> Equal(sized(n, s), sized(n = k, s = t)) { _ };

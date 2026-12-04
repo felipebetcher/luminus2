@@ -1,5 +1,0 @@
-// proofs.md, Decided arithmetic, Terms, views: equations and differences of a
-// fixed integer read through `natural` or `integer`. Needs the view declared
-// in tests/std (today the runner's std lacks the not-differing lemmas).
-unsigned = function (x: u8, y: u8, h: Not(Not(Equal(x, y)))) -> natural(x) == natural(y) { _ };
-signed = function (x: i16, y: i16, h: Not(Not(Equal(x, y)))) -> integer(x) == integer(y) { _ };

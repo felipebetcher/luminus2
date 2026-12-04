@@ -1,3 +1,0 @@
-Pair = type { Both(a: u8, b: u8) };
-half_built = function () -> Pair { .Both(a = .Uninitialized, b = 1) }; // never a value: LUS2024
-in_local = function () -> u8 { p: Pair = .Both(a = .Uninitialized, b = 1); 0 }; // LUS2024

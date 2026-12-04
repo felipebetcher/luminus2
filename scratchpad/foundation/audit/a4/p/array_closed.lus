@@ -1,7 +1,0 @@
-// As a field or a tuple entry, the count of an array is a closed term.
-Boxed = type (n: Natural) { (cells: Array(u64, n)) }; //~ ERROR LUS6002
-tupled = function (n: Natural, t: (x: u8, cells: Array(u64, n))) -> u8 { t.x }; //~ ERROR LUS6002
-local = function (n: Natural) -> u8 {
-    a: Array(u8, n) = [0; n]; //~ ERROR LUS6002
-    0
-};

@@ -1,7 +1,0 @@
-// A function that reads its binder where one that only mentions it is asked.
-reads = function (x: u64) -> u64 { x };
-as_ghost: function (x: ghost u64) -> u64 = reads; //~ ERROR LUS2001
-apply = function (f: function (x: ghost u64) -> u64, y: ghost u64) -> u64 { f(x = y) };
-leak = function (y: ghost u64) -> u64 { apply(f = reads, y) }; //~ ERROR LUS2001
-Same = type (T: Type, U: Type) { Shown(equal: T == U) };
-by_value: Same(function (x: ghost u64) -> u64, function (x: u64) -> u64) = .Shown(.Reflexivity); //~ ERROR LUS2001

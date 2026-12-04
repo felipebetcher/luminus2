@@ -1,7 +1,0 @@
-Flag = free type { Yes, No };
-// A function type with a key has no value in the program: a binder of such a type is LUS2018.
-takes = function (f: function (k: constant Flag) -> Flag) -> Flag { .Yes }; // LUS2018
-inside = function (p: (f: function (k: constant Flag) -> Flag)) -> Flag { .Yes }; // LUS2018, at any depth
-result = function () -> function (k: constant Flag) -> Flag { function (k) { k } }; // LUS2018
-// held ghost it is fine
-takes_ghost = function (f: ghost function (k: constant Flag) -> Flag) -> Flag { .Yes };

@@ -1,4 +1,0 @@
-// errors.md: a failed hole says what asked for it.
-written = function (a: Natural, b: Natural) -> a <= a + b { _ };
-wrong = function (a: Natural, b: Natural) -> a + b <= a { _ }; //~ LUS3001, asked by a `_`
-by_operator = function (a: u8, b: u8) -> u8 { a + b }; //~ LUS3001, asked by an operator

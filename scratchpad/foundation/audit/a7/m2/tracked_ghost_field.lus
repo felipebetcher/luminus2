@@ -1,7 +1,0 @@
-// theory.md, The class: a field marked `tracked` over a `ghost type` whose
-// fields may be used once makes the record used once.
-external Q: tracked Type;
-Hold = type { (l: tracked List(Q)) };
-drop = function (h: Hold) -> u64 { 0 }; //~ ERROR LUS4001
-tuple_drop = function (h: (l: tracked List(Q))) -> u64 { 0 }; //~ ERROR LUS4001
-one_field = function (l: tracked List(Q)) -> (l: tracked List(Q)) { (l = l) };

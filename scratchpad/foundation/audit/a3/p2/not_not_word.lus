@@ -1,7 +1,0 @@
-// `Not(Not(Q))` in scope is read as `Q`: the `.No` of `a != b` at a word keeps `Equal(a, b)`.
-neq = function (a: u8, b: u8) -> u8 {
-    match a != b {
-        .Yes { 0 }
-        .No { same: Equal(a, b) = _; 1 }
-    }
-};

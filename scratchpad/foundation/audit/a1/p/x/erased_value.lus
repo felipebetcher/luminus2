@@ -1,3 +1,0 @@
-external lemma: ghost function (x: u64) -> u64;
-d = function (x: u64) -> u64 { g = lemma; g(x) };
-e = function (x: u64) -> u64 { lemma(x) };

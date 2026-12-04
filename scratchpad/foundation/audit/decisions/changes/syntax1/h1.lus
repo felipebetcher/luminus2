@@ -1,3 +1,0 @@
-One = type { Only };
-f = function (x: One) -> u64 { 0 };
-g = function (x: One = _) -> u64 { 0 };

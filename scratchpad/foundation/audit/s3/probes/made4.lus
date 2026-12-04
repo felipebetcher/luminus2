@@ -1,9 +1,0 @@
-external Count: function (n: Natural) -> tracked Type;
-external Key: tracked Type;
-external made0: function () -> (count: Count(0));
-external made_key: function (key: Key = _) -> (key: Key, count: Count(0));
-external made_bare: function () -> Count(0);
-external done: function (n: Natural = _, count: Count(n) = _);
-a = function (key: Key) -> (key: Key) { made_key(); done(); (key = _) };
-b = function () -> () { made_bare(); done(); };
-c = function () -> () { x = made0(); done(); };

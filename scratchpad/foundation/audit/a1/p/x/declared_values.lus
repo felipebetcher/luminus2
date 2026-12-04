@@ -1,5 +1,0 @@
-(Pointer) = std.memory;
-external UART0: Pointer(u64);
-external page: ghost u64;
-external n: ghost Natural;
-Natural = type { Zero, Successor(predecessor: Self) };

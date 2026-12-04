@@ -1,8 +1,0 @@
-// A proof beside a value: tuple with a ghost field.
-Held = type { public (got: Natural, same: ghost Equal(got, 3)) };
-read = function (h: (got: Natural, same: ghost Equal(got, 3))) -> Natural { h.got };
-check = function (h: (got: Natural, same: ghost Equal(got, 3))) -> h.got + 1 == 4 { _ };
-// Transport is cast: match on an erased Equal.
-transport = function (n: Natural, m: Natural, e: ghost Equal(n, m), v: Array(u8, n)) -> Array(u8, m) {
-    match e { .Reflexivity { v } }
-};

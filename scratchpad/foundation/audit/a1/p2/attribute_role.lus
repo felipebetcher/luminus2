@@ -1,3 +1,0 @@
-// `role(name)` stands only in a file under the root `std`.
-Natural = type { Zero, Successor(predecessor: Self) };
-#[role(natural_sum)] plus = function (a: Natural, b: Natural) -> Natural { a }; //~ ERROR LUS1015

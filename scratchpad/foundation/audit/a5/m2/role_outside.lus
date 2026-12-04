@@ -1,4 +1,0 @@
-// library.md, Roles: "Only a file under the root `std` may write it."
-// syntax.md, Attributes: an attribute elsewhere is LUS1015.
-#[role(Natural)] //~ ERROR LUS1015
-external MyNatural: Type;

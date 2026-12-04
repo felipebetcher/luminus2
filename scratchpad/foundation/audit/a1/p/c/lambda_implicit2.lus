@@ -1,3 +1,0 @@
-external Tok: tracked Type;
-G = tracked function (t: Tok = _) -> (t: Tok);
-h: G = function (t = tok) { (t = tok) };

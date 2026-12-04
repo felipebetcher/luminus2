@@ -1,4 +1,0 @@
-// proofs.md, Decided holes, Cases: an equality is split on a stuck match.
-Color = type { Red, Green, Blue };
-next = function (c: Color) -> Color { match c { .Red { .Green } .Green { .Blue } .Blue { .Red } } };
-cycle = function (c: Color) -> Equal(next(next(next(c))), c) { _ };

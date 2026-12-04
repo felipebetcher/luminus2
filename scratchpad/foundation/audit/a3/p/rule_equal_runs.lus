@@ -1,5 +1,0 @@
-// `==` on a type with no decision, in code that runs: what does values.md say?
-Colour = free type { Red, Green };
-same = function (a: Colour, b: Colour) -> u8 {
-    match a == b { .Yes { 1 } .No { 0 } }
-};

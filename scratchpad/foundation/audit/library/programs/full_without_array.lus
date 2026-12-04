@@ -1,8 +1,0 @@
-// memory.md, A cell and its content: a content `.Initialized(v)` is full when
-// no array in `v` has a cell that is not full. `Option(u64)` holds no array,
-// so a read of a cell that holds any value of it is a read of a full cell.
-(Pointer, Access) = std.memory;
-f = function (p: Pointer(Option(u64)), v: ghost Option(u64), access: Access(p, v)) -> (got: Option(u64), access: Access(p, v)) {
-    got = p.dereference;
-    (got, access = _)
-};

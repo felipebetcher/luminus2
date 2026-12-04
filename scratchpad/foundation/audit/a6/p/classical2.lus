@@ -1,8 +1,0 @@
-Nonempty = proposition type (T: Type, objective: Objective(T) = _) { (value: T) };
-external choice: ghost function (T: Type = _, objective: Objective(T) = _, nonempty: Nonempty(T)) -> T;
-Color = free type { Red, Blue };
-some_color: Color = .Red;
-nonempty_color: Nonempty(Color) = .(some_color);
-plain = function () -> Color { choice(nonempty = nonempty_color) };
-under_constant = function () -> Color { constant choice(nonempty = nonempty_color) };
-top: Color = constant choice(nonempty = nonempty_color);

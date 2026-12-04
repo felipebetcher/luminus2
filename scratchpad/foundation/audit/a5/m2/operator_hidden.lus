@@ -1,6 +1,0 @@
-// tokens.md, Operators: an operator stands only where its operation is
-// erased or an instruction; elsewhere it is LUS2016, whose fix writes the
-// call. `Fixed` has no instruction for `+` or `==`.
-Fixed = free type { (raw: u32) };
-added = function (a: Fixed, b: Fixed) -> Fixed { a + b }; //~ ERROR LUS2016
-same = function (a: Fixed, b: Fixed) -> Bool { a == b }; //~ ERROR LUS2016

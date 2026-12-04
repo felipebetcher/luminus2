@@ -1,9 +1,0 @@
-// An unknown that is no open argument of its call, fixed at the end of the statement by the one token.
-// Old: LUS2002. New: answered where exactly one token answers.
-external Count: function (n: Natural) -> tracked Type;
-external take: function (n: Natural, c: Count(n) = _) -> (c: Count(n));
-waits = function (c: Count(3), x: u64) -> (c: Count(3), x: u64) {
-    n: Natural = _;
-    take(n = n);
-    (c = _, x = x)
-};

@@ -1,5 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-Le = proposition type (a: Natural, b: Natural) { Refl: Self(a, a) };
-f = function (n: Natural, le: Le(n, _)) -> Natural { n };
-g = function (n: Natural) -> (out: Natural, le: Le(out, _)) { (out = n, le = .Refl) };
-h = function (n: Natural) -> Le(n, _) { .Refl };

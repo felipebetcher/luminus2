@@ -1,1 +1,0 @@
-f = function (x: u64) -> u64 { (Pointer) = std.memory; p: ghost Pointer(u64) = _; x };

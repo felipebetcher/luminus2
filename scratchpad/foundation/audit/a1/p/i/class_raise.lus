@@ -1,3 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-Words = type { Nil, Cons(head: u64, rest: Self) };
-f = function (w: Words) -> u64 { match w { .Nil { 0 } .Cons(head, rest) { head } } };

@@ -1,3 +1,0 @@
-double = function (x: u64, ok: x < 1000 = _) -> u64 { x + x };
-a: u64 = double(x = 3);
-b: Equal(a, 6) = .Reflexivity;

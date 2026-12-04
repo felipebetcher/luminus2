@@ -1,5 +1,0 @@
-(Pointer) = std.memory;
-(Bounded) = std.bytes;
-// A Pointer in hand is bounded.
-in_hand = function (p: Pointer(u64)) -> Bounded(p) { _ };
-// A Pointer read from a ghost binder is not in hand.

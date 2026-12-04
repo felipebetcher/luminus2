@@ -1,9 +1,0 @@
-// A cycle of forward declarations gets an inferred measure, all into one order.
-even: function (n: Natural) -> Natural;
-odd: function (n: Natural) -> Natural;
-even = function (n: Natural) -> Natural {
-    match n { .Zero { 0 } .Successor(p) { odd(half(n)) } }
-};
-odd = function (n: Natural) -> Natural {
-    match n { .Zero { 1 } .Successor(p) { even(half(n)) } }
-};

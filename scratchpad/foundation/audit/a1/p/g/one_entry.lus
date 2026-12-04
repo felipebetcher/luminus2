@@ -1,8 +1,0 @@
-Box = type { (x: u64) };
-f = function (x: u64) -> Box { .(x) };
-g = function (x: u64) -> Box { .(x = x) };
-h = function (b: Box) -> u64 { match b { .(x) { x } } };
-k = function (b: Box) -> u64 { .(x = y) = b; y };
-T = (x: u64);
-t = function (x: u64) -> T { (x) };
-t2 = function (x: u64) -> T { (x = x) };

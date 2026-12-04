@@ -1,3 +1,0 @@
-(Pointer, Access) = std.memory;
-Option = type (T: Type) { None, Some(value: T) };
-Node = ghost type { (at: Pointer(Option(Self)), access: Access(at, .Uninitialized)) };

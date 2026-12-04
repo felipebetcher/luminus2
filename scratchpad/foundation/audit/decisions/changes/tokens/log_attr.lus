@@ -1,3 +1,0 @@
-// A program's own token whose index only grows, declared a log. Old: only Effects (by name) is carried across a loop.
-(Natural) = std.prelude;
-external Tally: function (n: Natural, items: List(u64)) -> tracked Type;

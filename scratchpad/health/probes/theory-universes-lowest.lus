@@ -1,7 +1,0 @@
-// theory.md, Universes: "A sort marked `lowest` ... its values hold no type
-// at any depth, and a value of it that holds one is LUS2006."
-Holder = type { Of(held: Type) };
-take = function (T: lowest ghost Type) -> Natural { .Zero };
-Natural = type { Zero, Successor(predecessor: Self) };
-bad = take(T = Holder); // expected: LUS2006
-fine = take(T = Natural);

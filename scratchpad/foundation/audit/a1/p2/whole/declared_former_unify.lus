@@ -1,5 +1,0 @@
-// Two applications of one declared former are unified argument by argument.
-Natural = type { Zero, Successor(predecessor: Self) };
-external F: function (n: Natural) -> ghost Type;
-take = function (n: Natural = _, p: F(n)) -> Natural { n };
-g = function (q: F(.Successor(.Zero))) -> Equal(take(q), Natural.Successor(.Zero)) { .Reflexivity };

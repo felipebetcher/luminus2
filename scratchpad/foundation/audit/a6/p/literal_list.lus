@@ -1,4 +1,0 @@
-l1 = function (a: u64) -> Equal(T = List(u64), [a], [a]) { _ };
-l2 = function (a: u64) -> Equal(T = List(u64), [a], .Prepend(a, .Nil)) { _ };
-l3 = function (a: u64) -> Equal(T = List(u64), [a], .Prepend(a, .Nil)) { .Reflexivity };
-l4 = function (x: List(u64), a: u64, h: Equal(x, [a])) -> Equal(length(x), 1) { _ };

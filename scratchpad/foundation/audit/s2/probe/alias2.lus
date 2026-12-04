@@ -1,5 +1,0 @@
-Pair2 = Array(u64, 2);
-whole = function () -> Pair2 {
-    a: Pair2 = [5, 6];
-    a
-};

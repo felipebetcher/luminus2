@@ -1,5 +1,0 @@
-// theory.md, rule 6: a call of an action stands in no top-level value (LUS4021).
-external Handle: linear Type;
-external open: function (n: u64) -> Handle;
-external close: function (h: Handle) -> u64;
-top: u64 = close(h = open(n = 1));

@@ -1,2 +1,0 @@
-Box = type (T: Type) { (T: Type, value: T) };
-f = function (b: Box(u64)) -> Type { b.T };

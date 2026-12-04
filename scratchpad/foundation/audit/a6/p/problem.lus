@@ -1,5 +1,0 @@
-negation = function (a: Natural, b: Natural, h: function (x: a < b) -> Empty) -> b <= a { _ };
-notnot = function (a: Natural, b: Natural, h: Not(Not(a < b))) -> a < b { _ };
-two_guards = function (a: Natural, b: Natural, c: Natural, h: function (x: a < b, y: b < c) -> c < 10, p: a < b, q: b < c) -> c < 10 { _ };
-int_guard = function (x: Integer, y: Integer, h: function (g: x < y) -> y < 5, p: x < y) -> y < 5 { _ };
-reads_param = function (a: Natural, h: function (n: Natural, g: n < a) -> n < 5) -> a <= 5 { _ }; //~ ERROR LUS3001 states nothing

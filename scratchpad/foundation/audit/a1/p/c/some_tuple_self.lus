@@ -1,5 +1,0 @@
-// a tuple type is a some-type exactly when its last field is `self`
-Natural = type { Zero, Successor(predecessor: Self) };
-Counted = ghost type (count: Natural) { (first: Natural) };
-f = function (c: Counted) -> (count: Natural, self: Counted(count)) { c };
-g = function (c: (count: Natural, self: Counted(count))) -> Counted { c };

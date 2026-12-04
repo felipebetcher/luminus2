@@ -1,8 +1,0 @@
-// theory.md, Three kinds of function: a tracked function holds its `free`
-// binders at `ghost`, those of the tracked function it calls too. So `n`
-// passes on from one to the other. Accepted; today LUS4001 at `split(n)`.
-external Count: function (n: u64) -> tracked Type;
-external split: tracked function (n: u64, c: Count(n) = _) -> (left: Count(n), right: Count(n));
-outer = tracked function (n: u64, c: Count(n)) -> (left: Count(n), right: Count(n)) {
-    split(n)
-};

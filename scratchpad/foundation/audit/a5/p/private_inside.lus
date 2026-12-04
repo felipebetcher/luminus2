@@ -1,9 +1,0 @@
-// tokens.md, Building: "A value of class `linear` or `tracked` whose
-// constructor is not exported is never built, in any file: such a request
-// is LUS4018." Here, inside the module of the type.
-external Key: tracked Type;
-Wrapped = tracked type { (key: Key) };
-take = function (w: Wrapped = _) -> Wrapped { w };
-inside = function (key: Key) -> Wrapped { take() };
-// The module writes the constructor where it makes a value: accepted.
-written = function (key: Key) -> Wrapped { .(key = key) };

@@ -1,6 +1,0 @@
-// syntax.md, Inductive types, and Grammar: a step after a constructor
-// (`postfix` after a primary `. Ctor`). The text does not refuse it. A
-// `type` with a declared type, which this probe held too, is in
-// `tests/inductive/declared_types.lus`.
-Point = type { (x: u64, y: u64) };
-first = function () -> u64 { Point.(x = 1, y = 2).x }; // expected: accepted, 1

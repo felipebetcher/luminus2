@@ -1,1 +1,0 @@
-#[budget(1, 2)] k = function (x: u64) -> u64 { x };

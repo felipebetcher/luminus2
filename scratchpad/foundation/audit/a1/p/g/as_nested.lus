@@ -1,2 +1,0 @@
-Option = type (T: Type) { None, Some(value: T) };
-f = function (o: Option(Option(u64))) -> u64 { match o { .Some(value = .Some(value) as inner) as outer { value } .Some(value = .None) { 0 } .None { 0 } } };

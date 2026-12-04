@@ -1,8 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-Kind = free type { Number, Nested };
-F = ghost function (T: ghost Type) -> ghost Type;
-Node: ghost Type;
-Pick = function (k: Kind) -> F {
-    match k { .Number { function (T) { Natural } } .Nested { function (T) { T } } }
-};
-Node = ghost type { (kind: Kind, inner: Pick(kind)(Node)) };

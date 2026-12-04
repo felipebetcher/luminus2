@@ -1,8 +1,0 @@
-//~ ROOT app=app
-// A run whose roles no declaration plays: a form that needs one is LUS1004,
-// naming the form (syntax.md, Modules and visibility; library.md, Roles).
-external Word: free Type;
-listed = function (w: Word) -> Word { l = [w, w]; w }; //~ ERROR LUS1004
-pointed = function (w: Word) -> Word { x = w; p = x.pointer; w }; //~ ERROR LUS1004
-summed = function (w: Word) -> Word { x = 1 + 2; w }; //~ ERROR LUS1004
-nothing = function (w: Word) { }; //~ ERROR LUS1004

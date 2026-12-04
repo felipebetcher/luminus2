@@ -1,3 +1,0 @@
-(f64, square_root) = std.floats;
-// A float literal given where the precision is a key found from it.
-root = square_root(x = -1.0).result; //~ ERROR LUS2029

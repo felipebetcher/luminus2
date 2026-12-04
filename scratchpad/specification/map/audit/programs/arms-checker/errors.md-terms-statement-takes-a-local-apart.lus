@@ -1,9 +1,0 @@
-// errors.md, Terms: "An error writes a term so that it resolves where the
-// error stands"; "A constructor is `.name` or `.(...)`". The expected type below
-// holds a binding with `else` that takes `p` apart by `.Some(value = v)`.
-Opt = type { None, Some(value: Natural) };
-Box = type (n: Natural) { Of: Self(n) };
-control = function (p: Opt, n: u8) -> Unit { x: Box(match p { .None { 0 } .Some(value = v) { v } }) = n; };   // `.None()` and `.Some(_)`
-statement_takes_apart = function (p: Opt, n: u8) -> Unit {
-    x: Box({ .Some(value = v) = p else { .None { 0 } }; v }) = n;   // expected `Box({ .1(v) = p else { .0() { 0 } }; v })`
-};

@@ -1,1 +1,0 @@
-g: function (n: u64) -> u64;

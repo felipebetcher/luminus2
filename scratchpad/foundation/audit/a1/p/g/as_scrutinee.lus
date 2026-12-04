@@ -1,2 +1,0 @@
-Bool = type { No, Yes };
-f = function (b: Bool) -> Bool { match b as c { .No { c } .Yes { c } } };

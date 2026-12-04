@@ -1,2 +1,0 @@
-#[inline(always)] g: function (y: u64) -> u64;
-g = function (y: u64) -> u64 { y };

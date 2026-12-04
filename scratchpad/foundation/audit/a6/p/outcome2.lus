@@ -1,1 +1,0 @@
-squares = function (a: Natural, b: Natural) -> 2 * a * b <= a * a + b * b { _ };

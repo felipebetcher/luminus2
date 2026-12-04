@@ -1,5 +1,0 @@
-// `==` where code runs at a type outside the table is LUS2016, whose fix writes the call.
-Colour = free type { Red, Green };
-same = function (a: Colour, b: Colour) -> u8 {
-    match a == b { .Yes { 1 } .No { 0 } } //~ ERROR LUS2016
-};

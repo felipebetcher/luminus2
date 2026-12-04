@@ -1,1 +1,0 @@
-f = function (x: u64) -> u64 { #[inline(always)] g = function (y: u64) -> u64 { y }; g(x) };

@@ -1,2 +1,0 @@
-external Tok: tracked Type;
-external t: Tok;

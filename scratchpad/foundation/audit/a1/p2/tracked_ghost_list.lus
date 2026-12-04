@@ -1,4 +1,0 @@
-// Inside a value held `tracked`, a `ghost type` is read by its fields: the tokens of a tracked List come back.
-external Tok: tracked Type;
-List = ghost type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
-f = function (l: tracked List(Tok)) -> (out: tracked List(Tok)) { (out = l) };

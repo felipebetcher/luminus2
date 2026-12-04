@@ -1,4 +1,0 @@
-// A loop whose turns wait or serve has no measure; the compiler asks `unbounded` or a fuel.
-spin = function (m: Natural) -> u64 {
-    loop l { l() }
-};

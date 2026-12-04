@@ -1,2 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-f = function (n: Natural) -> Natural { match n { .Zero { .Zero } .Successor(predecessor) { f(predecessor) } } };

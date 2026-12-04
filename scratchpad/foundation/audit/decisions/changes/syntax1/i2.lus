@@ -1,1 +1,0 @@
-f = ghost function (n: Natural = true) -> Natural { n };

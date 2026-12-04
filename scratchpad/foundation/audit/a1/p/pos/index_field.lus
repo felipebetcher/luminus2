@@ -1,4 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-external count: function (T: ghost Type) -> Natural;
-Vec = ghost type (n: Natural) { Nil: Self(.Zero) };
-A = ghost type { Make(v: Vec(count(Self))) };

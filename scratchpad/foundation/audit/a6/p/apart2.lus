@@ -1,8 +1,0 @@
-(Pointer, Access) = std.memory;
-Pair = type { (left: u64, right: u64) };
-fields_apart = function (at: Pointer(Pair), x: ghost u64, y: ghost u64,
-                         l: Access(at.left.pointer, x), r: Access(at.right.pointer, y))
-    -> u64 {
-    p = at.right.pointer;
-    p.dereference
-};

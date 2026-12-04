@@ -1,8 +1,0 @@
-// Passing a budget cuts it short: LUS9005 naming the budget.
-deep = function (n: Natural) -> u8 {
-    match n {
-        .Zero { 0 }
-        .Successor(p) { self(n = p) }
-    }
-};
-big: u8 = deep(n = 100000000);

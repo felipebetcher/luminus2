@@ -1,2 +1,0 @@
-Natural = type N { Zero, Successor(predecessor: N) };
-List = type L (T: Type) { Nil, Prepend(head: T, rest: L(T)) };

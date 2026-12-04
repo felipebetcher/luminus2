@@ -1,9 +1,0 @@
-(Pointer) = std.memory;
-(fixed_integer_bytes, address_rep) = std.bytes;
-// rep of an integer is fixed_integer_bytes, of an address address_rep.
-number = function (x: u16) -> Equal(rep(x), fixed_integer_bytes(x)) { .Reflexivity };
-address = function (at: Pointer(u8)) -> Equal(rep(at), address_rep(at)) { .Reflexivity };
-// rep of pack(x) is rep(x).
-// rep of several constructors: .Error past each record before its own, .Ok of its record, the last alone.
-Three = type { A(x: u8), B(y: u8), C(z: u8) };
-middle = function (one: u8, is_one: Equal(one, 1)) -> Equal(rep(Three.B(y = one)), .Error(reason = .Ok(value = (head = rep(one), tail = .())))) { .Reflexivity };

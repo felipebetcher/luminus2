@@ -1,4 +1,0 @@
-A = free type { Red, Green(v: u64) };
-B = free type { Red, Blue(v: u64) };
-a: A = .Red;
-b: B = .Red;

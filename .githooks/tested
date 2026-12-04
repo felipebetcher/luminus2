@@ -1,1 +1,0 @@
-^(compiler|tests|library|language)/|^model/(README\.md|rows\.sh)$|^rust-toolchain

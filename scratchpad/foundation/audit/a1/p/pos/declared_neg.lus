@@ -1,2 +1,0 @@
-external Weird: function (T: ghost Type) -> ghost Type;
-A = ghost type { Make(w: Weird(Self)) };

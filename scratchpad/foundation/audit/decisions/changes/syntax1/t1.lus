@@ -1,4 +1,0 @@
-minimum = function (a: u64, b: u64) -> u64 { match a < b { .Yes { a } .No { b } } };
-r = minimum(a = 2, b = 1);
-s = minimum(a = 1, b = 2);
-q = minimum(a = 1, b = 2);

@@ -1,5 +1,0 @@
-Pair = type { (a: u64, b: u64,) };
-f = function (x: u64, y: u64,) -> u64 { x };
-g = function (x: u64) -> u64 { f(x, y = x,) };
-p: Pair = .(a = 1, b = 2,);
-h = function (o: Pair) -> u64 { match o { .(a, b,) { a } } };

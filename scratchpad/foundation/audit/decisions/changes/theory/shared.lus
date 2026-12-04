@@ -1,2 +1,0 @@
-// proofs.md, Decided equality, Two procedures: the numbers inside constructors are shared with the arithmetic.
-taken_apart = function (a: Natural, b: Natural, h: Equal(Option.Some(value = a), Option.Some(value = b + 1))) -> b < a { _ };

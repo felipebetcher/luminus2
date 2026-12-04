@@ -1,8 +1,0 @@
-// proofs.md, Two procedures: two `Part` arguments of a constructor are equal
-// where the arithmetic decides it. Each equation holds at `Part` alone, and
-// the hole decides it there.
-(Part, part_half) = std.memory;
-Units = ghost type { Nothing, Units(more: Natural, part: Part) };
-associative = function (p: Part, q: Part, r: Part) -> Units.Units(0, { p + q } + r) == Units.Units(0, p + { q + r }) { _ };
-halves = function (q: Part) -> Units.Units(1, part_half(q) + part_half(q)) == Units.Units(1, q) { _ };
-both_arguments = function (m: Natural, n: Natural, k: Natural, p: Part, q: Part, r: Part) -> Units.Units(.Successor(.Successor(m + n) + k), { p + q } + r) == Units.Units(.Successor(m + .Successor(n + k)), p + { q + r }) { _ };

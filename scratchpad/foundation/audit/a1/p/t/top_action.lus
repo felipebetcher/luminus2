@@ -1,5 +1,0 @@
-R = linear type { (v: u64) };
-make = function (v: u64) -> R { .(v = v) };
-take = function (r: R) -> u64 { .(v) = r; v };
-Box = free type { (v: u64) };
-a: Box = .(v = take(r = make(v = 1)));

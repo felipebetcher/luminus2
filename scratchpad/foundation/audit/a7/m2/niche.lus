@@ -1,9 +1,0 @@
-// compilation.md, Layout: an unsigned field's niche is what its ghost
-// fields leave, read by decided arithmetic; a tuple takes niches as a
-// record does.
-(size) = std.memory;
-NonZero = type { (value: u8, positive: value != 0) };
-nonzero: Equal(size(Option(NonZero)), 1) = .Reflexivity;
-Bounded = type { (value: u8, low: 10 < natural(value), high: natural(value) < 200) };
-bounded: Equal(size(Option(Bounded)), 1) = .Reflexivity;
-tuple: Equal(size(Option((value: u8, below: value < 200))), 1) = .Reflexivity;

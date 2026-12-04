@@ -1,2 +1,0 @@
-Tok = tracked type { Make };
-a: Tok = .Make;

@@ -1,4 +1,0 @@
-// A file that writes a step of Cells and paths has an edge to `std.memory`
-// without bringing its names into scope.
-text = function (n: u64) -> u64 { s = "abc"; n };
-no_name: Pointer(u64) = text; //~ ERROR LUS1004

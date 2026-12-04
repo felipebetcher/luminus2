@@ -1,8 +1,0 @@
-// tokens.md, Coherence: two declarations of one trait at one former in a
-// module are an error there.
-Fixed = free type { (raw: u32) };
-Shown = type (T: Type) { public (show: function (item: T) -> u32) };
-#[instance]
-one: Shown(Fixed) = .(show = function (item) { item.raw });
-#[instance]
-two: Shown(Fixed) = .(show = function (item) { 0 }); // an error here: tokens.md, Coherence, names no code

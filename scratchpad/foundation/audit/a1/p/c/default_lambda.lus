@@ -1,4 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-F = function (x: Natural, n: Natural = .Zero) -> Natural;
-f: F = function (x) { x };
-g = function (h: F) -> Natural { h(.Zero) };

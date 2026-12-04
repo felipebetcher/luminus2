@@ -1,3 +1,0 @@
-// `...` in the binder list of an external's whole function type.
-(Pointer, Text) = std.memory;
-external printf: function (format: Pointer(Text), ..., value: u32) -> i32;

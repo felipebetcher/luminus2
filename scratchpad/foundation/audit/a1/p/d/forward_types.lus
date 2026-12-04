@@ -1,3 +1,0 @@
-Tree: Type;
-Forest = type { Nil, Cons(head: Tree, rest: Self) };
-Tree = type { Node(children: Forest) };

@@ -1,8 +1,0 @@
-// theory.md, What a type is made of: `#[polarity]` says how a declared
-// former holds each argument; a strict one is entered as a field.
-#[polarity(T = contained)]
-external Held: function (T: Type) -> ghost Type;
-Tree = ghost type { Leaf, Node(children: Held(Self)) };
-#[polarity(T = unused)]
-external Ref: function (T: Type) -> free Type;
-Loop = ghost type { Link(next: Ref(Self)) };

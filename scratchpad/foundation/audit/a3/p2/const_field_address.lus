@@ -1,9 +1,0 @@
-(Pointer, read) = std.memory;
-Pair = free type { (left: u64, right: u64) };
-pair: Pair = .(left = 1, right = 2);
-// The address of a field inside a constant is a value form, read through its `Frozen`.
-right = function () -> u64 {
-    at = pair.right.pointer;
-    (got, same, access) = read(at = at);
-    got
-};

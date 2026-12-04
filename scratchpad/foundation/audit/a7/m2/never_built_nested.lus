@@ -1,8 +1,0 @@
-// compilation.md, Layout: which constructors can be built is rule 5, so a
-// field of a type none of whose constructors can be built is never built.
-(size) = std.memory;
-Never = type { };
-AllGone = type { A(n: Never), B(m: Never) };
-Choice = type { Gone(g: AllGone), Here(value: u64) };
-choice: Equal(size(Choice), 8) = .Reflexivity;
-nothing: Equal(size(AllGone), 0) = .Reflexivity;

@@ -1,6 +1,0 @@
-// memory.md, Floats: each operation computes on literals; the precision is a
-// key found from an operand. Run with tests/std.
-(f64, square_root, to_precision) = std.floats;
-half: f64 = 0.5;
-single = to_precision(x = half).result;
-root = square_root(x = -1.0).result; //~ ERROR LUS2029

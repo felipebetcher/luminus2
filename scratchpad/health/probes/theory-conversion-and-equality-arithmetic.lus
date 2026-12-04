@@ -1,8 +1,0 @@
-// theory.md, Conversion and equality, Arithmetic: "`Array(T, a + b)` is
-// `Array(T, b + a)`"; a product only where a factor is closed; the
-// constructors of a system on constants are constants.
-swapped = ghost function (a: Natural, b: Natural) -> Equal(Array(u64, a + b), Array(u64, b + a)) { .Reflexivity };
-scaled = ghost function (a: Natural) -> Equal(2 * a, a + a) { .Reflexivity };
-built = ghost function (m: Natural) -> Equal(Natural.Successor(m), m + 1) { .Reflexivity };
-negative = ghost function () -> Equal(Integer.Negative(0), -1) { .Reflexivity };
-open_product = ghost function (a: Natural, b: Natural) -> Equal(a * b, b * a) { .Reflexivity }; // accepted: not by conversion, but by the cast the checker writes where a decider shows the two equal (proofs.md, Equal types)

@@ -1,2 +1,0 @@
-make = function () -> Array(u64, 2) { [1, 2] };
-direct = function () -> u64 { make()[0] };

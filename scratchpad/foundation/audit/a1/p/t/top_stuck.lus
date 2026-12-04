@@ -1,2 +1,0 @@
-external mystery: function (x: u64) -> u64;
-a: u64 = mystery(x = 3);

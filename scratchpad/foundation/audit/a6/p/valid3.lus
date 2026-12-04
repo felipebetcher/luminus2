@@ -1,2 +1,0 @@
-(Valid, to_bytes) = std.bytes;
-own_array = function (cells: Array(u8, 4)) -> Valid(Array(u8, 4), to_bytes(cells)) { _ };

@@ -1,9 +1,0 @@
-// proofs.md, Decided arithmetic, The facts of products: "each fact that names a
-// product or a factor ... times each proper divisor of the product". The
-// divisors of a product of nine factors or more are not taken.
-eight = function (a: Natural, b: Natural, c: Natural, d: Natural, e: Natural, f: Natural, g: Natural, h: Natural, h1: a <= 2)
-    -> a * b * c * d * e * f * g * h <= 2 * b * c * d * e * f * g * h { _ };
-nine = function (a: Natural, b: Natural, c: Natural, d: Natural, e: Natural, f: Natural, g: Natural, h: Natural, i: Natural, h1: a <= 2)
-    -> a * b * c * d * e * f * g * h * i <= 2 * b * c * d * e * f * g * h * i { _ }; // LUS3008
-ten = function (a: Natural, b: Natural, c: Natural, d: Natural, e: Natural, f: Natural, g: Natural, h: Natural, i: Natural, j: Natural, h1: a <= 2)
-    -> a * b * c * d * e * f * g * h * i * j <= 2 * b * c * d * e * f * g * h * i * j { _ }; // LUS3008

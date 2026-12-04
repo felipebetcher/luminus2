@@ -1,7 +1,0 @@
-// proofs.md, Decided equality, Inversion: a definition whose branches give
-// distinct constructor heads is inverted.
-Shape = type { Dot, Line(n: Natural) };
-wrap = function (o: Option(Natural)) -> Shape { match o { .None { .Dot } .Some(value = n) { .Line(n) } } };
-own_function = function (o: Option(Natural), k: Natural, h: Equal(wrap(o), Shape.Line(k))) -> Equal(o, Option.Some(value = k)) { _ };
-of_contents = function (x: List(u64), a: u64, b: u64, h: Equal(contents(x), [Content(u64).Initialized(a), .Initialized(b)])) -> Equal(x, [a, b]) { _ };
-to_contents = function (x: List(u64), a: u64, b: u64, h: Equal(x, [a, b])) -> Equal(contents(x), [Content(u64).Initialized(a), .Initialized(b)]) { _ };

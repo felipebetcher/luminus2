@@ -1,1 +1,0 @@
-public broken = function ( -> u8 { 0 }; //~ ERROR LUS0001

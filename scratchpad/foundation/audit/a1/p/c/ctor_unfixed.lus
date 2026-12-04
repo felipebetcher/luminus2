@@ -1,2 +1,0 @@
-List = type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
-a = List.Nil;

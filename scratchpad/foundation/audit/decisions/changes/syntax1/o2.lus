@@ -1,2 +1,0 @@
-Pair = type { (first: u64, second: u64) };
-Mk = function (t: Pair) -> u64 { match t { .(first = f, second = s) { f } } };

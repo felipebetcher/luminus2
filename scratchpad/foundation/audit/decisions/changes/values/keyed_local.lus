@@ -1,8 +1,0 @@
-// local keyed function self-call with a constant key
-Count = free type { None, More(less: Self) };
-local = function (c: Count) -> u8 {
-    walk = function (n: constant u8, d: Count) -> u8 {
-        match d { .None { n } .More(less) { self(n = 3, d = less) } }
-    };
-    walk(n = 0, d = c)
-};

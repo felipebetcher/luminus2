@@ -1,3 +1,0 @@
-// A number may be hexadecimal (syntax.md, Tokens; values.md, Literals).
-base: u64 = 0x4000_1000;
-small: u8 = 0xFF;

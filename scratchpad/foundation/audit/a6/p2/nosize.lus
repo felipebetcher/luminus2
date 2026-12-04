@@ -1,6 +1,0 @@
-// proofs.md, `NoSize`: a judgment read off the type, LUS3003 where it fails.
-Tok = linear type { Tok };
-at_a_part = function (T: Type, h: NoSize(T)) -> NoSize((a: T, b: Tok)) { _ };
-of_function_type = function (F: function (n: Natural) -> Type, h: function (n: Natural) -> NoSize(F(n)), k: Natural) -> NoSize((a: F(k), b: Tok)) { _ };
-has_a_byte = function () -> NoSize(u8) { _ }; //~ ERROR LUS3003
-open = function (T: Type) -> NoSize(T) { _ }; //~ ERROR LUS3003

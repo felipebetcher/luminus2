@@ -1,5 +1,0 @@
-// `instance` stands before a definition whose value is an instance of a trait at a former, in the module of either.
-Natural = type { Zero, Successor(predecessor: Self) };
-Pick = free type (T: Type) { (pick: function (a: T, b: T) -> T) };
-Word = free type { (bits: u64) };
-#[instance] word_pick: Pick(Word) = .(pick = function (a, b) { a });

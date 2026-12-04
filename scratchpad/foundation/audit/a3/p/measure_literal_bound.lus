@@ -1,9 +1,0 @@
-// The inferred measure truncated_difference(natural(b), natural(a)) for a test a < b, with b a literal.
-upto = function () -> u64 {
-    j: u64 = 0;
-    loop walk {
-        .Yes = j < 10 else { .No { j } };
-        mutable j = j + 1;
-        walk()
-    }
-};

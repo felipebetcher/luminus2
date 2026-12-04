@@ -1,5 +1,0 @@
-// memory.md, Layout: the checker computes `rep` of `pack(x)` as `rep(x)`, and
-// `layout(Unaligned(T))` as `.Unaligned(layout(T))`, for an open `T` too.
-(pack, Unaligned) = std.bytes;
-same_layout = function (T: free Type) -> layout(Unaligned(T)) == .Unaligned(layout(T)) { .Reflexivity };
-same_rep = function (T: free Type, item: T) -> rep(pack(item)) == rep(item) { .Reflexivity };

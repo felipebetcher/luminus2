@@ -1,5 +1,0 @@
-// a default checked against the binder's type at the call: LUS2022 where it does not fit
-Natural = type { Zero, Successor(predecessor: Self) };
-pick = function (T: Type, v: ghost T = Natural.Zero) -> Natural { .Zero };
-a = pick(Natural);
-b = pick(u64);

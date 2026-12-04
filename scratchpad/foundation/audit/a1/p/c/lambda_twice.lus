@@ -1,3 +1,0 @@
-external Word: free Type;
-F = function (a: Word, b: Word) -> Word;
-f: F = function (x, x) { x };

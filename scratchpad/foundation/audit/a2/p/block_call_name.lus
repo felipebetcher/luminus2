@@ -1,9 +1,0 @@
-// The name of a call bound in front is the call as written: tokens without
-// comments, one space where the source has any, none after `(` or before `)` or `,`,
-// and no `,` before a closing bracket.
-external Token: tracked Type;
-external read: function (t: Token = _, n: u64) -> (value: u64, t: Token);
-named = function (t: Token) -> u64 {
-    read(   n =  1 // one
-    ,  ).value //~ ERROR LUS4001
-};

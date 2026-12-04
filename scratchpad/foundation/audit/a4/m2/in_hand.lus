@@ -1,7 +1,0 @@
-// memory.md, Arrays: a value in hand has its cells full, wherever a type names it.
-parameter = function (a: Array(u64, 2)) -> Full(.Initialized(a)) { _ };
-Boxed = type { (n: u64, cells: Array(u64, 2)) };
-field = function (b: Boxed) -> Full(.Initialized(b.cells)) { _ };
-whole_record = function (b: Boxed) -> Full(.Initialized(b)) { _ };
-pair = function (a: Array(u64, 2), b: Array(u64, 2)) -> Full(T = (x: Array(u64, 2), y: Array(u64, 2)), .Initialized((x = a, y = b))) { _ };
-erased = function (a: ghost Array(u64, 2)) -> Full(.Initialized(a)) { _ }; //~ ERROR LUS4005

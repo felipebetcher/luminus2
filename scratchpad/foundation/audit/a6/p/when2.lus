@@ -1,2 +1,0 @@
-arr_var = function (n: Natural, h: n == 2) -> Array(u8, n) { [1, 2] };
-arr_var_bad = function (n: Natural, h: n == 3) -> Array(u8, n) { [1, 2] };

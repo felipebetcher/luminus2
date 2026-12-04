@@ -1,8 +1,0 @@
-// theory.md, Three kinds: a tracked function has no address; used as a value where code runs it is LUS4002.
-external Token: tracked Type;
-move = tracked function (x: Token) -> Token { x };
-keep = function (f: ghost function (x: Token) -> Token) -> u64 { 0 };
-holds = function (t: Token) -> (t: Token) {
-    g = move;
-    (t = t)
-};

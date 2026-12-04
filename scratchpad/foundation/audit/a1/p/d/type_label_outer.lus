@@ -1,2 +1,0 @@
-// a label after the word names an outer one: a field of an inner type names the outer type
-Tree = type T { Leaf, Node(children: type { Nil, Cons(head: T, rest: Self) }) };

@@ -1,5 +1,0 @@
-// `inline`, `noinline`, `cold` take no arguments; `inline` beside `noinline`; `budget(n)` with n above zero.
-#[inline(1)] f = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
-#[inline(always), inline(never)] g = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
-#[budget(0)] h = function (x: u64) -> u64 { x }; //~ ERROR LUS1015
-#[budget] k = function (x: u64) -> u64 { x }; //~ ERROR LUS1015

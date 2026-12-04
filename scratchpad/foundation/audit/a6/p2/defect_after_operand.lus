@@ -1,9 +1,0 @@
-// Defect: an error of the compiler itself (LUS9003) on two field reads.
-// Belongs to memory.md's map; met while probing proofs.md, Fixed arguments.
-(Pointer, Access) = std.memory;
-Pair = type { (left: u64, right: u64) };
-both = function (at: Pointer(Pair), x: ghost u64, y: ghost u64,
-                 l: Access(at.left.pointer, x), r: Access(at.right.pointer, y))
-    -> (a: u64, b: u64, l: Access(at.left.pointer, x), r: Access(at.right.pointer, y)) {
-    (a = at.left.pointer.dereference, b = at.right.pointer.dereference, l = _, r = _)
-};

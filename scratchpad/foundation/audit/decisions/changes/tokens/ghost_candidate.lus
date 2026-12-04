@@ -1,7 +1,0 @@
-// A tracked binder held at ghost is no candidate (new, explicit); old text: tracked values in scope.
-external Key: tracked Type;
-external give: function (key: Key = _);
-held_ghost = function (key: ghost Key) -> Unit {
-    give();
-    .()
-};

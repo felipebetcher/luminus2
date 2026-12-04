@@ -1,3 +1,0 @@
-Option = type (T: Type) { None, Some(value: T) };
-F = function (value: u64) -> Option(u64);
-a: F = .Some;

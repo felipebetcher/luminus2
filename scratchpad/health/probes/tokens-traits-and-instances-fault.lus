@@ -1,8 +1,0 @@
-// tokens.md, Traits and instances (539-540): "an instance is ... `Order(u64).(...)` where
-// nothing gives it". A top-level definition with no written type whose
-// value is a constructor applied to a lambda is LUS9003 (Malformed).
-// With the type written (`second: Combine(u64) = .(...)`), inside a
-// function body, or with a named function in place of the lambda, it is
-// accepted.
-Wrap = free type { Make(f: function (a: u64) -> u64) };
-first = Wrap.Make(f = function (a) { a });

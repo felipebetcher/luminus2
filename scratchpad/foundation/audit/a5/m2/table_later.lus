@@ -1,8 +1,0 @@
-// tokens.md, The table of instances: where the head is still open, at the end of the definition.
-// "where the number is still open, at the end of the definition": the
-// type of the operands is fixed by a later statement.
-later = function (x: u8) -> u8 {
-    m = maximum(3, 4);
-    r: u8 = m;
-    r
-};

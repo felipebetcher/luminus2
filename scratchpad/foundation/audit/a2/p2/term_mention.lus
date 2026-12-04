@@ -1,9 +1,0 @@
-// A mention of what may not end is enough, a call is not needed: a binding
-// of it to a local counts (syntax.md, Termination, May not end).
-Count = free type { None, More(less: Self) };
-wait = function (start: Count) -> Count {
-    n = start;
-    loop spin unbounded { spin() }
-};
-binds = function (start: Count) -> Count { f = wait; start };
-erased_binds = ghost function (start: Count) -> Count { binds(start) }; //~ ERROR LUS5003

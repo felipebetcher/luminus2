@@ -1,4 +1,0 @@
-// `self` outside a `function`, `Self` outside a `type`: unknown names (LUS1004).
-outside_self = self; //~ ERROR LUS1004
-outside_Self: Self = 1; //~ ERROR LUS1004
-in_type_default = type (n: u64 = self) { Made }; //~ ERROR LUS1004

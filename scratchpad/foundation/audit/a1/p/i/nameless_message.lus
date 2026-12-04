@@ -1,2 +1,0 @@
-Point = free type { (x: u64, y: u64) };
-f = function (p: Point) -> u64 { match p { } };

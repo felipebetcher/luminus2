@@ -1,7 +1,0 @@
-// An index on an array value that no place holds, and the same through a local.
-make = function () -> Array(u64, 2) { [1, 2] };
-direct = function () -> u64 { make()[0] }; //~ ERROR LUS2038
-named = function () -> u64 {
-    a = make();
-    a[0]
-};

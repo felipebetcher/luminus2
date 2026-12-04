@@ -1,2 +1,0 @@
-// `function () { }` where no function type is expected is a function with no parameter and no value.
-nothing = function () { };

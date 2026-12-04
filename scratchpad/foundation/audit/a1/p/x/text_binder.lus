@@ -1,2 +1,0 @@
-external Text: free Type;
-f = function (t: Text) -> u64 { 1 };

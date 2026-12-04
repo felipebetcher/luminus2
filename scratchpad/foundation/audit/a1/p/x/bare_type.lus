@@ -1,2 +1,0 @@
-external Byte: Type;
-external F: function (T: Type) -> Type;

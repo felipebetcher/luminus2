@@ -1,6 +1,0 @@
-// A type stuck on a key has a layout: a runtime binder whose type is stuck on a key.
-id = function (width: constant Width, x: FixedInteger(.Unsigned, width)) -> FixedInteger(.Unsigned, width) { x };
-used = function (x: u16) -> u16 { id(width = .Bits16, x = x) };
-Pick = function (flag: Sign) -> Type { match flag { .Unsigned { u8 } .Signed { i64 } } };
-held = function (s: constant Sign, x: Pick(s)) -> Pick(s) { x };
-used_held = function (x: i64) -> i64 { held(s = .Signed, x = x) };

@@ -1,5 +1,0 @@
-// An operator at a program's type with an instance of its trait: its operation is a call, so LUS2016.
-Fixed = free type { Of(raw: u32) };
-#[instance]
-addition_of_fixed: Addition(Fixed) = .(sum = function (a, b) { a });
-add = function (a: Fixed, b: Fixed) -> Fixed { a + b }; //~ ERROR LUS2016

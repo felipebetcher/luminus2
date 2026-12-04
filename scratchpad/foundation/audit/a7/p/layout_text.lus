@@ -1,7 +1,0 @@
-// compilation.md, Layout: `Text` has no size of its own, and neither has
-// any other declared type of class free or linear.
-(Pointer, Text, size) = std.memory;
-external Handle: free Type;
-text: Equal(size(Text), 0) = .Reflexivity; //~ LUS2001: stuck
-handle: Equal(size(Handle), 0) = .Reflexivity; //~ LUS2001: stuck
-behind: Equal(size(Pointer(Text)), 8) = .Reflexivity;

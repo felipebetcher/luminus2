@@ -1,6 +1,0 @@
-// theory.md, rule 5: a path that holds a value of a type with no
-// constructor that can be built has ended.
-Never = type { };
-Gone = type { Only(n: Never) };
-ended = function (n: Never) -> u64 { };
-ended_through_field = function (g: Gone) -> u64 { };

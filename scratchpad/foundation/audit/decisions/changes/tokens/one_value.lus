@@ -1,2 +1,0 @@
-#[property(one_value)]
-external Permit: tracked Type;

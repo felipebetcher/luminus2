@@ -1,1 +1,0 @@
-names = function (a: Natural, b: Natural, c: Natural, one: a <= b, two: b <= c) -> a < c { _ };

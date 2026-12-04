@@ -1,6 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-Sized = ghost type (n: Natural = .Zero, m: Natural) { (first: Natural) };
-// a parameter with a default takes it; m left out is a field
-f = function (s: Sized(m = .Zero)) -> Natural { s.first };
-g = function (s: Sized) -> Natural { s.m };
-h = function (x: Sized(.Zero, .Zero)) -> Sized { x };

@@ -1,5 +1,0 @@
-// Higher-order pattern unification: an unknown applied to distinct bound variables is solved.
-Natural = type { Zero, Successor(predecessor: Self) };
-Is = type (n: Natural) { Proof };
-take = function (F: function (n: Natural) -> Natural = _, p: function (m: Natural) -> Is(F(m))) -> Natural { .Zero };
-f = function (p: function (m: Natural) -> Is(.Successor(m))) -> Natural { take(p) };

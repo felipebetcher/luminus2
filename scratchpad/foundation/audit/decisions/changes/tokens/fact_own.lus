@@ -1,8 +1,0 @@
-// New: any declared former of sort ghost Type is a fact, found by type.
-// Old: only Frozen, Invariant, Permanent and Exposed were read.
-(Pointer) = std.memory;
-external Marked: function (at: Pointer(u64)) -> ghost Type;
-external needs_mark: function (at: Pointer(u64), m: Marked(at) = _) -> u64;
-use_mark = function (at: Pointer(u64), m: Marked(at)) -> u64 {
-    needs_mark(at = at)
-};

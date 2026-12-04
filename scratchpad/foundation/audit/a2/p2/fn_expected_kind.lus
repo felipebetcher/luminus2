@@ -1,5 +1,0 @@
-// A function with no `->` has the kind of the function type expected
-// (syntax.md, Functions, A function with no value).
-lemma: ghost function (n: u64) -> Unit = function (n: u64) { };
-apply = function (f: ghost function (n: u64) -> Unit, m: u64) -> u64 { m };
-used = function (m: u64) -> u64 { apply(f = function (n: u64) { }, m) };

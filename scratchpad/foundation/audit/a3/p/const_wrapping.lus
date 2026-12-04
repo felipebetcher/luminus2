@@ -1,9 +1,0 @@
-// The externals of fixed_integers.lus reduce on literals to the value their equation names.
-wrapped: Equal(wrapping_sum(sign = .Unsigned, width = .Bits8, a = 250, b = 10).sum, 4) = .Reflexivity;
-bits_and: Equal(and(sign = .Unsigned, width = .Bits8, a = 12, b = 10).result, 8) = .Reflexivity;
-shifted: Equal(shift_left(sign = .Unsigned, width = .Bits8, a = 1, b = 3).result, 8) = .Reflexivity;
-minimum_of: Equal(minimum(T = u8, a = 3, b = 4), 3) = .Reflexivity;
-counted: Equal(count_ones(sign = .Unsigned, width = .Bits8, a = 255).count, 8) = .Reflexivity;
-quotient: Equal(T = u8, 7 / 2, 3) = .Reflexivity;
-signed_quotient: Equal(T = i8, -7 / 2, -3) = .Reflexivity;
-signed_remainder: Equal(T = i8, -7 % 2, -1) = .Reflexivity;

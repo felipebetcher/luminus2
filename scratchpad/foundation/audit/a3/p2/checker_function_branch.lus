@@ -1,8 +1,0 @@
-Flag = free type { Yes, No };
-// A function whose result is constant U runs in the checker; each of its binders is a constant.
-crc = function (poly: constant u64) -> constant Array(u64, 2) { [poly, poly] };
-table = crc(poly = 7);
-// A call stands on a path the checker decides (LUS2034).
-branch = function (x: Flag) -> u64 {
-    match x { .Yes { crc(poly = 1); 0 } .No { 0 } } //~ ERROR LUS2034
-};

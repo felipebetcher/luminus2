@@ -1,2 +1,0 @@
-Nest = type (T: Type) { Flat(value: T), Deeper(inner: Self((first: T, second: T))) };
-f = function (n: Nest(u64)) -> u64 { 0 };

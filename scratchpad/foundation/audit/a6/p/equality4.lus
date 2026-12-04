@@ -1,2 +1,0 @@
-arrays = function (n: Natural, a: ghost Array(u64, n), b: ghost Array(u64, n), h: Equal(T = List(Content(u64)), a, b)) -> Equal(a, b) { _ }; //~ ERROR LUS3002
-cts_direct = function (x: List(u64), a: u64, b: u64) -> Equal(contents([a, b]), [Content(u64).Initialized(a), .Initialized(b)]) { _ };

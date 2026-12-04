@@ -1,5 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-B: ghost Type;
-Arrow = function (T: ghost Type) -> ghost Type { ghost function (x: T) -> Natural };
-A = ghost type { Make(f: Arrow(B)) };
-B = ghost type { Wrap(a: A) };

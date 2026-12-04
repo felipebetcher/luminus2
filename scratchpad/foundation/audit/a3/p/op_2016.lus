@@ -1,6 +1,0 @@
-// An operator of the machine where no statement stands to bind it, in a position that runs: LUS2016
-Holder = type (x: u8) { () };
-default_arg = function (a: u8, b: u8 = a + 1) -> u8 { b }; // default of a parameter: no statement
-// at the top level it computes in place
-top: u8 = 3 + 4;
-top_is: Equal(top, 7) = .Reflexivity;

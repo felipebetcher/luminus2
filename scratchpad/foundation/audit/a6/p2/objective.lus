@@ -1,7 +1,0 @@
-// proofs.md, `Objective`: a declared former of class `tracked` is objective
-// as its declaration states.
-#[property(objective)]
-external Lease: function (n: Natural) -> tracked Type;
-declared = function () -> Objective(Lease(1)) { _ };
-external Ticket: function (n: Natural) -> tracked Type;
-undeclared = function () -> Objective(Ticket(1)) { _ }; //~ ERROR LUS3007

@@ -1,9 +1,0 @@
-(Pointer, read, Frozen) = std.memory;
-table: Array(u64, 4) = [10, 20, 30, 40];
-// An element `table[i]` is read in place through the `Frozen` of the constant, owing `i < n`.
-element = function (i: u64, inside: i < 4) -> u64 { table[i] };
-element_out = function (i: u64) -> u64 { table[i] }; //~ ERROR LUS3001
-// The address of an element at a closed index is a value form.
-third = function () -> Pointer(u64) { table[3].pointer };
-counter: u64 = 0;
-places: Array(Pointer(u64), 2) = [counter.pointer, table[3].pointer];

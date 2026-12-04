@@ -1,2 +1,0 @@
-external Wrap: function (T: Type) -> ghost Type;
-Good = ghost type { Zero, Make(n: Wrap(Self)) };

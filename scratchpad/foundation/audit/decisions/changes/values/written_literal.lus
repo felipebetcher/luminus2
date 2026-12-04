@@ -1,9 +1,0 @@
-// A written variable bound to a literal with no type takes its type from its uses in the body.
-count = function (limit: u64) -> u64 {
-    i = 0;
-    loop l {
-        .Yes = i < limit else { .No { i } };
-        mutable i = i + 1;
-        l()
-    }
-};

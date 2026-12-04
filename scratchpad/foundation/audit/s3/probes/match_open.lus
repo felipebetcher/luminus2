@@ -1,9 +1,0 @@
-Tally = tracked type (count: Natural) { Made };
-external bump: function (c: Natural = _, tally: Tally(c) = _) -> (tally: Tally(.Successor(c)));
-external start: function () -> (tally: Tally(0));
-external finish: function (c: Natural = _, tally: Tally(c) = _) -> ();
-f = function (b: Decision(Unit)) -> () {
-    start();
-    match b { .Yes { bump(); } .No { } };
-    finish()
-};

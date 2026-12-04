@@ -1,4 +1,0 @@
-// A closed `Natural` counts as a constructor in unification; does a closed `Integer`?
-Same = ghost type (T: ghost Type, a: T, b: T) { Same: Self(T, a, a) };
-natural_conflict = function (e: Same(Natural, 2, .Zero)) -> Natural { match e { } };
-integer_conflict = function (n: Natural, e: Same(Integer, -3, .NonNegative(n))) -> Natural { match e { } };

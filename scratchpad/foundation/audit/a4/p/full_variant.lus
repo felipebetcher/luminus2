@@ -1,8 +1,0 @@
-(size) = std.memory;
-Coin = linear type { Heads, Tails };
-Side = type { Up, Down };
-Choice = type { Neither, One(value: u64) };
-coin = function (c: ghost Coin) -> Full(.Initialized(c)) { _ };
-side = function (s: ghost Side) -> Full(.Initialized(s)) { _ };
-choice = function (c: ghost Choice) -> Full(.Initialized(c)) { _ };
-coin_size: Equal(size(Coin), 1) = .Reflexivity;

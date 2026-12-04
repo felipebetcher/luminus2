@@ -1,6 +1,0 @@
-(Pointer, address) = std.memory;
-eq = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(Equal(address(at = a), address(at = b))) { a == b };
-ne = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(Not(Equal(address(at = a), address(at = b)))) { a != b };
-prop = function (a: Pointer(u64), b: Pointer(u64), p: a == b) -> Equal(address(at = a), address(at = b)) { p };
-lt = function (a: Pointer(u64), b: Pointer(u64)) -> Type { a < b }; // no order on addresses
-sum = function (a: Pointer(u64), b: Pointer(u64)) -> Pointer(u64) { a + b }; // no other operator

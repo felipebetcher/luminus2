@@ -1,8 +1,0 @@
-// concurrency.md, Atomics, Facts of a thread (121-128): "none is a
-// proposition (rule 4)".
-(View, In, Acquires) = std.atomic;
-(ThreadId) = std.invariant;
-// A proposition that holds a fact of a thread. Expected: LUS2047.
-Holds = proposition type (v: View) { (seen: In(v)) };
-// A fact of a thread is not objective. Expected: LUS3007.
-not_objective = function (v: View, t: ThreadId) -> Objective(Acquires(v, t)) { _ };

@@ -1,1 +1,0 @@
-big: Equal(length([0; 1000000]), 1000000) = .Reflexivity;

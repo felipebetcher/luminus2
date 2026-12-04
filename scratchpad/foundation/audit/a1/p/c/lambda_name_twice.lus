@@ -1,3 +1,0 @@
-external Word: free Type;
-F = function (a: Word, n: ghost Word = _) -> Word;
-f: F = function (x, n = y, n = z) { x };

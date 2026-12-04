@@ -1,7 +1,0 @@
-// tokens.md, Facts: "Two facts that answer and do not convert are
-// LUS4020."
-(Pointer, Frozen) = std.memory;
-external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(at, v) = _) -> u64;
-two = function (at: Pointer(u64), v: ghost u64, w: ghost u64, a: Frozen(at, v), b: Frozen(at, w)) -> u64 {
-    needs_frozen(at = at) //~ ERROR LUS4020
-};

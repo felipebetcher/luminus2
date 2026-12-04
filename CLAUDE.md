@@ -3,59 +3,42 @@
 This codebase is yours. What it is for is in `README.md`. How it is built
 is your call, and you will keep building on it.
 
-- Code and documents say what is true now. They keep no record of
-  decisions and no list of ideas set aside: an idea that did not fit once
-  may fit later, and a reader takes "set aside" for "never". What a round
-  weighs lives in `scratchpad/<round>/` and goes when the round closes. Git
-  is the archive.
-- Each thing lives next to the code it is about. An algorithm, its cost and
-  the paper it comes from are at the top of its module. What a crate is for
-  is in the `CLAUDE.md` of the crate. What spans crates is in
-  `compiler/architecture.md`.
-- A name is whole words that say what the thing is.
+- The text of the language, `language/`, is the authority. The compiler
+  accepts what the text accepts and refuses what it refuses, for the
+  reason the text gives. A program or a mark changes only where the text
+  refuses the program as written.
+- Fix a defect at its cause, as a rule of the language and not as a case
+  for the program that showed it. What you find broken on the way, fix.
+  A change is kept where the code is better after it.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
-- While you iterate, and before each commit, run the tests a change
-  concerns: its program, the tests and the lints of the crates it
-  touched. A run over a folder or over every program is the work of
-  `compiler/check.sh`, and it runs once, when a batch of commits lands:
-  the rows of the model, format, lints and the structure test first,
-  which take seconds, then every test, with the two nets over every
-  program, and meetings one check of each kind; it stops at the first
-  failure. Fix a failure and rerun only what failed, then land again.
-  A batch lands by one command, from the root of its checkout:
-
-  ```text
-  lockf -k /tmp/luminus-land.lock sh -c 'git fetch -q origin &&
-    git rebase origin/refactor/no-second-pass && sh compiler/check.sh &&
-    git push --atomic origin HEAD:refactor/no-second-pass HEAD:main'
-  ```
-
-  It holds the one lock of the machine from the rebase to the push. So
-  no two checks run at once, the commit checked is the commit pushed,
-  and a line that moved meanwhile asks for nothing before the landing:
-  no rebase, and no run again of what passed. `main` moves with the
-  work, by a fast-forward to a commit whose checks passed.
-  `check.sh` does not run the closing run,
-  `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
-  (`tests/CLAUDE.md`), which checks every tuning and the meetings with
-  every rewrite and pair and takes many minutes: it is run once, when a
-  phase closes, and not while the work iterates.
+- You choose what to run. While you iterate, the program you work on
+  answers in seconds. Before you push, run what your change can have
+  broken, by your own reading of what it touched. `compiler/check.sh`
+  runs everything, format, lints and every test, in about eight
+  minutes: it is there for a change whose reach you cannot tell, and
+  nothing asks for it otherwise. `main` moves with the work: push when
+  a piece of work is whole, and whoever finds `main` broken fixes it.
+  The closing run,
+  `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`,
+  is run once, when a phase closes.
 - Every test and lint runs in the one profile `cargo test` builds, with
-  no `--release`. After a change in the rules that profile rebuilds in
-  seconds, incrementally; `--release` rebuilds from scratch, about two
-  minutes of CPU each time, to run the programs a quarter faster.
-- A run that proves a point is short, so give each command a limit of a
-  minute or less; the limit only stops a run. Cost is read in counts the
-  machine's load does not move: steps, instructions and the bytes held. A
-  count past what the change should cost is the finding; a time never is.
+  no `--release`: that profile rebuilds in seconds after a change.
+- Cost is read in counts the machine's load does not move: steps,
+  instructions and the bytes held. A count past what a change should
+  cost is the finding; a time never is.
+- Code and documents say what is true now. They keep no record of
+  decisions and no list of ideas set aside. Git is the archive.
+- What a module does, its cost and the paper it comes from are at the
+  top of its file. What spans crates is in `compiler/architecture.md`.
+  A `CLAUDE.md` says how to work in its folder: what the folder is for
+  and what goes wrong there. It does not describe the code.
+- A name is whole words that say what the thing is.
 - Use as few outside libraries as the work allows. BLAKE3 and SQLite are
   settled.
 - Write in English, in plain short sentences. Write only what the code
   cannot show.
-- Commits follow Conventional Commits and say what changed. Commit as you
-  go, on the branch of your work, and push that branch. `main` moves when
-  the work of a branch is landed on it, whole and passing.
+- Commits follow Conventional Commits and say what changed.
 
 # How a design is judged
 

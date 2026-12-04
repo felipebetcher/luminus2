@@ -1,9 +1,0 @@
-(Pointer, Access, split_part) = std.memory;
-external keep: function (at: Pointer(u64), held: Access(at, 5, part = 1/2)) -> Unit;
-// The whole access must be there at the end of the cell.
-halved = function () -> u8 {
-    x: u64 = 5;
-    (left, right) = split_part(at = x.pointer, p = 1/2, q = 1/2);
-    keep(at = x.pointer, held = left);
-    0 //~ ERROR LUS4019
-};

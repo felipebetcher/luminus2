@@ -1,7 +1,0 @@
-// Unification inverts a function defined by `match` whose branches give distinct constructor heads.
-Natural = type { Zero, Successor(predecessor: Self) };
-Bool = type { No, Yes };
-Is = ghost type (n: Natural) { Proof };
-code = function (b: Bool) -> Natural { match b { .No { .Zero } .Yes { .Successor(.Zero) } } };
-take = function (b: Bool = _, p: Is(code(b))) -> Bool { b };
-found = function (p: Is(.Successor(.Zero))) -> Equal(take(p), Bool.Yes) { .Reflexivity };

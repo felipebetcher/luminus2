@@ -1,3 +1,0 @@
-Bool = type { No, Yes };
-f = function (x: u64, y: u64) -> u64 { b: Equal(x == y, x == y) = .Reflexivity; x };
-g = function (x: u64, y: u64) -> u64 { c = x == y; x };

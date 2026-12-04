@@ -1,8 +1,0 @@
-// syntax.md, Inductive types, A `type` inside another value: "Two such types
-// written alike are one type, whatever their labels", and "`public` before
-// one of its constructors is LUS0005".
-public Holder = type { Of(inner: type { (x: u64) }) };
-same = function (h: Holder) -> type { (x: u64) } { h.inner }; // accepted: the two are one type
-labelled = function (h: Holder) -> type Point { (x: u64) } { h.inner }; // accepted: a label is beside the structure
-other = function (h: Holder) -> type { (y: u64) } { h.inner }; // expected LUS2001: a field named otherwise is another type
-exported = type { Of(inner: type { public (x: u64) }) }; // expected LUS0005

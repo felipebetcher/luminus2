@@ -1,4 +1,0 @@
-// Where nothing runs, two literals in a comparison are naturals.
-side = ghost function () -> Natural {
-    match 1 < 2 { .Yes { 1 } .No { 0 } }
-};

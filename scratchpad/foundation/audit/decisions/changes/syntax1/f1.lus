@@ -1,2 +1,0 @@
-external Neg: function (T: Type) -> ghost Type;
-Bad = ghost type { Make(n: Neg(Self)) };

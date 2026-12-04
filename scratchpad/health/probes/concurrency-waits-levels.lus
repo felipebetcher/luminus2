@@ -1,8 +1,0 @@
-// concurrency.md, Waits, Levels (88-89): "A level is a pair of naturals, in
-// lexicographic order".
-(Level, LevelBelow) = std.threads;
-// Expected: accepted.
-first = function (a: Natural, b: Natural, c: Natural) -> LevelBelow(Level.(first = a, second = b + 100), Level.(first = a + 1, second = c)) { _ };
-second = function (a: Natural, b: Natural) -> LevelBelow(Level.(first = a, second = b), Level.(first = a, second = b + 1)) { _ };
-// Not below at an equal pair. Expected: refused.
-equal = function (a: Natural, b: Natural) -> LevelBelow(Level.(first = a, second = b), Level.(first = a, second = b)) { _ };

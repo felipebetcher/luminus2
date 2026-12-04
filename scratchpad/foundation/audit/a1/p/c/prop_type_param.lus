@@ -1,4 +1,0 @@
-Natural = type { Zero, Successor(predecessor: Self) };
-IsZero = type (n: Natural) { Yes: Self(.Zero) };
-needs = function (n: Natural, proof: IsZero(n) = _) -> Natural { n };
-a = function (n: Natural, z: IsZero(n)) -> Natural { needs(n) };

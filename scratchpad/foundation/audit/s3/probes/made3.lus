@@ -1,8 +1,0 @@
-external Count: function (n: Natural) -> tracked Type;
-external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
-external made: function () -> (count: Count(7));
-external made0: function () -> (count: Count(0));
-external done: function (n: Natural = _, count: Count(n) = _);
-p7 = function (count: Count(7)) -> () { done(); };
-m0 = function () -> () { made0(); done(); };
-m0b = function () { made0(); done(); };

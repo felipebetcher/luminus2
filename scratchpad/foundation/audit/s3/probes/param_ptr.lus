@@ -1,5 +1,0 @@
-(Pointer, Access) = std.memory;
-Pair = type { (left: u64, right: u64) };
-f = function (x: Pair) -> u64 { p = x.pointer; x.left };
-g = function (x: Pair) -> u64 { p = x.left.pointer; x.left };
-h = function () -> u64 { a: Array(u64, 2) = [1, 2]; p = a[1].pointer; a[0] };

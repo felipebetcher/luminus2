@@ -1,4 +1,0 @@
-(Valid, from_bytes) = std.bytes;
-ctor_fact = function (a: Natural, b: Natural, h: Equal(Option.Some(value = a), Option.Some(value = b + 1))) -> b < a { _ };
-ctor_fact_pair = function (a: Natural, b: Natural, c: Natural, h: Equal((x = a, y = c), (x = b + 1, y = c))) -> b < a { _ };
-full_bytes = function (bytes: List(Content(Byte)), valid: Valid(u32, bytes)) -> Full(Content(u32).Initialized(from_bytes(valid = valid))) { _ };

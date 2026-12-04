@@ -1,8 +1,0 @@
-// One entry: a field that does not exist is LUS2011.
-three: (a: u64, b: u64, c: u64) = (a = 1, b = 2, c = 3);
-taken = function (x: ghost u64) -> u64 { (b) = three; b };
-absent = function (x: ghost u64) -> u64 { (d) = three; 0 }; //~ ERROR LUS2011
-absent_used = function (x: ghost u64) -> u64 { (d) = three; d }; //~ ERROR LUS2011
-absent_param = function (t: (a: u64, b: u64)) -> u64 { (d) = t; d }; //~ ERROR LUS2011
-// What `d` is bound to: the first field, by position.
-first_is = function (x: ghost u64) -> u64 { (d) = three; same: Equal(d, 1) = .Reflexivity; d };

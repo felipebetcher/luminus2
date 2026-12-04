@@ -1,9 +1,0 @@
-// A declared former is taken as positive in each `Type` argument. With an
-// introduction and an elimination that read its argument negatively, as a
-// wand's, a type through it proves `Empty` from no hypothesis.
-external Neg: function (T: ghost Type) -> ghost Type;
-external intro: ghost function (T: ghost Type = _, f: ghost function (t: T) -> Empty) -> Neg(T);
-external elim: ghost function (T: ghost Type = _, n: Neg(T), t: T) -> Empty;
-Bad = ghost type { Make(n: Neg(Self)) };
-refute = ghost function (b: Bad) -> Empty { match b { .Make(n) { elim(n, b) } } };
-contradiction: Empty = refute(.Make(intro(refute)));

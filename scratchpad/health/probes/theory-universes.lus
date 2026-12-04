@@ -1,5 +1,0 @@
-// theory.md, Universes, Blocks: "So `Z = Type; W: Z = Z;` passes, and
-// `List(u64)` and `List(Type)` share no level."
-Z = Type;
-W: Z = Z;
-both = ghost function (a: List(u64), b: List(Type)) -> Natural { 0 };

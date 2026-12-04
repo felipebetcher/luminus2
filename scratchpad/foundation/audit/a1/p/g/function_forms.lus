@@ -1,7 +1,0 @@
-external Word: free Type;
-T = function ();
-U = function () -> Word;
-lam = function () { };
-named = function go() { };
-lam_ret: function () -> Word = function () { w };
-w: Word;
