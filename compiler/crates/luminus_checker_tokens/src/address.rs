@@ -791,14 +791,13 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         to: initialized,
         proof: Value::Local(same),
     };
+    let has = held.type_;
     let local = cast_in_front(
         check,
         node,
-        &move |check| {
-            let token = written(check, &held)?;
-            crate::proof_casts::cast_along(check, node, token, std::slice::from_ref(&step))
-        },
-        expected,
+        &move |check| written(check, &held),
+        std::slice::from_ref(&step),
+        (has, expected),
     )?;
     held_local(check, local)
 }
@@ -867,32 +866,43 @@ pub(super) fn cast_fit(
     // The token is used where the cast stands, as a move uses it: cast
     // first along what a log's laws show, then along what is proved the
     // same.
+    let has = held.type_;
     let local = cast_in_front(
         check,
         node,
-        &move |check| {
-            let token = written(check, &held)?;
-            crate::proof_casts::cast_along(check, node, token, &steps)
-        },
-        expected,
+        &move |check| written(check, &held),
+        &steps,
+        (has, expected),
     )?;
     held_local(check, local)
 }
 
-/// A part, a token or a fact that `walk` walks, cast to `expected` along
-/// the proofs that tell its type from it, bound in front of the
-/// statement in work with no name: the local bound. The part and its
-/// cast stand as the value of that name, held as its type holds it,
-/// whatever position the statement in work stands in.
+/// A part, a token or a fact that `walk` walks, of the type `has`, cast
+/// along `steps` a search found and then to `expected` along the proofs
+/// that tell the two apart, bound in front of the statement in work with
+/// no name: the local bound. The casts are planned first, and each proof
+/// written out is named in front then (`proof_casts.rs`, `named_proofs`),
+/// before the statement of the cast begins. The part and its casts stand
+/// as the value of that name, held as its type holds it, whatever
+/// position the statement in work stands in.
 pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
-    expected: Value,
+    steps: &[luminus_checker_asking::heads::Along],
+    (has, expected): (Value, Value),
 ) -> Stopping<Local> {
     let Some(statement) = crate::in_front::statement_began(check.tokens()) else {
         return Err(no_room(check.tokens(), node));
     };
+    let (mut casts, along) = crate::proof_casts::planned_along(check.tokens(), has, steps)?;
+    let Some(equal) =
+        crate::proof_casts::planned_where_equal(check.tokens(), node, along, expected)?
+    else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    casts.extend(equal);
+    crate::proof_casts::named_proofs(check.tokens(), node, &mut casts)?;
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.tokens().began();
         // Walked apart, as the value of the name, which stands where the
@@ -900,9 +910,7 @@ pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
         let cast = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
-                crate::proof_casts::cast_where_equal(check.tokens(), node, part, expected)?
-                    .answer()
-                    .ok_or(Stop::from(luminus_rules::Wrong::malformed()))
+                crate::proof_casts::casts_over(check.tokens(), node, &casts, part)
             })
             .map_err(Stop::from)
             .and_then(|cast| cast)

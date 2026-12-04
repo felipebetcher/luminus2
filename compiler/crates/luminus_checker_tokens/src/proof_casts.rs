@@ -26,6 +26,14 @@
 //! A search that found its own proofs, as the laws of a log, casts along
 //! them at the places it names (`cast_along`), each planned as a pair is.
 //!
+//! The rule of `ap` infers its proof, and a proof written out, as the
+//! tuple of the equalities of the fields, has no type of its own. Where
+//! the casts are bound in front with no name, each such proof is bound
+//! in front first as a `ghost` name at its `Equal`, once the casts are
+//! planned and before any is written (`named_proofs`), and the `ap`
+//! reads the name: a local keeps its type, so a value that reads the cast
+//! through that name is written back typed.
+//!
 //! Time: nothing where the two types convert. Otherwise O(the parts of
 //! the two types on the paths that differ) comparisons, for each pair
 //! O(the equations in scope kept under the head of either side) for an
@@ -176,7 +184,8 @@ pub(crate) fn family_of(
 /// the tuple of the equalities of the fields of two values of one
 /// constructor or a function of a pointwise equality, which has no type
 /// of its own, written back at the `Equal` of the sides in that order, as
-/// the decider that found it was asked.
+/// the decider that found it was asked: the value of the name it is bound
+/// to in front (`named_proofs`).
 pub(crate) fn proved(
     check: &mut Tokens<'_>,
     proof: Value,
@@ -482,21 +491,39 @@ pub(crate) fn arguments(
 /// A value of a type that stands where another type is expected, the two
 /// equal by the pairs `differing` finds: the value cast along the proof
 /// of each pair in turn, left to right (`language/proofs.md`, Equal
-/// types). The family of a cast is the type so far with a variable at
-/// the path of its pair, `function (x) { F(b1, .., x, .., an) }`, so it
-/// takes that place alone. None where the two types hold an unknown, or
+/// types), where it stands. None where the two types hold an unknown, or
 /// a pair has no proof.
-///
-/// O(the parts of the two types on the paths that differ) comparisons,
-/// and for each pair that differs O(the scope) for its proof, and decided
-/// equality where the arguments of the pair do not prove it.
 pub(crate) fn cast_where_equal(
     check: &mut Tokens<'_>,
     node: Node,
     typed: Typed,
     expected: Value,
 ) -> Stopping<Result<Typed, Typed>> {
-    let found = typed.type_();
+    let Some(casts) = planned_where_equal(check, node, typed.type_(), expected)? else {
+        return Ok(Err(typed));
+    };
+    // The value stands in the innermost cast, which stands in the next:
+    // a cast stands where its value does.
+    Ok(Ok(casts_over(check, node, &casts, typed)?))
+}
+
+/// The casts that take a value of the type `found` to `expected`, each
+/// along the proof of a pair `differing` finds, in turn, left to right.
+/// The family of a cast is the type so far with a variable at the path
+/// of its pair, `function (x) { F(b1, .., x, .., an) }`, so it takes that
+/// place alone. None where the two types hold an unknown, or a pair has
+/// no proof. Nothing is written: a pair that cannot be cast leaves the
+/// term as it was.
+///
+/// O(the parts of the two types on the paths that differ) comparisons,
+/// and for each pair that differs O(the scope) for its proof, and decided
+/// equality where the arguments of the pair do not prove it.
+pub(crate) fn planned_where_equal(
+    check: &mut Tokens<'_>,
+    node: Node,
+    found: Value,
+    expected: Value,
+) -> Stopping<Option<Vec<Cast>>> {
     // The cast is written here, so the two types are read where it
     // stands; that they are one holds whatever a part becomes.
     if luminus_checker_asking::heads::found_where_it_stands(check, |check, _| {
@@ -504,7 +531,7 @@ pub(crate) fn cast_where_equal(
     })?
     .is_none()
     {
-        return Ok(Err(typed));
+        return Ok(None);
     }
     let mut pairs = Vec::new();
     if !differing(
@@ -515,10 +542,8 @@ pub(crate) fn cast_where_equal(
         &mut Vec::new(),
         &mut pairs,
     )? {
-        return Ok(Err(typed));
+        return Ok(None);
     }
-    // Each cast is planned before any is written: a pair that cannot be
-    // cast leaves the term as it was.
     let mut planned = Vec::with_capacity(pairs.len());
     let mut current = found;
     for (path, proof, of) in pairs {
@@ -533,7 +558,7 @@ pub(crate) fn cast_where_equal(
         // value, as the hole of a premise of the cut that made a piece,
         // changes no comparison (`Check::holds_compared_unknown`).
         if check.holds_compared_unknown(from_side)? || check.holds_compared_unknown(to_side)? {
-            return Ok(Err(typed));
+            return Ok(None);
         }
         let next = check.replaced(current, &path, to_side)?;
         let place = Value::Local(check.proof_binder(of));
@@ -542,7 +567,7 @@ pub(crate) fn cast_where_equal(
         current = next;
     }
     if !check.converts_where_it_stands(current, expected)? {
-        return Ok(Err(typed));
+        return Ok(None);
     }
     let mut casts = Vec::with_capacity(planned.len());
     for (of, sides, family, proof, has) in planned {
@@ -552,9 +577,43 @@ pub(crate) fn cast_where_equal(
         };
         casts.push((of, sides, family, proof, has));
     }
-    // The value stands in the innermost cast, which stands in the next:
-    // a cast stands where its value does.
-    Ok(Ok(casts_over(check, node, &casts, typed)?))
+    Ok(Some(casts))
+}
+
+/// The proof of each cast that is written out, as the tuple of the
+/// equalities of the fields of two values of one constructor, bound in
+/// front of the statement in work as a `ghost` name at the `Equal` of its
+/// sides, and read by that name, for casts that are themselves written in
+/// front (`address.rs`, `cast_in_front`). A value written out may have no
+/// type of its own, and the rule of `ap` infers its proof; a local keeps
+/// its type, and is written back as its value bound with it
+/// (`luminus_typing`, `quote.rs`, `by_value`), as a record that reads the
+/// cast through its value is. Named before the statement of the casts
+/// begins, so no statement in front is written from inside another; and
+/// in the place that statement takes, so the name reads only what the
+/// casts could. A variable, a call or a field infers, and an unknown is
+/// solved to a term that does: those are as they are, and so is a proof
+/// where no sequence stands to take a statement. O(the casts), each its
+/// proof written back.
+pub(crate) fn named_proofs(check: &mut Tokens<'_>, node: Node, casts: &mut [Cast]) -> Stopping<()> {
+    for (of, (one, other), _, proof, _) in casts.iter_mut() {
+        let given = *proof;
+        match check.force(given)?.blocking() {
+            luminus_rules::Blocking::Whole => {}
+            luminus_rules::Blocking::OnAVariable(_)
+            | luminus_rules::Blocking::OnAnUnknown
+            | luminus_rules::Blocking::Suspended => continue,
+        }
+        let equation = [*of, *one, *other];
+        let named = crate::in_front::named_ghost(check, node, |check: &mut Tokens<'_>| {
+            proved(check, given, equation)
+        })?;
+        match named {
+            crate::in_front::InFront::Written(local) => *proof = Value::Local(local),
+            crate::in_front::InFront::NoneStands(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// A value cast along steps whose proofs a search found, in turn, each
@@ -567,7 +626,18 @@ pub fn cast_along(
     typed: Typed,
     steps: &[Along],
 ) -> Stopping<Typed> {
-    let mut current = typed.type_();
+    let (planned, _) = planned_along(check, typed.type_(), steps)?;
+    casts_over(check, node, &planned, typed)
+}
+
+/// The casts along steps whose proofs a search found, from the type
+/// `found`, as `cast_along` writes them, and the type the last gives.
+pub(crate) fn planned_along(
+    check: &mut Tokens<'_>,
+    found: Value,
+    steps: &[Along],
+) -> Stopping<(Vec<Cast>, Value)> {
+    let mut current = found;
     let mut planned = Vec::with_capacity(steps.len());
     for step in steps {
         let from_side = check.at_path(current, &step.path)?;
@@ -577,7 +647,7 @@ pub fn cast_along(
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;
     }
-    casts_over(check, node, &planned, typed)
+    Ok((planned, current))
 }
 
 /// Whether two types that differ are one beside where they differ, once

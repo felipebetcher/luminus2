@@ -1036,9 +1036,10 @@ const DECIDERS: &[Decider] = &[
                  so that what follows reads it in one lookup",
             ),
             (
-                "luminus_checker_tokens/src/in_front.rs free bound_ghost",
+                "luminus_checker_tokens/src/in_front.rs free named_ghost",
                 "an operator in tracked code, the call of its operation the value of a statement \
-                 written `ghost` in front, walked where the statement in work began",
+                 written `ghost` in front, walked where the statement in work began; and the \
+                 proof a cast reads, written out, bound so before the cast's statement begins",
             ),
             (
                 "luminus_checker_tokens/src/divided.rs free cut_through",

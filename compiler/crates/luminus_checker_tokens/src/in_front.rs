@@ -416,6 +416,23 @@ where
     L: crate::layer::ReachesTokens<'s>,
     W: FnOnce(&mut L) -> Stopping<Typed>,
 {
+    match named_ghost(check, node, value)? {
+        InFront::Written(local) => Ok(Ok(check.tokens().variable(Fresh::NEW, local)?)),
+        InFront::NoneStands(value) => Ok(Err(value)),
+    }
+}
+
+/// As `bound_ghost`, the answer the local bound, used nowhere yet: a
+/// proof a cast then reads by its name (`proof_casts.rs`, `named_proofs`).
+pub(crate) fn named_ghost<'s, L, W>(
+    check: &mut L,
+    node: Node,
+    value: W,
+) -> Stopping<InFront<Local, W>>
+where
+    L: crate::layer::ReachesTokens<'s>,
+    W: FnOnce(&mut L) -> Stopping<Typed>,
+{
     let text = luminus_checker_report::written::as_written(check.tokens().state.statement(), node);
     let written = with_sequence(check, value, |check, writing, value| {
         let statement = writing.statement.clone();
@@ -433,14 +450,14 @@ where
     });
     let local = match written {
         InFront::Written(bound) => bound?,
-        InFront::NoneStands(value) => return Ok(Err(value)),
+        InFront::NoneStands(value) => return Ok(InFront::NoneStands(value)),
     };
     let check = check.tokens();
     check.state.enter(None, local);
     check.state.write_as(local, text);
     decided_late(check, local)?;
     stand_at(check, at_node(node));
-    Ok(Ok(check.variable(Fresh::NEW, local)?))
+    Ok(InFront::Written(local))
 }
 
 /// Adds the statement that binds a part to a sequence, by its rule, as a

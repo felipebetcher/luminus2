@@ -453,7 +453,14 @@ fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) ->
         ],
         address,
     )?;
-    let local = cast_in_front(check, node, &move |check| written(check, &held), expected)?;
+    let has = held.type_;
+    let local = cast_in_front(
+        check,
+        node,
+        &move |check| written(check, &held),
+        &[],
+        (has, expected),
+    )?;
     held_local(check, local)
 }
 

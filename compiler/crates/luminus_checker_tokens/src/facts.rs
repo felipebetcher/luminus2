@@ -138,7 +138,8 @@ pub(super) fn fact_found(
             })?;
             Ok(fact)
         },
-        target,
+        &[],
+        (held, target),
     )?;
     Ok(Found::Fact(Value::Local(local)))
 }
