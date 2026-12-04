@@ -107,7 +107,7 @@ pub const OWED: [(&str, Taken, &str); 19] = [
     (
         "library/array_list.lus",
         Taken::Failing,
-        "160 (J); 520, LUS2001: the mend of the new block in `resize_to` does not see the contents the lemmas in scope prove one (T); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); and the fault LUS9003 at 797, not read (group 16)",
+        "160 (J); 520, LUS2001: the mend of the new block in `resize_to` does not see the contents the lemmas in scope prove one (T); 671, LUS3002: the cells `.Nil` asks empty are compared, not forgotten (K2); 797, LUS2001: a token of the kept part of `lend` cast along the equation of its address, by a family the rules refuse (U2) (group 16)",
     ),
     (
         "library/chain.lus",

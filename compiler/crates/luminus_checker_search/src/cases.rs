@@ -22,8 +22,9 @@
 //! on, through the arguments of calls and constructors and the values a
 //! neutral eliminates. The first variable is split. Where there is none,
 //! the first other value is taken over by a new variable `s`, with
-//! `Equal(e, s)` and each hypothesis that reads `e` read over `s`, the
-//! goal too, and `s` is split (`generalized`), as Lean's `split`
+//! `Equal(e, s)` and each hypothesis that reads `e` read over `s` where
+//! it types so (`over_variable`), the goal too, and `s` is split
+//! (`generalized`), as Lean's `split`
 //! generalizes the discriminant of a `match`. The proof is the `match` on
 //! `e` itself, whose motive takes the hypotheses read over its variable
 //! and whose branches have the rule's own `Equal(e, .C(fields))` for the

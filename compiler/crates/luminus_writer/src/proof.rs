@@ -190,34 +190,37 @@ impl<'s> Writing<'s> {
         Ok(abstracted?.occurs)
     }
 
-    /// A type with each value in it that converts with `scrutinee` read
-    /// as `variable`: the type a hypothesis has where a proof by cases on
-    /// a value that is no variable takes it over (`language/proofs.md`,
-    /// Decided equality, Cases). None where nothing in the type converts
-    /// with the scrutinee. The type is written once with the scrutinee
-    /// as a binder and read again with the variable for it, and the
-    /// binder is closed: nothing is left written. Where the variable is
-    /// of another type than the scrutinee, as the list of the cells of an
-    /// array is, that term is typed again with the variable for its
-    /// binder, and the answer is none where it does not type: an array
-    /// taken over by the list of its cells where an array is asked. So a
-    /// goal read over the variable is one a rule typed. O(the type), and
-    /// one comparison for each value in it that waits; the type again
-    /// where the two types differ.
+    /// A value with each value in it that converts with `scrutinee` read
+    /// as `variable`, where a proof by cases on a value that is no
+    /// variable takes it over (`language/proofs.md`, Decided holes,
+    /// Cases): the type of a hypothesis, or an address the search for
+    /// tokens reads in each case. None where nothing in it converts with
+    /// the scrutinee. It is written once with the scrutinee as a binder
+    /// and read again with the variable for it, and the binder is closed:
+    /// nothing is left written. That term is typed again with the
+    /// variable for its binder, and the answer is none where it does not
+    /// type: an array taken over by the list of its cells where an array
+    /// is asked, and, at the scrutinee's own type, a call whose later
+    /// argument's type reads the scrutinee too, as `at_offset(a, e)` with
+    /// `a: Pointer(Array(T, e))`, since `a` is not read over the variable.
+    /// So what is read over the variable is what a rule typed, as Lean's
+    /// `generalize` asks `isTypeCorrect` and Rocq's `abstract_list_all`
+    /// types the abstraction again. O(the value), and one comparison for
+    /// each value in it that waits.
     ///
     /// # Errors
     ///
     /// What quote escapes for.
     pub fn over_variable(
         &mut self,
-        type_: Value,
+        value: Value,
         scrutinee: Value,
         variable: Local,
     ) -> Result<Option<Value>, Escape> {
         let environment = self.work().environment_now();
         let depth = self.work().builder.depth();
         let bound = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, bound.level());
+        let abstracted = quote_abstracting(self, value, scrutinee, bound.level());
         self.work_mut().builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {
@@ -230,26 +233,13 @@ impl<'s> Writing<'s> {
             .give_in_frame(frame, 0, Value::Local(variable));
         let over_environment = Environment::of(environment, frame, 1);
         let over = self.evaluate(abstracted, over_environment)?;
-        let variable_type = self.local_type(variable);
-        let same = match self.type_of_value(scrutinee) {
-            Ok(Some(scrutinee_type)) => {
-                self.converts_as_it_stands(variable_type, scrutinee_type)?
-            }
-            Ok(None) | Err(Refusal::Stuck(_)) => false,
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
-        };
-        if same {
-            return Ok(Some(over));
-        }
         let trial = self.checkpoint();
-        let typed = self
-            .read_at(
-                abstracted,
-                over_environment,
-                luminus_typing::entries::ReadAs::Inferred,
-                false,
-            )
-            .and_then(|typed| self.is_sort(typed.type_()));
+        let typed = self.read_at(
+            abstracted,
+            over_environment,
+            luminus_typing::entries::ReadAs::Inferred,
+            false,
+        );
         match typed {
             Ok(_) => {
                 self.commit(trial);

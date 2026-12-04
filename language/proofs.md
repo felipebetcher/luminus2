@@ -85,8 +85,10 @@ that waits on a `match` stuck on a value `e` that is no variable, as a call or
 a field of one, takes `e` over by a new variable:
 `(function (s, h: Equal(e, s), h1: H1(s), ...) { match s { ... } })(e,
 .Reflexivity, h1, ...)`, each hypothesis that reads `e` read with `s` in its
-place. Each branch then has `Equal(e, .C(fields))` and those hypotheses at the
-constructor. A goal is split only where the procedure that read it did not
+place where it types so. One that does not, as `Equal(at_offset(a, e), b)`
+with `a: Pointer(Array(T, e))`, whose `a` stays of its type at `e`, is no
+binder of that function and stays as it is. Each branch then has
+`Equal(e, .C(fields))` and those hypotheses at the constructor. A goal is split only where the procedure that read it did not
 prove it, and in each branch it is asked again, split again where it still
 waits. A field a split gives is split again only at a type of another
 former than the splits it comes from, so `power_of_two(x)` splits `x` and

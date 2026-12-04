@@ -453,6 +453,30 @@ below is one defect; "small" is the shortest program that shows it.
   nothing, as Lean's `isClass?` and Rocq's `is_class_type` read the head
   constant alone. An `Array` of a `ghost` type is no fact now either.
   Program: `tokens/a_binder_left_out_before_the_entry_that_fixes_its_type.lus`.
+- U1. `array_list.lus` 797, in `lend`: LUS9003. The search for the
+  judgments of `Rest(...)` splits by cases on values that are no
+  variable, `natural(index)` and `natural(held.self.1)`, and two
+  proposers built a value the rules refuse. The closure computed a call
+  at a node of an argument's class with every other argument kept
+  (`equality.rs`, `reduced`, `closed_arguments`, `stepped_in_class`):
+  `at_offset(buffer, n, ..)` at another `n` holds a `buffer` of
+  `Pointer(Array(T, n))` at the old one. Each now asks one question,
+  `replaced_alone`, which reads the dependents the congruence of two
+  calls reads (`congruence_of_tuple`). Program:
+  `equality/computed_at_an_argument_a_later_type_reads.lus`. The same
+  refusal, met where a cast asks decided equality quietly, was read as
+  no proof: `equality/casts_open.lus` 35 said LUS2001 where proofs.md,
+  Equal types, casts `.Reflexivity` along what `same` proves, and is
+  accepted now. And a
+  hypothesis taken over by the variable was typed again only where the
+  variable's type differed from the value's (`luminus_writer`,
+  `proof.rs`, `over_variable`); at one type a later argument whose type
+  reads the value makes it ill-typed. It is typed again always, a
+  value as a type (the search for tokens reads an address over the
+  variable too, `luminus_checker_tokens`, `cases.rs`), as
+  Lean's `generalize` and Rocq's `abstract_list_all` do; proofs.md,
+  Cases, now says such a hypothesis stays as it is. Program:
+  `equality/cases_beside_a_hypothesis_that_does_not_type_over_the_variable.lus`.
 
 - M and E3. A written entry whose type is a binder the call leaves out,
   `state = (values = left)` of `threads.spawn` and `state = (at =
@@ -647,7 +671,15 @@ below is one defect; "small" is the shortest program that shows it.
   `clone`, which its callers then give. Not done.
 - `arc.lus` 1103, 1126: constructors in the result of the tracked
   lambda `step`, said erased where a value must exist. Not reduced.
-- Not read in this round beyond the leads: `array_list.lus` 797; `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
+- U2. `array_list.lus` 797, which U1 hid: LUS2001 with no types. In
+  the tuple `trade.make` leaves out, `Kept`, the search for a token
+  casts one in front (`address.rs`, `cast_to`, `cast_in_front`;
+  `proof_casts.rs`, `casts_over`) along an equation of an address of
+  `Pointer(Array(T, truncated_difference(truncated_difference(natural(
+  held.self.1), natural(index)), 1)))`, the range `right` of `Rest`, and
+  the rules refuse the family it proposes (`family_of`); the mismatch
+  leaves the attempt as an error, bare. Not read further.
+- Not read in this round beyond the leads: `arc.lus` 413, 723, 1253. `arc_shared.lus` says `arc.lus` 723, 1253 and
   its own 41.
 - `lend.lus` says the four errors of `array_list.lus` its `main`
   reaches. errors.md, What a run reports: "Of a file the run reaches
@@ -824,10 +856,9 @@ case of no field and passes.
 
 ## The faults of the compiler, LUS9003
 
-Thirteen programs faulted. Nine pass now, and two more fail for what
-their row says, with no fault (`fix/faults-wait`). One still faults:
-`array_list`.
-Here what else each says.
+Thirteen programs faulted. Nine pass now, and the others fail for what
+their row says, with no fault (`fix/faults-wait`; `array_list`, group
+16, U1). Here what else each says.
 
 | Program | Besides the fault |
 |---|---|

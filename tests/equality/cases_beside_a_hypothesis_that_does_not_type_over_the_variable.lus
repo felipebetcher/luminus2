@@ -1,0 +1,16 @@
+//~ RULE proofs.md#decided-holes/cases
+// The goal waits on a `match` on `natural(c)`, no variable, so the cases
+// take it over by a variable `s`. `at` reads `natural(c)` as the `n` of
+// `at_offset`, and its `a` is of `Pointer(Array(u64, natural(c)))`: with
+// `s` in that place it does not type, so it is not taken over, and stays
+// as it is in each branch.
+(Pointer, at_offset) = std.memory;
+
+before = function (n: Natural) -> Natural { match n { .Zero { .Zero } .Successor(m) { m } } };
+
+below = function (
+    c: u64,
+    a: Pointer(Array(u64, natural(c))),
+    b: Pointer(Array(u64, 1)),
+    at: Equal(at_offset(a, 0, count = 1), b),
+) -> before(natural(c)) <= natural(c) { _ };

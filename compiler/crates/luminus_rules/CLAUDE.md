@@ -334,9 +334,9 @@ The block in work is the check's writer (`Check::work`).
   the hypotheses at their own types. Each branch binds the equation of
   the value and its constructor where the probe of the value says the
   rule binds it, and is `.Reflexivity` there where the rule solves it.
-  `over_variable` reads a type with a value in it
+  `over_variable` reads a value with a value in it
   taken over by a variable, for a proof by cases on a value that is no
-  variable, and `occurs_in` whether the value occurs in the type as the
+  variable, where what it reads types so, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
   whether it wrote the binder). Decided equality writes its explanation so (`luminus_checker_search`, `equality.rs`); the
   rules type it as any term and trusts nothing of it. `head_type` is
