@@ -10,10 +10,14 @@
 //! back is in scope, the token found is a variable written where its
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
-//! their scope. A request whose address holds an unknown that no binder
-//! of the call stands for waits as an unknown for the end of its
-//! statement (`stages.rs`, `token`), where only a token as it stands
-//! answers it. A request whose part the deciders
+//! their scope. A request that mentions, in any argument, an unknown that
+//! is no open argument of its call, neither a binder it gives last nor
+//! what the value it made for one it leaves out holds open
+//! (`CallInWork`, `left_out`),
+//! waits as an unknown for the end of its statement
+//! (`luminus_checker_asking`, `token_requests.rs`,
+//! `waits_for_its_statement`; `stages.rs`, `token`), where only a token
+//! as it stands answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).
 //!
@@ -259,10 +263,18 @@ pub(crate) type Spent = (Held, Option<luminus_names::names::Place>);
 /// A call whose arguments are walked (`checked.rs`, `driven`): which of its
 /// binders are given last, the variables that stand for those given so
 /// far, the tokens asked among them with their types and marks where
-/// they were first asked, and what the search found for them, once it
-/// ran, before any binder given last is asked again.
+/// they were first asked, the values it made for the other binders it
+/// leaves out, and what the search found for them, once it ran, before
+/// any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(crate) last: Vec<bool>,
+    /// The value made for each binder the call leaves out and does not
+    /// give last (`called.rs`, `left_out`), an unknown when made: what
+    /// it holds open where the search runs, the unknown or those it was
+    /// solved or pruned to, is an open argument of the call, which a
+    /// request of it may mention (`language/tokens.md`, Where the search
+    /// runs).
+    pub(crate) left_out: Vec<Value>,
     /// The values the search found for binders given last that it does
     /// not fix by the token it writes: the entries of a log
     /// (`luminus_checker_asking`, `log_entries.rs`), by the variable that stands for the binder.
@@ -279,6 +291,7 @@ impl CallInWork {
     pub(crate) fn new(last: Vec<bool>) -> Self {
         Self {
             last,
+            left_out: Vec::new(),
             entries: Vec::new(),
             asked: Vec::new(),
             emptied: Vec::new(),
@@ -412,6 +425,20 @@ pub(crate) fn asked_last(
     });
 }
 
+/// Notes the value made for a binder the call in work leaves out and
+/// does not give last.
+pub(crate) fn made_for_left_out(check: &mut Tokens<'_>, value: Value) {
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        call.left_out.push(value);
+        (
+            (),
+            Box::new(|call| {
+                call.left_out.pop();
+            }),
+        )
+    });
+}
+
 /// Notes a binder the call in work gives last whose type asks a cell
 /// empty, `content_at(cells, i) == .Uninitialized` in either order
 /// (`language/memory.md`, Forgetting): the search forgets that cell of the
@@ -479,6 +506,13 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
         return Ok(Vec::new());
     };
     let noted = call.asked.clone();
+    let made = call.left_out.clone();
+    // The unknowns that stand for the binders the call leaves out, as
+    // they stand now.
+    let mut left_out = Vec::new();
+    for value in made {
+        left_out.extend(check.unknowns_held(value)?);
+    }
     let mut asked = Vec::with_capacity(noted.len());
     for (position, type_, mark) in noted {
         // One whose class waits is a request that waits for it.
@@ -486,10 +520,13 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
             .held(mark, type_, luminus_rules::Held::Linear)
             .decided()
         {
-            // One whose head is a binder the call leaves open waits for
-            // the token that fixes it.
+            // One that mentions an unknown that is no open argument of the
+            // call, or whose head is a binder the call leaves open, waits
+            // for the end of its statement.
             Ok(Ok(luminus_rules::Held::Tracked)) => {
-                let open = luminus_checker_asking::token_requests::head_given_last(check, type_)?;
+                let open = luminus_checker_asking::token_requests::waits_for_its_statement(
+                    check, type_, &left_out,
+                )?;
                 asked.push((position, type_, open));
             }
             Err(Stop::Waits(_)) => asked.push((position, type_, true)),
@@ -911,8 +948,7 @@ pub(crate) enum Found {
     Token(Held),
     /// The fact (`facts.rs`).
     Fact(Value),
-    /// What the request reads is not known yet, its head or an address
-    /// that holds an unknown no binder of its call stands for: it is
+    /// What the request reads is not known yet, as its head: it is
     /// answered where its statement ends, by a token as it stands
     /// (`language/tokens.md`, Where the search runs). No unknown names
     /// what fixes it, so it is no wait on one.

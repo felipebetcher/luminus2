@@ -17,7 +17,6 @@
 
 use super::*;
 use crate::layer::Tokens;
-use luminus_checker_asking::token_requests::holds_unknown;
 
 /// Where a token of the address asked went, for the note of the error
 /// that it is missing: the first spent whose address converts with it.
@@ -54,7 +53,7 @@ pub(super) fn by_address(
     let HowAsked { moves, meeting, .. } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
-        return at_open_address(check, node, asked, at, asking);
+        return at_open_address(check, node, asked, asking);
     }
     let Compared {
         mut same,
@@ -226,20 +225,13 @@ pub(super) fn by_address(
 /// answered as a former with no address is, by the candidates whose
 /// fixed arguments are the same, the address matched as a pattern
 /// (`by_arguments`); those must stand at one address, which the answer
-/// fixes. At a call, an address that holds an unknown no binder of the
-/// call stands for waits for the end of its statement, where a token as
-/// it stands answers it (`language/tokens.md`, Where the search runs).
-/// O(the tokens of its former in scope) matches.
+/// fixes. O(the tokens of its former in scope) matches.
 fn at_open_address(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
-    at: usize,
     asking: HowAsked<'_>,
 ) -> Stopping<Found> {
-    if asking.moves && !asking.meeting && holds_unknown(check, asked.arguments[at])? {
-        return Ok(Found::AtItsStatementEnd);
-    }
     let (mut live, spent) = candidates(check, asked.key())?;
     live.retain(|held| asking.candidate(held));
     by_arguments(check, node, asked, live, &spent, asking.moves)

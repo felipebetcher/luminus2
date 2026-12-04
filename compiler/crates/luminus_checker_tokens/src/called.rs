@@ -349,6 +349,8 @@ pub fn left_out(
     let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) =
         luminus_checker_asking::unify::found_at(check, parameter.expected, at_node(call), found)?;
+    let made = check.value(&typed)?;
+    crate::made_for_left_out(check, made);
     // A proposition whose type holds no unknown is answered where it
     // stands, by a hypothesis in scope or a decider; only one whose type
     // holds an unknown waits for the end of its statement, after the

@@ -286,7 +286,20 @@ pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
 /// Whether a value holds an unknown that is no proof: an argument open
 /// otherwise than by a binder its call gives last. O(the unknowns held).
 pub fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
+    holds_unknown_besides(check, value, &[])
+}
+
+/// Whether a value holds an unknown that is no proof and none of
+/// `besides`. O(the unknowns held times `besides`).
+fn holds_unknown_besides(
+    check: &mut Asking<'_>,
+    value: Value,
+    besides: &[Unknown],
+) -> Stopping<bool> {
     for unknown in check.unknowns_held(value)? {
+        if besides.contains(&unknown) {
+            continue;
+        }
         let proof = match check.entry_type(unknown) {
             Some(type_) => check.is_proposition(type_)?,
             None => false,
@@ -623,13 +636,46 @@ pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local
     Ok(())
 }
 
+/// Whether a request waits for the end of its statement
+/// (`language/tokens.md`, Where the search runs): it mentions, in any
+/// argument, an unknown that is no proof and no open argument of its
+/// call, as a `_` written inside an argument; the open arguments are the
+/// binders the call gives last, which stand as variables, and the
+/// unknowns that stand for the others it leaves out, `left_out`. Or its
+/// head is a binder the same call gives last, which the token written
+/// there fixes (`head_given_last`). The one answer to whether a request
+/// waits so. O(the head, the binders given last, and the unknowns its
+/// arguments hold times `left_out`).
+pub fn waits_for_its_statement(
+    check: &mut Asking<'_>,
+    type_: Value,
+    left_out: &[Unknown],
+) -> Stopping<bool> {
+    if head_given_last(check, type_)? {
+        return Ok(true);
+    }
+    let Some(Headed {
+        arguments: Some(arguments),
+        ..
+    }) = headed(check, type_)?
+    else {
+        return Ok(false);
+    };
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        if holds_unknown_besides(check, argument, left_out)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether the head of a token type is a binder the innermost call in
 /// work gives last, or a spine from one, as `give: Give` with `Give` left out of the
 /// same call: the type is not known where the search runs, and is a
-/// request only once the token that fixes the binder is written
-/// (`language/tokens.md`, Where the search runs). O(the head, and the
-/// binders given last).
-pub fn head_given_last(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
+/// request only once the token that fixes the binder is written.
+/// O(the head, and the binders given last).
+fn head_given_last(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
     let Some(Head::Spine {
         root: Rooted::Local(root),
         ..
