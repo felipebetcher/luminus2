@@ -2,8 +2,7 @@
 // values.md, Where an operator stands: in tracked code an operator's
 // operation is erased, the call of the instance's operation in an erased
 // position, whose operands are erased there. So a `ghost` operand is no
-// value that must exist. The compiler counts the call as one that runs and
-// says LUS4001 at each operand (`failing.md`).
+// value that must exist, and the operator's value is held `ghost`.
 external Token: tracked Type;
 
 // Arithmetic at a machine word, which has no `ghost` form.
@@ -24,5 +23,13 @@ equality_of_level: DecidableEquality(Level) = .(
 );
 compared = tracked function (token: Token, a: ghost Level, b: ghost Level) -> (token: Token) {
     .Yes = a == b else { .No { (token) } };
+    (token)
+};
+
+// Its value is held `ghost`, whatever its operands: given where a value
+// must exist, it is LUS4001.
+external run: function (n: u64) -> u64;
+given = tracked function (token: Token, a: u64) -> (token: Token) {
+    x = run(n = a + 0); //~ ERROR LUS4001
     (token)
 };

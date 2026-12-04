@@ -14,8 +14,7 @@
 //! not call a member on its own binders by their names. A comparison
 //! that decides is the field of the `DecidableOrder` or
 //! `DecidableEquality` the table gives, and where it gives none, the
-//! `ghost` decision of the `Order`; in tracked code the `ghost` one is
-//! asked first (`decision_at`, `Decided`). What a
+//! `ghost` decision of the `Order` (`decision_at`). What a
 //! field holds is read where it is asked, from the instance admitted, and
 //! kept for the run, which the printer reads to write an operator back
 //! (`operator_of_member`). The call is then written as any call
@@ -457,53 +456,25 @@ pub(crate) fn held_by<'s>(
     Ok(None)
 }
 
-/// Which decision of a comparison is asked first (`language/tokens.md`,
-/// Operators; `language/values.md`, Where an operator stands).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Decided {
-    /// The field of the `DecidableOrder` or the `DecidableEquality` that
-    /// runs, where the operands may hold values: where code runs, where
-    /// nothing is counted and in what the checker computes.
-    Running,
-    /// The `ghost` one of the `Order`, where the operation is erased and
-    /// its operands are held `ghost`: in tracked code, which holds every
-    /// `free` value so, and a type with a decision that runs is `free`.
-    Ghost,
-}
-
-/// The decision of a comparison at a former: the one `decided` asks
-/// first, and where the former has none, the other: the field of its
-/// `DecidableOrder` or `DecidableEquality` that runs, or the `ghost` one
-/// of its `Order` (`language/tokens.md`, Operators). `!=` with no
-/// decision of its own is the negation of `==`: the second says so. None
-/// where the former has neither.
+/// The decision of a comparison at a former: the field of its
+/// `DecidableOrder` or `DecidableEquality` that runs, and where the former
+/// has none, the `ghost` one of its `Order` (`language/tokens.md`,
+/// Operators). `!=` with no decision of its own is the negation of `==`:
+/// the second says so. None where the former has neither.
 pub fn decision_at<'s>(
     check: &mut Searching<'s>,
     former: Key,
     relation: Relation,
-    (decided, written): (Decided, Written),
+    written: Written,
 ) -> Stopping<Option<(Decides<'s>, bool)>> {
-    let order = |check: &mut Searching<'s>| {
-        let (relation, negated) = match relation {
-            Relation::NotEqual => (Relation::Equal, true),
-            other @ (Relation::Less | Relation::LessOrEqual | Relation::Equal) => (other, false),
-        };
-        Ok::<_, Stop>(
-            decides(check, former, Held::Ghost(relation), written)?.map(|found| (found, negated)),
-        )
-    };
-    if decided == Decided::Ghost
-        && let Some(found) = order(check)?
-    {
-        return Ok(Some(found));
-    }
     if let Some(found) = decides(check, former, Held::Decision(relation), written)? {
         return Ok(Some((found, false)));
     }
-    match decided {
-        Decided::Running => order(check),
-        Decided::Ghost => Ok(None),
-    }
+    let (relation, negated) = match relation {
+        Relation::NotEqual => (Relation::Equal, true),
+        other @ (Relation::Less | Relation::LessOrEqual | Relation::Equal) => (other, false),
+    };
+    Ok(decides(check, former, Held::Ghost(relation), written)?.map(|found| (found, negated)))
 }
 
 /// The decision the table gives a proposition by the member at its head
@@ -534,12 +505,7 @@ pub(crate) fn decision_by_head<'s>(
             return Ok(None);
         }
         return Ok(
-            match decision_at(
-                check,
-                key_of(&former),
-                Relation::Equal,
-                (Decided::Running, Written::Member),
-            )? {
+            match decision_at(check, key_of(&former), Relation::Equal, Written::Member)? {
                 Some((found, false)) => Some(found),
                 _ => None,
             },
@@ -552,7 +518,7 @@ pub(crate) fn decision_by_head<'s>(
         return Ok(None);
     };
     Ok(
-        match decision_at(check, former, relation, (Decided::Running, Written::Member))? {
+        match decision_at(check, former, relation, Written::Member)? {
             Some((found, false)) => Some(found),
             _ => None,
         },

@@ -38,9 +38,13 @@
 //! applied to them, as the fix of LUS2016 writes the call where code runs
 //! (`Written::Field`); with no instance it is LUS2001. One reading of the
 //! table serves both, a number and any other type (`operation_at`,
-//! `decision_at`). A comparison that decides in tracked code, which holds
-//! every `free` value `ghost`, is the `ghost` decision of the `Order`,
-//! which takes no value of its operands (`Decided::Ghost`).
+//! `decision_at`). In tracked code an operator, of arithmetic or a
+//! comparison that decides, is the call of that operation in an erased
+//! position: the value of a statement written `ghost` in front of its
+//! statement, whose operands are erased there, and the operator is its
+//! name (`erased_in_tracked_code`; `luminus_checker_tokens`,
+//! `in_front.rs`, `bound_ghost`), so a `ghost` operand is no value that
+//! must exist, and a comparison is the decision the table gives.
 //!
 //! **An operand whose type waits.** Where no operand has a type known and
 //! one has a type that waits on an unknown, the operator, of arithmetic
@@ -107,9 +111,7 @@ use crate::layer::Walking;
 use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_search::decisions::{
-    Decided, Decides, Field, Written, decision_at, held, operation_at,
-};
+use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, held, operation_at};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::operations::{Spelling, form};
 use luminus_checker_tokens::checked::{checked, field_written};
@@ -237,15 +239,13 @@ pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: 
 /// whether that decides the negation, `!=` as `decide_not` of `==`.
 /// `Equal` is the equality of any type; an order and a decision are the
 /// fields of the instances at `former`, the slot of the operands' type,
-/// written as `written` says, and a decision the one `decided` asks
-/// first. Two floats are what no instance says: IEEE 754's orders and
+/// written as `written` says. Two floats are what no instance says: IEEE 754's orders and
 /// `Same`.
 fn related<'s>(
     check: &mut Walking<'s>,
     relation: Relation,
     (float, former, written): (bool, Option<Key>, Written),
     proposition: bool,
-    decided: Decided,
 ) -> Stopping<Option<(Callee<'s>, bool)>> {
     let order = |check: &mut Walking<'s>, operation| match former {
         Some(former) => Ok::<_, Stop>(
@@ -277,7 +277,7 @@ fn related<'s>(
             let Some(former) = former else {
                 return Ok(None);
             };
-            decision_at(check, former, relation, (decided, written))?
+            decision_at(check, former, relation, written)?
                 .map(|(decides, negated)| (Callee::of(decides), negated))
         }
     })
@@ -607,17 +607,46 @@ fn arithmetic<'s>(
             return Err(no_instance(check, node, spelling, operation, domain));
         }
     };
-    let function = name.typed(check, node, spelling.form())?;
-    let typed = call_written(
-        check,
-        node,
-        function,
-        vec![(Some("a"), left), (Some("b"), right)],
-    )?;
+    let (typed, bound) = erased_in_tracked_code(check, node, |check| {
+        let function = name.typed(check, node, spelling.form())?;
+        call_written(
+            check,
+            node,
+            function,
+            vec![(Some("a"), left), (Some("b"), right)],
+        )
+    })?;
     if !gives_tuple || tuple_expected {
         return Ok(typed);
     }
+    if bound {
+        // Bound in front already: the operator is the first field of its
+        // name.
+        check.began_unused(began)?;
+        return field_written(check, typed, 0);
+    }
     machine_result(check, node, began, typed)
+}
+
+/// The call of an operation, walked by `walk`: in tracked code, where
+/// the operation is erased, the value of a statement written `ghost` in
+/// front of the statement in work, whose operands are erased there, and
+/// the answer is its name (`language/values.md`, Where an operator
+/// stands, Hoisting); anywhere else, or where no statement stands in
+/// front, the call where it stands. The second says it was bound. O(1)
+/// beside `walk`.
+fn erased_in_tracked_code<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
+) -> Stopping<(Typed, bool)> {
+    match check.position_here().kind() {
+        Kind::Tracked => match luminus_checker_tokens::in_front::bound_ghost(check, node, walk)? {
+            Ok(name) => Ok((name, true)),
+            Err(walk) => Ok((walk(check)?, false)),
+        },
+        Kind::Runs | Kind::Erased | Kind::Checked => Ok((walk(check)?, false)),
+    }
 }
 
 /// What an operator is that waits on the type of an operand, kept with
@@ -1023,7 +1052,13 @@ fn compared<'s>(
         }
     }
     if an_address(check, &operands)? {
-        return addresses(check, node, relation, spelling, operands, proposition);
+        if proposition {
+            return addresses(check, node, relation, spelling, operands, proposition);
+        }
+        let decided = |check: &mut Walking<'s>| {
+            addresses(check, node, relation, spelling, operands, proposition)
+        };
+        return Ok(erased_in_tracked_code(check, node, decided)?.0);
     }
     // An equation waits as an order does, and on where code runs where
     // that is not known yet.
@@ -1128,7 +1163,6 @@ fn compared<'s>(
     // comparison is a proposition or its operation is erased. Where code
     // runs, a decision at a type that is no number is a call the operator
     // would hide (below).
-    let here = check.position_here();
     let code_runs = check.code_runs_here()?;
     let former = match domain {
         Some(domain) => role_key(check, domain.former()),
@@ -1138,21 +1172,9 @@ fn compared<'s>(
         },
         None => None,
     };
-    // In tracked code every operand that has a decision is held `ghost`,
-    // so the decision that takes no value of them is asked first.
-    let decided = match here.kind() {
-        Kind::Tracked => Decided::Ghost,
-        Kind::Runs | Kind::Erased | Kind::Checked => Decided::Running,
-    };
     let float = matches!(domain, Some(Domain::Float));
     let written = written_at(domain);
-    let Some((name, negated)) = related(
-        check,
-        relation,
-        (float, former, written),
-        proposition,
-        decided,
-    )?
+    let Some((name, negated)) = related(check, relation, (float, former, written), proposition)?
     else {
         if let Spelling::Function(block, member) = spelling {
             // The table gives the operands no order: the function over
@@ -1256,27 +1278,37 @@ fn compared<'s>(
         vec![(Some("a"), left), (Some("b"), right)]
     };
     let form = spelling.form();
-    let called = |check: &mut Walking<'s>| {
-        let function = name.typed(check, node, form)?;
-        call_written(check, node, function, given)
-    };
-    if negated {
-        // `a != b` deciding two numbers is `decide_not` of the decision
-        // of `a == b`, its `Objective` a hole the checker decides.
+    let written = move |check: &mut Walking<'s>| {
+        let called = |check: &mut Walking<'s>| {
+            let function = name.typed(check, node, form)?;
+            call_written(check, node, function, given)
+        };
+        if negated {
+            // `a != b` deciding two numbers is `decide_not` of the
+            // decision of `a == b`, its `Objective` a hole the checker
+            // decides.
+            let part = luminus_rules::Typing::part_apart(check, called)?;
+            let function = library(check, node, Role::DecideNot, form)?;
+            let decided = Operand::Walked { node, part };
+            return call_written(check, node, function, vec![(Some("decided"), decided)]);
+        }
+        if relation != Relation::NotEqual || !matches!(name, Callee::Role(Role::Equal | Role::Same))
+        {
+            return called(check);
+        }
+        // The `Equal` is a part of the `Not`: its events stand there.
         let part = luminus_rules::Typing::part_apart(check, called)?;
-        let function = library(check, node, Role::DecideNot, spelling.form())?;
-        let decided = Operand::Walked { node, part };
-        return call_written(check, node, function, vec![(Some("decided"), decided)]);
+        // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a,
+        // b))`.
+        let function = library(check, node, Role::Not, form)?;
+        let equal = Operand::Walked { node, part };
+        call_written(check, node, function, vec![(Some("P"), equal)])
+    };
+    // A proposition is never bound: nothing of it runs.
+    if proposition {
+        return written(check);
     }
-    if relation != Relation::NotEqual || !matches!(name, Callee::Role(Role::Equal | Role::Same)) {
-        return called(check);
-    }
-    // The `Equal` is a part of the `Not`: its events stand there.
-    let part = luminus_rules::Typing::part_apart(check, called)?;
-    // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a, b))`.
-    let function = library(check, node, Role::Not, spelling.form())?;
-    let equal = Operand::Walked { node, part };
-    call_written(check, node, function, vec![(Some("P"), equal)])
+    Ok(erased_in_tracked_code(check, node, written)?.0)
 }
 
 /// Whether an operand is an address (`addresses::is_address_type`).

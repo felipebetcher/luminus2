@@ -1028,6 +1028,11 @@ const DECIDERS: &[Decider] = &[
                  so that what follows reads it in one lookup",
             ),
             (
+                "luminus_checker_tokens/src/in_front.rs free bound_ghost",
+                "an operator in tracked code, the call of its operation the value of a statement \
+                 written `ghost` in front, walked where the statement in work began",
+            ),
+            (
                 "luminus_checker_tokens/src/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",

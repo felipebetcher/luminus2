@@ -403,6 +403,46 @@ pub fn bound(
     Ok(Ok(check.variable(Fresh::NEW, local)?))
 }
 
+/// Binds in front of the statement in work a statement written `ghost`
+/// whose value `value` walks in the position of its name, where nothing
+/// is counted, by the rule of a binding as the source writes one: an
+/// operator in tracked code, the call of the instance's operation in an
+/// erased position (`language/values.md`, Where an operator stands,
+/// Hoisting). The answer is the name. Where no sequence stands to take
+/// the statement, `value` is not walked, and comes back. O(1) beside
+/// `value`.
+pub fn bound_ghost<'s, L, W>(check: &mut L, node: Node, value: W) -> Stopping<Result<Typed, W>>
+where
+    L: crate::layer::ReachesTokens<'s>,
+    W: FnOnce(&mut L) -> Stopping<Typed>,
+{
+    let text = luminus_checker_report::written::as_written(check.tokens().state.statement(), node);
+    let written = with_sequence(check, value, |check, writing, value| {
+        let statement = writing.statement.clone();
+        write_in_front(check, statement, value, |check, value| {
+            writing.reserve(check.tokens(), 1);
+            let declaring = check
+                .tokens()
+                .bind_type(Fresh::NEW, Some(Class::Ghost), false);
+            let binding = declaring.answer(check.tokens(), None)?;
+            let value = value(check)?;
+            let valued = binding.answer(check.tokens(), value)?;
+            let valued = luminus_checker_asking::unify::next(check.tokens(), valued)?;
+            Ok::<_, Stop>(valued.bound(check.tokens(), &mut writing.sequence, None)?)
+        })
+    });
+    let local = match written {
+        InFront::Written(bound) => bound?,
+        InFront::NoneStands(value) => return Ok(Err(value)),
+    };
+    let check = check.tokens();
+    check.state.enter(None, local);
+    check.state.write_as(local, text);
+    decided_late(check, local)?;
+    stand_at(check, at_node(node));
+    Ok(Ok(check.variable(Fresh::NEW, local)?))
+}
+
 /// Adds the statement that binds a part to a sequence, by its rule, as a
 /// constant where it is one. The answer is the local of the name.
 pub fn bind<'s>(

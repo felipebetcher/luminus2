@@ -18,13 +18,13 @@ round was given.
 
 | What | Count |
 |---|---|
-| Programs of the net | 778 on `build/decisions-built`, 19 fail: the 15 of the line and 4 that state a decision the compiler does not follow yet (`failing.md`, groups 19, 20, 22, 23), each with what it needs |
+| Programs of the net | 778 on `build/four-mechanisms`, 18 fail: the 15 of the line and 3 that state a decision the compiler does not follow yet (`failing.md`, groups 19, 20, 23), each with what it needs |
 | Groups of `failing.md` | 3 of one cause each (2, 5, 6), and one of single errors of the library and the examples |
 | Programs that are faults (LUS9003) | 1 of the 13 still faults (`library/array_list.lus`); 12 no longer fault, 9 of them pass |
 | Kept out (`KEPT_OUT`) | 7 |
 | Waits of the meetings (`tests/meetings/waits.txt`) | 29 |
-| 26 | `==` in tracked code at a type with a `DecidableEquality` and no `Order`: LUS2001? | no: accepted. The operation is erased in tracked code, so the decision the table gives is computed in an erased position | values.md, Where an operator stands, "Erased, it is the call of the instance's operation in an erased position"; tokens.md, Operators, "computed where the operation is erased" | `operators/erased_in_tracked_code.lus`, `compared` | no: LUS4001 (`failing.md`, group 22) |
-| 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed` | no: LUS4001 (group 22) |
+| 26 | `==` in tracked code at a type with a `DecidableEquality` and no `Order`: LUS2001? | no: accepted. The operation is erased in tracked code, so the decision the table gives is computed in an erased position | values.md, Where an operator stands, "Erased, it is the call of the instance's operation in an erased position"; tokens.md, Operators, "computed where the operation is erased" | `operators/erased_in_tracked_code.lus`, `compared` | yes |
+| 27 | Arithmetic at a machine word in tracked code | a defect: accepted, as 26, by the same sentence | the same | `operators/erased_in_tracked_code.lus`, `summed`, and `given` refused | yes |
 | 28 | A top-level value whose type is found from itself, holding a lambda with an operator | a defect: whether the lambda is code is read from the type of what is computed, written or found, and waits for it | values.md, What runs, "Where a definition writes no type" | `operators/beside_a_constant_of_no_type.lus` | no: LUS2016 (`failing.md`, group 23) |
 | 1 | A token used by one branch and not another: LUS4001 or LUS4023? | LUS4023: a token is the exception to the count's "used by one branch and not another"; the meeting compares what the paths leave. A `linear` value is LUS4001 | theory.md, Classes, Counting, "A token is the exception of the last" | `usage/used_by_one_branch.lus` | yes |
 | 2 | `Splits` of a `tracked` former: the instance and the arguments, or the instance alone? | the instance alone, whose premises hold at the arguments: it stands in the place of the walk, as for every judgment of such a former; Iris states `Fractional` per predicate as an instance | proofs.md, `Splits`, "whose premises hold at its arguments" | `judgments/splits.lus`, `wrapped`, `access` | yes |

@@ -691,45 +691,17 @@ lemma that is a function through it (`luminus_checker_search`,
 `conditional.rs`, `applied`; `Rule::lemma_is_a_function`).
 `computation/rule_of_no_binders.lus` passes.
 
-## 22. An operator in tracked code
+## 22. Closed
 
-Kind: a rule built otherwise than the text. values.md, Where an operator
-stands: "Erased, it is the call of the instance's operation in an erased
-position, whose operands are erased there". Decisions 26 and 27.
-
-In a tracked function, `x = a + 0` with `a: ghost u64`, and `a == b` at a
-type whose table gives a `DecidableEquality` and no `Order`, say LUS4001
-at each operand: "`a` is erased, and is used here where a value must
-exist". The operator is written as the call of the instance's operation
-and counted where it stands, as a call in tracked code, whose binders
-held `free` are positions that run (theory.md, Counting), not as a call
-in an erased position. Where the type has an `Order`, a comparison takes
-its `ghost` decision, which reads no value of the operands, and passes
-(`traits/comparisons_through_an_instance_where_nothing_runs.lus`); that
-choice hides the cause and is not the text's, which takes the decision
-the table gives. Not read to the function that writes the operator.
-
-| Program | Marks | Compiler |
-|---|---|---|
-| `operators/erased_in_tracked_code.lus` | accepted | LUS4001 at 11, 26 (twice) |
-
-
-Read on `build/decisions-built`, not built: a mechanism that does not
-exist. The operator is written as the call of the instance's operation
-(`luminus_checker`, `operators.rs`, `arithmetic`, `call_written`), and the
-rule of a call holds an argument erased only where its callee is erased
-or the position around is (`luminus_typing`, `call.rs`, `erased`): the
-machine's operation runs, and tracked code is no erased position, so the
-`ghost` operand is a value that must exist. What "computed" is: the call
-of the operation standing in an erased position, as in a `ghost`
-function, its result held `ghost`. Options: (a) a rule of the call that
-the driver may ask to stand erased where `code_runs_here` is false and
-the position is tracked, its arguments entered erased, its value a term
-(the machine's operations are terms); (b) a statement in front, bound
-`ghost`, whose value is the call, which the binding's rule already puts
-in an erased position; the operator is its name. (b) uses forms that
-exist; (a) is one bit of the rule of a call. The comparison of
-`compared` is the same cause with the decision the table gives.
+In tracked code an operator, of arithmetic or a comparison that decides,
+is the value of a statement written `ghost` in front of its statement,
+walked by the rule of a binding (`luminus_checker`, `operators.rs`,
+`erased_in_tracked_code`; `luminus_checker_tokens`, `in_front.rs`,
+`bound_ghost`): its call stands in an erased position, its operands are
+erased there, and the operator is the name. A comparison is the decision
+the table gives, the `ghost` one of the `Order` only where it gives none
+(`decision_at`). `operators/erased_in_tracked_code.lus` passes, with the
+value given where one must exist refused, LUS4001.
 
 ## 23. A function inside a value of no written type
 
