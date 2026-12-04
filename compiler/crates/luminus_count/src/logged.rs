@@ -209,6 +209,12 @@ impl<'s> Counting<'s> {
         (record != 0).then(|| self.count.records[record as usize].within)
     }
 
+    /// The record being written, the member's where none is.
+    #[must_use]
+    pub fn record_writing(&self) -> u32 {
+        self.count.writing.last().copied().unwrap_or(0)
+    }
+
     /// The first event of a record, none where it holds none yet.
     #[must_use]
     pub fn record_first(&self, record: u32) -> Option<u32> {

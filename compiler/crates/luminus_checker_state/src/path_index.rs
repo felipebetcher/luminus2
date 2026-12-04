@@ -580,7 +580,7 @@ impl Index {
         };
         uses.iter().rev().any(|&used| {
             self.on_the_path(check, used)
-                && counted(check, used.0)
+                && counted(check, used.0, self.standing_at)
                 && stands_after(check, used.0)
                     .is_some_and(|before| matches!(check.logged(before), LoggedEvent::Opened))
         })
@@ -631,7 +631,7 @@ impl Index {
             let before_binding = after.is_some_and(|after| order <= after);
             if before.is_some_and(|before| order >= before)
                 || !self.on_the_path(check, used)
-                || !counted(check, event)
+                || !counted(check, event, self.standing_at)
             {
                 continue;
             }
@@ -706,12 +706,27 @@ fn position_in(check: &Checker<'_>, event: u32, record: u32) -> Option<u32> {
     }
 }
 
-/// Whether the event at `at` is counted on a path: no record around it
-/// was placed nowhere, or where nothing is counted. O(the records around
-/// it).
-fn counted(check: &Checker<'_>, at: u32) -> bool {
+/// Whether the event at `at` is counted on the path to where the search
+/// stands, at `standing` or, with none, where the log is written now: no
+/// record around it was placed nowhere, or where nothing is counted, but
+/// those around where the search stands too. A part placed where nothing
+/// is counted, as the body of a `tracked` lambda an argument of a call,
+/// counts what it holds on a path inside it: a step taken up in it after
+/// it was placed reads its uses as the walk of the part did. O(the
+/// records around the event and around where the search stands).
+fn counted(check: &Checker<'_>, at: u32, standing: Option<u32>) -> bool {
+    let mut around = Vec::new();
+    let mut record =
+        Some(standing.map_or_else(|| check.record_writing(), |at| check.logged_in(at)));
+    while let Some(inside) = record {
+        around.push(inside);
+        record = check.record_within(inside);
+    }
     let mut record = Some(check.logged_in(at));
     while let Some(inside) = record {
+        if around.contains(&inside) {
+            return true;
+        }
         if !check.record_counted(inside) {
             return false;
         }

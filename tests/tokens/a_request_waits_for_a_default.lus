@@ -1,0 +1,41 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+// tokens.md, Where the search runs: a request whose type holds a binder
+// whose default is not given yet waits for the end of its statement.
+// There a token as it stands that alone answers it fixes the binder; where
+// none or several do, the default is given, and the request is answered
+// with its moves. The result of `step` is such a request: `Get` leaves a
+// binder to its default, which comes in where the statement of `make`
+// ends, after the body of `step`.
+(Pointer, Access, Shell) = std.memory;
+
+external Cell: function (n: Natural = 0) -> tracked Type;
+external make: tracked function (Give: tracked Type, Get: tracked Type, step: tracked function (give: Give = _) -> (get: Get = _))
+    -> Unit;
+
+// The token as it stands, at 1, fixes `n`, whose default is 0.
+as_it_stands = tracked function () -> Unit {
+    make(Give = Cell(n = 1), Get = Cell(), step = function () { })
+};
+
+// The two halves both answer as they stand, and fix nothing: the default
+// part, 1, is given, and the halves are joined.
+joined = tracked function (at: Pointer(u64), v: ghost u64) -> Unit {
+    make(Give = (left: Access(at, v, part = 1/2), right: Access(at, v, part = 1/2)), Get = Access(at, v), step = function () { })
+};
+
+// None answers as it stands: the default is given, and the record is
+// mended from its fields and its shell.
+Pair = type { (left: u64, right: u64) };
+mended = tracked function (at: Pointer(Pair), v: ghost Pair) -> Unit {
+    make(
+        Give = (left: Access(at.left.pointer, v.left), right: Access(at.right.pointer, v.right), shell: Shell(at, v)),
+        Get = Access(at, v),
+        step = function () { },
+    )
+};
+
+// Both answer as they stand, and both still answer once the default is
+// given.
+several = tracked function () -> Unit {
+    make(Give = (left: Cell(n = 0), right: Cell(n = 0)), Get = Cell(), step = function () { }) //~ ERROR LUS4020
+};

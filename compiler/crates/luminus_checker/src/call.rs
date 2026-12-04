@@ -437,6 +437,7 @@ pub(crate) fn hole(
                 Some(Standing::Held { mark, .. }) => mark,
                 _ => None,
             },
+            moves: None,
         },
         Ok(Ok(Held::Free | Held::Linear | Held::Ghost)) | Err(Stop::Waits(_)) => Purpose::Hole,
         Ok(Err(refused)) => return Err(refused.wrong().into()),

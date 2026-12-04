@@ -130,7 +130,7 @@ use super::*;
 use crate::in_front::Reservation;
 use crate::layer::Tokens;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::unknowns::{Waiting, Waits};
+use luminus_checker_state::unknowns::{PlaceOfMoves, Waiting, Waits};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
@@ -172,16 +172,35 @@ pub(super) fn deferred_typed(
     from: Option<Held>,
     on: Unknown,
 ) -> Stopping<Answer> {
+    let held = from.clone();
+    Ok(
+        match kept_and_claimed(check, node, (type_, first), from, on)? {
+            Some(kept) => Answer::Moved(kept.names[0]),
+            None => match held {
+                Some(held) => Answer::Deferred { held, on },
+                None => Answer::AtItsStatementEnd { moves: None },
+            },
+        },
+    )
+}
+
+/// The moves of a request kept in a place reserved in front of the
+/// statement in work until `on` is solved (`keep_moves`), and what it
+/// claims: the token it chose; or, blocked, the token the claim before it
+/// holds, after it; or, where that claim holds none or no claim blocks
+/// it, what its own type may come to. None where no statement stands to
+/// reserve moves in, as where nothing runs.
+fn kept_and_claimed(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (type_, first): (Value, Option<Value>),
+    from: Option<Held>,
+    on: Unknown,
+) -> Stopping<Option<MovesKept>> {
     let at = at_node(node);
     let Some(statement) = reservable_for_moves(check) else {
-        return Ok(match from {
-            Some(held) => Answer::Deferred { held, on },
-            None => Answer::AtItsStatementEnd,
-        });
+        return Ok(None);
     };
-    // What it claims: the token it chose; or, blocked, the token the
-    // claim before it holds, after it; or, where that claim holds none or
-    // no claim blocks it, what its own type may come to.
     let token = match &from {
         Some(held) => Some(held.clone()),
         None => match read(check, type_)? {
@@ -196,20 +215,44 @@ pub(super) fn deferred_typed(
         expected: None,
         from,
     };
-    let MovesKept {
-        names: [token_name, _],
-        until,
-        mark,
-    } = keep_moves(check, (statement, first), moves, on, at)?;
+    let kept = keep_moves(check, (statement, first), moves, on, at)?;
     check.claim(Claim {
         token,
         type_: claimed_type,
-        at: mark,
-        until,
+        at: kept.mark,
+        until: kept.until,
         on,
         reserved: true,
     });
-    Ok(Answer::Moved(token_name))
+    Ok(Some(kept))
+}
+
+/// A request left to the end of its statement whose type holds `binder`,
+/// a binder of a call left out whose default is not given yet
+/// (`language/tokens.md`, Where the search runs). Where its statement
+/// ends, a token as it stands that alone answers it fixes the binder;
+/// where none or several do, the default is given, and the request is
+/// answered once the binder is fixed, as where it stands, with its
+/// moves. So its moves are kept from here, in a place in front of the
+/// statement in work, until the binder is solved, and the request claims
+/// what its type may come to, as one deferred does (`deferred`): where
+/// its statement ends it is the token the place gives, and is answered as
+/// it stands where its moves stand (`stages.rs`, `token`), whatever fixed
+/// the binder. Where no statement stands to hold moves it is left as any
+/// other, answered as it stands. O(1) beside the types written.
+pub(super) fn left_to_a_default(
+    check: &mut Tokens<'_>,
+    node: Node,
+    type_: Value,
+    binder: Unknown,
+) -> Stopping<Answer> {
+    let kept = kept_and_claimed(check, node, (type_, None), None, binder)?;
+    Ok(Answer::AtItsStatementEnd {
+        moves: kept.map(|kept| PlaceOfMoves {
+            token: kept.names[0],
+            stands_at: kept.mark,
+        }),
+    })
 }
 
 /// A request that chose its token and waits where nothing runs, where no
@@ -299,7 +342,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
             let expected = check.as_type(type_)?;
             return deferred_here(check, node, expected, held, on);
         }
-        Answer::Fact(_) | Answer::AtItsStatementEnd | Answer::Built | Answer::Refuted(_) => {
+        Answer::Fact(_) | Answer::AtItsStatementEnd { .. } | Answer::Built | Answer::Refuted(_) => {
             return Err(luminus_rules::Wrong::malformed().into());
         }
     };

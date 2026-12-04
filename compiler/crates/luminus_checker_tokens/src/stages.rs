@@ -281,10 +281,18 @@ pub(crate) fn staged(
 /// that waited on its type, as a lambda's environment, is answered by
 /// that part (`luminus_checker`, `environment.rs`), and what is left is said where the
 /// definition ends.
+///
+/// A request whose moves have a place (`waiting.rs`, `left_to_a_default`)
+/// is the token the place gives: a token that answers it as it stands
+/// fixes first what its type leaves open, the binder whose default is not
+/// given among it; where none or several do, the default fixes it after
+/// (`language/tokens.md`, Where the search runs). Its moves are written
+/// in the place once that binder is fixed, by whichever.
 pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
-    let Purpose::Token { later, .. } = &open.role else {
+    let Purpose::Token { later, moves, .. } = &open.role else {
         return Ok(Staged::NotMine);
     };
+    let moves = *moves;
     let (unknown, type_, at) = (open.unknown, open.type_, open.place);
     // The token is found, and used where its binder stood, in the scope
     // the unknown was made in, under the refinement it was made under:
@@ -298,17 +306,39 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         // nothing where nothing answers: a part that waited on its type,
         // as a lambda's environment, answers it (`luminus_checker`, `environment.rs`), and
         // what is left is said where the definition ends.
-        let standing = luminus_checker_state::path_index::StandingAt(later.stands_at());
+        // The token of the place of its moves, in scope where the request
+        // was made, is no candidate of it.
+        let aside = match moves {
+            Some(place) => vec![crate::moves::held_local(check, place.token)?],
+            None => Vec::new(),
+        };
+        let standing = luminus_checker_state::path_index::StandingAt(match moves {
+            Some(place) => place.stands_at,
+            None => later.stands_at(),
+        });
         let settled = luminus_structures::setting::with(check, standing, |check| {
             match ending {
-                Ending::Statement => crate::answer_at_end(check, node, type_),
+                // A token as it stands only fixes what the type of a
+                // request whose moves have a place leaves open: none, or
+                // several, or one that waits, fix nothing.
+                _ if moves.is_some() => luminus_checker_state::checker::attempt(check, |check| {
+                    Ok(match crate::answer_at_end(check, node, type_, &aside) {
+                        Ok(Some(settled)) => luminus_checker_state::checker::Tried::Kept(settled),
+                        Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
+                    })
+                })
+                .map(|tried| match tried {
+                    luminus_checker_state::checker::Tried::Kept(settled) => Some(settled),
+                    luminus_checker_state::checker::Tried::GivenUp(()) => None,
+                }),
+                Ending::Statement => crate::answer_at_end(check, node, type_, &[]),
                 Ending::Scope
                 | Ending::Stands
                 | Ending::Woken
                 | Ending::Taken
                 | Ending::Definition => {
                     luminus_checker_state::checker::attempt(check, |check| {
-                        Ok(match crate::answer_at_end(check, node, type_) {
+                        Ok(match crate::answer_at_end(check, node, type_, &[]) {
                             Ok(Some(settled)) => {
                                 luminus_checker_state::checker::Tried::Kept(settled)
                             }
@@ -324,7 +354,22 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
                 }
             }
         });
-        let Some(settled) = settled? else {
+        let settled = settled?;
+        if let Some(place) = moves {
+            if let Some(settled) = settled {
+                fixed_by(check, settled, type_)?;
+            }
+            let first = place.token;
+            let value = Value::Local(first);
+            let held = check.local_type(first);
+            return used_at_binder(
+                check,
+                (unknown, later),
+                (value, held, type_),
+                Some((first, Vec::new())),
+            );
+        }
+        let Some(settled) = settled else {
             // A tuple of tokens, as the type of an environment, is built
             // where the request stood, each field found as a binder left
             // out is, as the search of a call builds it, where its
@@ -365,43 +410,7 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
                 None => return Err(luminus_rules::Wrong::malformed().into()),
             },
         };
-        let tried = luminus_checker_state::checker::attempt(check, |check| {
-            Ok(
-                match luminus_checker_asking::unify::fit(check, held, type_)
-                    .refused_as_none()?
-                    .is_some()
-                    && check
-                        .solve_to(unknown, value, None)?
-                        .refused_as_none()?
-                        .is_some()
-                {
-                    true => luminus_checker_state::checker::Tried::Kept(()),
-                    false => luminus_checker_state::checker::Tried::GivenUp(()),
-                },
-            )
-        })?;
-        if let luminus_checker_state::checker::Tried::GivenUp(()) = tried {
-            return Ok(Staged::NotMine);
-        }
-        // A token is used where its binder stood; a fact is copied.
-        let Some((local, path)) = path else {
-            return Ok(Staged::Solved);
-        };
-        let (used, gave) =
-            luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
-                let subjects: Vec<luminus_rules::Subject> =
-                    path.iter().map(|_| check.subject()).collect();
-                let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
-                for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
-                    let whole = crate::checked::inferred_here(check, part)?;
-                    part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
-                }
-                Ok::<_, luminus_checker_state::checker::Stop>(part)
-            })?;
-        // A token or a fact read along fields calls nothing.
-        check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
-        drop(used?);
-        Ok(Staged::Solved)
+        used_at_binder(check, (unknown, later), (value, held, type_), path)
     });
     let stop = match found.map_err(Stop::from).and_then(|found| found) {
         Ok(staged) => return Ok(staged),
@@ -417,6 +426,87 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         stop => blame(check, stop, at),
     };
     Err(blamed)
+}
+
+/// What a token that answers a request as it stands fixes of what its
+/// type leaves open: its type unified with the request's, where they fit.
+/// No token is taken. O(the comparison).
+fn fixed_by(check: &mut Tokens<'_>, settled: crate::AnswerAtEnd, type_: Value) -> Stopping<()> {
+    let held = match settled {
+        crate::AnswerAtEnd::Token(local, path) => {
+            let mut value = Value::Local(local);
+            for &field in &path {
+                value = check.field_of(value, field)?;
+            }
+            match check.type_of_waiting(value)? {
+                Some(held) => held,
+                None => check.local_type(local),
+            }
+        }
+        crate::AnswerAtEnd::Fact(value) => match check.type_of_waiting(value)? {
+            Some(held) => held,
+            None => return Ok(()),
+        },
+        crate::AnswerAtEnd::Refuted => return Ok(()),
+    };
+    luminus_checker_state::checker::attempt(check, |check| {
+        Ok(
+            match luminus_checker_asking::unify::fit(check, held, type_)
+                .refused_as_none()?
+                .is_some()
+            {
+                true => luminus_checker_state::checker::Tried::Kept(()),
+                false => luminus_checker_state::checker::Tried::GivenUp(()),
+            },
+        )
+    })?;
+    Ok(())
+}
+
+/// A request solved to `value`, of the type `held`, where it fits the
+/// type asked: a token read along `path` of a local is used where the
+/// binder stood, a fact is copied. Not its own where they do not fit.
+fn used_at_binder(
+    check: &mut Tokens<'_>,
+    (unknown, later): (Unknown, &luminus_rules::Later),
+    (value, held, type_): (Value, Value, Value),
+    path: Option<(luminus_rules::Local, Vec<u32>)>,
+) -> Stopping<Staged> {
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        Ok(
+            match luminus_checker_asking::unify::fit(check, held, type_)
+                .refused_as_none()?
+                .is_some()
+                && check
+                    .solve_to(unknown, value, None)?
+                    .refused_as_none()?
+                    .is_some()
+            {
+                true => luminus_checker_state::checker::Tried::Kept(()),
+                false => luminus_checker_state::checker::Tried::GivenUp(()),
+            },
+        )
+    })?;
+    if let luminus_checker_state::checker::Tried::GivenUp(()) = tried {
+        return Ok(Staged::NotMine);
+    }
+    // A token is used where its binder stood; a fact is copied.
+    let Some((local, path)) = path else {
+        return Ok(Staged::Solved);
+    };
+    let (used, gave) = luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
+        let subjects: Vec<luminus_rules::Subject> = path.iter().map(|_| check.subject()).collect();
+        let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
+        for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
+            let whole = crate::checked::inferred_here(check, part)?;
+            part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
+        }
+        Ok::<_, luminus_checker_state::checker::Stop>(part)
+    })?;
+    // A token or a fact read along fields calls nothing.
+    check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
+    drop(used?);
+    Ok(Staged::Solved)
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one

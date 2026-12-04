@@ -93,12 +93,14 @@ pub enum Purpose {
     /// found is used. `default` is the binder's, as a value at that call:
     /// where its type turns out to hold no token, it is a binder left out
     /// as any other, and its default is given (`luminus_checker_tokens`, `stages.rs`, `ValueOpen`).
-    /// `mark` is the binder's, which its type is held under.
+    /// `mark` is the binder's, which its type is held under. `moves` is
+    /// the place kept for its moves, where it has one.
     Token {
         name: Option<String>,
         later: luminus_rules::Later,
         default: Option<Value>,
         mark: Option<Class>,
+        moves: Option<PlaceOfMoves>,
     },
     /// One the checker made on the way: the type of a `_`, a type that
     /// is written later. An unknown of a shallower scope that another
@@ -132,6 +134,17 @@ pub enum Purpose {
     /// it, so what needs more of the part than the type it declares
     /// waits on it to the end, and rests on that error.
     Failed(crate::checker::Failed),
+}
+
+/// The place kept for the moves of a request left to the end of its
+/// statement (`luminus_checker_tokens`, `waiting.rs`, `left_to_a_default`):
+/// the token they give, the first name of the place, which the request is
+/// solved to where its statement ends; and the event the moves stand at,
+/// where it is answered as it stands.
+#[derive(Clone, Copy, Debug)]
+pub struct PlaceOfMoves {
+    pub token: luminus_rules::Local,
+    pub stands_at: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -531,6 +544,16 @@ impl Unknowns {
     /// The unknowns and the walks no end of a statement has looked at.
     pub fn unsettled(&self) -> (usize, usize) {
         (self.unsettled.len(), self.unsettled_walks.len())
+    }
+
+    /// Whether no end of a statement has looked at an unknown yet: the
+    /// statement that made it is in work, so its default, where it has
+    /// one, is not given. The unsettled are made in order, so O(log of
+    /// them).
+    pub fn unsettled_holds(&self, unknown: Unknown) -> bool {
+        let index = unknown.index() as u32;
+        let at = self.unsettled.partition_point(|&other| other < index);
+        self.unsettled.get(at) == Some(&index)
     }
 
     pub fn unsettled_at(&self, at: usize) -> Option<usize> {

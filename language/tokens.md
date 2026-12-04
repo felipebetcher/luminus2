@@ -138,8 +138,13 @@ with the hypotheses in scope there, so its goals of
 [Decided equality](proofs.md#decided-equality) are decided there. A request
 that mentions an unknown that is no open argument of its call waits for the end
 of its statement. There it is answered where exactly one token, as it stands,
-answers it, and that answer fixes the unknown; where none or several do, it is
-LUS2002. A binder left out whose type is not known where the search runs,
+answers it, and that answer fixes the unknown. Where none or several do and the
+unknown is a binder left out whose default is not given yet, nothing in the
+statement fixed it, so the default is given
+([Application](syntax.md#application), Defaults), and the request is answered
+once it is fixed, as where it stands, its moves in front of its statement;
+several that answer it then are LUS4020. Where none or several do and nothing
+fixes the unknown, it is LUS2002. A binder left out whose type is not known where the search runs,
 as `state: A.State(instance)` while the default of `A` has not come in, is a
 request only once its type is a token's: it is answered then, where it stood,
 as above, and where its type holds no token it is a binder left out as any

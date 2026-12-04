@@ -312,8 +312,12 @@ pub(crate) enum Answer {
     Refuted(Option<Value>),
     /// A fact, copied: no use is counted of it.
     Fact(Value),
-    /// Left to the end of its statement (`Found::AtItsStatementEnd`).
-    AtItsStatementEnd,
+    /// Left to the end of its statement (`Found::AtItsStatementEnd`),
+    /// with the place kept for its moves where it has one (`waiting.rs`,
+    /// `left_to_a_default`).
+    AtItsStatementEnd {
+        moves: Option<luminus_checker_state::unknowns::PlaceOfMoves>,
+    },
     Built,
     /// The request waits, its moves in the place kept for them in front:
     /// the first name of the place, the token (`waiting.rs`).
@@ -498,13 +502,28 @@ fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Va
     Ok(None)
 }
 
+/// Whether a request of a call waits for the end of its statement
+/// (`requests`).
+#[derive(Clone, Copy)]
+enum Left {
+    /// It is searched where its call stands.
+    No,
+    /// It waits for the end of its statement.
+    ToItsStatementEnd,
+    /// It waits for the end of its statement, and its type holds this
+    /// binder of a call left out, whose default is not given yet: where
+    /// no token as it stands answers it there, the default is given, and
+    /// it is answered with its moves (`waiting.rs`, `left_to_a_default`).
+    ToADefault(Unknown),
+}
+
 /// The requests of the call in work, where the search runs: those noted
 /// whose type is held `tracked` or is a fact, or is still not known, in
 /// which case the request waits, unsearched: a binder is a request only
 /// once its type is a token's (`language/tokens.md`, Where the search
 /// runs). One whose type turned out to hold no token is left to its
 /// driver. Each with whether it waits so.
-fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
+fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
     let Some(call) = check.frames.last::<CallInWork>() else {
         return Ok(Vec::new());
     };
@@ -527,18 +546,55 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
             // call, or whose head is a binder the call leaves open, waits
             // for the end of its statement.
             Ok(Ok(luminus_rules::Held::Tracked)) => {
-                let open = luminus_checker_asking::token_requests::waits_for_its_statement(
+                let left = match luminus_checker_asking::token_requests::waits_for_its_statement(
                     check, type_, &left_out,
-                )?;
-                asked.push((position, type_, open));
+                )? {
+                    false => Left::No,
+                    true => match defaulted_held(check, type_, &left_out)? {
+                        Some(binder) => Left::ToADefault(binder),
+                        None => Left::ToItsStatementEnd,
+                    },
+                };
+                asked.push((position, type_, left));
             }
-            Err(Stop::Waits(_)) => asked.push((position, type_, true)),
+            Err(Stop::Waits(_)) => asked.push((position, type_, Left::ToItsStatementEnd)),
             Err(stop @ Stop::Reported) => return Err(stop),
-            _ if is_fact(check, type_)? => asked.push((position, type_, false)),
+            _ if is_fact(check, type_)? => asked.push((position, type_, Left::No)),
             _ => {}
         }
     }
     Ok(asked)
+}
+
+/// A binder of a call left out whose default is not given yet, its
+/// statement in work, that a request's type holds, none of `left_out`,
+/// the open arguments of its own call: the first such the type holds.
+/// O(the unknowns the type holds times `left_out`, and the log of the
+/// unknowns of the statements in work).
+fn defaulted_held(
+    check: &mut Tokens<'_>,
+    type_: Value,
+    left_out: &[Unknown],
+) -> Stopping<Option<Unknown>> {
+    for unknown in check.unknowns_held(type_)? {
+        if left_out.contains(&unknown) {
+            continue;
+        }
+        let unknowns = luminus_checker_state::checker::unknowns(check);
+        let defaulted = unknowns.get(unknown).is_some_and(|entry| {
+            matches!(
+                entry.role,
+                Purpose::Binder {
+                    default: Some(_),
+                    ..
+                }
+            )
+        });
+        if defaulted && unknowns.unsettled_holds(unknown) {
+            return Ok(Some(unknown));
+        }
+    }
+    Ok(None)
 }
 
 /// The tokens and facts of the call in work given last, searched for
@@ -560,10 +616,16 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
         return Ok(());
     }
     let requested = requests(check)?;
-    let mut answers: Vec<Option<Answer>> = requested
-        .iter()
-        .map(|&(_, _, unknown)| unknown.then_some(Answer::AtItsStatementEnd))
-        .collect();
+    let mut answers: Vec<Option<Answer>> = Vec::with_capacity(requested.len());
+    for &(_, type_, left) in &requested {
+        answers.push(match left {
+            Left::No => None,
+            Left::ToItsStatementEnd => Some(Answer::AtItsStatementEnd { moves: None }),
+            Left::ToADefault(binder) => {
+                Some(waiting::left_to_a_default(check, node, type_, binder)?)
+            }
+        });
+    }
     let asked: Vec<(usize, Value)> = requested
         .into_iter()
         .map(|(position, type_, _)| (position, type_))
@@ -626,7 +688,7 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
             .map(|(_, &(_, type_))| type_)
             .collect();
         if is_fact(check, type_)? && fixed_by_another(check, type_, &others)? {
-            answers[index] = Some(Answer::AtItsStatementEnd);
+            answers[index] = Some(Answer::AtItsStatementEnd { moves: None });
             continue;
         }
         let answer = answered(check, node, type_, &taken)?;
@@ -640,7 +702,12 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     let mut found: Vec<(usize, Answer)> = asked
         .iter()
         .zip(answers)
-        .map(|(&(position, _), answer)| (position, answer.unwrap_or(Answer::AtItsStatementEnd)))
+        .map(|(&(position, _), answer)| {
+            (
+                position,
+                answer.unwrap_or(Answer::AtItsStatementEnd { moves: None }),
+            )
+        })
         .collect();
     // Several requests of the call one access answers take a half of
     // what is left each, in order, and the last the rest.
@@ -861,7 +928,7 @@ fn answered(check: &mut Tokens<'_>, node: Node, type_: Value, taken: &[Held]) ->
     Ok(match find_among(check, node, type_, true, taken) {
         Ok(Found::Token(held)) => Answer::Held(held),
         Ok(Found::Fact(value)) => Answer::Fact(value),
-        Ok(Found::AtItsStatementEnd) => Answer::AtItsStatementEnd,
+        Ok(Found::AtItsStatementEnd) => Answer::AtItsStatementEnd { moves: None },
         Ok(Found::Built) => Answer::Built,
         Ok(Found::Refuted(at)) => Answer::Refuted(at),
         Ok(Found::Deferred { held, on }) => deferred(check, node, type_, Some(held), on)?,
@@ -995,13 +1062,15 @@ pub(crate) enum AnswerAtEnd {
 }
 
 /// Answers a request that waited, at the end of its statement, where it
-/// stands, with no move: what answers it, or none where it still waits.
+/// stands, with no move, the tokens `aside` no candidate: what answers
+/// it, or none where it still waits.
 pub(crate) fn answer_at_end(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
+    aside: &[Held],
 ) -> Stopping<Option<AnswerAtEnd>> {
-    match find(check, node, type_, false)? {
+    match find_among(check, node, type_, false, aside)? {
         Found::Token(held) => Ok(Some(AnswerAtEnd::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(AnswerAtEnd::Fact(value))),
         Found::Deferred { on, .. } => Err(luminus_checker_state::checker::waits(on)),
@@ -1094,7 +1163,7 @@ pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Optio
         Answer::Held(_)
         | Answer::Refuted(_)
         | Answer::Fact(_)
-        | Answer::AtItsStatementEnd
+        | Answer::AtItsStatementEnd { .. }
         | Answer::Built
         | Answer::Deferred { .. } => Err(no_room(check, node)),
     }

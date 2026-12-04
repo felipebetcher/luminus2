@@ -405,12 +405,14 @@ pub fn left_out(
             later: luminus_checker_state::path_index::later(check),
             default,
             mark: parameter.mark,
+            moves: None,
         },
         Err(Stop::Waits(_)) if declared => Purpose::Token {
             name,
             later: luminus_checker_state::path_index::later(check),
             default,
             mark: parameter.mark,
+            moves: None,
         },
         // A binder that runs is never found: the rules refuse what is
         // found for it (`Typing::found_value`). A default on a binder that
@@ -525,7 +527,7 @@ pub(crate) fn answered_last(
         Some((_, crate::Answer::Deferred { held, on })) => {
             crate::waiting::deferred_here(check, node, parameter.expected, held, on).map(Some)
         }
-        Some((_, crate::Answer::AtItsStatementEnd)) => {
+        Some((_, crate::Answer::AtItsStatementEnd { moves })) => {
             let later = path_index::later(check);
             let stands = later.clone();
             let type_ = parameter.expected.type_();
@@ -542,11 +544,13 @@ pub(crate) fn answered_last(
                         | luminus_rules::DefaultShape::Found => None,
                     },
                     mark: parameter.mark,
+                    moves,
                 },
             )?;
             // A token whose type is not known yet claims what it may come
-            // to; a fact is copied, and claims nothing.
-            if !is_fact(check, type_)? {
+            // to; a fact is copied, and claims nothing. One whose moves have
+            // a place claimed it with them.
+            if moves.is_none() && !is_fact(check, type_)? {
                 claimed_by_type(check, type_, request, &stands)?;
             }
             Ok(Some(typed))

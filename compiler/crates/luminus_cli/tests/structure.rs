@@ -570,6 +570,10 @@ const DECIDERS: &[Decider] = &[
                 "the type of a token found",
             ),
             (
+                "luminus_checker_tokens/src/stages.rs free fixed_by",
+                "the type of a token found as it stands, which fixes what a request whose moves have a place leaves open",
+            ),
+            (
                 "luminus_checker_search/src/valid.rs free digit_of_scope",
                 "the type of a number of the scope a tag byte holds",
             ),
@@ -1190,6 +1194,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker_tokens/src/stages.rs free token",
                 "a token the search found for a binder a call left out, used where the binder was marked",
             ),
+            (
+                "luminus_checker_tokens/src/stages.rs free used_at_binder",
+                "a token the search found for a binder a call left out, used where the binder was marked",
+            ),
         ],
     ),
     // A statement is written in one place, its terms taken where its
@@ -1232,9 +1240,14 @@ const DECIDERS: &[Decider] = &[
                  leaves the view at the values the type fixed",
             ),
             (
-                "luminus_checker_tokens/src/stages.rs free token",
+                "luminus_checker_tokens/src/stages.rs free used_at_binder",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free fixed_by",
+                "the fit of a token that answers as it stands a request whose moves have a \
+                 place, which fixes what it leaves open, the binder whose default it waits on",
             ),
             (
                 "luminus_checker_tokens/src/facts.rs free fact",
@@ -3623,6 +3636,10 @@ fn a_wait_is_carried_by_the_listed_enums_alone() {
 /// (`luminus_checker_state`, `checker.rs`, `Reading`), or is listed here
 /// with its reason, and so is a lint `clippy` is told to let pass.
 const DROPPED_ERRORS: &[(&str, &str)] = &[
+    (
+        "luminus_checker_tokens/src/stages.rs free token",
+        "a token as it stands only fixes the binder a request whose moves have a place waits on: where none answers, several do, or the answer waits, it fixes nothing, and the request is answered with its moves once the binder is fixed",
+    ),
     (
         "luminus_checker/src/definition.rs free decide_by_type",
         "what a member is is decided by its type as soon as that is known, and where that waits or is not read, where the block ends (`actions.rs`, `settle`)",
