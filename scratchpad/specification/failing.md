@@ -802,3 +802,18 @@ Run as written here, each at `8053e4ee6`.
   Q = type { (x: Natural, small: x < 10) };
   q_hole = function (a: Q, b: Q, sx: a.x == b.x) -> a == b { (sx, _) };
   ```
+- A warning said where the text says none, at `178f8331c`. A type
+  former whose binder's type is used once, declared ahead and defined
+  with its header, says LUS2057 at the binder of the definition ("a
+  `ghost function` does not take a value used once"); defined alone, or
+  with no header after the declaration, it says nothing. theory.md,
+  Three kinds of function, warns only in a function written `ghost
+  function`, and neither is. The rewrite `declared-ahead` writes it so,
+  over `Back` of `tokens/a_tuple_whose_type_a_later_entry_fixes.lus`
+  before its binder was written `ghost`. Not read to the code.
+
+  ```
+  State = (name: Name = _, stake: Stake(name, 1/2) = _);
+  Back: function (state: State) -> Type;
+  Back = function (state: State) -> Type { (stake: Stake(state.name, 1/2)) };
+  ```
