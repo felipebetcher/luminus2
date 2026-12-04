@@ -49,7 +49,7 @@ use crate::store::{
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 15;
+pub const FORMAT: u32 = 16;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -547,6 +547,7 @@ impl Out<'_> {
             Known::StaticAddress => self.word(11),
             Known::AtOffset => self.word(12),
             Known::Retype => self.word(46),
+            Known::WithAddress => self.word(61),
             Known::Outer => self.word(13),
             Known::Packing { packs, unaligned } => {
                 self.word(14);
@@ -1153,6 +1154,7 @@ impl In<'_> {
             44 => Known::VectorLiteral,
             45 => Known::Fractional,
             46 => Known::Retype,
+            61 => Known::WithAddress,
             47 => Known::Divisible,
             48 => Known::Shelled,
             50 => Known::StaticCell,

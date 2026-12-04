@@ -145,7 +145,8 @@ only way to make one, and the block a finished one is frozen into.
   (`Whole`, `SizeOf`), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
-  range of an array and one at another type (`AtOffset`, `Retype`), the
+  range of an array and one at another type (`AtOffset`, `Retype`), an
+  address moved to another number (`WithAddress`), the
   trait of a cut by field with no shell (`Divisible`) and the one with a
   shell (`Shelled`), `outer` (`Outer`), `pack` and
   `unpack` (`Packing`), `from_bits` (`FromBits`), `lane` (`Lane`),

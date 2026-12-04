@@ -434,6 +434,7 @@ roles! {
     AtOffset = "at_offset" known(Known::AtOffset),
     Outer = "outer" known(Known::Outer),
     Retype = "retype" known(Known::Retype),
+    WithAddress = "with_address" known(Known::WithAddress),
     Full = "Full": "ghost function (T: Type = _, content: Content(T)) -> ghost Type",
     // A content shown full opened to `.Initialized` of its value, which
     // the cut of an access by field asks (`language/tokens.md`, Cutting

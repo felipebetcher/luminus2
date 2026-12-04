@@ -575,6 +575,13 @@ pub enum Known {
     /// the type `U`. A value form as `AtOffset` is, and over a range of
     /// one cell, the step to that cell (`cells.rs`, `address_step`).
     Retype,
+    /// `with_address(T, at, a, not_null, fits)` of `memory.lus`: a
+    /// declared function of five binders whose result is a tuple whose
+    /// first field is a `Pointer`, the address `at` moved to the number
+    /// `a`. It moves an address within its allocation
+    /// (`language/memory.md`, The number of an address), so the address it
+    /// gives is of the allocation of `at` (`addresses.rs`, `allocation`).
+    WithAddress,
     /// `outer(F, at, field, is)` of `memory.lus`, C's `container_of`: a
     /// declared function of four binders, a type, two addresses of it and
     /// a proof, to an address of it. A call whose `field` is in normal
@@ -964,6 +971,7 @@ impl Known {
             Self::StaticAddress => Self::StaticAddress,
             Self::AtOffset => Self::AtOffset,
             Self::Retype => Self::Retype,
+            Self::WithAddress => Self::WithAddress,
             Self::Outer => Self::Outer,
             Self::Natural => Self::Natural,
             Self::List => Self::List,
@@ -1053,6 +1061,7 @@ impl Judgment {
             | Known::StaticAddress
             | Known::AtOffset
             | Known::Retype
+            | Known::WithAddress
             | Known::Outer
             | Known::Packing { .. }
             | Known::FromBits { .. }
@@ -1298,6 +1307,7 @@ impl Known {
             | Self::StaticAddress
             | Self::AtOffset
             | Self::Retype
+            | Self::WithAddress
             | Self::Outer
             | Self::Lane
             | Self::VectorLiteral

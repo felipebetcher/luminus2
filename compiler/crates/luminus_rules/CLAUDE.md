@@ -929,7 +929,9 @@ The block in work is the check's writer (`Check::work`).
   `Obligations` of a thread (`Obligations`, which an `unbounded` join
   point carries), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
-  step of an address reads by place), `Divisible`, whose instance a cut
+  step of an address reads by place), an address moved to another
+  number (`WithAddress`, checked of its binders and of the address its
+  result gives first, which the allocation reads), `Divisible`, whose instance a cut
   by field takes in the place of the shell (`divided.rs`), `Shelled`,
   whose instance a cut with a shell takes for a token of another former,
   `pack` and
@@ -1245,8 +1247,9 @@ The block in work is the check's writer (`Check::work`).
   (`AddressStep::Retype`); the search reads an
   address through it (`luminus_checker_asking`, `addresses.rs`), and a step
   added is a variant of `AddressStep` there. `Check::allocation` reads
-  what an address is of off its root below its steps, a cell of the
-  frame, a cell of static memory or a value in read-only static data, and
+  what an address is of off its root below its steps and through
+  `with_address`, which moves an address within its allocation, a cell
+  of the frame, a cell of static memory or a value in read-only static data, and
   `Check::of_two_allocations` is the one rule that tells two addresses
   apart by what they are of, whatever their types; the search reads it
   where two roots do not convert (`luminus_checker_tokens`,

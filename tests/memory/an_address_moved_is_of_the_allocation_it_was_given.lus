@@ -1,0 +1,24 @@
+// `with_address` moves an address within its allocation (memory.md, The
+// number of an address), so the address it gives is of the allocation of
+// the one it was given: of the cell of a local, apart from the text of
+// `puts`, of another type, whatever its number.
+//~ RULE memory.md#addresses
+(Effects, puts) = std.effects;
+memory = std.memory;
+of_a_cell = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    cell: u64 = 42;
+    at = cell.pointer;
+    (to = back) = memory.with_address(at, a = memory.address(at));
+    is_at = memory.with_address_same(at = at, not_null = _, fits = _);
+    value = back.dereference;
+    puts(text = "read through the address moved");
+};
+// Of a parameter the allocation is not known, nor of an address moved from
+// it: the token at it is neither the same as the text nor apart from it.
+of_a_parameter = function (effects: Effects(.Nil), at: memory.Pointer(u64), access: memory.Access(at, .Initialized(42)))
+    -> (effects: Effects(_) = _, access: memory.Access(at, .Initialized(42)) = _) {
+    (to = back) = memory.with_address(at, a = memory.address(at));
+    is_at = memory.with_address_same(at = at, not_null = _, fits = _);
+    value = back.dereference;
+    puts(text = "read through the address moved"); //~ ERROR LUS4008
+};

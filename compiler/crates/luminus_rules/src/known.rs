@@ -513,6 +513,7 @@ impl<'s> Check<'s> {
             Known::Retype => {
                 self.is_address_at_offset(global, luminus_conversion::addresses::RETYPE_BINDERS)?
             }
+            Known::WithAddress => self.is_address_moved(global)?,
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
                 let unaligned = self.companion(global, unaligned)?;
@@ -2681,6 +2682,65 @@ impl<'s> Check<'s> {
         let result = self.result(&telescope)?;
         Ok(matches!(
             self.known_head(result)?,
+            Some(Known::Former {
+                memory: Some(luminus_terms::Memory::Pointer),
+                ..
+            })
+        ))
+    }
+
+    /// Whether a member stated `with_address` is a declared function of
+    /// the binders the allocation reads by place, whose binder there is a
+    /// `Pointer` and whose result is a tuple of the address it gives first,
+    /// a `Pointer` (`luminus_conversion`, `addresses.rs`, `moved_from`).
+    fn is_address_moved(&mut self, global: Global) -> Rule<bool> {
+        use luminus_conversion::addresses::{
+            WITH_ADDRESS_ADDRESS, WITH_ADDRESS_BINDERS, WITH_ADDRESS_TO,
+        };
+        if self
+            .state()
+            .declaration(self.work(), global)
+            .and_then(Declaration::external)
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        if self.settled_head(type_)?.function_type().is_none() {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(type_)?;
+        if telescope.count() != WITH_ADDRESS_BINDERS {
+            return Ok(false);
+        }
+        let mut moved = false;
+        while telescope.given() < telescope.count() {
+            if telescope.given() == WITH_ADDRESS_ADDRESS {
+                let parameter = self.parameter(&telescope)?;
+                moved = self.is_pointer(parameter)?;
+            }
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        let Some(fields) = self.settled_head(result)?.tuple_type() else {
+            return Ok(false);
+        };
+        let mut fields = self.telescope_of(fields)?;
+        let gives_to = fields.count() > WITH_ADDRESS_TO;
+        if !moved || !gives_to {
+            return Ok(false);
+        }
+        while fields.given() != WITH_ADDRESS_TO {
+            self.bind(&mut fields)?;
+        }
+        let to = self.parameter(&fields)?;
+        self.is_pointer(to)
+    }
+
+    /// Whether a type is the known `Pointer` at its head.
+    fn is_pointer(&mut self, type_: Value) -> Rule<bool> {
+        Ok(matches!(
+            self.known_head(type_)?,
             Some(Known::Former {
                 memory: Some(luminus_terms::Memory::Pointer),
                 ..

@@ -1276,8 +1276,9 @@ external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(
 // It makes a Pointer from a number, so it owes what a Pointer says: `not_null`, the
 // number is not zero, and `fits`, a cell of T at it ends below 2^64. With
 // `not_null` alone a Pointer to a record at 2^64 - 8 would be made, and the
-// address of its field at offset 8 is zero.
-#[operation_on_values]
+// address of its field at offset 8 is zero. The address it gives is of the
+// allocation of `at`, which the checker reads by its role (lang.md 2.10).
+#[role(with_address), operation_on_values]
 public external with_address: function (
     T: Type = _,
     at: Pointer(T),

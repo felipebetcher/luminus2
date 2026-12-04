@@ -2276,9 +2276,13 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
             "RETYPE_BINDERS",
             "RETYPE_TO",
             "RETYPE_ADDRESS",
+            "WITH_ADDRESS_BINDERS",
+            "WITH_ADDRESS_ADDRESS",
+            "WITH_ADDRESS_TO",
         ],
-        "the binders of `at_offset` and `retype`, which `known.rs` checks, and the place \
-         of each the step of an address reads",
+        "the binders of `at_offset`, `retype` and `with_address`, which `known.rs` \
+         checks, the place of each the step of an address or the allocation reads, and \
+         the field of the address `with_address` gives",
     ),
     (
         "luminus_count/src/log.rs",

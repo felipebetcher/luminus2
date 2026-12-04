@@ -146,7 +146,10 @@ impl<'s> Converting<'s> {
                     },
                 )))
             }
-            Known::Unit
+            // A move to another number is no step of a known offset; it
+            // stays inside the allocation, which `allocation` reads.
+            Known::WithAddress
+            | Known::Unit
             | Known::Empty
             | Known::Equal { .. }
             | Known::Equivalent
@@ -219,10 +222,16 @@ impl<'s> Converting<'s> {
     /// At the bound of the check.
     pub fn allocation(&mut self, address: Value) -> Result<Option<Allocation>, Wrong> {
         let mut at = address;
-        while let Some((of, _)) = self.address_step(at)? {
-            at = of;
-        }
-        let root = self.read_through(at)?;
+        let root = loop {
+            while let Some((of, _)) = self.address_step(at)? {
+                at = of;
+            }
+            let root = self.read_through(at)?;
+            match self.moved_from(root)? {
+                Some(from) => at = from,
+                None => break root,
+            }
+        };
         if let Some(node) = self
             .weak_head(root)?
             .as_it_stands()
@@ -393,6 +402,33 @@ impl<'s> Converting<'s> {
         Ok(Some((held, content)))
     }
 
+    /// The address `with_address` was given, where `at` is the address it
+    /// gave, the first field of its result (`Known::WithAddress`): the
+    /// move stays inside the allocation of the address it was given
+    /// (`language/memory.md`, The number of an address). None for any
+    /// other value. O(1).
+    fn moved_from(&mut self, at: Value) -> Result<Option<Value>, Wrong> {
+        let Some((call, field)) = self.state().field_of_call(at) else {
+            return Ok(None);
+        };
+        let Some(node) = Value::Rigid(call.member())
+            .as_it_stands()
+            .member_applied(self.state().region())
+        else {
+            return Ok(None);
+        };
+        if field != WITH_ADDRESS_TO
+            || self.known_name(node.global()) != Some(Known::WithAddress)
+            || call.arguments().count() != WITH_ADDRESS_BINDERS
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .state()
+            .region()
+            .argument(call.arguments(), WITH_ADDRESS_ADDRESS))
+    }
+
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
@@ -465,4 +501,10 @@ pub const AT_OFFSET_COUNT: usize = 4;
 /// reads. Not bounds.
 pub const RETYPE_BINDERS: u32 = 4;
 pub const RETYPE_TO: usize = 1;
+/// The binders of `with_address(T, at, a, not_null, fits)`, the place of
+/// the address it moves and the field of its result that is the address
+/// it gives. Not bounds.
+pub const WITH_ADDRESS_BINDERS: u32 = 5;
+pub const WITH_ADDRESS_ADDRESS: u32 = 1;
+pub const WITH_ADDRESS_TO: u32 = 0;
 pub const RETYPE_ADDRESS: usize = 2;
