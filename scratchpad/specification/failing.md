@@ -907,7 +907,39 @@ request, and fixes what it can reach. Each is a cause of its own.
     written by hand a third error shows at 806: LUS4001, the field
     `right` of the kept part (and one more `_._._`) used once and left
     unused on the path, so the kept part is not all taken into `kept`.
-    Not read further.
+  - The map from `1d1707ec3`, each step written by hand in a copy and the
+    check run again until `array_list.lus` and `examples/lend.lus`
+    pass. Three things had to be written, one of each kind:
+    - U11, defaults: 811, LUS2002, the default of `part` of `Give`. The
+      body of `step` reads `Give` before the statement of `trade.make`
+      gives its defaults. Written by hand: `part = 1`.
+    - U12, the judgment of a capture: then 811, LUS4028, `held` captured
+      by `step`. The part not decided is `A.Owned(instance, buffer, 1)`
+      of the field `allocation` of `ArrayList`, under the binder
+      `buffer` of its tuple type. `A.objective` (a field of the record
+      `A`) and `owned_objective` answer it, but each is a fact over
+      parameters, and `facts_among` (`luminus_conversion`,
+      `judgment.rs`) gives every fact it finds `over: false`, so a fact
+      of function type answers nothing. The checker's own search reads
+      such a fact over its parameters. proofs.md, Objective: "on ...
+      an application of a variable or a projection ... a fact
+      `Objective` in scope answers". Probed by marking a fact of
+      function type `over`: the error goes.
+    - U13, the cut by range: then 806 and 815, LUS4001, `_._._` and
+      `(element).right`, each an empty range left over. `right` asks
+      the range from `S(I)` of `tdiff(tdiff(CAP, I), 1)` cells; the
+      tail from `I` is cut at `tdiff(S(I), I)` (`relation.rs`,
+      `difference`, writes the truncated difference as it stands), so
+      the piece left holds `tdiff(tdiff(CAP, I), tdiff(S(I), I))`
+      cells, which `sliced.rs`, `cut_by`, compares with the count asked
+      by conversion alone, and cuts again: an empty range is left. The
+      cell `piece` asks is cut the same way. tokens.md, Cutting and
+      mending: "Decided arithmetic decides which piece a request falls
+      in", and a range is cut "at the edges of what is asked" only
+      where it holds others. Probed by writing a difference that is one
+      as `1`: both go and `lend` checks.
+    Only U11 is of the family of defaults; U12 and U13 are each of their
+    own.
   - Beside it, not of `lend`, closed: 492 in `resize_to` said LUS4008
     from `2e30274d7` on. That fix asks, for a token the shell names that
     a use spent, the token that converts with it, and asked it at the
