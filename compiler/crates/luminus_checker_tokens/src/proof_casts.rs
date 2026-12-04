@@ -664,14 +664,14 @@ pub(crate) fn planned_along(
 /// Whether two types that differ are one beside where they differ, once
 /// the unknowns the comparison of the two fixes are solved: the pairs it
 /// leaves blocked beside where they differ, past every pair apart
-/// (`Check::blocked_beside`), solved by the one function that solves
-/// from pairs (`luminus_checker_asking`, `unify.rs`, `undecided`). All of them or none: where a
-/// pair asked again comes out apart or stays blocked, what was solved is
-/// given up, so what an unknown is solved with does not follow which
-/// pair came first. An unknown that stands alike on both sides blocks
-/// nothing, and where the two differ is read by the caller. O(the
-/// comparison, and the pairs each solved or asked once for each unknown
-/// it waited on).
+/// (`beside`), solved by the one function that solves from pairs
+/// (`luminus_checker_asking`, `unify.rs`, `undecided`). All of them or
+/// none: where a pair asked again comes out apart or stays blocked, what
+/// was solved is given up, so what an unknown is solved with does not
+/// follow which pair came first. An unknown that stands alike on both
+/// sides blocks nothing, and where the two differ is read by the caller.
+/// O(the comparison, and the pairs each solved or asked once for each
+/// unknown it waited on).
 pub(crate) fn solved_beside(
     check: &mut Tokens<'_>,
     found: Value,
@@ -681,18 +681,59 @@ pub(crate) fn solved_beside(
         return Ok(true);
     }
     let tried = attempt(check, |check| {
-        let answer = match check.blocked_beside(found, expected)? {
-            Some(blocked) => luminus_checker_asking::unify::undecided(check, blocked)?,
-            None => Conversion::Equal,
-        };
-        let left = !matches!(answer, Conversion::Equal);
-        Ok(if left {
-            Tried::GivenUp(())
-        } else {
-            Tried::Kept(())
-        })
+        let mut blocked = Vec::new();
+        beside(check, (found, expected), &mut blocked)?;
+        for pairs in blocked {
+            if !matches!(
+                luminus_checker_asking::unify::undecided(check, pairs)?,
+                Conversion::Equal
+            ) {
+                return Ok(Tried::GivenUp(()));
+            }
+        }
+        Ok(Tried::Kept(()))
     })?;
     Ok(matches!(tried, Tried::Kept(())))
+}
+
+/// The pairs two values leave blocked beside where they differ, as the
+/// cast reads the two (`differing`): of two applications of one former,
+/// constructor or declared member at their weak heads, to as many
+/// arguments, those each pair of arguments leaves
+/// (`Check::blocked_beside`), and of any other two, those the comparison
+/// leaves. A member applied computes no further, so a pair of arguments
+/// apart keeps the two apart whatever is solved, and what another pair
+/// fixes is what any comparison of the two fixes, even where the
+/// comparison of the two whole opens them, as two `Equal`s of sides that
+/// differ open to the row of their type, which waits on an unknown of
+/// either. A call of a definition is compared whole, since what it
+/// computes to may be one where its arguments are not. O(two weak heads
+/// and the parts of the two on the paths read, each compared once).
+fn beside(
+    check: &mut Tokens<'_>,
+    (found, expected): (Value, Value),
+    blocked: &mut Vec<luminus_rules::Blocked>,
+) -> Stopping<()> {
+    use luminus_checker_asking::shapes::{Stands, called, same_member};
+    if let (Some((member, Some(given))), Some((asked_member, Some(asked)))) = (
+        called(check, Stands::AsItStands, found)?,
+        called(check, Stands::AsItStands, expected)?,
+    ) && same_member(&member, &asked_member)
+        && given.count() == asked.count()
+    {
+        for position in 0..given.count() {
+            let one = check.argument_at(given, position)?;
+            let other = check.argument_at(asked, position)?;
+            if let Some(pairs) = check.blocked_beside(one, other)? {
+                blocked.push(pairs);
+            }
+        }
+        return Ok(());
+    }
+    if let Some(pairs) = check.blocked_beside(found, expected)? {
+        blocked.push(pairs);
+    }
+    Ok(())
 }
 
 /// The proof of a pair the deciders could not decide yet: a hole where

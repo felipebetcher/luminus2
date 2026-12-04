@@ -135,11 +135,21 @@ pub(crate) fn unknown_expected(check: &mut Walking<'_>, node: Node) -> Stopping<
 
 /// An expression, typed.
 pub(crate) fn infer<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
+    infer_meeting(check, node, None)
+}
+
+/// An expression, typed, where a call meets `result`, the type expected
+/// of it, before its entries are checked (`call`).
+fn infer_meeting<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    result: Option<Expected>,
+) -> Stopping<Typed> {
     stand_at(check, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
             let mark = luminus_checker_state::unknowns::woken_so_far(check);
-            let typed = infer_form(check, node)?;
+            let typed = infer_form(check, node, result)?;
             crate::steps::part_ends(check, mark)?;
             Ok(typed)
         })
@@ -262,7 +272,11 @@ fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typ
     postpone(check, step, Some(expected), on, at_node(node))
 }
 
-fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
+fn infer_form<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    result: Option<Expected>,
+) -> Stopping<Typed> {
     let statement = check.state.statement();
     match statement.expression(node) {
         Expression::Operand { primary, postfixes } => operand(
@@ -270,7 +284,7 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             node,
             primary,
             postfixes,
-            crate::operators::Read::Value,
+            (crate::operators::Read::Value, result),
         ),
         Expression::Name(name) => mention(check, node, name),
         Expression::Sort => sort(check, None, false),
@@ -1090,7 +1104,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
             Err(walked) => walked,
         }
     } else {
-        infer(check, node)?
+        infer_meeting(check, node, Some(expected))?
     };
     stand_at(check, at_node(node));
     checked(check, node, typed, expected)
@@ -1536,13 +1550,14 @@ pub(crate) fn unknown_name(
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
-/// that gives it.
+/// that gives it. `result` is the type expected of the whole, which a
+/// call that is the last postfix meets before its entries (`call`).
 pub(crate) fn operand<'s>(
     check: &mut Walking<'s>,
     node: Node,
     primary: Node,
     postfixes: Children<'s>,
-    read: crate::operators::Read,
+    (read, result): (crate::operators::Read, Option<Expected>),
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
     if statement.expression(primary).constructor().is_some() {
@@ -1811,7 +1826,8 @@ pub(crate) fn operand<'s>(
                     (built, true) => built,
                     (typed, false) => {
                         let typed = named(check, node, subject.began(), typed)?;
-                        call(check, node, typed, subject, entries)?
+                        let result = result.filter(|_| postfixes.peek().is_none());
+                        call(check, node, typed, subject, (entries, result))?
                     }
                 }
             }
@@ -2042,12 +2058,18 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
 
 /// The rule of a call, over the entries of the source. Where the type of
 /// the function waits on an unknown, so does the call.
+///
+/// The place of the call meets `result`, the type expected of it, before
+/// its entries are checked where the result names no binder that has an
+/// entry (`language/proofs.md`, Equal types; `luminus_checker_tokens`,
+/// `checked.rs`, `meeting`), and once the call is typed, which the
+/// caller asks.
 pub(crate) fn call<'s>(
     check: &mut Walking<'s>,
     node: Node,
     function: Typed,
     subject: Subject,
-    entries: Children<'s>,
+    (entries, result): (Children<'s>, Option<Expected>),
 ) -> Stopping<Typed> {
     let function_type = function.type_();
     // Whether the arguments are counted is the kind of the callee, and
@@ -2091,7 +2113,11 @@ pub(crate) fn call<'s>(
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out, &waiting)?;
     let function = luminus_checker_tokens::checked::inferred_here(check, function)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
-    luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
+    let written = (0..count)
+        .map(|position| filled[position].is_some() && !left_out[position])
+        .collect();
+    let meets = result.map(|result| (written, result.type_()));
+    luminus_checker_tokens::checked::meeting(check, last, step, meets, |check, parameter| {
         let position = parameter.position;
         match met.remove(&position) {
             Some(Met::Binder(type_)) => {

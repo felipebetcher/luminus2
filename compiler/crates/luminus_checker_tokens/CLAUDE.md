@@ -25,7 +25,8 @@ What is written about a module is in the `//!` header of its file.
   meets its type (`met`), by the rule, a list of cells as an array, an
   address viewed or a cast, where a part stands, and the
   one driver of the rule of a call and of a tuple (`driven`), which
-  answers each step.
+  answers each step, where the place of a call meets its result before
+  its entries (`meeting`).
 - `fuel`: the fuel of a part whose bodies are in work (`Fuel`), and
   what a call passes for a binder that is a fuel (`at_call`).
 - `in_front`: writing in front of the statement in work: a statement

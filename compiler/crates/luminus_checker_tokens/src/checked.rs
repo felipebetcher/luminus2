@@ -6,11 +6,23 @@
 //! (`stand_at`), an unknown made to stand for a part (`placeholder_at`,
 //! `unknown_type`), a field written (`field_written`), and the one
 //! driver of the rule of a call and of a tuple (`driven`, `called`,
-//! `tupled`), which answers each step. The walk of the forms is
+//! `tupled`), which answers each step, and where the place of a call
+//! meets its result before its entries (`meeting`). The walk of the forms is
 //! `luminus_checker`, `expression.rs` and the entries of a call are `luminus_checker`, `call.rs`.
 //!
+//! **Equal types where unknowns stand** (`language/proofs.md`, Equal
+//! types). A cast is planned once both types are known, and the
+//! unknowns its two types fix beside where they differ are solved first
+//! (`proof_casts.rs`, `solved_beside`). Two places see to it that a cast
+//! is reached before a comparison that waits is owed and then refused
+//! with no cast: the type expected of a call fixes the binders left out
+//! that its result names before an entry is checked against them
+//! (`meeting`), and a part whose comparison waits, where the two differ
+//! beside what it waits on, has those unknowns solved first, so the rule
+//! gives it back for the cast (`by_rule`).
+//!
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
-//! steps, each answered once.
+//! steps, each answered once, and the comparison of its result once.
 
 use crate::layer::Tokens;
 use crate::pieces::fields;
@@ -88,12 +100,23 @@ pub fn checked(
 
 /// The rule of a part found where a type is asked (`Check::checked`),
 /// driven: the part at the type, or given back where the two differ.
+/// Where its comparison waits and the two differ beside what it waits
+/// on, the unknowns the pairs beside fix are solved first, as the cast
+/// solves them (`proof_casts.rs`, `solved_beside`; `language/proofs.md`,
+/// Equal types): the rules then find the two apart, and give the part
+/// back for the cast (`met`), where the comparison would be owed and
+/// refused once solved. O(the comparison again) where it waits.
 pub(crate) fn by_rule(
     check: &mut Tokens<'_>,
     typed: Typed,
     expected: Expected,
 ) -> Stopping<luminus_rules::Checked> {
+    let (found, wanted) = (typed.type_(), expected.type_());
     let next = check.checked(typed, expected)?;
+    if let luminus_rules::Next::Waits(_) = &next {
+        // All or none, and neither is an answer here.
+        crate::proof_casts::solved_beside(check, found, wanted)?;
+    }
     luminus_checker_asking::unify::next(check, next)
 }
 
@@ -179,11 +202,40 @@ pub fn driven<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     last: Vec<bool>,
     step: CallStep,
+    argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
+) -> Stopping<Typed> {
+    meeting(check, last, step, None, argument)
+}
+
+/// `driven`, where the place of the call meets its result before its
+/// entries are checked (`language/proofs.md`, Equal types): `meets`
+/// says which binders have an entry written and gives the type expected
+/// of the call. Where the binder of such an entry is asked and the
+/// result under the binders before it names none from it on, the two
+/// are compared, and the unknowns the pairs blocked beside where they
+/// differ fix are solved (`proof_casts.rs`, `solved_beside`), once: so
+/// an implicit binder the result names is fixed by the type expected,
+/// and an entry whose type then differs from its binder's is cast as a
+/// part is where its type is asked. A binder left out that the result
+/// names after an entry is waited for: the result is met before the
+/// first entry after it. Where the result names a binder that has an
+/// entry, it is met once the call is typed, where its caller compares
+/// the two, as Lean's elaborator propagates the type expected only to a
+/// result that reads no explicit argument (`Elab/App.lean`,
+/// `propagateExpectedType`). A pair apart solves nothing and refuses
+/// nothing here: the call's type is compared with the type expected
+/// once it is typed, and cast there. O(the binders) beside `driven`:
+/// the result is read at most twice.
+pub fn meeting<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
+    check: &mut L,
+    last: Vec<bool>,
+    step: CallStep,
+    meets: Option<(Vec<bool>, Value)>,
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     let (_, typed) = crate::layer::framed(check, crate::CallInWork::new(last), |check| {
         luminus_checker_asking::layer::call_in_work(check, |check| {
-            steps(check, step, &mut argument)
+            steps(check, step, meets, &mut argument)
         })
     })?;
     typed?
@@ -223,6 +275,7 @@ pub fn tupled<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
 pub(crate) fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     mut step: CallStep,
+    mut meets: Option<(Vec<bool>, Value)>,
     argument: &mut impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     // Where the search for what is given last is blamed: at the first
@@ -230,16 +283,19 @@ pub(crate) fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     let mut searched_at = None;
     loop {
         step = match step {
-            CallStep::Asks(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check.tokens(), part)?,
-                Answer::Last(node) => {
-                    searched_at.get_or_insert(node);
-                    let position = asking.parameter().position;
-                    let (next, variable) = asking.answer_last(check.tokens())?;
-                    crate::stands_for(check.tokens(), position, variable);
-                    next
+            CallStep::Asks(asking) => {
+                result_met(check.tokens(), &asking, &mut meets)?;
+                match argument(check, asking.parameter())?.into() {
+                    Answer::Given(part) => asking.answer(check.tokens(), part)?,
+                    Answer::Last(node) => {
+                        searched_at.get_or_insert(node);
+                        let position = asking.parameter().position;
+                        let (next, variable) = asking.answer_last(check.tokens())?;
+                        crate::stands_for(check.tokens(), position, variable);
+                        next
+                    }
                 }
-            },
+            }
             CallStep::OthersWalked(walked) => {
                 if let Some(node) = searched_at {
                     crate::search_call(check.tokens(), node)?;
@@ -256,6 +312,46 @@ pub(crate) fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
             CallStep::Typed(typed) => return Ok(typed),
         }
     }
+}
+
+/// Where the binder asked has an entry written, the result met with the
+/// type expected where it names no binder from it on (`meeting`). Where
+/// it names one with an entry written, it is met only once the call is
+/// typed; where it names only binders left out, the entries before the
+/// last of them are no longer where it is met. None is left to meet once
+/// it is.
+fn result_met(
+    check: &mut Tokens<'_>,
+    asking: &luminus_rules::InAttempt<luminus_rules::Asking>,
+    meets: &mut Option<(Vec<bool>, Value)>,
+) -> Stopping<()> {
+    let position = asking.parameter().position;
+    let Some((written, expected)) = meets else {
+        return Ok(());
+    };
+    if !written.get(position).copied().unwrap_or(false) {
+        return Ok(());
+    }
+    match asking.result_before(check)? {
+        Some(luminus_rules::Ahead::Result(result)) => {
+            let expected = *expected;
+            *meets = None;
+            // All or none, and neither is an answer here.
+            crate::proof_casts::solved_beside(check, result, expected)?;
+        }
+        Some(luminus_rules::Ahead::Names(named))
+            if named
+                .iter()
+                .all(|&at| !written.get(at).copied().unwrap_or(false)) =>
+        {
+            let last = named.last().copied().unwrap_or(position);
+            for entry in written.iter_mut().take(last + 1) {
+                *entry = false;
+            }
+        }
+        Some(luminus_rules::Ahead::Names(_)) | None => *meets = None,
+    }
+    Ok(())
 }
 
 /// The part as the rule, the array or the cast gives it at the type

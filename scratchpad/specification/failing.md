@@ -1544,27 +1544,51 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
+## `rounding.lus` and `error.lus`
+
+Run at the head of `fix/rounding-kept-out`, each alone.
+
+- `library/rounding.lus` says LUS2001 at 3736, `quotient_top_zero`: its
+  body is `match sign_bit(precision, b) + 0 { ... }` at a goal that holds
+  `match sign_bit(precision, b) { ... }`. The motive abstracts
+  `sign_bit(b)`, an occurrence of the scrutinee by conversion
+  (syntax.md, Refinement), so the `match` is of the motive at the
+  scrutinee: a `match` on `sign_bit(b) + 0`. The sum is opened by its
+  body where the case takes it, so the case waits on the body of
+  `natural_sum`, a `match` on `sign_bit(b)`, and conversion compares that
+  with `sign_bit(b)` and finds them apart; read as the sum it is
+  `sign_bit(b)` (theory.md, Arithmetic), and the two `match`es wait on
+  one value. A program without the library says it (a `match` on
+  `pick(b) + 0` at a goal on `pick(b)`). `s = pick(b) + 0; match s`
+  is accepted: a name is refined as it stands, and nothing is
+  abstracted. The fault this file said at 3742 before is not said.
+- `examples/error.lus` reaches `rounding.lus` and rests on none of its
+  failures, and says LUS9003 at 83, "the checker wrote a decided hole
+  whose certificate does not refute what it reads": the decided hole is
+  one a `puts` asks for in the third `match` of `main`. Not read yet.
+
+Line 2478 of `rounding.lus`, which passed `space`, stood on calls that
+met their result only after their entries: `transitivity(t2, ...)`
+where `Equal(Y1, R)` was expected checked `t2: Equal(X, Y1')` against
+`Equal(Y1, b)` with `b` open, owed that comparison, and refused it once
+`b` was solved, with no cast; the `Natural` left open was then decided
+by contradiction at the end of the definition, by cases and the facts
+of products, until the budget ran out. The call now meets its result
+before its entries (proofs.md, Equal types), and solves an unknown a
+part fixes beside where its type differs before the comparison is
+owed (`luminus_checker_tokens`, `checked.rs`).
+
 ## Kept out of every run
 
-`OWED` (`luminus_cli/tests/runner`) keeps out four programs that pass a
+`OWED` (`luminus_cli/tests/runner`) keeps out two programs that pass a
 budget of the default limits (`Taken::KeptOut`); the net leaves them out
 unless a filter names one. Not run here. Each cause is the one written
 in `OWED`.
 
 | Program | Cause |
 |---|---|
-| `library/rounding.lus` | 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, finds a few equalities a round over a tableau made anew at each node |
-| `examples/error.lus` | reaches `rounding.lus` |
 | `examples/floating.lus` | 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary |
 | `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
-
-`rounding.lus`, run once alone at `59f8ec609`, says LUS9002 at 2478 and a
-fault at 3742, LUS9003, "the checker wrote a decided hole whose
-certificate does not refute what it reads", the hole `clear:
-sign_bit(precision, b) == 0 = _` of `quotient_top_zero`: that definition
-stopped at 3737 before (LUS2024, the lambda read before its binder was
-fixed), so the fault is reached now and was not before; not read. 3737
-and 5057 say nothing.
 
 ## What reached `system.lus`
 

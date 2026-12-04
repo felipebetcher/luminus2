@@ -87,7 +87,7 @@ pub use luminus_typing::binders::{
 pub use luminus_typing::brackets::Driver;
 pub use luminus_typing::brackets::Later;
 pub use luminus_typing::call::{
-    Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
+    Ahead, Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
 pub use luminus_typing::cell_views::{ViewPart, ViewedPart};
 pub use luminus_typing::cells::{

@@ -1,0 +1,23 @@
+//~ RULE proofs.md#equal-types
+// The place of a call meets its result before its entries are checked,
+// so a binder the call leaves out that the result names is fixed by the
+// type expected, and an entry of another type is cast along a proof in
+// scope.
+
+// `a` and `c` of `transitivity` come from the type expected: `yz` is cast
+// to `Equal(y, z)` along `same`.
+chained = function (x: Natural, y: Natural, y2: Natural, z: Natural, xy: x == y, same: y2 == y, yz: y2 == z) -> x == z {
+    transitivity(xy, yz)
+};
+
+// The result names `c`, which the call leaves out after `b`, which it
+// gives: it is met before the first entry after `c`.
+given_between = function (x: Natural, y: Natural, y2: Natural, z: Natural, xy: x == y, same: y2 == y, yz: y2 == z) -> x == z {
+    transitivity(b = y, xy, yz)
+};
+
+// The inner call is expected at `Equal(y, w)`, so its entry `yz` meets
+// `Equal(y, b)`: `b` is fixed beside where the two differ, and `yz` cast.
+nested = function (x: Natural, y: Natural, y2: Natural, z: Natural, w: Natural, xy: x == y, same: y2 == y, yz: y2 == z, zw: z == w) -> x == w {
+    transitivity(xy, transitivity(yz, zw))
+};

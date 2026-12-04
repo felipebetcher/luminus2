@@ -17,7 +17,10 @@
 //!   under the arguments before it, its mark, its default). The rule
 //!   entered the position of the binder for the count of uses before it
 //!   answers, so the driver walks the part there, then gives it
-//!   (`Asking::answer`) or gives it last (`Asking::answer_last`).
+//!   (`Asking::answer`) or gives it last (`Asking::answer_last`). Before
+//!   it does, it may read the result under the arguments given so far,
+//!   where it names no binder from this one on (`result_before`): what
+//!   the place of a call meets before its entries are checked.
 //! - `OthersWalked`: each argument given in its turn is walked, and
 //!   those given last are asked next. What must stand before them the
 //!   driver does now, in no position of a binder (the checker's search
@@ -379,6 +382,17 @@ pub struct Asking {
     erased: bool,
 }
 
+/// The result of a call as the binder asked stands to it
+/// (`InAttempt::<Asking>::result_before`).
+#[derive(Clone, Debug)]
+pub enum Ahead {
+    /// The result, which names no binder from the one asked on.
+    Result(Value),
+    /// The positions of the binders from the one asked on that the
+    /// result names, in order.
+    Names(Vec<usize>),
+}
+
 /// The rule asks a binder given last again: its position is entered.
 #[must_use]
 pub struct AskingAgain {
@@ -413,6 +427,56 @@ impl Asking {
 }
 
 impl<'s> InAttempt<Asking> {
+    /// The result of the call under the arguments given before this
+    /// binder, where it names no binder from this one on: what the place
+    /// of a call meets before the entries from this binder on are
+    /// checked (`language/proofs.md`, Equal types). Where it names some,
+    /// the position of each it names; none for a tuple. Nothing is
+    /// given: the binders left are read over a telescope of their own,
+    /// each a new variable. O(the binders left times the walk of the
+    /// result).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the attempt the step was made in was given up,
+    /// and the bound of the check.
+    pub fn result_before(&self, check: &mut Typing<'s>) -> Result<Option<Ahead>, Wrong> {
+        let asking = self.read(check)?;
+        let call = &asking.call;
+        let (Ends::Call { function, .. }, At::InTurn(_)) = (&call.ends, &call.at) else {
+            return Ok(None);
+        };
+        let function = check.value(function)?;
+        let mut ahead = check.telescope_anew(&call.telescope)?;
+        let mut binders = Vec::new();
+        while ahead.given() < ahead.count() {
+            binders.push(check.bind(&mut ahead)?);
+        }
+        // The type of the call, read where the rule reads it: `outer`
+        // is of the record its `field` is a field of, which no variable
+        // is, so where that binder is still ahead there is no result to
+        // meet; nor where the result waits on an unknown. Any other
+        // refusal is the rule's to say where it types the call.
+        let result = match check.call_result(function, &ahead) {
+            Ok(result) => result,
+            Err(Refusal::Wrong(Wrong::NotAFieldAddress) | Refusal::Stuck(_)) => return Ok(None),
+            Err(refusal) => return Err(refusal.where_nothing_waits()),
+        };
+        let position = asking.parameter.position;
+        // An unknown in the result was made before the binders left, so
+        // no solution of it names one: what is named is what is written.
+        let mut named = Vec::new();
+        for (at, binder) in binders.iter().enumerate() {
+            if check.names_any_through(result, &[*binder], &[])? {
+                named.push(position + at);
+            }
+        }
+        Ok(Some(match named.is_empty() {
+            true => Ahead::Result(result),
+            false => Ahead::Names(named),
+        }))
+    }
+
     /// The argument, walked in the position the rule entered for it. Its
     /// type is asked to be the binder's.
     ///

@@ -580,7 +580,7 @@ impl<'s> Step<'s> {
                 function,
                 subject,
                 entries,
-            } => call(check, node, function, subject, entries),
+            } => call(check, node, function, subject, (entries, None)),
             Self::Match {
                 node,
                 scrutinee,

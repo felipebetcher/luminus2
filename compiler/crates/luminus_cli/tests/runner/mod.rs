@@ -105,13 +105,13 @@ impl Differs {
 pub const OWED: [(&str, Taken, &str); 5] = [
     (
         "library/rounding.lus",
-        Taken::KeptOut,
-        "line 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, shows a few bounds no equality a round and spends the question's operations; the cases after it fill the bytes of the check",
+        Taken::Failing(&[Differs::Said("library/rounding.lus", 3736, "LUS2001")]),
+        "line 3736: the motive of a `match` on `sign_bit(b) + 0` abstracts `sign_bit(b)`, and at the scrutinee its case waits on the sum opened by its body, which conversion does not read as the sum",
     ),
     (
         "examples/error.lus",
-        Taken::KeptOut,
-        "reaches `library/rounding.lus`",
+        Taken::Failing(&[Differs::Said("examples/error.lus", 83, "LUS9003")]),
+        "line 83: the checker wrote a decided hole whose certificate does not refute what it reads",
     ),
     (
         "library/stream.lus",

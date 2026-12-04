@@ -223,7 +223,7 @@ pub(crate) fn frame_array_call<'s>(
             Some(subject) => subject,
             None => check.subject(),
         };
-        crate::expression::call(check, node, callee, subject, entries)
+        crate::expression::call(check, node, callee, subject, (entries, None))
     }
 }
 
