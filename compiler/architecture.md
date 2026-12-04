@@ -308,8 +308,8 @@ find from it. A function, a tuple and a sequence with a case whose rest
 is the rest of the sequence only check. Where the rules infer a value,
 the principal part of an elimination (the function of a call, the value
 a field is read of or a statement opens or takes apart, the scrutinee of
-a `match`), the family of an `ap`, the proof of a `cast` and the parts
-of a primitive, the builder
+a `match`), the family and the proof of an `ap`, the proof of a `cast`
+and the parts of a primitive, the builder
 takes an `Inferable`, the form read back gives one, and the rule a driver
 gives the part to takes a `Typed<Inferable>`. An unknown stands wherever a
 term does, so its solution is one too. The one way from a term that only

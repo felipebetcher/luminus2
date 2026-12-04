@@ -337,7 +337,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                 right,
                 proof,
             } => {
-                for part in [family.term(), left, right, proof] {
+                for part in [family.term(), left, right, proof.term()] {
                     work.push((part, Standing::Irrelevant, false));
                 }
             }

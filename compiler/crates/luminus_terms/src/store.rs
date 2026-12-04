@@ -719,7 +719,7 @@ impl Store {
                 family: Inferable::known(term_at(0, 0)),
                 left: term_at(1, 1),
                 right: term_at(2, 2),
-                proof: term_at(3, 3),
+                proof: Inferable::known(term_at(3, 3)),
             },
             Tag::Number => {
                 let count = self.extra[start + 2] as usize;

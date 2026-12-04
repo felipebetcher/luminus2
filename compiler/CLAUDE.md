@@ -129,9 +129,9 @@ why nothing can.
   (`TermBuilder::bound_with_type`), fail the structure test unless listed
   with their reason (`DECIDERS`). What a review still refuses: a rule of
   parts whose part comes by the step any part answers, the proof of a
-  `cast`, the family of an `ap` and the parts of a primitive, reads the
-  class of the part where it writes it and refuses one that only checks,
-  at run time (`Check::here_inferred`); a block read from bytes holds
+  `cast`, the family and the proof of an `ap` and the parts of a
+  primitive, reads the class of the part where it writes it and refuses
+  one that only checks, at run time (`Check::here_inferred`); a block read from bytes holds
   what its bytes say, which `infer`
   refuses where it finds a function or a tuple; and a sequence that binds
   a function with its type and calls it, as quote writes a `match` over a

@@ -1638,6 +1638,7 @@ impl Quote {
                     };
                     let left = part(check, left)?;
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
+                    let proof = Self::of_class(check, proof)?;
                     Self::builder(check).ap(family, left, right, proof).term()
                 }
                 // A cut or a mend: its parts, evaluated where it stood,

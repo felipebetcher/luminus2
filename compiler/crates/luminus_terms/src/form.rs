@@ -2079,7 +2079,7 @@ pub enum Form<'t, U> {
         family: Inferable,
         left: Term,
         right: Term,
-        proof: Term,
+        proof: Inferable,
     },
     /// A number, in binary: a `Natural`, or an integer of a fixed sign
     /// and width, as its type says (`language/values.md`, Literals).
@@ -2535,7 +2535,7 @@ impl<'t, U> Form<'t, U> {
 
     /// The family, the two sides and the proof of an `ap`. O(1).
     #[must_use]
-    pub fn ap(self) -> Option<(Inferable, Term, Term, Term)> {
+    pub fn ap(self) -> Option<(Inferable, Term, Term, Inferable)> {
         match self {
             Self::Ap {
                 family,
@@ -2767,7 +2767,7 @@ impl<'t, U> Form<'t, U> {
                 right,
                 proof,
             } => {
-                for term in [family.term(), left, right, proof] {
+                for term in [family.term(), left, right, proof.term()] {
                     part(term, 0);
                 }
             }

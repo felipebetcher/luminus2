@@ -2865,7 +2865,7 @@ impl<'s> Typing<'s> {
                 ApPart::Family => family.term(),
                 ApPart::Left => left,
                 ApPart::Right => right,
-                ApPart::Proof => proof,
+                ApPart::Proof => proof.term(),
             };
             check.part_of(term, environment, expected)
         })

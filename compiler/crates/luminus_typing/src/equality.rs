@@ -249,7 +249,7 @@ impl Parts for Ap {
                 let [family, left, right] = parts;
                 let family = check.here_inferred(&family)?;
                 let (left, right) = (check.here(&left), check.here(&right));
-                let proof = check.here(&part);
+                let proof = check.here_inferred(&part)?;
                 Ok(PartStep::Typed(check.typed(node, type_, None, |builder| {
                     builder.ap(family, left, right, proof).term()
                 })))

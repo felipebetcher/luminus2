@@ -1944,7 +1944,7 @@ impl<'s> State<'s> {
                     family: self.argument(work, instance, family.term(), environment)?,
                     left: self.argument(work, instance, left, environment)?,
                     right: self.argument(work, instance, right, environment)?,
-                    proof: self.argument(work, instance, proof, environment)?,
+                    proof: self.argument(work, instance, proof.term(), environment)?,
                 };
                 self.region.ap(node)
             }

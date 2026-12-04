@@ -32,7 +32,10 @@
 //! in front first as a `ghost` name at its `Equal`, once the casts are
 //! planned and before any is written (`named_proofs`), and the `ap`
 //! reads the name: a local keeps its type, so a value that reads the cast
-//! through that name is written back typed.
+//! through that name is written back typed. A cast written where it
+//! stands may read what its statement binds, which a statement in front
+//! cannot: its proof is bound with its type where the `ap` reads it
+//! (`cast_over`).
 //!
 //! Time: nothing where the two types convert. Otherwise O(the parts of
 //! the two types on the paths that differ) comparisons, for each pair
@@ -115,7 +118,13 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
                     to_side,
                     asked(expected)?,
                 )?),
-                ApPart::Proof => proved(check.tokens(), proof, [of, from_side, to_side]),
+                // The rule infers the proof: one written out that no name
+                // was made for is bound with its type here (`named_proofs`).
+                ApPart::Proof => {
+                    let began = check.tokens().began();
+                    let proof = proved(check.tokens(), proof, [of, from_side, to_side])?;
+                    Ok(with_its_type(check.tokens(), proof, began)?.into())
+                }
             })
         }
         CastPart::Value => {
@@ -185,7 +194,8 @@ pub(crate) fn family_of(
 /// constructor or a function of a pointwise equality, which has no type
 /// of its own, written back at the `Equal` of the sides in that order, as
 /// the decider that found it was asked: the value of the name it is bound
-/// to in front (`named_proofs`).
+/// to in front (`named_proofs`), or bound with that type where the `ap`
+/// reads it (`cast_over`).
 pub(crate) fn proved(
     check: &mut Tokens<'_>,
     proof: Value,
@@ -593,8 +603,9 @@ pub(crate) fn planned_where_equal(
 /// in the place that statement takes, so the name reads only what the
 /// casts could. A variable, a call or a field infers, and an unknown is
 /// solved to a term that does: those are as they are, and so is a proof
-/// where no sequence stands to take a statement. O(the casts), each its
-/// proof written back.
+/// where no sequence stands to take a statement, which `cast_over` binds
+/// with its type where the `ap` reads it. O(the casts), each its proof
+/// written back.
 pub(crate) fn named_proofs(check: &mut Tokens<'_>, node: Node, casts: &mut [Cast]) -> Stopping<()> {
     for (of, (one, other), _, proof, _) in casts.iter_mut() {
         let given = *proof;

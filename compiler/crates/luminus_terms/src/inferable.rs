@@ -8,11 +8,11 @@
 //! the other branches of the case give. Every other form, a `match` and a
 //! sequence whose result is one, has its type found. Where the rules find the type of a value,
 //! the function of a call, the value a field is read of, the scrutinee of a
-//! `match`, the value a statement opens or takes apart, the family of an
-//! `ap`, the proof a `cast` reads, a part of a primitive but the items of
-//! an array and the proof of a list seen as one, and the solution of an
-//! unknown, which stands wherever a term does, the builder takes an
-//! `Inferable`, and the form read back gives one: so a term copied from
+//! `match`, the value a statement opens or takes apart, the family and the
+//! proof of an `ap`, the proof a `cast` reads, a part of a primitive but
+//! the items of an array and the proof of a list seen as one, and the
+//! solution of an unknown, which stands wherever a term does, the builder
+//! takes an `Inferable`, and the form read back gives one: so a term copied from
 //! one such place to another is one with no question asked.
 //!
 //! This is the line of Löh, McBride and Swierstra, "A tutorial

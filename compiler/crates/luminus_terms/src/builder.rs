@@ -1230,19 +1230,18 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// The proof that a family, whose type the rules find, gives equal
-    /// types at two equal values.
+    /// types at two equal values, along a proof whose type they find.
     pub fn ap(
         &mut self,
         family: Inferable,
         left: impl Into<Term>,
         right: impl Into<Term>,
-        proof: impl Into<Term>,
+        proof: Inferable,
     ) -> Inferable {
         let left = left.into();
         let right = right.into();
-        let proof = proof.into();
         Inferable::known(Term(
-            self.four(Tag::Ap, [family.term(), left, right, proof]),
+            self.four(Tag::Ap, [family.term(), left, right, proof.term()]),
             0,
         ))
     }

@@ -31,9 +31,10 @@ only way to make one, and the block a finished one is frozen into.
   against a type, and an `Inferable` is one whose type the rules find
   from it, which only this crate makes. Where the rules infer a value,
   the function of a call, the value a field is read of, the scrutinee of
-  a `match`, the value a statement opens or takes apart, the family of an
-  `ap`, the proof of a `cast` and the parts of a primitive but those of
-  an array and a list's proof, the builder takes an `Inferable`, and the
+  a `match`, the value a statement opens or takes apart, the family and
+  the proof of an `ap`, the proof of a `cast` and the parts of a
+  primitive but those of an array and a list's proof, the builder takes
+  an `Inferable`, and the
   form read back gives one. A constructor of a form that infers gives one; a
   function, a tuple and a sequence give a `Term`, and `Read::inferable`
   reads the class of a term by its form. The one way from a term that

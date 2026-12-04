@@ -912,7 +912,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 left,
                 right,
                 proof,
-            } => work.extend([family.term(), left, right, proof]),
+            } => work.extend([family.term(), left, right, proof.term()]),
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
                     match statement {
