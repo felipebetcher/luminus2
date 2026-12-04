@@ -3298,6 +3298,10 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "a value the program has in hand, read by its form: one not written with a constructor is no value in hand",
     ),
     (
+        "luminus_typing/src/quote.rs method judged_at_its_site",
+        "a value quote has forced, read by its form: one that is no call of a member at its arguments is no call judged at its site, and an unknown there is none",
+    ),
+    (
         "luminus_count/src/replay.rs method refined_fields",
         "each field a branch bound, the variable it made for it",
     ),

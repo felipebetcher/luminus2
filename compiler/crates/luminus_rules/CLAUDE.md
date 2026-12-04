@@ -1080,7 +1080,11 @@ The block in work is the check's writer (`Check::work`).
   it was applied to. The decided term a writer solves a hole to is
   closed over the locals it reads, written as binders of its goal
   (`closed_decided`, `quote_closed`), so an unknown of their scope in
-  it waits to be solved first (`Escape::Waits`).
+  it waits to be solved first (`Escape::Waits`). A call in what the goal
+  writes whose judgment reads how its site holds a local, of `held` or a
+  look, is a binder of the goal too, which the term is applied to at the
+  site, where the call is judged as where it was made (`LiftedProofs`):
+  the goal reads each local as at its site.
 - The row of `Equal` at two integers of a fixed type is the equality of
   their numbers, `natural` unsigned and `integer` signed or of a sign not
   known, the member the block in work states it read

@@ -1,8 +1,8 @@
 // A local of a hole is in hand as it was at the site (memory.md, Arrays).
 // The operator of `number + 1` is bound in front, and its value holds the
 // proof that the sum fits, which reads `held_bounded(at)`. The hole of
-// `with_address` reads that value, and its goal is closed over `at`: in
-// hand there, as `at` is where the hole stands.
+// `with_address` reads that value, and the call is judged where the hole
+// stands, where `at` is in hand.
 //~ RULE memory.md#arrays
 memory = std.memory;
 in_hand_at_the_site = function () -> u64 {

@@ -1,0 +1,28 @@
+// A look stays true once its tokens were held together, whatever happens
+// to them after (tokens.md, A look). The proof that `number + 1` and the
+// size of the cell fit, which `with_address` owes, reads the alignment of
+// the cell's address, a look at its access. The goal of `seen - 1` is
+// closed over `tagged`, whose value holds that proof, and reads the look
+// where it stands: at the site, where the access is held.
+//~ RULE tokens.md#a-look
+memory = std.memory;
+judged_at_its_site = function () -> u64 {
+    cell: u64 = 42;
+    at = cell.pointer;
+    number = memory.address(at);
+    (to = tagged) = memory.with_address(at, a = number + 1);
+    seen = memory.address(at = tagged);
+    plain_number = seen - 1;
+    0
+};
+// The same goal where the difference may go below zero: the address is at
+// least eight, and one more, which is less than ten.
+below_zero = function () -> u64 {
+    cell: u64 = 42;
+    at = cell.pointer;
+    number = memory.address(at);
+    (to = tagged) = memory.with_address(at, a = number + 1);
+    seen = memory.address(at = tagged);
+    plain_number = seen - 10; //~ ERROR LUS3001
+    0
+};

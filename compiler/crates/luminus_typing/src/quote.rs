@@ -23,7 +23,11 @@
 //! them.
 //!
 //! A binding in scope is written as its name, and one out of scope as its
-//! value. The body of a function, a motive and a branch that are a
+//! value. A term closed over its locals (`quote_closed`, the goal of a
+//! decided term) writes a call judged where its locals stand, of `held`
+//! or a look, as a binder of its own, which the term is applied to at its
+//! site: a call is found again by the number of its shape
+//! (`LiftedProofs`). The body of a function, a motive and a branch that are a
 //! sequence are read statement by statement and written as a sequence, in
 //! a loop, so that a name bound there is written once and mentioned, never
 //! replaced by its value at each mention: the quote of a sequence costs
@@ -51,7 +55,9 @@
 //! anything else that only checks there is refused (`of_class`).
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
-//! each unknown O(1); the class of a term written where the rules infer,
+//! each unknown O(1); for each call of a term closed over its locals,
+//! whether it is judged at its site, O(1) beside the declared type of its
+//! callee, and for each such call what it names and its shape; the class of a term written where the rules infer,
 //! O(the statements down the results of its sequences); a case written
 //! over its variable again adds the values of the frames copied, and a
 //! neutral opened to leave a scope what it opens to, once. Space: the
@@ -199,6 +205,44 @@ struct Quote {
     /// computes to a value form is written as that form
     /// (`quote_settled`).
     settled: bool,
+    /// The calls judged where their locals stand that a term closed over
+    /// its locals writes as binders of its own (`quote_closed`).
+    lifted: Option<LiftedProofs>,
+}
+
+/// The calls a decided goal writes as binders of its own, each judged
+/// where its locals stand (`Typing::judged_at_its_site`): a goal is
+/// closed, and it reads each local as at its site (`language/memory.md`,
+/// Arrays: "a local of a hole, as it was at the site"), so a call that
+/// asks how its site holds a local is judged there, where the goal is
+/// applied to it. Each is kept by the number of its shape, so a call made
+/// again is the one call (`luminus_values`, `shape.rs`): those given a
+/// binder, at its level, and those met with none yet, which the writer
+/// gives one before it writes again what met them.
+#[derive(Default)]
+pub struct LiftedProofs {
+    shapes: luminus_values::shape::Shapes,
+    bound: Vec<(u32, BinderLevel)>,
+    met: Vec<(u32, Value)>,
+}
+
+impl LiftedProofs {
+    /// The calls met with no binder since this was last asked, each once,
+    /// the first met first.
+    pub fn take_met(&mut self) -> Vec<(u32, Value)> {
+        std::mem::take(&mut self.met)
+    }
+
+    /// A call met is written from now on as the binder at `level`.
+    pub fn bind(&mut self, number: u32, level: BinderLevel) {
+        self.bound.push((number, level));
+    }
+
+    /// Whether a call met has its binder already.
+    #[must_use]
+    pub fn is_bound(&self, number: u32) -> bool {
+        self.bound.iter().any(|&(bound, _)| bound == number)
+    }
 }
 
 /// Writes a value as a term of a scope.
@@ -240,6 +284,7 @@ pub fn quote_settled<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: true,
+        lifted: None,
     };
     let computing = check
         .state_mut()
@@ -278,6 +323,7 @@ pub fn quote_naming<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: None,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -311,6 +357,7 @@ pub fn quote_within<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: None,
     }
     .write(check, value)
 }
@@ -319,14 +366,19 @@ pub fn quote_within<'s>(
 /// written as the binder at the level beside it: every other local it
 /// mentions has a value, and is written where it is mentioned as that
 /// value, so that whoever reads the term reads the local as at its site
-/// (`language/proofs.md`, The `decided` term). O(the value, and the
-/// values of the locals with a value at each mention).
+/// (`language/proofs.md`, The `decided` term). A call judged where its
+/// locals stand that names no binder the term opens is written as the
+/// binder `lifted` gives it, or, where it has none yet, as it is and met
+/// there, and the writer gives it one before it writes the value again.
+/// O(the value, and the values of the locals with a value at each
+/// mention).
 pub fn quote_closed<'s>(
     check: &mut Typing<'s>,
     value: Value,
     naming: &[(Local, BinderLevel)],
+    lifted: &mut LiftedProofs,
 ) -> Result<Term, Escape> {
-    Quote {
+    let mut quote = Quote {
         target: Target::Here,
         hidden: Vec::new(),
         read: None,
@@ -342,8 +394,13 @@ pub fn quote_closed<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: Some(std::mem::take(lifted)),
+    };
+    let written = quote.write(check, value);
+    if let Some(back) = quote.lifted {
+        *lifted = back;
     }
-    .write(check, value)
+    written
 }
 
 /// Writes a value as the solution of an unknown that stood in another
@@ -371,6 +428,7 @@ pub fn quote_renamed<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: None,
     }
     .write(check, value)
 }
@@ -411,6 +469,7 @@ pub fn quote_over_spine<'s>(
         unfolding: 0,
         restricts,
         settled: false,
+        lifted: None,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -467,6 +526,7 @@ pub fn quote_over_locals<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: None,
     };
     let depth = Quote::builder(check).depth();
     let term = state.binders_after(check, type_, Binders::FunctionType, closed);
@@ -524,6 +584,7 @@ pub fn quote_abstracting<'s>(
         unfolding: 0,
         restricts: Restricts::Deeper,
         settled: false,
+        lifted: None,
     };
     state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
@@ -585,6 +646,9 @@ impl Quote {
     /// A value written by its shape, one level deep.
     fn of_shape<'s>(&mut self, check: &mut Typing<'s>, value: Value) -> Result<Term, Escape> {
         let (shape, value) = check.shape(value)?;
+        if let Some(level) = self.lifted_call(check, value)? {
+            return Ok(Self::builder(check).at(level).term());
+        }
         match shape.member_applied() {
             Some((mentioned, arguments)) => {
                 let head = self.mention(check, mentioned);
@@ -729,6 +793,51 @@ impl Quote {
                 Shape::Rigid(..) | Shape::Constructed(..) => Err(Wrong::malformed().into()),
             },
         }
+    }
+
+    /// The binder a call judged where its locals stand is written as in
+    /// a term closed over its locals (`LiftedProofs`): none where the term
+    /// lifts nothing, where the value is no such call, or where it names a
+    /// binder the term opens, which the site has not. A call met with no
+    /// binder yet is noted, once by its shape, and written as it is.
+    fn lifted_call<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
+        value: Value,
+    ) -> Result<Option<BinderLevel>, Escape> {
+        let Some(mut lifted) = self.lifted.take() else {
+            return Ok(None);
+        };
+        let level = self.lifted_in(check, value, &mut lifted);
+        self.lifted = Some(lifted);
+        level
+    }
+
+    fn lifted_in<'s>(
+        &self,
+        check: &mut Typing<'s>,
+        value: Value,
+        lifted: &mut LiftedProofs,
+    ) -> Result<Option<BinderLevel>, Escape> {
+        if !check.judged_at_its_site(value)? {
+            return Ok(None);
+        }
+        let opened: Vec<Local> = self.bound[self.naming..]
+            .iter()
+            .map(|&(local, _)| local)
+            .collect();
+        if check.names_any_through(value, &opened, &[])? {
+            return Ok(None);
+        }
+        let number = check
+            .evaluating(|machine, work| machine.shape_number(work, &mut lifted.shapes, value))?;
+        if let Some(&(_, level)) = lifted.bound.iter().find(|&&(bound, _)| bound == number) {
+            return Ok(Some(level));
+        }
+        if lifted.met.iter().all(|&(met, _)| met != number) {
+            lifted.met.push((number, value));
+        }
+        Ok(None)
     }
 
     fn binders<'s>(
@@ -2056,5 +2165,54 @@ impl Quote {
         let variable = builder.bind();
         self.bound.push((local, variable.level()));
         variable
+    }
+}
+
+impl Typing<'_> {
+    /// Whether a value is a call whose judgment reads how its site holds
+    /// a local: of a member stated `Held`, which stands on a value in hand
+    /// alone (`language/memory.md`, Arrays), or of a tracked function,
+    /// which where nothing runs is a look at tokens its site holds
+    /// (`language/tokens.md`, A look). Such a call is judged where its
+    /// locals stand, the same wherever it stands after them: a local is
+    /// in hand by how it was bound, and a look by the uses of its tokens
+    /// before the last came in. O(1) beside reading the declared type of
+    /// the callee.
+    ///
+    /// # Errors
+    ///
+    /// What reading the declared type refuses.
+    pub(crate) fn judged_at_its_site(&mut self, value: Value) -> Result<bool, Refusal> {
+        let region = self.state().region();
+        let callee = match value.as_it_stands().member_applied(region) {
+            Some(node) => node.arguments().map(|_| node.mention()),
+            None => value.as_it_stands().neutral().and_then(|neutral| {
+                let node = region[neutral];
+                let called = node
+                    .elimination()
+                    .and_then(crate::value::Elimination::arguments)
+                    .is_some();
+                match (called, node.of()) {
+                    (true, None) => node.head().definition().or_else(|| {
+                        node.head()
+                            .member()
+                            .map(|rigid| self.state().region()[rigid].mention())
+                    }),
+                    (true | false, _) => None,
+                }
+            }),
+        };
+        let Some(callee) = callee else {
+            return Ok(false);
+        };
+        if self.known_name(callee.global()) == Some(luminus_terms::Known::Held) {
+            return Ok(true);
+        }
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, callee))?;
+        let Some(closure) = self.settled_head(declared)?.function_type() else {
+            return Ok(false);
+        };
+        let telescope = self.telescope_of(closure)?;
+        Ok(self.telescope_kind(&telescope)? == Kind::Tracked)
     }
 }

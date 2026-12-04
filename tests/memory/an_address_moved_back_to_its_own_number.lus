@@ -1,0 +1,33 @@
+// An address moved to another number and back to its own is the address it
+// started from (memory.md, The number of an address:
+// `moving_back_to_own_number_restores_address`). Each premise of the law is
+// a hole the checker decides, and decided equality reads the moves with
+// their proofs, a function among them, which it fits to their binders.
+//~ RULE memory.md#the-number-of-an-address
+memory = std.memory;
+moved_back = function () -> u64 {
+    cell: u64 = 42;
+    at = cell.pointer;
+    number = memory.address(at);
+    tagged_number = number + 1;
+    (to = tagged) = memory.with_address(at, a = tagged_number);
+    seen = memory.address(at = tagged);
+    tag = seen % 2;
+    plain_number = seen - tag;
+    (to = back) = memory.with_address(at = tagged, a = plain_number);
+    is_at = memory.moving_back_to_own_number_restores_address(at, tagged_number, plain_number, _, _, _, _, _);
+    0
+};
+// Moved back to the number it was moved to, which is not its own: the last
+// premise does not follow.
+not_moved_back = function () -> u64 {
+    cell: u64 = 42;
+    at = cell.pointer;
+    number = memory.address(at);
+    tagged_number = number + 1;
+    (to = tagged) = memory.with_address(at, a = tagged_number);
+    seen = memory.address(at = tagged);
+    (to = back) = memory.with_address(at = tagged, a = seen);
+    is_at = memory.moving_back_to_own_number_restores_address(at, tagged_number, seen, _, _, _, _, _); //~ ERROR LUS3001
+    0
+};

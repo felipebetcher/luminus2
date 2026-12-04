@@ -14,6 +14,7 @@ use luminus_count::for_rules::{BeganForRules, CountingForRules, WalkGaveForRules
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
 use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::Nesting;
 
 use luminus_terms::{Bound, Inferable, Read as _, Term, Unknown};
 
@@ -25,14 +26,38 @@ use luminus_typing::entries::Showing;
 use luminus_typing::forms::Sequence;
 use luminus_typing::in_attempt::InAttempt;
 use luminus_typing::quote::{
-    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_over_locals, quote_renamed,
-    quote_within,
+    ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_over_locals,
+    quote_renamed, quote_within,
 };
 use luminus_typing::termination::AwaitedSignature;
 use luminus_typing::typed::{Expected, Typed};
 use luminus_typing::waiting::Fitted;
 use luminus_work::entries::Verdict;
 use luminus_work::run::{Refusal, Wrong};
+
+/// A binder of the goal of a decided term. The function type is erased,
+/// and nothing in it counts what it closes over: each binder is held
+/// `ghost`, so a token in scope is no value used once it takes
+/// (`language/theory.md`, Where marks are written).
+fn ghost_binder(type_: Term) -> luminus_terms::Binder {
+    luminus_terms::Binder {
+        type_,
+        name: None,
+        mark: Some(luminus_terms::Class::Ghost),
+        constant: false,
+        default: luminus_terms::Default::Written,
+    }
+}
+
+/// The goal of a decided term as it is written: the locals named by
+/// their binders, the binders so far, what the term is applied to for
+/// each binder before the hypotheses, and the calls lifted.
+struct Closing {
+    naming: Vec<(Local, luminus_terms::BinderLevel)>,
+    binders: Vec<(luminus_terms::Variable, luminus_terms::Binder)>,
+    applied: Vec<Value>,
+    lifted: LiftedProofs,
+}
 
 /// A writing that escaped, as a rule answers it: the unknown it waits
 /// on, or why it is refused.
@@ -148,12 +173,23 @@ impl<'s> Writing<'s> {
     /// `decided(function (l: L, .., h: H, ..) -> G)(l, .., h, ..)`. A
     /// local with a value is no binder: it is written where it is
     /// mentioned as its value under its type (`quote_closed`), so the goal
-    /// mentions nothing of the scope and reads as the site does. The
-    /// locals and the hypotheses it is applied to are written at the site.
-    /// A local the term is applied to whose value is an unknown not solved
-    /// yet is a name reserved in front of a statement still walked, as the
-    /// one that binds this very hole: the term would be read through
-    /// itself (`Escape::Occurs`). O(the locals and the terms written).
+    /// mentions nothing of the scope and reads as the site does. A call
+    /// in what the goal writes that is judged where its locals stand, as
+    /// `held_bounded(at)` in the proof the value of an operator holds, is
+    /// a binder of its own among those of the locals, before the first
+    /// whose type writes it, of the type of the call, and the term is
+    /// applied to the call there (`LiftedProofs`): the goal reads each
+    /// local as at its site (`language/memory.md`, Arrays: "a local of a
+    /// hole, as it was at the site"), and the call is judged at the site,
+    /// where the term is applied, as where it was made. The locals, the
+    /// calls and the hypotheses the term is applied to are written at the
+    /// site. A local the term is applied to whose value is an unknown not
+    /// solved yet is a name reserved in front of a statement still walked,
+    /// as the one that binds this very hole: the term would be read
+    /// through itself (`Escape::Occurs`). O(the locals and the terms
+    /// written), and a type written again for each time it meets calls
+    /// with no binder yet; the hypotheses and the goal are written twice,
+    /// once to meet what they lift before the first hypothesis.
     pub(crate) fn closed_decided(
         &mut self,
         unknown: Unknown,
@@ -175,53 +211,49 @@ impl<'s> Writing<'s> {
                 }
             }
         }
-        // The function type is erased, and nothing in it counts what it
-        // closes over: each binder is held `ghost`, so a token in scope is
-        // no value used once it takes (`language/theory.md`, Where marks
-        // are written).
-        let binder = |type_| luminus_terms::Binder {
-            type_,
-            name: None,
-            mark: Some(luminus_terms::Class::Ghost),
-            constant: false,
-            default: luminus_terms::Default::Written,
+        let mut closing = Closing {
+            naming: Vec::with_capacity(locals.len()),
+            binders: Vec::with_capacity(locals.len() + stated.len()),
+            applied: Vec::with_capacity(locals.len()),
+            lifted: LiftedProofs::default(),
         };
-        let mut naming = Vec::with_capacity(locals.len());
-        let mut binders = Vec::with_capacity(locals.len() + stated.len());
         for local in locals {
             let type_ = self.state().region()[*local].type_();
-            let type_ = quote_closed(self, type_, &naming)?;
+            let type_ = self.closed_lifting(type_, &mut closing)?;
             let at = self.work_mut().builder.bind();
-            binders.push((at, binder(type_)));
+            closing.binders.push((at, ghost_binder(type_)));
+            closing.applied.push(Value::Local(*local));
             let level = at.level();
-            naming.push((*local, level));
+            closing.naming.push((*local, level));
             // A branch of a proof by cases is written under its fields
             // probed again, each the variable of the search's field at
             // one place of `outer`: the term reads either as the binder.
             if let Some(&(_, place)) = outer.iter().find(|(named, _)| named == local) {
                 for &(alias, at) in outer {
                     if at == place && alias != *local {
-                        naming.push((alias, level));
+                        closing.naming.push((alias, level));
                     }
                 }
             }
         }
-        for type_ in stated {
-            let type_ = quote_closed(self, *type_, &naming)?;
-            let at = self.work_mut().builder.bind();
-            binders.push((at, binder(type_)));
+        // The hypotheses and the goal stand after every binder of a local
+        // and of a call: what they lift is bound before the first of them.
+        for &value in stated.iter().chain(std::iter::once(goal)) {
+            self.closed_lifting(value, &mut closing)?;
         }
-        let proved = quote_closed(self, *goal, &naming)?;
+        for type_ in stated {
+            let type_ = self.closed_written(*type_, &mut closing)?;
+            let at = self.work_mut().builder.bind();
+            closing.binders.push((at, ghost_binder(type_)));
+        }
+        let proved = self.closed_written(*goal, &mut closing)?;
         let builder = &mut self.work_mut().builder;
-        let closed = builder.function_type(luminus_terms::Kind::Erased, &binders, proved);
-        let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::malformed()))?;
+        let closed = builder.function_type(luminus_terms::Kind::Erased, &closing.binders, proved);
+        let count =
+            u32::try_from(closing.applied.len()).map_err(|_| Escape::Wrong(Wrong::malformed()))?;
         let callee = builder.decided(closed, count, certificate);
-        let mut arguments = Vec::with_capacity(binders.len());
-        for value in locals
-            .iter()
-            .map(|local| Value::Local(*local))
-            .chain(hypotheses.iter().copied())
-        {
+        let mut arguments = Vec::with_capacity(closing.binders.len());
+        for &value in closing.applied.iter().chain(hypotheses) {
             arguments.push(quote_within(self, value, unknown, outer)?);
         }
         Ok(self
@@ -229,6 +261,45 @@ impl<'s> Writing<'s> {
             .builder
             .application(callee, &arguments)
             .term())
+    }
+
+    /// A value written closed over the binders so far, each call it meets
+    /// with no binder yet given one first, before the value is written
+    /// again (`LiftedProofs`). O(the value, once for each time it meets
+    /// such calls, and the types of the calls).
+    fn closed_lifting(&mut self, value: Value, closing: &mut Closing) -> Result<Term, Escape> {
+        loop {
+            let term = quote_closed(self, value, &closing.naming, &mut closing.lifted)?;
+            let met = closing.lifted.take_met();
+            if met.is_empty() {
+                return Ok(term);
+            }
+            for (number, call) in met {
+                if closing.lifted.is_bound(number) {
+                    continue;
+                }
+                let type_ = self.type_of_value(call)?.ok_or(Wrong::malformed())?;
+                // The type of a call may hold calls of its own, each a
+                // binder before it: a level of the stack for each.
+                let type_ = self.nested(|check| check.closed_lifting(type_, closing))?;
+                let at = self.work_mut().builder.bind();
+                closing.binders.push((at, ghost_binder(type_)));
+                closing.applied.push(call);
+                closing.lifted.bind(number, at.level());
+            }
+        }
+    }
+
+    /// A value written closed over the binders so far, where every call
+    /// it lifts has its binder: a hypothesis or the goal, whose calls were
+    /// bound before the first hypothesis.
+    fn closed_written(&mut self, value: Value, closing: &mut Closing) -> Result<Term, Escape> {
+        let term = quote_closed(self, value, &closing.naming, &mut closing.lifted)?;
+        if closing.lifted.take_met().is_empty() {
+            Ok(term)
+        } else {
+            Err(Wrong::malformed().into())
+        }
     }
 
     /// A term written in the scope of an unknown, to solve it, of type
