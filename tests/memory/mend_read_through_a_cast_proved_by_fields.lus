@@ -1,0 +1,49 @@
+//~ RULE memory.md#the-mend
+//~ RULE proofs.md#equal-types
+// memory.md, The mend; proofs.md, Equal types. After the write of the next
+// cell, the token of the field `access` holds the cells `filled` says, and
+// the record mended at the items `after` asks holds them as its own type
+// writes them: decided equality proves the two contents the same, by the
+// equality of their fields, and the token is cast along that proof. The
+// result `kept` reads `after` once the search has solved it to the mended
+// record, so the cast is written back from its value. The compiler wrote
+// the proof back as a bare tuple where the `ap` of the cast infers it
+// (`failing.md`, group 16, K2).
+(Pointer, Access) = std.memory;
+
+Vec = type (items: List(u64)) {
+    (
+        count: u64,
+        capacity: u64,
+        buffer: Pointer(Array(u64, capacity)),
+        length_ok: count == length(items) = _,
+        capacity_ok: natural(count) <= natural(capacity) = _,
+        access: Access(buffer, append(contents(items), [.Uninitialized; truncated_difference(capacity, count)])) = _,
+    )
+};
+
+capacity = function (held: ghost Vec) -> Natural { held.capacity };
+
+push = function (
+    vector: Pointer(Vec),
+    held: ghost Vec,
+    access: Access(vector, held),
+    item: u64,
+    room: natural(held.count) < natural(held.capacity),
+) -> (
+    after: ghost Vec(with_last(held.items, item)) = _,
+    access: Access(vector, after) = _,
+    kept: capacity(after) == capacity(held) = _,
+) {
+    count = vector.count;
+    mutable vector.buffer[count] = item;
+    next = count + 1;
+    mutable vector.count = next;
+    filled = writing_next_spare_cell_appends_item(
+        held.items,
+        item,
+        spare = truncated_difference(held.capacity, count),
+        rest = truncated_difference(held.capacity, next),
+        _,
+    );
+};
