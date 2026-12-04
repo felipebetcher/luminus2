@@ -208,6 +208,10 @@ struct Quote {
     /// The calls judged where their locals stand that a term closed over
     /// its locals writes as binders of its own (`quote_closed`).
     lifted: Option<LiftedProofs>,
+    /// How many bodies of functions that run stand around what is being
+    /// written: a call there is code of that function, which runs where
+    /// it is called, and no look.
+    running: u32,
 }
 
 /// The calls a decided goal writes as binders of its own, each judged
@@ -285,6 +289,7 @@ pub fn quote_settled<'s>(
         restricts: Restricts::Deeper,
         settled: true,
         lifted: None,
+        running: 0,
     };
     let computing = check
         .state_mut()
@@ -324,6 +329,7 @@ pub fn quote_naming<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: None,
+        running: 0,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -358,6 +364,7 @@ pub fn quote_within<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: None,
+        running: 0,
     }
     .write(check, value)
 }
@@ -395,6 +402,7 @@ pub fn quote_closed<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: Some(std::mem::take(lifted)),
+        running: 0,
     };
     let written = quote.write(check, value);
     if let Some(back) = quote.lifted {
@@ -429,6 +437,7 @@ pub fn quote_renamed<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: None,
+        running: 0,
     }
     .write(check, value)
 }
@@ -470,6 +479,7 @@ pub fn quote_over_spine<'s>(
         restricts,
         settled: false,
         lifted: None,
+        running: 0,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -527,6 +537,7 @@ pub fn quote_over_locals<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: None,
+        running: 0,
     };
     let depth = Quote::builder(check).depth();
     let term = state.binders_after(check, type_, Binders::FunctionType, closed);
@@ -585,6 +596,7 @@ pub fn quote_abstracting<'s>(
         restricts: Restricts::Deeper,
         settled: false,
         lifted: None,
+        running: 0,
     };
     state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
@@ -819,8 +831,12 @@ impl Quote {
         value: Value,
         lifted: &mut LiftedProofs,
     ) -> Result<Option<BinderLevel>, Escape> {
-        if !check.judged_at_its_site(value)? {
-            return Ok(None);
+        match check.judged_at_its_site(value)? {
+            None => return Ok(None),
+            // A look is a term only where nothing runs: in the body of a
+            // function that runs, the call is code of that function.
+            Some(SiteJudgment::Look) if self.running > 0 => return Ok(None),
+            Some(SiteJudgment::InHand | SiteJudgment::Look) => {}
         }
         let opened: Vec<Local> = self.bound[self.naming..]
             .iter()
@@ -911,7 +927,13 @@ impl Quote {
             }
             Binders::Function => {
                 let body = check.body(&telescope)?;
-                Some(self.body(check, body)?)
+                // A body that runs is code where the function is called; a
+                // kind not found yet is read as one that runs.
+                let runs = telescope.kind() != Some(Kind::Erased);
+                self.running += u32::from(runs);
+                let body = self.body(check, body);
+                self.running -= u32::from(runs);
+                Some(body?)
             }
             Binders::TupleType => None,
         };
@@ -2168,21 +2190,33 @@ impl Quote {
     }
 }
 
+/// What a call asks of how its site holds a local
+/// (`Typing::judged_at_its_site`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SiteJudgment {
+    /// A call of a member stated `Held`, which stands on a value in hand
+    /// alone (`language/memory.md`, Arrays), wherever it stands.
+    InHand,
+    /// A call of a tracked function, which where nothing runs is a look at
+    /// tokens its site holds (`language/tokens.md`, A look).
+    Look,
+}
+
 impl Typing<'_> {
-    /// Whether a value is a call whose judgment reads how its site holds
-    /// a local: of a member stated `Held`, which stands on a value in hand
-    /// alone (`language/memory.md`, Arrays), or of a tracked function,
-    /// which where nothing runs is a look at tokens its site holds
-    /// (`language/tokens.md`, A look). Such a call is judged where its
-    /// locals stand, the same wherever it stands after them: a local is
-    /// in hand by how it was bound, and a look by the uses of its tokens
-    /// before the last came in. O(1) beside reading the declared type of
-    /// the callee.
+    /// What a value asks of how its site holds a local, where it is a call
+    /// whose judgment reads it: of `held`, or of a tracked function. Such
+    /// a call is judged where its locals stand, the same wherever it
+    /// stands after them: a local is in hand by how it was bound, and a
+    /// look by the uses of its tokens before the last came in. None for any
+    /// other value. O(1) beside reading the declared type of the callee.
     ///
     /// # Errors
     ///
     /// What reading the declared type refuses.
-    pub(crate) fn judged_at_its_site(&mut self, value: Value) -> Result<bool, Refusal> {
+    pub(crate) fn judged_at_its_site(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<SiteJudgment>, Refusal> {
         let region = self.state().region();
         let callee = match value.as_it_stands().member_applied(region) {
             Some(node) => node.arguments().map(|_| node.mention()),
@@ -2203,16 +2237,16 @@ impl Typing<'_> {
             }),
         };
         let Some(callee) = callee else {
-            return Ok(false);
+            return Ok(None);
         };
         if self.known_name(callee.global()) == Some(luminus_terms::Known::Held) {
-            return Ok(true);
+            return Ok(Some(SiteJudgment::InHand));
         }
         let declared = self.evaluating(|machine, work| machine.declared_type(work, callee))?;
         let Some(closure) = self.settled_head(declared)?.function_type() else {
-            return Ok(false);
+            return Ok(None);
         };
         let telescope = self.telescope_of(closure)?;
-        Ok(self.telescope_kind(&telescope)? == Kind::Tracked)
+        Ok((self.telescope_kind(&telescope)? == Kind::Tracked).then_some(SiteJudgment::Look))
     }
 }
