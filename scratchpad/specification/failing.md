@@ -488,21 +488,24 @@ below is one defect; "small" is the shortest program that shows it.
   failed on its own rests on, which the same sentence asks. Not group 5,
   which is about what is checked past a failed value.
 
-**D, decided: option 1, not built.** What it needs, read: no second
-copy of `in_hand_value`, whose own reading is where memory.md puts "a
-local of a hole, as it was at the site". But three pieces that do not
-exist. The goal of a decided term is walked by the driver of a finished
-term, and its binders are made by the rule of a function type as any
-locals (`Origin::Made`), so nothing tells `in_hand` that a local is the
-binder of a closed goal and which. What it reads would be noted on the
-count's layer, where `in_hand_value` is, and taken by the rule of the
-decided term (`luminus_typing`, `decided.rs`, `Decided::taken`), with a
-field of its checkpoint. The call at the site has only a value for its
-callee: the positions to ask in hand there are either a field of the
-decided term (`luminus_terms`, `TermBuilder::decided`, which a block
-read from bytes must hold) or the goal's types walked again for `held`
-calls at the call, which reads the goal twice. Each is a change to a
-layer of the rules; the choice between the last two is the owner's.
+**D, decided: the `held` call lifted by the writer, not built.** The
+decision: `closed_decided` writes a `held` call met inside a value it
+writes into the goal as one more binder of the goal, of the call's
+type, and gives the call itself as the argument at the site, where
+`held_in_hand` checks it. Read against it: the builder writes a
+variable by its index from the depth where the term is built, and a
+mention of a binder not bound yet is refused (`luminus_terms`,
+`TermBuilder::at`, "a variable is mentioned under its binder"). A `held`
+call is met while the type of a later binder of the goal is written
+(the hypothesis `_.same : Is(.Sum, _.sum, number, 1)` writes `_` as its
+value, which holds it), so its binder would have to be bound before the
+first node of that type is written, and binding it in the middle shifts
+what is built. The hook therefore needs the `held` calls found before
+each type is written: a walk of each value first, or each type written
+twice. That is a second reading of every hypothesis, which the decision
+rules out, so D is left. What would serve: the quote writing into a
+term that can take a binder in front of what it built, as a locally
+nameless builder would, which this builder is not.
 
 
 ## 18. Closed
