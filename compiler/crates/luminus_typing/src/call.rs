@@ -144,7 +144,12 @@
 //! names in scope (`language/syntax.md`, Unification: what reads an
 //! unknown "is read once it is fixed, as where it stands"), as Lean
 //! postpones an anonymous constructor whose type expected is a
-//! metavariable (`Elab/BuiltinNotation.lean`). Which binders a driver may
+//! metavariable (`Elab/BuiltinNotation.lean`). Such an entry whose type
+//! reads a binder given last is given last too, as Lean's `elabAsElim`
+//! postpones the minor premises, whose types read the motive found after
+//! them (`Elab/App.lean`, `postponeElabTerm`): read in its turn, it would
+//! keep that binder in its turn, made before the moves of the token that
+//! fixes it, whose values it could then not hold. Which binders a driver may
 //! give last is `Check::given_last`; none the call computes (a key of a
 //! call that is compiled), which has no variable to stand for it, and no
 //! proposition for being read by one given last: a type reads a proof for
@@ -989,6 +994,8 @@ pub struct GivenLast {
     /// Of each written entry that waits for its type, the binder left out
     /// its type is.
     waits_on: Vec<Option<usize>>,
+    /// Each written entry that waits for its type.
+    waits: Vec<bool>,
 }
 
 impl GivenLast {
@@ -1061,25 +1068,34 @@ impl InAttempt<GivenLast> {
         // is one: any proof converts, so no request needs it open, and it
         // is given in its turn (`language/syntax.md`, A proposition left
         // out).
+        let mut read_by_last = vec![false; types.len()];
         for position in (0..types.len()).rev() {
             if last[position] {
                 for &read in &reads[position] {
                     if this.left_out.get(read) == Some(&true)
-                        && !last[read]
                         && !check.is_proposition(types[read])?
                     {
                         last[read] = true;
+                        read_by_last[read] = true;
                     }
                 }
             }
         }
         // A binder left out whose type reads one given last is asked
-        // after it.
+        // after it. So is a written entry that waits for its type and
+        // reads a binder that one given last reads, which only what is
+        // found for that one fixes: it is read once that is fixed
+        // (`language/syntax.md`, Unification), and given in its turn it
+        // would keep the binder it reads in its turn, made before the moves
+        // of the token that fixes it.
         for position in 0..types.len() {
-            if !last[position]
-                && this.left_out.get(position) == Some(&true)
-                && reads[position].iter().any(|&read| last[read])
-            {
+            let after_last = match this.left_out.get(position) == Some(&true) {
+                true => reads[position].iter().any(|&read| last[read]),
+                false => {
+                    this.waits[position] && reads[position].iter().any(|&read| read_by_last[read])
+                }
+            };
+            if !last[position] && after_last {
                 last[position] = true;
             }
         }
@@ -1091,8 +1107,9 @@ impl InAttempt<GivenLast> {
                 last[position] = false;
             }
         }
-        // None that a binder given in its turn reads.
-        for position in 0..types.len() {
+        // None that a binder given in its turn reads, the last first, so
+        // what one taken back reads is taken back too.
+        for position in (0..types.len()).rev() {
             if !last[position] {
                 for &read in &reads[position] {
                     last[read] = false;
@@ -1446,8 +1463,9 @@ impl<'s> Typing<'s> {
     /// for its type (`waits_for_its_type`) and whose type is a binder left
     /// out, which a written binder after it, given in its turn, reads;
     /// each binder left out that the type of one given last
-    /// reads but a proposition, and each binder left out whose type reads
-    /// one given last,
+    /// reads but a proposition, and each binder left out or written
+    /// binder whose entry waits for its type whose type reads one given
+    /// last,
     /// but none the call computes (`computed_argument`) and none that a
     /// binder given in its turn reads. Its first step walks the
     /// telescope once and asks the driver which of the binders left out
@@ -1475,6 +1493,7 @@ impl<'s> Typing<'s> {
             !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
         let mut computed = Vec::new();
         let mut waits_on = Vec::new();
+        let mut waits = Vec::new();
         while walk.given() < walk.count() {
             let position = locals.len();
             let binder = self.next_binder(&walk)?;
@@ -1498,9 +1517,10 @@ impl<'s> Typing<'s> {
             }
             // A written entry that cannot begin without its type, where
             // that type is a binder left out: the binder it waits on.
-            let waiting = match waits_for_its_type.get(position) == Some(&true)
-                && left_out.get(position) != Some(&true)
-            {
+            let written_waits = waits_for_its_type.get(position) == Some(&true)
+                && left_out.get(position) != Some(&true);
+            waits.push(written_waits);
+            let waiting = match written_waits {
                 true => self
                     .weak_head(type_)?
                     .as_it_stands()
@@ -1523,6 +1543,7 @@ impl<'s> Typing<'s> {
             asked,
             computed,
             waits_on,
+            waits,
         };
         Ok(InAttempt::made(self, given))
     }

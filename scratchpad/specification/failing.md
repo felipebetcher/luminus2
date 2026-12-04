@@ -572,25 +572,8 @@ does not ask it, or a rule the library does not state.
   making a new `take`; at the exact length the result is a part of the
   call and nothing new is made. `tests/memory/
   mend_of_a_range_moved_into_a_larger_block.lus` passes with them.
-  What it hid, at the same line, open: `after` is not inferred
-  (LUS2002). Small, 46 lines: `memory/
-  mend_of_a_range_moved_into_a_larger_block.lus` with one more result,
-  `room: Maybe(natural(after.capacity) == natural(bigger))`, written
-  `(room = .No)` or `.Yes`. Probed: it needs both a written entry of the
-  result whose type reads `after` (a left-out `kept: ... = _` of the
-  same type passes, and so does `room` of a type that does not read
-  `after`) and the block mended from its pieces (`sliced.rs`, `mended`;
-  the same with the block grown in place passes). The search takes the
-  same path with and without `room`: the request `Access(vector, after)`
-  does not wait, the record mend (`mend.rs`, `mended_at`) answers it
-  inside `fill_and_tuple`, `search_call`, and at the end of that
-  `search_call` `after` is still open; at the end of the definition it
-  is the one unknown open, none given up and no error said, so nothing
-  refused the token where the entry is given (`called.rs`,
-  `answered_last`). Next to read: what the entry `access` is checked
-  against there when a written entry read `after` first, and whether the
-  token is given to that entry at all. This is about how a binder left
-  out is fixed, not about contents: likely not of this family.
+  What it hid at the same line, `after` not inferred (LUS2002), is T2
+  below.
 
 Read: Dafny (`DafnyPrelude.bpl`: `Seq#Index` of each constructor, and
 `a == b` at a sequence translated to `Seq#Equal`, length and every
@@ -609,6 +592,31 @@ is built in, so it is not taken here.
   `obligations: Obligations(thread, .Nil) = _` and gives it back, and
   its callers leave it out (`2735f3652`). Nothing moved behind it: the
   other lines of `arc.lus` say what they said, four lines down.
+
+**T2 and O: two causes, not one.** Read on
+`fix/found-token-binders`. Each looked like a binder a call leaves out
+that only the token found fixes, left open (and so did `arc.lus` 413,
+which is V). Read to the code, none is in
+how a found token fixes what it leaves open: the unifier at the binder,
+where the token is written (`called.rs`, `answered_last`), serves every
+request, and fixes what it can reach. Each is a cause of its own.
+
+- T2, the order of a call's entries. `after` is fixed only by the token
+  found for `access`, a block the mend builds by moves in front of the
+  statement. `room`, written, reads `after`, and a binder a binder given
+  in its turn reads is not given last (`luminus_typing`, `call.rs`,
+  `GivenLast::answer`), so `after` was made in its turn, before the
+  moves; the token's record names what the moves bound, out of the
+  unknown's scope, and the pair waited on the unknown itself to the end
+  of the definition (`unify.rs`, `solved_with`, `Escape::OutOfScope`).
+  Closed: a written entry that waits for its type and reads a binder
+  that a binder given last reads is given last too (not one last by its
+  own class, as `x` of `Equivalent.Step`, which the entry fixes), as
+  Lean's `elabAsElim` postpones the minor premises whose types read the
+  motive (`Elab/App.lean`). Program:
+  `tokens/a_written_entry_reads_a_binder_a_token_fixes.lus`.
+  `array_list.lus` 520 passes.
+- O, a head that is a field of an open binder: the three parts below.
 
 **Open, each with its small program.**
 
@@ -746,17 +754,6 @@ is built in, so it is not taken here.
     them empty; with it, the token would be forgotten (`forgotten`) and
     spread to its cells (`sliced.rs`, `spread_whole`), then compared.
     Not built. Program: `memory/mend_asks_the_cells_empty.lus`.
-- T. `array_list.lus` 520, in `resize_to`, branch `.Error`, which S
-  hid: LUS2001 where the branch ends and the ArrayList is mended. It
-  expects `Access(at_offset(fresh, 0), .Initialized(take(natural(
-  capacity), append(contents(held.items), replicate(truncated_difference(
-  natural(bigger), natural(held.self.0)), .Uninitialized)))))` and finds
-  the token `move_array` gave, `Access(front, .Initialized(append(
-  contents(held.items), replicate(truncated_difference(natural(
-  held.self.1), natural(held.self.0)), .Uninitialized))))`. The lemmas
-  in scope, `all_kept`, `regrouped` and `joined`, say the two contents
-  are one. The same with `T = T` written at the call. Not read to the
-  code.
 - L3. `linked_list.lus` 597 and 678: closed with group 20, a type
   argument computed up to the variables it mentions. `linked_list.lus`
   passes.

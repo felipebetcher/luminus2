@@ -1,0 +1,55 @@
+//~ RULE syntax.md#application/unification
+// syntax.md, Unification: what reads an unknown not fixed yet waits for
+// it, and is read once it is fixed, as where it stands. `after` is left
+// out and only the token found for `access` fixes it, a block mended from
+// its pieces by moves in front of the statement. `room` is written, and
+// its type reads `after`: it is read where the rule asks it again, after
+// the token, so `after` is made after the moves and holds what they give.
+// `resize_to` of `library/array_list.lus` is so.
+(Pointer, Access) = std.memory;
+memory = std.memory;
+
+external fresh_block: function (n: u64) -> (at: Pointer(Array(u64, n)), access: Access(at, .Uninitialized));
+external release: function (n: Natural = _, at: Pointer(Array(u64, n)), access: Access(at, .Uninitialized) = _) -> Unit;
+
+Vec = type (items: List(u64)) {
+    (
+        count: u64,
+        capacity: u64,
+        buffer: Pointer(Array(u64, capacity)),
+        length_ok: count == length(items) = _,
+        capacity_ok: natural(count) <= natural(capacity) = _,
+        access: Access(buffer, append(contents(items), [.Uninitialized; truncated_difference(capacity, count)])) = _,
+    )
+};
+
+grow = function (
+    vector: Pointer(Vec),
+    held: ghost Vec,
+    access: Access(vector, held),
+    bigger: u64,
+    more: natural(held.capacity) < natural(bigger),
+) -> (
+    after: ghost Vec(held.items) = _,
+    access: Access(vector, after) = _,
+    room: Maybe(natural(after.capacity) == natural(bigger)),
+) {
+    count = vector.count;
+    capacity = vector.capacity;
+    regrouped = append_is_associative(
+        contents(held.items),
+        [.Uninitialized; truncated_difference(capacity, count)],
+        [.Uninitialized; truncated_difference(bigger, capacity)],
+    );
+    joined = replicate_splits_at_any_point(T = Content(u64), .Uninitialized, truncated_difference(bigger, count), truncated_difference(capacity, count), _);
+    buffer = vector.buffer;
+    (at = fresh) = fresh_block(n = bigger);
+    fresh_front = take_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized, _);
+    fresh_back = drop_of_replicate_is_shorter_replicate(T = Content(u64), capacity, bigger, .Uninitialized);
+    (piece = front) = memory.slice(at = fresh, from = 0, count = capacity);
+    memory.move_array(count = capacity, source = buffer, target = front);
+    release(at = buffer);
+    mutable vector.capacity = bigger;
+    mutable vector.buffer = fresh;
+    (room = .No)
+};
