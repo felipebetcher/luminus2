@@ -1,0 +1,25 @@
+// The body of a loop is read once, with the parts of its head as
+// unknowns (`language/values.md`, The carried type), and a request in it
+// whose address the deciders cannot place yet waits as it does outside a
+// loop: it is answered once what it waits on is fixed, as where it stands
+// (`language/tokens.md`, A request that waits).
+(Pointer, Access, at_cell) = std.memory;
+
+Tag = type (n: Natural) { Make };
+external seen: function (n: Natural, tag: Tag(n));
+pick = function (n: Natural, i: Natural, j: Natural) -> Natural { match n { .Zero { i } .Successor(m) { j } } };
+external same_as: function (n: Natural, i: Natural, j: Natural) -> (fact: Equal(j, pick(n, i, j)), tag: Tag(n));
+external read_cell: function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u64 = _, h: Access(at_cell(at, i), v, part = _) = _)
+    -> (got: u64, h);
+
+// The loop carries `h`, whose address is a part of its head. `fact` says
+// `j` is `i` once `?n` is 0, which `seen` fixes after the read.
+later = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v)) //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+    -> (got: u64, h: Access(at_cell(at, i), v)) {
+    loop around { //~ RULE values.md#loop/the-carried-type
+        (fact = f, tag = t) = same_as(n = _, i = i, j = j);
+        (got) = read_cell(at = at, i = j);
+        seen(n = 0, tag = t);
+        around.break((got = got, h = _))
+    }
+};

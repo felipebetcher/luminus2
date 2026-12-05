@@ -1492,13 +1492,8 @@ pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
             return Ok::<_, Stop>(false);
         };
         // A contradiction not known yet waits: where it is asked, whether
-        // one holds changes what is done. Inside a loop whose head waits it
-        // is not known (`request.rs`, `not_known_inside_a_loop`).
-        match prove(check, node, empty) {
-            Ok(proved) => Ok(matches!(proved, Proved::Yes(_))),
-            Err(Stop::Waits(_)) if crate::request::not_known_inside_a_loop(check) => Ok(false),
-            Err(stop) => Err(stop),
-        }
+        // one holds changes what is done.
+        Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
     })
 }
 

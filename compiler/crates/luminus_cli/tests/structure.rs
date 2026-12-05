@@ -2811,14 +2811,6 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "the keeper of a request of a call: its moves kept in a place, or the request where its binder is asked again",
             ),
             (
-                "luminus_checker_tokens/src/facts.rs free facts_answering",
-                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`request.rs`, `not_known_inside_a_loop`)",
-            ),
-            (
-                "luminus_checker_tokens/src/lib.rs free contradicts",
-                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`request.rs`, `not_known_inside_a_loop`)",
-            ),
-            (
                 "luminus_checker_tokens/src/lib.rs free contradicts_where_paths_meet",
                 "where paths meet a path is reached by no value only where its hypotheses are proved to contradict (`language/tokens.md`, Where the hypotheses contradict)",
             ),

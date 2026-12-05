@@ -220,23 +220,13 @@ A line of `tests/meetings/waits.txt` is a failure known and owed: the code
 reported, or no longer reported, in one statement of one program under
 one rewrite or pair of rewrites, against the program as written, with the
 phase that fixes it. A line that no longer fails is a failure. There are
-29, and none waits on a group of `failing.md`: none of their programs
+2, and none waits on a group of `failing.md`: none of their programs
 fails as written.
 
 | Lines | Program, rewrite | What |
 |---|---|---|
-| 8 | `traits/instances.lus`, `shows_pair`, under four branch rewrites, LUS2034 and LUS4021 each | a key premise the table fills is written as a constant where the statement stands, not where its branch does |
-| 2 | `tokens/an_address_fixed_later.lus`, `through-loop`, LUS4008 | inside a loop whose head waits, a decision that waits is read as not known; the step must be taken up where it woke |
-| 8 | `tokens/an_address_fixed_later.lus`, `started`, pairs of branch rewrites, LUS4018 | a write that starts a cell, kept in a place in a branch with a copy beside, finds no access; not read |
-| 8 | `elaboration/erased_writes.lus`, `index`, the same pairs, LUS9003 | a fault, of the same place as the line above |
 | 1 | `constants/checker_function_local.lus`, `declared-ahead`, LUS2029 | a lifted local function closes its cycle late |
-| 1 | `concurrency/region_resolution.lus`, `through-loop`, LUS2001 | the `id` `sequential_load` leaves out is the last `Name` in scope after an `open` in a loop |
 | 1 | `matching/two_stopped_sequences.lus`, `reduce-binding-else`, LUS2001 | a message spells a stopped value by the term it stopped in; a binding with `else` and its `match` are two terms of it |
-
-The 16 lines of `an_address_fixed_later` and `erased_writes` are one
-matter, the places of the search under branches and loops
-(`luminus_checker_tokens`, `waiting.rs`); the 8 of `instances.lus` one
-other.
 
 ## The two lists of `coverage.rs`
 

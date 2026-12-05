@@ -584,16 +584,3 @@ pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping
         },
     )
 }
-
-/// Whether a decision of the search that waits is read as not known: inside
-/// a loop whose head waits the search reads where it stands, a part of the
-/// head it rested on kept already (`heads::where_it_stands`), and what it
-/// still waits on is read as not known, since a step woken there is taken
-/// up only where the statement of the loop ends, after its head is decided
-/// (`scratchpad/specification/failing.md`, a place inside a loop). Asked
-/// of the address a request compares (`address.rs`, `Undecided`), of a
-/// contradiction (`contradicts`) and of a fact (`facts.rs`), as before
-/// waits were passed up; the step taken up where it woke would end it.
-pub(crate) fn not_known_inside_a_loop(check: &Tokens<'_>) -> bool {
-    luminus_checker_asking::heads::any_waits(check)
-}
