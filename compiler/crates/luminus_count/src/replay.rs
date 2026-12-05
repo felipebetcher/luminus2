@@ -385,18 +385,13 @@ impl Paths {
             .is_some_and(|computing| binder < computing.first)
     }
 
-    /// Whether the outermost constant standing computes a type up to the
-    /// variables of the program it mentions (`Computes::UpToVariables`).
-    fn computes_a_type(&self, events: &[Event]) -> bool {
-        self.constant.is_some_and(|computing| {
-            matches!(
-                events.get(computing.event as usize),
-                Some(Event::EnterConstant {
-                    computes: Computes::UpToVariables,
-                    ..
-                })
-            )
-        })
+    /// What the outermost constant standing computes, as its event wrote
+    /// it; none where no constant stands or it is a subject.
+    fn computes(&self, events: &[Event]) -> Option<Computes> {
+        match events.get(self.constant?.event as usize) {
+            Some(Event::EnterConstant { computes, .. }) => Some(*computes),
+            _ => None,
+        }
     }
 }
 
@@ -1301,6 +1296,7 @@ impl<'s> Counting<'s> {
         let at = match computes {
             Computes::Never => Some(At::Unheld),
             Computes::Always
+            | Computes::Meeting
             | Computes::UpToVariables
             | Computes::WhereFree
             | Computes::Content => {

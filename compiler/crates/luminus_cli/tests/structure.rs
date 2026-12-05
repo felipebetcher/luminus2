@@ -1003,15 +1003,22 @@ const DECIDERS: &[Decider] = &[
                 "`constant e` where code runs, bound in front of its statement",
             ),
             (
-                "luminus_checker/src/writes.rs free writing_part",
-                "a constant a write names, bound in front of its statement",
-            ),
-            (
                 "luminus_checker/src/places.rs free element_address",
                 "the address of a cell of an array where code runs, bound in front as a \
                  constant",
             ),
         ],
+    ),
+    // A constant a part wrote is computed where the paths of the part
+    // meet, the one standing that reads a branch it does not decide as
+    // the path the constant was written on (LUS2034).
+    (
+        "luminus_rules::Typing::met(",
+        "luminus_checker",
+        &[(
+            "luminus_checker/src/writes.rs free writing_part",
+            "a constant a part writes, bound in front of its statement where its paths meet",
+        )],
     ),
     (
         "write_in_front(",

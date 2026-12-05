@@ -950,8 +950,7 @@ pub(crate) fn writing_part<'s, B>(
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let began = check.began();
-        let part =
-            luminus_rules::Typing::computed(check, |check| check.variable(Fresh::NEW, local))?;
+        let part = luminus_rules::Typing::met(check, |check| check.variable(Fresh::NEW, local))?;
         front::bound_constant(check, (node, name), began, part)?;
     }
     luminus_checker_tokens::checked::checked(check, node, opened, value).map(Some)

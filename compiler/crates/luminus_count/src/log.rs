@@ -156,8 +156,9 @@ pub enum StuckAt {
     /// An unknown that is not solved.
     Unknown,
     /// A branch on a subject the checker does not compute, which it
-    /// holds: the constant was written on a path the checker does not
-    /// decide (LUS2034).
+    /// holds, where a constant a part wrote meets its other paths
+    /// (`Computes::Meeting`): it was written on a path the checker does
+    /// not decide (LUS2034).
     Path(Value),
     /// An address of the checker's memory (LUS2035).
     Allocated,
@@ -774,6 +775,11 @@ pub enum Computes {
     /// Whatever its class: a key, a constant, the value of a call of a
     /// function the checker runs where it leaves the checker's memory.
     Always,
+    /// Whatever its class, a constant a part wrote, where the paths of
+    /// the part meet: a `match` on its spine whose subject the checker
+    /// does not compute is the path it was written on, which the checker
+    /// does not decide (`language/values.md`, Constants that change).
+    Meeting,
     /// Whatever its class, up to the variables of the program it
     /// mentions, which are erased in it: the argument of a `Type` binder
     /// or of a binder of a family of types (`language/values.md`, Keys).
@@ -2775,6 +2781,7 @@ impl<'s> Counting<'s> {
                 Computes::Never
             }
             other @ (Computes::Always
+            | Computes::Meeting
             | Computes::UpToVariables
             | Computes::WhereFree
             | Computes::Never

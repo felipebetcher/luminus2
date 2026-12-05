@@ -40,10 +40,14 @@
 //! reduce (`StuckAt::Path`). A constant written on one is judged where
 //! the paths meet, as any constant is computed: the core keeps no write,
 //! a write in a branch being a constant bound there, so the meeting is
-//! where the core shows it. Zig draws the same line at the store ("store
-//! to comptime variable depends on runtime condition", `Sema.zig`,
-//! `runtime_index`), relative to where the variable was declared, as a
-//! constant bound inside a branch is here. Zig, C++ (`consteval`), Rust
+//! where the core shows it, a standing of its own (`Computes::Meeting`).
+//! Only there is a branch a path: anywhere else no constant was written
+//! in it, and the value is stuck where its subject is, as a key given
+//! `f()` whose body takes apart a call of an `external` (LUS2029). Zig
+//! draws the same line at the store ("store to comptime variable depends
+//! on runtime condition", `Sema.zig`, `runtime_index`), relative to where
+//! the variable was declared, as a constant bound inside a branch is
+//! here. Zig, C++ (`consteval`), Rust
 //! (`const` blocks) and D (CTFE) all evaluate a compile-time call in a
 //! runtime branch, and so does this: nothing such a call does outlives
 //! it. A `match` whose arms agree stops all the same, since it would be
@@ -112,6 +116,19 @@ enum Subject {
     Head(Head),
 }
 
+/// How a part the checker computes is read.
+#[derive(Clone, Copy)]
+struct Reading {
+    /// It is copied wherever it is read, so it is asked of its class.
+    copied: bool,
+    /// The variables of the program it mentions are erased in it.
+    erased: bool,
+    /// It is a constant a part wrote, where the paths of the part meet
+    /// (`Computes::Meeting`), so a branch on its spine that the checker
+    /// does not decide is the path it was written on.
+    meets: bool,
+}
+
 /// What stops a subject, read off its head.
 enum Stops {
     /// Nothing: it is a value form, or each copy computes it.
@@ -135,8 +152,33 @@ impl<'s> Counting<'s> {
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
     pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+        let reading = Reading {
+            copied: true,
+            erased: false,
+            meets: false,
+        };
         // What the checker computes runs with its memory.
-        self.in_checker(|check| check.stuck_in_checker(value, type_, (true, false)))
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
+    }
+
+    /// What stops a constant a part wrote from coming to a value form
+    /// where the paths of the part meet: as `stuck_at`, but a branch the
+    /// checker does not decide is the path it was written on
+    /// (`StuckAt::Path`, LUS2034). Anywhere else a branch stops where its
+    /// subject stops, a variable or a call (LUS2029): `f()` whose body
+    /// takes apart a call of an `external` is stuck at that call, and no
+    /// constant was written in its branches.
+    pub(crate) fn stuck_where_paths_meet(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>> {
+        let reading = Reading {
+            copied: true,
+            erased: false,
+            meets: true,
+        };
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
 
     /// What stops a type the checker computes up to the variables of the
@@ -150,7 +192,12 @@ impl<'s> Counting<'s> {
         value: Value,
         type_: Option<Value>,
     ) -> Rule<Option<StuckAt>> {
-        self.in_checker(|check| check.stuck_in_checker(value, type_, (true, true)))
+        let reading = Reading {
+            copied: true,
+            erased: true,
+            meets: false,
+        };
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
 
     /// What stops a part the checker computes, read by its form alone:
@@ -161,23 +208,26 @@ impl<'s> Counting<'s> {
         value: Value,
         type_: Option<Value>,
     ) -> Rule<Option<StuckAt>> {
-        self.in_checker(|check| check.stuck_in_checker(value, type_, (false, false)))
+        let reading = Reading {
+            copied: false,
+            erased: false,
+            meets: false,
+        };
+        self.in_checker(|check| check.stuck_in_checker(value, type_, reading))
     }
 
-    /// What stops a part the checker computes: `copied` where it is
-    /// copied wherever it is read, so asked of its class, and `erased`
-    /// where the variables of the program it mentions are erased in it.
+    /// What stops a part the checker computes, read as `reading` says.
     fn stuck_in_checker(
         &mut self,
         value: Value,
         type_: Option<Value>,
-        (copied, erased): (bool, bool),
+        reading: Reading,
     ) -> Rule<Option<StuckAt>> {
         // A constant is copied wherever it is read: a value used once,
         // a token among them, would be used again at each read. A value
         // whose type is used once by no part holds no token where it
         // holds a part, so the walk below asks only of forms.
-        if copied
+        if reading.copied
             && let Some(type_) = type_
             && matches!(
                 self.held(None, type_, Held::Linear)?,
@@ -278,7 +328,7 @@ impl<'s> Counting<'s> {
                         ) {
                             return Ok(Some(StuckAt::Allocated));
                         }
-                        if !self.is_constant(local) && !erased {
+                        if !self.is_constant(local) && !reading.erased {
                             return Ok(Some(StuckAt::Local(local)));
                         }
                     }
@@ -299,15 +349,18 @@ impl<'s> Counting<'s> {
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
                 }
                 Value::Neutral(neutral) => {
-                    // A `match` on its spine whose subject the checker
-                    // does not compute is a branch it cannot decide,
-                    // whatever stops the subject (`language/values.md`,
-                    // Constants that change).
+                    // Where a written constant meets its other paths, a
+                    // `match` on its spine whose subject the checker does
+                    // not compute is a branch it cannot decide, whatever
+                    // stops the subject (`language/values.md`, Constants
+                    // that change). Anywhere else the subject stops it.
                     let (subject, branches) = self.lowest_branch(neutral);
-                    match self.neutral_stops(subject, erased)? {
+                    match self.neutral_stops(subject, reading.erased)? {
                         Stops::Not => {}
                         Stops::Reads(rigid) => work.push((Value::Rigid(rigid), None)),
-                        Stops::At(StuckAt::Local(_) | StuckAt::Call(_)) if branches => {
+                        Stops::At(StuckAt::Local(_) | StuckAt::Call(_))
+                            if branches && reading.meets =>
+                        {
                             return Ok(Some(StuckAt::Path(self.subject_value(subject))));
                         }
                         Stops::At(stuck) => return Ok(Some(stuck)),

@@ -15,11 +15,12 @@
 //! always (`language/values.md`, What is closed). A use, in the outermost
 //! constant standing, of a local bound before it that is not closed is
 //! `NotClosed`, as Davies and Pfenning type the term of a box with the
-//! ordinary context emptied; `UndecidedPath` where its value stops at a
+//! ordinary context emptied; `UndecidedPath` where the standing is a
+//! constant a part wrote, where its paths meet, and its value stops at a
 //! branch on a subject the checker does not compute. A constant is
 //! closed whatever its value, which is judged once, where it is bound: a
-//! constant standing that reads one whose value was refused is not
-//! asked what it computes to.
+//! constant standing that reads one whose value was refused is not asked
+//! what it computes to.
 //!
 //! **What it computes.** At the end of the outermost constant standing,
 //! where nothing was refused inside it, its value is read to a normal
@@ -215,14 +216,23 @@ impl<'s> Analysis<'s> for Closed {
         }
         // What the checker computes mentions no variable of the program
         // bound outside it, but a type, in which one is erased.
-        if paths.before_constant(using.binder) && !closed && !paths.computes_a_type(events) {
+        let computes = paths.computes(events);
+        if paths.before_constant(using.binder)
+            && !closed
+            && computes != Some(Computes::UpToVariables)
+        {
             check.count.place = using.place;
-            // A local whose value stops at a branch on a subject the
-            // checker does not compute was written on a path it does not
-            // decide.
-            let value = Value::Local(using.local);
-            let kind = match check.stuck_at(value, None)? {
-                Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
+            // Where a constant a part wrote meets its other paths, it
+            // reads the value the part hands out, which stops at the
+            // branch it was written on where the checker does not decide
+            // it (`Computes::Meeting`).
+            let kind = match computes {
+                Some(Computes::Meeting) => {
+                    match check.stuck_where_paths_meet(Value::Local(using.local), None)? {
+                        Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
+                        _ => FaultKind::NotClosed,
+                    }
+                }
                 _ => FaultKind::NotClosed,
             };
             check.fault(kind, Some(using.local), None);
@@ -335,6 +345,7 @@ impl<'s> Counting<'s> {
         let stuck = match computes {
             Computes::Content => self.stuck_by_form(value, Some(type_))?,
             Computes::UpToVariables => self.stuck_up_to_variables(value, Some(type_))?,
+            Computes::Meeting => self.stuck_where_paths_meet(value, Some(type_))?,
             Computes::Always | Computes::WhereFree | Computes::Never => {
                 self.stuck_at(value, Some(type_))?
             }

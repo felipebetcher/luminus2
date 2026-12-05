@@ -630,7 +630,7 @@ impl Computes {
     #[must_use]
     pub fn at_the_top_level(self) -> bool {
         match self {
-            Computes::Always | Computes::UpToVariables => false,
+            Computes::Always | Computes::Meeting | Computes::UpToVariables => false,
             Computes::WhereFree | Computes::Never | Computes::Content => true,
         }
     }

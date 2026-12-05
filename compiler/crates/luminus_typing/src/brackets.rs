@@ -415,9 +415,32 @@ impl<'s> Typing<'s> {
         driver: &mut D,
         walk: impl FnOnce(&mut D) -> Result<Typed, E>,
     ) -> Result<Typed, E> {
+        Self::computed_as(driver, Computes::Always, walk)
+    }
+
+    /// Walks a constant a part wrote, where the paths of the part meet,
+    /// as `computed` does: a branch the checker does not decide on the
+    /// spine of its value is the path it was written on
+    /// (`Computes::Meeting`, LUS2034).
+    ///
+    /// # Errors
+    ///
+    /// What the walk refused.
+    pub fn met<D: Driver<'s>, E>(
+        driver: &mut D,
+        walk: impl FnOnce(&mut D) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
+        Self::computed_as(driver, Computes::Meeting, walk)
+    }
+
+    fn computed_as<D: Driver<'s>, E>(
+        driver: &mut D,
+        computes: Computes,
+        walk: impl FnOnce(&mut D) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
         let check = driver.check();
         let apart = check.apart_begins(true);
-        let entry = check.enter_constant(Value::sort(None), Computes::Always);
+        let entry = check.enter_constant(Value::sort(None), computes);
         let opened = check.bracket_opens();
         let walked = walk(driver);
         let check = driver.check();

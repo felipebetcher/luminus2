@@ -21,6 +21,13 @@ bound = function (flag: Flag) -> Flag {
 // A key given a call the checker cannot compute.
 stuck = function (x: Flag) -> Flag { choose(flag = input(), a = x, b = x) }; //~ ERROR LUS2029 call="input()"
 
+// A key given a call whose body takes apart a call the checker cannot
+// compute is stuck at that call: no constant is written in a branch, so
+// no path is left undecided (LUS2034 is a write's).
+either = function () -> Flag { match input() { .Yes { .Yes } .No { .Yes } } };
+stuck_inside = function (x: Flag) -> Flag { choose(flag = either(), a = x, b = x) }; //~ ERROR LUS2029 call="input()"
+computed_inside = function () -> Flag { constant either() }; //~ ERROR LUS2029 call="input()"
+
 // A function with a key a block binds stands only as a callee.
 lambda = function () -> Flag {
     f = function (flag: constant Flag) -> Flag { flag };
