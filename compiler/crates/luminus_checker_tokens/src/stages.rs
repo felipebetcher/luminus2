@@ -922,11 +922,18 @@ pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stoppi
 /// the end of their statement. Each comes after the unknowns its type
 /// holds, which are pressed so too: a stage answers an unknown by its
 /// type, as a hypothesis of `length(items) == n` answers a proof once
-/// `items` is fixed. One no stage answers stays open.
+/// `items` is fixed. A request left to the defaults of its statement
+/// that one of them is a binder of is answered before them, as the end
+/// of its statement answers it before the defaults: a token as it
+/// stands that alone answers it fixes the binder, and the default is
+/// given only where none or several do (`language/tokens.md`, Where the
+/// search runs). One no stage answers stays open.
 pub fn press(check: &mut Tokens<'_>, _: Boundary, unknowns: &[Unknown]) -> Stopping<()> {
     let unknowns = after_their_types(check, unknowns)?;
     asked_for(check, &unknowns)?;
-    defaults_for(check, &unknowns)
+    let mut pressed = crate::waiting::requests_left_to(check, &unknowns);
+    pressed.extend(unknowns);
+    defaults_for(check, &pressed)
 }
 
 /// The unknowns, each after the unknowns its type holds, at any depth,

@@ -184,14 +184,17 @@ token it waits for could answer, at an address not proved apart, reads what
 it takes, so it presses it where it stands: the equations it waits on are
 unified as a last step ([Unification](syntax.md#unification)) and the
 defaults it waits on are given, and only where that fixes nothing does the
-later request wait for it. A request whose type is not known yet holds so
-whatever its type may come to. So the requests at one token are answered in
-the order they are written. Where paths meet, what each path leaves is read
-there, so a request on it that waits is pressed the same way, and where the
-unknown is still not fixed the error is LUS2002 for that unknown, where it
-was left out, as where the definition ends
-([Unification](syntax.md#unification)); where it is fixed and the part
-asked is more than is held, LUS4019 at the request.
+later request wait for it. A request that waits for the end of its
+statement on a default is pressed as that end answers it (Where the search
+runs): a token as it stands that alone answers it fixes the binder first,
+and the default is given only where none or several do. A request whose
+type is not known yet holds so whatever its type may come to. So the
+requests at one token are answered in the order they are written. Where
+paths meet, what each path leaves is read there, so a request on it that
+waits is pressed the same way, and where the unknown is still not fixed
+the error is LUS2002 for that unknown, where it was left out, as where the
+definition ends ([Unification](syntax.md#unification)); where it is fixed
+and the part asked is more than is held, LUS4019 at the request.
 
 ```
 big = at_most(n = _, sized = sized, p = p);   // `half_of(?n) <= p`: `?n` is fixed where the definition ends

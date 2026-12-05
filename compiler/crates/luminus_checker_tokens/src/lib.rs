@@ -572,8 +572,10 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
 /// statement in work, that the answer of a request reads, none of
 /// `left_out`, the open arguments of its own call: those its type holds,
 /// and, where its type holds one, those the type of a token in scope
-/// with its head holds, which its answer may take or mend. Each once,
-/// those of its type first. Where its statement ends, the request is
+/// with its head holds, which its answer may take or mend, and those the
+/// type of a shell in scope holds, which its mend reads to know the
+/// family it gives back (`mend.rs`, `mended_at`). Each once, those of its
+/// type first. Where its statement ends, the request is
 /// answered with its moves once all of them are fixed (`language/tokens.md`,
 /// Where the search runs, A request that waits): a default given and its
 /// moves taken up before the next one is given would wait again inside
@@ -590,8 +592,11 @@ fn defaults_read(
         return Ok(found);
     }
     if let Some(asked) = read(check, type_)? {
+        let shell = role_head(check, Role::Shell);
         for (_, held) in luminus_checker_asking::unify::live_held(check)? {
-            if read(check, held.type_)?.is_some_and(|theirs| theirs.head == asked.head) {
+            if read(check, held.type_)?.is_some_and(|theirs| {
+                theirs.head == asked.head || Some(&theirs.head) == shell.as_ref()
+            }) {
                 defaults_held(check, held.type_, left_out, &mut found)?;
             }
         }

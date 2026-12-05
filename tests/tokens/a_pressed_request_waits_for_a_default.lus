@@ -1,0 +1,52 @@
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+//~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+// tokens.md, A request that waits: a request that waits for the end of
+// its statement on a default is pressed where paths meet before that end,
+// and is answered as that end answers it. The end of a block is a
+// meeting of one path, and so are the ends of the branches of a `match`:
+// each reads what the path leaves, so the request is pressed there. A
+// token as it stands that alone answers it fixes the binder; where none
+// does, the default is given, and what its mend reads, the shell and its
+// own defaults, is given with it.
+(Pointer, Access, Shell) = std.memory;
+
+external Cell: function (n: Natural = 0) -> tracked Type;
+external make: tracked function (Give: tracked Type, Get: tracked Type, step: tracked function (give: Give = _) -> (get: Get = _))
+    -> Unit;
+
+// The token as it stands, at 1, fixes `n`, whose default is 0, where the
+// block that is the value of `u` ends.
+in_a_block = tracked function () -> Unit {
+    u: Unit = { make(Give = Cell(n = 1), Get = Cell(), step = function () { }) };
+    u
+};
+
+// Where the branches of a `match` meet.
+Side = free type { Left, Right };
+in_branches = tracked function (side: Side) -> Unit {
+    match side {
+        .Left { make(Give = Cell(n = 1), Get = Cell(), step = function () { }) }
+        .Right { make(Give = Cell(n = 2), Get = Cell(), step = function () { }) }
+    }
+};
+
+// None answers as it stands: the default part, 1, is given, and the
+// record is mended from its fields and its shell where the block ends.
+Pair = type { (left: u64, right: u64) };
+mended = tracked function (at: Pointer(Pair), v: ghost Pair) -> Unit {
+    u: Unit = {
+        make(
+            Give = (left: Access(at.left.pointer, v.left), right: Access(at.right.pointer, v.right), shell: Shell(at, v)),
+            Get = Access(at, v),
+            step = function () { },
+        )
+    };
+    u
+};
+
+// Both answer as they stand, and both still answer once the default is
+// given, where the block ends as at the end of the statement.
+several = tracked function () -> Unit {
+    u: Unit = { make(Give = (left: Cell(n = 0), right: Cell(n = 0)), Get = Cell(), step = function () { }) }; //~ ERROR LUS4020
+    u
+};

@@ -191,7 +191,7 @@ pub(super) fn deferred_typed(
 ) -> Stopping<Answer> {
     let held = from.clone();
     Ok(
-        match kept_and_claimed(check, node, (type_, first), from, (on, Vec::new()))? {
+        match kept_and_claimed(check, node, (type_, first), from, (on, Vec::new()), false)? {
             Some(kept) => Answer::Moved(kept.names[0]),
             None => match held {
                 Some(held) => Answer::Deferred { held, on },
@@ -213,6 +213,7 @@ fn kept_and_claimed(
     (type_, first): (Value, Option<Value>),
     from: Option<Held>,
     (on, then): (Unknown, Vec<Unknown>),
+    left: bool,
 ) -> Stopping<Option<MovesKept>> {
     let at = at_node(node);
     let Some(statement) = reservable_for_moves(check) else {
@@ -226,6 +227,7 @@ fn kept_and_claimed(
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
+    let made = luminus_checker_state::checker::unknowns(check).made();
     let moves = Moves {
         node,
         type_,
@@ -242,6 +244,7 @@ fn kept_and_claimed(
         on,
         then,
         reserved: true,
+        left_from: left.then_some(made),
     });
     Ok(Some(kept))
 }
@@ -271,7 +274,14 @@ pub(super) fn left_to_a_default(
     let Some((&binder, then)) = binders.split_first() else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let kept = kept_and_claimed(check, node, (type_, None), None, (binder, then.to_vec()))?;
+    let kept = kept_and_claimed(
+        check,
+        node,
+        (type_, None),
+        None,
+        (binder, then.to_vec()),
+        true,
+    )?;
     Ok(Answer::AtItsStatementEnd {
         moves: kept.map(|kept| PlaceOfMoves {
             token: kept.names[0],
@@ -318,6 +328,7 @@ pub(crate) fn deferred_here(
         on,
         then: Vec::new(),
         reserved: false,
+        left_from: None,
     });
     Ok(typed)
 }
@@ -579,6 +590,55 @@ fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
         .collect()
 }
 
+/// The requests left to the defaults of their statement whose claims
+/// wait on one of `binders` and still hold (`left_to_a_default`): pressed,
+/// each is answered first as the end of its statement answers it, by a
+/// token as it stands, which fixes the binder (`stages.rs`, `press`).
+/// O(the claims, and for each such the unknowns made after it up to its
+/// request).
+pub(crate) fn requests_left_to(check: &mut Tokens<'_>, binders: &[Unknown]) -> Vec<Unknown> {
+    let claims: Vec<(usize, Option<u32>)> = check
+        .claims()
+        .iter()
+        .filter(|claim| {
+            open(check, claim.until)
+                && std::iter::once(&claim.on)
+                    .chain(&claim.then)
+                    .any(|on| binders.contains(on))
+        })
+        .filter_map(|claim| Some((claim.left_from?, claim.at)))
+        .collect();
+    let mut requests = Vec::new();
+    for (from, at) in claims {
+        if let Some(request) = request_left_to_defaults(check, from, at)
+            && open(check, request)
+        {
+            requests.push(request);
+        }
+    }
+    requests
+}
+
+/// The request of a claim left to the defaults of its statement: the
+/// first unknown made from `from` whose moves stand at `at`.
+fn request_left_to_defaults(
+    check: &mut Tokens<'_>,
+    from: usize,
+    at: Option<u32>,
+) -> Option<Unknown> {
+    let unknowns = luminus_checker_state::checker::unknowns(check);
+    (from..unknowns.made()).find_map(|index| {
+        let entry = unknowns.at(index);
+        let luminus_checker_state::unknowns::Purpose::Token {
+            moves: Some(place), ..
+        } = entry.role
+        else {
+            return None;
+        };
+        (place.stands_at == at).then_some(entry.unknown)
+    })
+}
+
 /// What the request that holds the claim ending at `until` waits on: the
 /// first of the unknowns it waits on not solved yet, which pressing it
 /// can fix; none where each is, and its moves wait for the walk to take
@@ -716,6 +776,7 @@ pub(crate) fn claimed_by_type(
         on,
         then: Vec::new(),
         reserved: false,
+        left_from: None,
     });
     Ok(())
 }
@@ -1110,6 +1171,12 @@ pub(crate) struct Claim {
     /// Whether its moves are reserved in front, so that what its path
     /// leaves holds a name whose type is known only once they are written.
     pub(crate) reserved: bool,
+    /// Where it was left to the defaults of its statement
+    /// (`left_to_a_default`), how many unknowns were made when it
+    /// claimed: its request, made once its call has asked every request,
+    /// is the first unknown from there whose moves stand where its moves
+    /// do (`request_left_to_defaults`).
+    pub(crate) left_from: Option<usize>,
 }
 
 impl Claim {
