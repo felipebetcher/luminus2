@@ -1,0 +1,28 @@
+//~ RULE syntax.md#functions/a-lambdas-environment
+// A lambda that leaves its environment out reads a token of the scope
+// through it, and the read is placed once the body is walked
+// (`language/syntax.md`, A lambda's environment). Here one read stands in
+// a row no value reaches: in the default row `other` is not `.Left`. The
+// token is used once on each path all the same.
+external Token: tracked Type;
+external advance: tracked function (t: Token = _) -> (t: Token);
+Choice = type { Left, Right };
+keep = tracked function (Kept: tracked Type = _, kept: Kept = _, step: tracked function (kept: Kept = _) -> (kept: Kept = _)) -> (kept: Kept) {
+    step()
+};
+in_a_lambda = tracked function (t: Token, c: Choice) -> (t: Token) {
+    keep(step = function () {
+        match c {
+            .Left { advance(); }
+            other { match other { .Left { advance(); } .Right { advance(); } } }
+        };
+    });
+};
+
+// The same `match` with no lambda.
+in_the_body = tracked function (t: Token, c: Choice) -> (t: Token) {
+    match c {
+        .Left { advance(); }
+        other { match other { .Left { advance(); } .Right { advance(); } } }
+    };
+};
