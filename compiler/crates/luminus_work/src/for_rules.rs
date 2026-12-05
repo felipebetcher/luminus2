@@ -101,6 +101,12 @@ pub trait WorkForRules<'s> {
     fn attempt_now(&self) -> u32 {
         WorkForRules::work_for_rules(self).attempt_now()
     }
+    fn innermost_attempt_is_a_part(&mut self) {
+        WorkForRules::work_for_rules_mut(self).innermost_attempt_is_a_part();
+    }
+    fn may_take_back(&self, member: luminus_terms::Member) -> bool {
+        WorkForRules::work_for_rules(self).may_take_back(member)
+    }
     fn identity(&self) -> Identity {
         WorkForRules::work_for_rules(self).identity()
     }

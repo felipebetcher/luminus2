@@ -15,7 +15,11 @@
 //! split, kept in part, cleared) only at the end of a statement, of a
 //! sequence or of a block, which no attempt spans. Each shrink asserts
 //! that no mark is open: shrinking inside one would lose what coming
-//! back to the mark must restore.
+//! back to the mark must restore. The one exception is what was appended
+//! since the innermost mark open (`take_since_mark`), which coming back
+//! to that mark drops and no mark before it holds: a statement of a block
+//! that is a part of another statement ends inside the attempts of that
+//! statement's parts, and gives up there only what it appended.
 
 use std::hash::Hash;
 
@@ -41,17 +45,19 @@ pub trait Log {
     fn truncate(&mut self, mark: Self::Mark);
 }
 
-/// A list that only grows while a mark is open.
+/// A list that only grows while a mark is open, but in what was
+/// appended since the innermost one. Each mark open is kept as the
+/// length where it stands, innermost last.
 pub struct Appended<T> {
     items: Vec<T>,
-    marks: u32,
+    marks: Vec<usize>,
 }
 
 impl<T> Default for Appended<T> {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            marks: 0,
+            marks: Vec::new(),
         }
     }
 }
@@ -74,7 +80,18 @@ impl<T> Appended<T> {
     }
 
     fn shrinks(&self) {
-        assert_eq!(self.marks, 0, "a log shrinks only where no attempt is open");
+        assert!(
+            self.marks.is_empty(),
+            "a log shrinks only where no attempt is open"
+        );
+    }
+
+    /// Takes the items appended since the innermost mark open, or every
+    /// item where none is: coming back to that mark drops them, and no
+    /// mark before it holds them. O(the items taken).
+    pub fn take_since_mark(&mut self) -> Vec<T> {
+        let since = self.marks.last().copied().unwrap_or(0);
+        self.items.split_off(since)
     }
 
     /// The items, where the log ends.
@@ -110,16 +127,16 @@ impl<T> Log for Appended<T> {
     type Mark = usize;
 
     fn mark(&mut self) -> usize {
-        self.marks += 1;
+        self.marks.push(self.items.len());
         self.items.len()
     }
 
     fn keep(&mut self, _: usize) {
-        self.marks -= 1;
+        self.marks.pop();
     }
 
     fn truncate(&mut self, mark: usize) {
-        self.marks -= 1;
+        self.marks.pop();
         self.items.truncate(mark);
     }
 }

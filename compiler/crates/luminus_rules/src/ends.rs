@@ -162,6 +162,8 @@ pub struct StatementEnded {
 /// What the body of a member that ended inside its statement logged of
 /// its cycle (`Check::member_ends`), for whoever closes the cycles.
 pub struct MemberEnded {
+    /// The member that ended.
+    pub member: Member,
     /// Each place the body held what may not end.
     pub not_ending: Vec<(Member, Holds)>,
     /// What the body held of definitions whose places were not stated
@@ -170,6 +172,38 @@ pub struct MemberEnded {
     /// The mentions the body made of definitions whose cycle was not
     /// whole.
     pub mentions: Vec<CycleMention>,
+}
+
+/// A member written inside the value of its statement that does not end
+/// where it was asked (`Check::member_ends`): its body, kept by its
+/// driver and asked again at the end of each statement of a block
+/// around it, and given with the bodies of the statement where it ends
+/// (`into_defined`). It holds the open entry its type or its body was
+/// found to read, where that held it: until that entry is found, asking
+/// again answers the same, and is answered at once.
+#[must_use]
+pub struct MemberOwed {
+    defined: Defined,
+    reads: Option<Unknown>,
+}
+
+impl MemberOwed {
+    /// The member owed its end.
+    pub fn member(&self) -> Member {
+        self.defined.member()
+    }
+
+    /// Its body, given where the statement ends (`Check::statement_ends`).
+    pub fn into_defined(self) -> Defined {
+        self.defined
+    }
+}
+
+/// What asking whether a member written inside its statement ends
+/// answered (`Check::member_ends`).
+pub enum MemberEnd {
+    Ended(MemberEnded),
+    Owed(MemberOwed),
 }
 
 /// What the judgments a block owes where it ends answered
@@ -434,12 +468,16 @@ impl<'s> Check<'s> {
         })
     }
 
-    /// Whether every member written inside the statement in work may end
-    /// now (`member_ends`): every entry made so far is found and no
-    /// attempt is open. O(1).
-    #[must_use]
-    pub fn members_end_now(&self) -> bool {
-        self.all_found() && self.attempts() == 0
+    /// The innermost attempt open walks a part whose failure is said: its
+    /// driver gives it up only where the walk said an error, which the
+    /// note of the errors says (`ErrorsSaid`), so the block is refused
+    /// (`luminus_checker_state`, `failing`). A member written inside it
+    /// may end inside it (`member_ends`). A driver that gives such an
+    /// attempt up with no error said leaves a member that ended inside it
+    /// reading entries given up, which the freeze refuses: the block is
+    /// refused either way. O(1).
+    pub fn attempt_is_a_part(&mut self) {
+        self.innermost_attempt_is_a_part();
     }
 
     /// A member the statement in work wrote as a definition of its own
@@ -449,20 +487,43 @@ impl<'s> Check<'s> {
     /// written, and what it logged of its cycle is taken, so its driver
     /// closes its cycle there and it unfolds from the next statement of
     /// its block on (`language/syntax.md`, When a definition unfolds).
-    /// It ends where no attempt is open, so nothing takes it back, and
-    /// where its type and its body, the arguments of its calls among
+    ///
+    /// It ends where nothing can take it back but the failure of a part
+    /// that refuses the block, which takes the member back with it: every
+    /// attempt open walks a part whose failure is said, and the member
+    /// was reserved inside the innermost (`attempt_is_a_part`). A
+    /// statement of a block that is a part of another statement ends
+    /// inside the attempts of that statement's parts, and such a member
+    /// ends there as at the top. What it logged was logged after every
+    /// mark open, so taking it changes nothing a mark comes back to. It
+    /// ends where its type and its body, the arguments of its calls among
     /// them, reach no open entry, so nothing it read can change: every
-    /// entry being found says so at once. Elsewhere the answer is none,
-    /// and the body is written with those of the statement where it
-    /// ends. O(the nodes of its type and its body, where an entry is open,
-    /// and what its body logged).
+    /// entry being found says so at once. Elsewhere it is owed
+    /// (`MemberOwed`), with the open entry it reads, and asked again
+    /// (`member_ends_owed`); its body is written with those of the
+    /// statement where it ends. O(the nodes of its type and its body,
+    /// where an entry is open, and what its body logged).
     ///
     /// # Errors
     ///
     /// `Malformed` where the member is not one the statement reserved and
     /// declared with no body, and at the bound of the check.
-    pub fn member_ends(&mut self, defined: &Defined) -> Result<Option<MemberEnded>, Wrong> {
-        let member = defined.member();
+    pub fn member_ends(&mut self, defined: Defined) -> Result<MemberEnd, Wrong> {
+        self.member_ends_owed(MemberOwed {
+            defined,
+            reads: None,
+        })
+    }
+
+    /// A member owed its end asked again (`member_ends`): where the open
+    /// entry it was found to read is still open, it is owed as it was,
+    /// at once. O(1) then; else as `member_ends`.
+    ///
+    /// # Errors
+    ///
+    /// As `member_ends`.
+    pub fn member_ends_owed(&mut self, owed: MemberOwed) -> Result<MemberEnd, Wrong> {
+        let member = owed.member();
         let Some(type_) = self
             .work()
             .declaration(member)
@@ -473,19 +534,31 @@ impl<'s> Check<'s> {
         if member.index() < self.ended.members_before {
             return Err(Wrong::malformed());
         }
-        let builder = &self.work().builder;
-        if self.attempts() > 0
-            || !self.all_found()
-                && (builder.reaches_unsolved(type_)
-                    || builder.reaches_unsolved(defined.body().term()))
-        {
-            return Ok(None);
+        if self.may_take_back(member) {
+            return Ok(MemberEnd::Owed(MemberOwed {
+                reads: None,
+                ..owed
+            }));
         }
+        if !self.all_found() {
+            let builder = &self.work().builder;
+            if owed.reads.is_some_and(|entry| builder.is_unsolved(entry)) {
+                return Ok(MemberEnd::Owed(owed));
+            }
+            let reads = builder
+                .unsolved_reached(type_)
+                .or_else(|| builder.unsolved_reached(owed.defined.body().term()));
+            if reads.is_some() {
+                return Ok(MemberEnd::Owed(MemberOwed { reads, ..owed }));
+            }
+        }
+        let defined = owed.defined;
         self.write_defined(member, defined.body());
         let logged = self.take_logged_of(member)?;
         self.ended.not_ending.extend_from_slice(&logged.not_ending);
         self.ended.mentions.extend_from_slice(&logged.mentions);
-        Ok(Some(MemberEnded {
+        Ok(MemberEnd::Ended(MemberEnded {
+            member,
             not_ending: logged.not_ending,
             asked: logged.asked,
             mentions: logged.mentions,

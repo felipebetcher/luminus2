@@ -90,11 +90,17 @@ impl Identity {
 /// keep an attempt, O(the ranges it covers) to give one up, and O(log of
 /// the ranges) to ask of a serial. Space: one range for each attempt
 /// given up that no later one covers.
+///
+/// An attempt may walk a part whose failure is said (`innermost_attempt_is_a_part`):
+/// its driver gives it up only where the walk said an error, which
+/// refuses the block. Those open are kept with the members the block had
+/// where each opened, innermost last.
 #[derive(Clone, Debug, Default)]
 struct Attempts {
     made: u32,
     open: Vec<u32>,
     given_up: Vec<(u32, u32)>,
+    parts: Vec<(u32, usize)>,
 }
 
 impl Attempts {
@@ -112,6 +118,9 @@ impl Attempts {
     fn kept(&mut self, serial: u32) {
         if let Some(at) = self.open.iter().rposition(|open| *open == serial) {
             self.open.truncate(at);
+        }
+        while self.parts.last().is_some_and(|(part, _)| *part >= serial) {
+            self.parts.pop();
         }
     }
 
@@ -189,6 +198,39 @@ impl<'s> Work<'s> {
     /// The innermost attempt open; none is 0. O(1).
     pub(crate) fn attempt_now(&self) -> u32 {
         self.serials.now()
+    }
+
+    /// The innermost attempt open walks a part whose failure is said: its
+    /// driver gives it up only where the walk said an error, which
+    /// refuses the block (`luminus_checker_state`, `failing`). O(1).
+    pub(crate) fn innermost_attempt_is_a_part(&mut self) {
+        let now = self.serials.now();
+        if now == 0
+            || self
+                .serials
+                .parts
+                .last()
+                .is_some_and(|(part, _)| *part == now)
+        {
+            return;
+        }
+        let members = self.work.builder.members_made();
+        self.serials.parts.push((now, members));
+    }
+
+    /// Whether an attempt open may take back what is done now of a
+    /// member: one that is no part whose failure is said is open, or the
+    /// member was reserved before the innermost attempt opened. A part
+    /// given up takes back a member reserved inside it with all it made,
+    /// and refuses the block, so what is done of that member then is read
+    /// by no block admitted. O(1).
+    pub(crate) fn may_take_back(&self, member: luminus_terms::Member) -> bool {
+        let serials = &self.serials;
+        serials.open.len() != serials.parts.len()
+            || serials
+                .parts
+                .last()
+                .is_some_and(|(_, members)| member.index() < *members)
     }
 
     /// The identity of the check. O(1).

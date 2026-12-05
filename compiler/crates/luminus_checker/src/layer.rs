@@ -95,7 +95,7 @@ luminus_checker_state::logs! {
     /// the end of the next statement of a block where it can
     /// (`definition.rs`, `members_end`), and the rest where the statement
     /// ends.
-    members_owed: Appended<luminus_rules::Defined>,
+    members_owed: Appended<luminus_rules::MemberOwed>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).

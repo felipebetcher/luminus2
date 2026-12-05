@@ -38,7 +38,8 @@ pub use copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopp
 pub use crossing::{Crossing, CrossingRefused, Place, Prototype};
 pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
 pub use ends::{
-    BlockEnd, ErrorsSaid, ErrorsSaidMark, Frozen, Judged, MemberEnded, Reads, StatementEnded,
+    BlockEnd, ErrorsSaid, ErrorsSaidMark, Frozen, Judged, MemberEnd, MemberEnded, MemberOwed,
+    Reads, StatementEnded,
 };
 pub use evaluate::Arm;
 pub use luminus_conversion::addresses::AddressStep;

@@ -1416,7 +1416,9 @@ impl<'s> CheckerState<'s> {
             index: _,
             dependents: _,
             // Written where the statements of the block end, which no
-            // attempt spans.
+            // attempt spans, and where a member written inside a part
+            // ends, which only giving that part up takes back, and that
+            // refuses the block (`luminus_rules`, `Check::member_ends`).
             cycles: _,
             // Comes back to where it stood (`move_to`), its maps with it.
             scope,
@@ -2192,6 +2194,9 @@ pub fn failing<'s, Y: CheckerLayer<'s>, T>(
     walk: impl FnOnce(&mut Y) -> Stopping<T>,
 ) -> Stopping<Result<T, Failed>> {
     let trial = begin_attempt(check);
+    // It is given up only where the walk said an error, which refuses
+    // the block (`luminus_rules`, `Check::attempt_is_a_part`).
+    check.checker().rules.attempt_is_a_part();
     let before = check.checker().state.said().len();
     match walk(check) {
         Ok(walked) => {

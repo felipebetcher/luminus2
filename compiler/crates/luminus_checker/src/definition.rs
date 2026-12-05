@@ -130,9 +130,9 @@ pub(crate) fn statement_ends(
             // can, so what the statement computes after it reads it whole.
             let ended = owed
                 .into_iter()
-                .try_for_each(|defined| {
-                    if !member_end(check, &defined)? {
-                        bodies.push(defined);
+                .try_for_each(|owed| {
+                    if let Some(owed) = member_end(check, owed)? {
+                        bodies.push(owed.into_defined());
                     }
                     Ok::<_, Stop>(())
                 })
@@ -205,42 +205,60 @@ pub(crate) fn member_written(
     check: &mut Walking<'_>,
     defined: luminus_rules::Defined,
 ) -> Stopping<()> {
-    if !member_end(check, &defined)? {
-        check.logs.members_owed.push(defined);
+    let end = check.rules.member_ends(defined)?;
+    if let Some(owed) = ended(check, end) {
+        check.logs.members_owed.push(owed);
     }
     Ok(())
 }
 
-/// Ends each member owed its end, where every entry made so far is
-/// found and no attempt is open: asked at the end of each statement of
-/// a block, before its count is replayed there, so the replay reads the
-/// bodies the replay of the whole member reads. O(what their bodies
-/// logged).
+/// Asks again each member owed its end that an attempt open may let end,
+/// those written since the innermost opened: at the end of each statement
+/// of a block, before its count is replayed there, so the replay reads
+/// the bodies the replay of the whole member reads. A statement of a
+/// block that is a part of another statement ends inside the attempts of
+/// that statement's parts, and its members end there as at the top
+/// (`Check::member_ends`). O(1) for each member whose open entry is still
+/// open, else what `member_end` costs.
 pub(crate) fn members_end(check: &mut Walking<'_>) -> Stopping<()> {
-    if check.logs.members_owed.is_empty() || !check.rules.members_end_now() {
+    if check.logs.members_owed.is_empty() {
         return Ok(());
     }
-    for defined in check.logs.members_owed.take() {
-        if !member_end(check, &defined)? {
-            return Err(luminus_rules::Wrong::malformed().into());
+    for owed in check.logs.members_owed.take_since_mark() {
+        if let Some(owed) = member_end(check, owed)? {
+            check.logs.members_owed.push(owed);
         }
     }
     Ok(())
 }
 
-/// Ends a member written inside the value of a statement where the
-/// rules let it (`Check::member_ends`): its body is written and its
-/// cycle closed, if whole, so it unfolds from the next statement on
+/// Asks again whether a member owed its end ends (`ended`): it is owed
+/// still where it does not.
+fn member_end(
+    check: &mut Walking<'_>,
+    owed: luminus_rules::MemberOwed,
+) -> Stopping<Option<luminus_rules::MemberOwed>> {
+    let end = check.rules.member_ends_owed(owed)?;
+    Ok(ended(check, end))
+}
+
+/// A member written inside the value of a statement that the rules let
+/// end (`Check::member_ends`): its body is written and its cycle closed,
+/// if whole, so it unfolds from the next statement on
 /// (`language/values.md`, What is chosen at compile time;
-/// `language/syntax.md`, When a definition unfolds). Whether it ended.
-/// O(what the rule costs, and the closing of its cycle).
-fn member_end(check: &mut Walking<'_>, defined: &luminus_rules::Defined) -> Stopping<bool> {
-    let Some(ended) = check.rules.member_ends(defined)? else {
-        return Ok(false);
+/// `language/syntax.md`, When a definition unfolds). One they did not is
+/// given back, owed. O(the closing of its cycle).
+fn ended(
+    check: &mut Walking<'_>,
+    end: luminus_rules::MemberEnd,
+) -> Option<luminus_rules::MemberOwed> {
+    let ended = match end {
+        luminus_rules::MemberEnd::Owed(owed) => return Some(owed),
+        luminus_rules::MemberEnd::Ended(ended) => ended,
     };
     check.state.holds_found(ended.not_ending, ended.asked);
-    luminus_checker_state::termination::bodies_written(check, &[defined.member()], ended.mentions);
-    Ok(true)
+    luminus_checker_state::termination::bodies_written(check, &[ended.member], ended.mentions);
+    None
 }
 
 /// Checks one block of a file, given the statements of the file, the

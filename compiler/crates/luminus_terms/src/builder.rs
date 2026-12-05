@@ -959,15 +959,33 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// Whether a term reaches an unknown with no solution, or the kind of
-    /// a function type not found, through the solutions of the unknowns
-    /// it reaches: what `freeze` refuses (`FreezeError::Unsolved`), asked
-    /// of each node by the two readings the freeze asks (`solution_of`,
-    /// `kind_of_head`). The walk is not the freeze's, which copies each
-    /// node into tables the size of the builder, but the children of each
-    /// node as the store holds them (`share::children`). O(the nodes it
+    /// a function type not found (`unsolved_reached`). O(the nodes it
     /// reaches), each read once.
     #[must_use]
     pub fn reaches_unsolved(&self, term: Term) -> bool {
+        self.unsolved_reached(term).is_some()
+    }
+
+    /// Whether an unknown has neither a solution nor, where it stands for
+    /// the kind of a function type, a kind found. O(1).
+    #[must_use]
+    pub fn is_unsolved(&self, unknown: Unknown) -> bool {
+        solution_of(&self.solutions, unknown).is_err()
+            && self.kinds.get(unknown.index()).copied().flatten().is_none()
+    }
+
+    /// The first unknown a term reaches that has no solution, or that
+    /// stands for the kind of a function type not found, through the
+    /// solutions of the unknowns it reaches: what `freeze` refuses
+    /// (`FreezeError::Unsolved`), asked of each node by the two readings
+    /// the freeze asks (`solution_of`, `kind_of_head`). It stays unsolved
+    /// until it is solved, so whoever waits on the term asks again only
+    /// then. The walk is not the freeze's, which copies each node into
+    /// tables the size of the builder, but the children of each node as
+    /// the store holds them (`share::children`). O(the nodes it reaches),
+    /// each read once.
+    #[must_use]
+    pub fn unsolved_reached(&self, term: Term) -> Option<Unknown> {
         let mut seen = luminus_structures::Set::default();
         let mut stack = vec![term.0];
         while let Some(id) = stack.pop() {
@@ -979,11 +997,11 @@ impl<'s> TermBuilder<'s> {
             match node.tag() {
                 Tag::Unknown => match solution_of(&self.solutions, Unknown(node.payload)) {
                     Ok(solution) => stack.push(solution.0),
-                    Err(_) => return true,
+                    Err(unknown) => return Some(unknown),
                 },
                 Tag::FunctionType | Tag::Function | Tag::TupleType => {
-                    if kind_of_head(&self.kinds, extra).is_err() {
-                        return true;
+                    if let Err(unknown) = kind_of_head(&self.kinds, extra) {
+                        return Some(unknown);
                     }
                 }
                 Tag::Variable
@@ -1013,7 +1031,7 @@ impl<'s> TermBuilder<'s> {
                 stack.extend(Id::from_word(word));
             }
         }
-        false
+        None
     }
 
     /// A call of `function`, whose type the rules find, that gives every
@@ -1673,7 +1691,7 @@ impl Read for TermBuilder<'_> {
 
 /// What an unknown stands for in a term: its solution, or the unknown
 /// where it has none, which `freeze` refuses (`FreezeError::Unsolved`).
-/// The one reading of an unknown that the freeze and `reaches_unsolved`
+/// The one reading of an unknown that the freeze and `unsolved_reached`
 /// share. O(1).
 pub(crate) fn solution_of(solutions: &[Option<Term>], unknown: Unknown) -> Result<Term, Unknown> {
     solutions
@@ -1687,7 +1705,7 @@ pub(crate) fn solution_of(solutions: &[Option<Term>], unknown: Unknown) -> Resul
 /// states, given the words of its node: its own, or the kind found for
 /// the unknown it waits on; that unknown where none is found, which
 /// `freeze` refuses (`FreezeError::Unsolved`). The one reading of a
-/// kind that waits that the freeze and `reaches_unsolved` share. O(1).
+/// kind that waits that the freeze and `unsolved_reached` share. O(1).
 pub(crate) fn kind_of_head(kinds: &[Option<Kind>], words: &[u32]) -> Result<Kind, Unknown> {
     let head = words[0];
     match crate::store::head_kind(head) {

@@ -1,0 +1,38 @@
+// A local function in a block that is the value of a binding ends where
+// its statement ends, as in the body of a function: a constant after it
+// in its block computes a call of it. Where the value fails after it, the
+// error is said once, and nothing rests on the function.
+//~ RULE syntax.md#termination/when-a-definition-unfolds
+//~ RULE errors.md#what-a-run-reports
+
+bound = function (x: u64) -> u64 {
+    y: u64 = {
+        h = function (n: constant u64) -> u64 { n };
+        c: constant u64 = h(n = 4);
+        same: Equal(h(n = 4), 4) = .Reflexivity;
+        x
+    };
+    y
+};
+
+failed_after = function (x: u64) -> u64 {
+    y: u64 = {
+        h = function (n: constant u64) -> u64 { n };
+        c: constant u64 = h(n = 4);
+        .Yes //~ ERROR LUS2024
+    };
+    y
+};
+
+// One that calls itself ends whole too, and the statements after the
+// binding that failed read the definitions of their own block.
+recursive_failed = function (x: u64) -> u64 {
+    y: u64 = {
+        h = function (n: u64) -> u64 { match 0 < n { .No { n } .Yes { self(n = n - 1) } } };
+        c: constant u64 = h(n = 4);
+        .Yes //~ ERROR LUS2024
+    };
+    g = function (n: constant u64) -> u64 { n };
+    d: constant u64 = g(n = 1);
+    y
+};
