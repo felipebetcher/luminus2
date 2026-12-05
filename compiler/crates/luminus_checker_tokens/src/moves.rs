@@ -404,6 +404,14 @@ fn closed_rest(
     memory_value(check, Role::PartFraction, &[top, bottom])
 }
 
+/// The part 1, the whole, as a value: `part_fraction(1, 1)`.
+pub fn whole_part(check: &mut Tokens<'_>, node: Node) -> Stopping<Option<Value>> {
+    let Some(one) = natural(check, node, &[1])? else {
+        return Ok(None);
+    };
+    memory_value(check, Role::PartFraction, &[one, one])
+}
+
 /// The top and the bottom of a closed part, in lowest terms.
 pub(super) fn closed_part(
     check: &mut Tokens<'_>,

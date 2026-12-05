@@ -1181,13 +1181,20 @@ pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Optio
         Ok(Found::Token(held)) => return Ok(Some(held)),
         Ok(Found::Deferred { held, on }) => deferred_typed(check, node, typed, Some(held), on)?,
         Err(Stop::Waits(on)) => deferred_typed(check, node, typed, None, on)?,
-        Ok(
-            Found::Fact(_)
-            | Found::AtItsStatementEnd
-            | Found::Built
-            | Found::Missing(_)
-            | Found::Refuted(_),
-        ) => {
+        // The contradiction answers: a value of the type asked, or of the
+        // type of the token whose address only decided equality proved
+        // the same. It stands for the token, which no move took, and
+        // whoever asked reads it as it reads a token (`language/tokens.md`,
+        // Where the hypotheses contradict).
+        Ok(Found::Refuted(at)) => {
+            let type_ = at.unwrap_or(type_);
+            refuted_arguments(check, node, type_)?;
+            return match contradiction_in_front(check, node, type_)? {
+                Some(local) => held_local(check, local).map(Some),
+                None => Err(no_room(check, node)),
+            };
+        }
+        Ok(Found::Fact(_) | Found::AtItsStatementEnd | Found::Built | Found::Missing(_)) => {
             return Ok(None);
         }
         Err(stop) => return Err(stop),
@@ -1421,19 +1428,34 @@ fn chosen(
 /// statement, or where the contradiction is not decided yet: each later
 /// asker then proves it again. O(one decided goal).
 fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
+    let Some(empty) = luminus_checker_asking::library::library_value(check, Role::Empty, &[])?
+    else {
+        return Ok(());
+    };
+    contradiction_in_front(check, node, empty)?;
+    Ok(())
+}
+
+/// A value of `type_` the contradiction in scope decides, bound in front
+/// of the statement in work: the local, none where no front takes a
+/// statement or the contradiction is not decided there. O(one decided
+/// goal).
+fn contradiction_in_front(
+    check: &mut Tokens<'_>,
+    node: Node,
+    type_: Value,
+) -> Stopping<Option<Local>> {
     use luminus_checker_state::checker::Tried;
     let Some(statement) = crate::in_front::statement_began(check) else {
-        return Ok(());
+        return Ok(None);
     };
-    let Some(empty) = luminus_checker_state::roles::role_mention(check, Role::Empty)? else {
-        return Ok(());
-    };
+    let mut kept = None;
     luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
             let began = check.began();
-            let asked = check.as_expected(&empty)?;
-            let (hole, proof) = luminus_checker_asking::unify::unknown_at(
+            let asked = check.as_type(type_)?;
+            let (hole, value) = luminus_checker_asking::unify::unknown_at(
                 check,
                 asked,
                 at_node(node),
@@ -1445,14 +1467,15 @@ fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
                 asked.type_(),
                 at_node(node),
             )?;
-            crate::in_front::bound_local(check, node, began, proof)
+            crate::in_front::bound_local(check, node, began, value)
         })?;
-        Ok(match decided && bound.is_some() {
-            true => Tried::Kept(()),
-            false => Tried::GivenUp(()),
+        kept = bound.filter(|_| decided);
+        Ok(match kept {
+            Some(_) => Tried::Kept(()),
+            None => Tried::GivenUp(()),
         })
     })?;
-    Ok(())
+    Ok(kept)
 }
 
 /// Whether the hypotheses in scope contradict: decided arithmetic or
@@ -1493,26 +1516,36 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_>, node: Node) -> Stopp
 }
 
 /// Each argument a request answered by the contradiction leaves open,
-/// which the token taken would have fixed, decided by the contradiction
-/// too: a value of every type, as the request is (`language/tokens.md`,
-/// Where the hypotheses contradict). So what a token fixes is fixed where
-/// none is taken, and nothing after reads it open. An argument whose type
-/// waits on another is left to what fixes that one. O(the arguments of
-/// the request), each one decided goal.
+/// wholly or in part, which the token taken would have fixed, decided by
+/// the contradiction too: a value of every type, as the request is
+/// (`language/tokens.md`, Where the hypotheses contradict). An argument
+/// open in part, as the content `.Initialized(cells)` of a read at an
+/// index, is a pattern whose unknowns the token would have fixed
+/// (`luminus_checker_asking`, `token_requests.rs`, `matching`): each is
+/// decided at its own type. So what a token fixes is fixed where none is
+/// taken, and nothing after reads it open. An unknown whose type waits on
+/// another is left to what fixes that one. O(the nodes of the arguments
+/// of the request), and one decided goal for each unknown they hold.
 pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<()> {
     let Some(asked) = read(check, type_)? else {
         return Ok(());
     };
     for (position, &argument) in asked.arguments.iter().enumerate() {
         let weak = check.weak_head(argument)?;
-        let Some((unknown, _)) = check.shape(weak)?.0.unknown() else {
-            continue;
-        };
-        let goal = asked.types[position];
-        if check.holds_unknown(goal)? {
-            continue;
+        let whole = check.shape(weak)?.0.unknown().map(|(unknown, _)| unknown);
+        for unknown in check.unknowns_held(argument)? {
+            let goal = match whole == Some(unknown) {
+                true => asked.types[position],
+                false => match check.entry_type(unknown) {
+                    Some(goal) => goal,
+                    None => continue,
+                },
+            };
+            if check.holds_unknown(goal)? {
+                continue;
+            }
+            luminus_checker_search::deciders::contradicted(check, unknown, goal, at_node(node))?;
         }
-        luminus_checker_search::deciders::contradicted(check, unknown, goal, at_node(node))?;
     }
     Ok(())
 }

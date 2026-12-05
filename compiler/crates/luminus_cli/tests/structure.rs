@@ -1047,9 +1047,10 @@ const DECIDERS: &[Decider] = &[
                  statement in front with every entry left out, as a request is built",
             ),
             (
-                "luminus_checker_tokens/src/lib.rs free refuted_in_front",
-                "the contradiction that answered a request, a statement of `Empty` bound in front \
-                 so that what follows reads it in one lookup",
+                "luminus_checker_tokens/src/lib.rs free contradiction_in_front",
+                "the contradiction that answered a request, bound in front: a statement of \
+                 `Empty` so that what follows reads it in one lookup, and the token a start \
+                 cuts, of the type asked",
             ),
             (
                 "luminus_checker_tokens/src/in_front.rs free named_ghost",
@@ -4372,11 +4373,6 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
         "luminus_checker_tokens/src/called.rs",
         "`Empty` as the type of the hole a body the contradiction refutes matches on \
          (`refuted_body`), taken by `as_expected`",
-    ),
-    (
-        "luminus_checker_tokens/src/lib.rs",
-        "`Empty` as the type of the statement that leaves the contradiction in scope, taken by \
-         `as_expected`",
     ),
 ];
 

@@ -1,0 +1,61 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
+// tokens.md, Where the hypotheses contradict: a request there is answered
+// by the contradiction, a value of every type, and so is each argument it
+// leaves open that the token would have fixed. A write there checks as it
+// does where a value reaches.
+(Pointer, Access) = std.memory;
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+
+// The block that writes `a[0]` is a path no value reaches: it leaves no
+// token. The read after it is answered by the contradiction, and the
+// content it leaves open in part, `.Initialized(cells)`, is decided too.
+read_after_a_block = function (never: Empty) -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    { mutable a[0] = 3; };
+    a[0]
+};
+
+// The write that starts `.Taken` asks the whole access: the contradiction
+// answers it, and the start cuts it at `.Taken` as it cuts a token, so the
+// field written after it is at `.Taken`.
+started_with_its_access = function (p: Pointer(Seat), never: Empty, hp: Access(p, .Uninitialized))
+    -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) {
+    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+    mutable p.since = 2;
+    (hp = _)
+};
+
+// So where no access to the cell is in scope, as a write of a value is.
+started_with_none = function (p: Pointer(Seat), never: Empty) -> u64 {
+    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+    mutable p.since = 2;
+    0
+};
+
+// A local started where it is bound.
+local_started = function (never: Empty) -> u64 {
+    seat: Seat = .Taken(guest = 1, since = .Uninitialized);
+    mutable seat.since = 2;
+    0
+};
+
+// The same in a branch whose hypotheses contradict, a constructor taken
+// again of the value the `match` around it took apart.
+Side = free type { Left, Right };
+in_a_branch = function (side: Side) -> u64 {
+    match side {
+        .Left {
+            match side {
+                .Right {
+                    a: Array(u64, 2) = [1, 2];
+                    { mutable a[0] = 3; };
+                    seat: Seat = .Taken(guest = 1, since = .Uninitialized);
+                    mutable seat.since = 2;
+                    a[0]
+                }
+                _ { 0 }
+            }
+        }
+        _ { 1 }
+    }
+};

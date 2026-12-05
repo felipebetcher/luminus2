@@ -261,7 +261,10 @@ fn constructor_number(
 }
 
 /// The whole access to the cell at `address`, emptied: LUS4018 where no
-/// access is there, LUS4019 where it is less than the whole.
+/// access is there, LUS4019 where it is less than the whole. Where the
+/// hypotheses in scope contradict, the contradiction answers, at the part
+/// of the access there or else the whole (`language/tokens.md`, Where the
+/// hypotheses contradict), and the start cuts it as it cuts a token.
 fn whole_empty(
     check: &mut Walking<'_>,
     item: Node,
@@ -269,7 +272,14 @@ fn whole_empty(
     address: Value,
 ) -> Stopping<luminus_checker_asking::token_requests::Held> {
     let empty = luminus_checker_tokens::pieces::content(check, of, None)?;
-    let Some(part) = luminus_checker_tokens::address::access_part_at(check, item, address)? else {
+    let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
+        Some(part) => Some(part),
+        None if luminus_checker_tokens::contradicts(check, item)? => {
+            luminus_checker_tokens::moves::whole_part(check, item)?
+        }
+        None => None,
+    };
+    let Some(part) = part else {
         return Err(check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
