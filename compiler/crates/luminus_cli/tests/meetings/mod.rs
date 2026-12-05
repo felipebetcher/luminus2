@@ -24,7 +24,8 @@
 //! the text stands in. Each message says the same of the values it names,
 //! the texts of its data, since a message is a function of the value
 //! and a rewrite changes how a value is spelled, not what it is; but for
-//! a rewrite that gives a type a name, which a message may call it by
+//! a rewrite that gives a type a name, which a message may call it by,
+//! and one whose value is equal by a proof and not by computation
 //! (`Expectation::SameCodes`).
 //!
 //! On a failure the sites of the rewrite are halved while one half still

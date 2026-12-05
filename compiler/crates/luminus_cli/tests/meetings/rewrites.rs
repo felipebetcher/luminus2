@@ -38,8 +38,9 @@ pub enum Expectation {
     /// since a message is a function of the value and not of how a
     /// producer spelled it (`quote_settled`).
     Same,
-    /// The same codes on the same statements: the rewrite gives a type a
-    /// name, which a message may call it by.
+    /// The same codes on the same statements: the rewrite writes a value
+    /// that a message may write otherwise, as a type by a name it gives
+    /// it, or a value equal by a proof and not by computation.
     SameCodes,
 }
 
@@ -75,7 +76,15 @@ pub enum Rewrite {
     /// whose `else` gives it too.
     BindingWithElse,
     /// The rows of a `match` after the first go behind a default branch
-    /// that names the scrutinee and matches on the name.
+    /// that names the scrutinee and matches on the name. Where the
+    /// scrutinee waits, the two `match`es are one by a proof, not by
+    /// computation: the inner one waits on the scrutinee again, which no
+    /// branch reduces, and "two `match`es of two terms that wait on one
+    /// value are one where their motives and their branches are one"
+    /// (`language/theory.md`, Conversion and equality). The compiler
+    /// takes one for the other by a cast, the two proved equal by cases
+    /// (`language/proofs.md`, Equal types). So a message that writes the
+    /// value may write it otherwise: the same codes are asked.
     RowsBehindName,
     /// The value is bound to a local of its type and the local given.
     BoundLocal,
@@ -322,14 +331,13 @@ impl Rewrite {
     /// here, and the rest of the test does not change.
     pub fn expects(self) -> Expectation {
         match self {
-            Self::TypeNamed => Expectation::SameCodes,
+            Self::TypeNamed | Self::RowsBehindName => Expectation::SameCodes,
             Self::UnderMatch
             | Self::UnderWaitingMatch
             | Self::UnderDefault
             | Self::UnderOrPattern
             | Self::UnderProof
             | Self::BindingWithElse
-            | Self::RowsBehindName
             | Self::BoundLocal
             | Self::TypeBoundLocal
             | Self::CalledFunction
