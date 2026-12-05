@@ -1232,16 +1232,31 @@ fn inside(
     Ok(())
 }
 
-/// Whether a value names a local bound in the scope from `depth` on.
+/// Whether a value names a local bound in the scope from `depth` on that
+/// the scope outside cannot read. A name bound to a value is that value
+/// (`language/syntax.md`, Blocks), and the writer writes one out of scope
+/// as its value (`luminus_typing`, `quote.rs`): so a local of the meeting
+/// bound to a value is read through, and only a variable, a local with
+/// no value, is what only the path has. O(the values read through), each
+/// local once.
 fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) -> Stopping<bool> {
-    for local in check.locals_named(value)? {
-        let run = &check.below.state;
-        let level = run
-            .locals()
-            .get(&local)
-            .map(|&binder| run.binders()[binder as usize].level as usize);
-        if level.is_some_and(|level| level >= depth) {
-            return Ok(true);
+    let mut read = vec![value];
+    let mut seen: luminus_structures::Set<luminus_rules::Local> =
+        luminus_structures::Set::default();
+    while let Some(value) = read.pop() {
+        for local in check.locals_named(value)? {
+            let run = &check.below.state;
+            let level = run
+                .locals()
+                .get(&local)
+                .map(|&binder| run.binders()[binder as usize].level as usize);
+            if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
+                continue;
+            }
+            match check.local_value(local) {
+                Some(bound_to) => read.push(bound_to),
+                None => return Ok(true),
+            }
         }
     }
     Ok(false)

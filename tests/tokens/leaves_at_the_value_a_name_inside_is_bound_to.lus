@@ -1,0 +1,19 @@
+// A token leaves a meeting as a token of the scope outside (syntax.md,
+// Where paths meet), and a name bound to a value is that value (Blocks). So
+// a token at an address that a local of a block or of a row names leaves at
+// the address the local is bound to, and the end of the cell finds it there.
+//~ RULE syntax.md#where-paths-meet
+read_in_a_block = function () -> u64 {
+    cell: u64 = 42;
+    value = { at = cell.pointer; at.dereference };
+    value
+};
+read_in_a_row = function () -> u64 {
+    cell: u64 = 42;
+    match cell.pointer { at { at.dereference } }
+};
+written_in_a_block = function () -> u64 {
+    cell: u64 = 42;
+    { at = cell.pointer; mutable at.dereference = 3; };
+    cell
+};
