@@ -126,16 +126,19 @@ impl InWork<'_> {
 }
 
 /// Whether a local is an access to the cell of a local with an address.
+/// What a loop hands out is decided where it begins, so the address is
+/// read where the step stands, as `with_cells` compares it: a part of the
+/// head of a loop around that it rests on is kept
+/// (`language/values.md`, The carried type).
 pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let type_ = check.local_type(local);
-    Ok(
-        match luminus_checker_tokens::address::access_address(check, type_)? {
-            Some(address) => {
-                matches!(check.settled_forced(address)?.local(), Some(at) if crate::cells::cell_of(check, at).is_some())
-            }
-            None => false,
-        },
-    )
+    let Some(address) = luminus_checker_tokens::address::access_address(check, type_)? else {
+        return Ok(false);
+    };
+    let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
+        Ok(check.settled_forced(address)?.local())
+    })?;
+    Ok(at.is_some_and(|at| crate::cells::cell_of(check, at).is_some()))
 }
 
 /// Whether a local of the scope holds a value used once.

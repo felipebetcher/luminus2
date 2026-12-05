@@ -1,0 +1,15 @@
+// A loop inside a loop that carries a token reads the address of that
+// token where it begins, to know what it hands out, while the head of the
+// loop around is not decided yet: it reads it where it stands, as a step
+// that cannot wait (`language/values.md`, The carried type).
+(Pointer, Access) = std.memory;
+external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+
+inside = function (at: Pointer(u64), h: Access(at, 0)) -> (got: u64, h: Access(at, 0)) { //~ RULE values.md#loop/the-carried-type
+    loop outer {
+        outer.break(loop inner {
+            touch(at = at);
+            inner.break((got = 5, h = _))
+        })
+    }
+};
