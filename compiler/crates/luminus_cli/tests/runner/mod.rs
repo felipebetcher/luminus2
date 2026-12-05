@@ -100,13 +100,8 @@ impl Differs {
 /// the group of `scratchpad/specification/failing.md` it names. The net
 /// of programs passes where exactly these fail, each that is checked at
 /// exactly the lines it lists: one that passes, or says one more or one
-/// fewer, fails it. A line goes in the commit that closes its cause, and
-/// the list when it is empty.
-pub const OWED: [(&str, Taken, &str); 1] = [(
-    "examples/lanes.lus",
-    Taken::KeptOut,
-    "line 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; line 278 passes `steps`, not read",
-)];
+/// fewer, fails it. A line goes in the commit that closes its cause.
+pub const OWED: [(&str, Taken, &str); 0] = [];
 
 /// How a run takes a program owed, and its cause, where `OWED` lists it.
 pub fn owed(program: &str) -> Option<(Taken, &'static str)> {

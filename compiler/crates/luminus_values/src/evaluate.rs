@@ -38,10 +38,11 @@
 //! costs a suspension and an entry. Values are not hash-consed by their
 //! shape: beta makes new values no table shares (smalltt, `README.md`,
 //! On hash consing). A forced value is kept only where its forcing read
-//! no refinement and not the position, as a cell of a neutral is
-//! (`Region::keep_forced`). One whose head is an unknown is that unknown,
-//! read through its solution as any value given before it was solved.
-//! O(1) expected for each term asked,
+//! no refinement and not the position (`Region::keep_forced`); a step of
+//! a neutral that read a refinement is kept in its cell until the
+//! refinement ends (`Region::keep_step`). One whose head is an unknown is
+//! that unknown, read through its solution as any value given before it
+//! was solved. O(1) expected for each term asked,
 //! and a suspension and an entry for each term a rule asks in an
 //! environment, which go with the check, with a rollback, or, for what a
 //! run made, at a collection.

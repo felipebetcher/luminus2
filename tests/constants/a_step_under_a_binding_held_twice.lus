@@ -1,0 +1,29 @@
+// values.md, What the checker evaluates: a declared function reduces where
+// its type names its value, here at `x`, a binding. What a step computed
+// over it is one value wherever it is held while the binding stands: each
+// `rest` below is read twice at each bit, under four calls, and is computed
+// once, not once for each read.
+external probe: function (k: u64) -> (r: u64, same: natural(r) == natural(k));
+
+pick = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(_) { 1 }
+    }
+};
+
+spread = function (w: Natural, a: Natural, b: Natural) -> Natural {
+    match w {
+        .Zero { .Zero }
+        .Successor(w1) {
+            rest = self(w1, half(a), half(b));
+            pick(natural_total_remainder(a, 2), natural_total_remainder(b, 2)) + { rest + rest }
+        }
+    }
+};
+
+main = function () -> u64 {
+    x: u64 = 6;
+    known: spread(16, spread(16, spread(16, spread(16, 0, natural(probe(k = x).r)), natural(probe(k = x).r)), natural(probe(k = x).r)), natural(probe(k = x).r)) == 6 = _; //~ RULE values.md#constants-and-keys/what-the-checker-evaluates
+    0
+};

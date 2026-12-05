@@ -1546,19 +1546,19 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 
 ## Kept out of every run
 
-`OWED` (`luminus_cli/tests/runner`) keeps out one program that passes a
-budget of the default limits (`Taken::KeptOut`); the net leaves it out
-unless a filter names it. Not run here. Its cause is the one written in
-`OWED`.
-
-| Program | Cause |
-|---|---|
-| `examples/lanes.lus` | 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; 278 passes `steps`, not read |
+`OWED` (`luminus_cli/tests/runner`) keeps out no program: none passes a
+budget of the default limits.
 
 `examples/floating.lus` and `examples/error.lus` pass: what a rule that
 compares computes of a declared call is kept in the cell of the node
 that holds the call, for as long as what it read holds
-(`luminus_conversion`, `equation.rs`, `kept_value`).
+(`luminus_conversion`, `equation.rs`, `kept_value`). `examples/lanes.lus`
+passes: a goal asked again under its own rules in its scope is not asked
+(`luminus_checker_search`, `conditional.rs`, `asked_further_out`), a
+condition of a rule is asked of the procedures and the goal is split on
+what it waits on (`cases.rs`), and a step that read a refinement is kept
+in its cell until the refinement ends (`luminus_values`,
+`Region::keep_step`).
 
 ## What reached `system.lus`
 

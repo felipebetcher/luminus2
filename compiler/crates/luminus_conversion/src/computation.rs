@@ -731,8 +731,10 @@ impl<'s> Converting<'s> {
     /// As `read_on_the_way`, to the value given or, with none, to where
     /// the way ends, at a value that does not open. Each step is read in
     /// the cell evaluation kept of it, or taken again where it kept none:
-    /// a step that read a refinement keeps no cell, since a cell outlives
-    /// the refinement, and the calls past it are on the way all the same.
+    /// a step that read the position keeps no cell, which outlives a move
+    /// of it, and one that read a refinement keeps it only until the
+    /// refinement ends (`luminus_values`, `Region::keep_step`); the calls
+    /// past it are on the way all the same.
     /// A neutral that was opened through the weak head of what it
     /// eliminates (`evaluate.rs`, `towards_weak_head`) has no cell for
     /// each step: the calls opened on the way of what it eliminates are
@@ -809,9 +811,10 @@ impl<'s> Converting<'s> {
                             }
                             Some(through)
                         }
-                        // A step that read a refinement keeps no cell
-                        // (`Region::keeps`): it is taken again, so the way
-                        // goes on to where the value waits.
+                        // A step that read the position keeps no cell,
+                        // and one that read a refinement ended keeps it no
+                        // more (`Region::keep_step`): it is taken again, so
+                        // the way goes on to where the value waits.
                         (None, None) => {
                             self.evaluating(|machine, work| machine.unfolded(work, neutral))?
                         }

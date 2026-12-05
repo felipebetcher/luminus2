@@ -3177,19 +3177,29 @@ impl Region {
     }
 
     /// Keeps a neutral opened one step, found since `since`, where
-    /// nothing read since rests on a refinement. Whether it was kept.
-    /// The one way evaluation writes the step of a cell.
+    /// nothing read since rests on the position, which a cell outlives.
+    /// Where it read a refinement in force, a reader rests on the
+    /// refinements in force and the cell goes where the innermost ends
+    /// (`lift`), as a value a rule computed does (`keep_computed`); and
+    /// where it went past a variable with no value, the cell goes where
+    /// a refinement gives one (`passed`). Whether it was kept. The one way
+    /// evaluation writes the step of a cell.
     #[inline]
     pub(crate) fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
-        let keeps = self.keeps(since);
-        if keeps {
-            self.write_cell(neutral, value, false);
-            if self.passed_since(since) {
-                self.neutrals[neutral.0].passed = true;
-                self.passed_cells.push(neutral);
-            }
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) != since.positional {
+            return false;
         }
-        keeps
+        let rests = self.dependent != since.dependent;
+        let refined = rests && !self.in_force.is_empty();
+        self.write_cell(neutral, value, false);
+        if self.passed_since(since) {
+            self.neutrals[neutral.0].passed = true;
+            self.passed_cells.push(neutral);
+        }
+        let node = &mut self.neutrals[neutral.0];
+        node.compared = rests;
+        node.while_refined = refined;
+        true
     }
 
     /// `keep_weak_head` for an opening that is the reading that began at
@@ -3225,25 +3235,14 @@ impl Region {
     }
 
     /// Keeps what a rule that compares computed a neutral to, found since
-    /// `since`, for as long as what it read holds. Where it read no
-    /// refinement, or none is in force, it holds wherever the neutral is
-    /// read, as a forced suspension does (`keep_forced`). Where it read
-    /// one in force, a reader rests on the refinements in force, as on a
-    /// cell a rule that compares filled, and the cell goes where the
-    /// innermost ends (`lift`). Nothing is kept where it read the
-    /// position or went past a variable with no value. O(1).
+    /// `since`, for as long as what it read holds, as a step is kept
+    /// (`keep_step`); nothing is kept where it went past a variable with
+    /// no value. O(1).
     #[inline]
     pub(crate) fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
-        if self.positional.load(std::sync::atomic::Ordering::Relaxed) != since.positional
-            || self.passed_since(since)
-        {
-            return;
+        if !self.passed_since(since) {
+            self.keep_step(neutral, value, since);
         }
-        let rests = self.dependent != since.dependent;
-        self.write_cell(neutral, value, false);
-        let node = &mut self.neutrals[neutral.0];
-        node.compared = rests;
-        node.while_refined = rests && !self.in_force.is_empty();
     }
 
     /// Keeps what a rule that compares opened a neutral to, found since
