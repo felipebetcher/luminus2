@@ -1,0 +1,12 @@
+//~ RULE syntax.md#match/a-path-that-has-ended
+// A path that holds a value of a type no constructor of which can be
+// built has ended, and so has every path of a function written on it,
+// which is never made. A body of several constructors is a function
+// written where it stands, as the body of a loop is: the access it leaves
+// unused is excused there, as anywhere on the path.
+(Pointer, Access) = std.memory;
+Side = free type { Left, Right };
+
+in_an_or_pattern = function (side: Side, never: Empty, p: Pointer(u64), h: Access(p, .Initialized(3))) -> u64 {
+    match side { .Left | .Right { p.dereference } }
+};

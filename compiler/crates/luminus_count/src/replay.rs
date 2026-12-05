@@ -25,7 +25,8 @@
 //! but that value, which is held at its class, so that one dropped is
 //! still refused; and at an end whose value is of such a type
 //! (`Event::Unreached`), and after a call of a join point no path of
-//! whose function ends.
+//! whose function ends. A function written where control never gets is
+//! never made, so control never gets anywhere in its body either.
 //!
 //! **An analysis** keeps its own state, and its own join where the
 //! branches of a `match` meet. The engine calls each at fixed hooks
@@ -1051,13 +1052,15 @@ impl<'s> Counting<'s> {
                         .is_some_and(|entered| entered.event == computing.event)
                 });
                 let beside = paths.beside().or_else(|| paths.constant.filter(|_| !whole));
+                // A function written where control never gets is never
+                // made, so its body is a path control never gets on either:
+                // a join point of a `match` or a loop as much as a lambda.
                 paths.functions.push(Frame {
                     framed,
                     never_returns: paths.never_returns,
                     constant: paths.constant.take(),
                     beside,
                 });
-                paths.never_returns = false;
                 let at = (!paths.here().erased()).then_some(At::Result);
                 paths.enter(at, index, body_erased);
                 each!(replay, function_begins());
