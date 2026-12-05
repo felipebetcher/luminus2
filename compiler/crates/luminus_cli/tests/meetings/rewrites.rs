@@ -464,7 +464,8 @@ struct Place {
     /// closed.
     top: bool,
     /// Whether no other statement of the program names the definition
-    /// it is in, so that nothing asks what the definition computes to.
+    /// it is in, nor the table of instances fills a slot with it, so
+    /// that nothing asks what the definition computes to.
     leaf: bool,
     /// Whether it is the body of the function a top-level definition
     /// is.
@@ -595,8 +596,13 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
             | StatementForm::Expression(_)
             | StatementForm::Error => None,
         };
+        // The table of instances names an `#[instance]` wherever it
+        // fills the slot, a mention the syntax does not show
+        // (`language/tokens.md`, From where an instance counts), and a
+        // key it fills is computed there (`language/values.md`, Keys).
         let leaf = name_of(statement).is_some_and(|name| {
-            !named_elsewhere(name)
+            !has_attribute(statement, "instance")
+                && !named_elsewhere(name)
                 && statements.iter().enumerate().all(|(other, statement)| {
                     other == index || !mentions(*statement, &(0..u32::MAX), name)
                 })

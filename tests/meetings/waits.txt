@@ -1,12 +1,4 @@
 constants/checker_function_local.lus declared-ahead given LUS2029 checker: a lifted local function closes its own cycle where its body is given
-traits/instances.lus under-waiting-match shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus under-waiting-match shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus under-default shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus under-default shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus under-or-pattern shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus under-or-pattern shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus binding-with-else shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
-traits/instances.lus binding-with-else shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
 tokens/an_address_fixed_later.lus through-loop later LUS4008 checker: inside a loop whose head waits a decision that waits is read as not known, since a step woken there is taken up only where the statement of the loop ends, after its head is decided
 tokens/an_address_fixed_later.lus through-loop started LUS4008 checker: inside a loop whose head waits a decision that waits is read as not known, since a step woken there is taken up only where the statement of the loop ends, after its head is decided
 tokens/an_address_fixed_later.lus under-waiting-match+under-default started LUS4018 checker: not read: a write that starts a cell, kept waiting in a place, written in a branch of a match with a copy of it beside, finds no access
