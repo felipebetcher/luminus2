@@ -1,0 +1,19 @@
+// A message writes a value. A binding with `else` that waits is the
+// `match` it stands for (`language/syntax.md`, Patterns in a binding), so
+// it is written as that `match`, each branch by its constructor.
+//~ RULE syntax.md#blocks/patterns-in-a-binding
+//~ RULE errors.md#terms
+external e: Natural;
+Box = type (n: Natural) { Make };
+made = function () -> Box({ .Successor(m) = e else { .Zero { .Zero } }; m }) { .Make };
+written = function () -> Box(match e { .Successor(m) { m } .Zero { .Successor(.Zero) } }) {
+    made() //~ ERROR LUS2001 expected="Box(match e { .Zero(_) { Natural.Successor(.Zero) } .Successor(m, _) { m } })" found="Box(match e { .Zero(_) { Natural.Zero } .Successor(m, _) { m } })"
+};
+
+// A constructor is written by its name where the type of the value taken
+// apart is at hand, as that type computes, however it is written.
+external f: { match Natural { n { n } } };
+kept = function () -> Box({ .Successor(m) = f else { .Zero { .Zero } }; m }) { .Make };
+named = function () -> Box({ .Successor(m) = f else { .Zero { .Successor(.Zero) } }; m }) {
+    kept() //~ ERROR LUS2001 expected="Box(match f { .Zero(_) { Natural.Successor(.Zero) } .Successor(m, _) { m } })" found="Box(match f { .Zero(_) { Natural.Zero } .Successor(m, _) { m } })"
+};

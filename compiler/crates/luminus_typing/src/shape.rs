@@ -14,6 +14,7 @@
 //! case first, each of its arms through `Check::case_branch`.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::Aside;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
@@ -1033,6 +1034,32 @@ impl<'s> Typing<'s> {
         Ok(self.evaluating(|machine, work| machine.type_by_rule(work, global))?)
     }
 
+    /// The type a member gives, for the words of a message: its declared
+    /// type read at no site, since a message decides nothing of its
+    /// levels, and where that is a function type its result over a new
+    /// variable for each binder. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared` where the member has no type yet, and what reading
+    /// the type refuses.
+    pub fn given_type_for_words(&mut self, target: Target) -> luminus_work::run::Rule<Value> {
+        let root = self.state().root();
+        let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        if self
+            .weak_head(type_)?
+            .as_it_stands()
+            .function_type()
+            .is_none()
+        {
+            return Ok(type_);
+        }
+        let mut telescope = self.telescope(type_)?;
+        self.open_binders(&mut telescope)?;
+        Ok(self.result(&telescope)?)
+    }
+
     /// The first binder not given of a telescope whose type is, at its
     /// head, an unknown not solved, each binder before it a new variable:
     /// what a value there is of is not known yet. A lambda waits on it
@@ -1425,6 +1452,28 @@ impl<'s> Typing<'s> {
             return Ok(None);
         }
         Ok(Some(index))
+    }
+
+    /// The names a branch of the case of a reader of a sequence binds,
+    /// its fields then its hypotheses, as the source wrote them. O(the
+    /// names).
+    pub(crate) fn case_branch_names(
+        &mut self,
+        arms: &Arms,
+        branch: luminus_terms::Branch,
+    ) -> Vec<Option<String>> {
+        let closure = arms.sequence;
+        let names = self
+            .state()
+            .branch_form(self.work(), closure.instance(), branch)
+            .names;
+        (0..names.len())
+            .map(|at| {
+                names
+                    .get(at)
+                    .map(|name| self.state().text(self.work(), closure, name).to_owned())
+            })
+            .collect()
     }
 
     /// A branch of the case of a reader of a sequence at values for the

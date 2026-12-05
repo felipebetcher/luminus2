@@ -2052,6 +2052,7 @@ impl Quote {
         let bound = self.bound.len();
         let mut written = BTreeMap::new();
         for &(number, branch, fields) in branches {
+            let source_names = check.case_branch_names(arms, branch);
             let (locals, variables): (Vec<_>, Vec<_>) =
                 (0..fields).map(|_| self.variable(check)).unzip();
             let (body, mut stated) = check.case_branch(arms, branch, &locals)?;
@@ -2060,7 +2061,14 @@ impl Quote {
                 let bound = check.bound_on_a_variable(over, number, arms.inside())?;
                 stated.truncate(bound.unwrap_or(stated.len()));
             }
-            let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
+            // A field keeps the name the source gave it, as the rest of a
+            // statement does.
+            let builder = Self::builder(check);
+            let mut names: Vec<_> = variables
+                .into_iter()
+                .zip(&source_names)
+                .map(|(bound, name)| (bound, name.as_deref().map(|name| builder.name(name))))
+                .collect();
             let types = self.hypotheses(check, &stated, &mut names)?;
             let body = check.nested(|check| self.body(check, body))?;
             self.bound.truncate(bound);

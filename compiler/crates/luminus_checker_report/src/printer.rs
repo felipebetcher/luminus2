@@ -25,11 +25,21 @@
 //! writes in the mode `Mode::Core`: every call by its name and every
 //! constructor with its type before the dot.
 //!
+//! A statement that takes a value apart with a rest is written as the
+//! `match` it stands for, the rest of its sequence the branch of the
+//! rest's constructor: a message writes a value, and a binding with
+//! `else` and its `match` are one (`language/syntax.md`, Patterns in a
+//! binding), whichever term a value that waits stopped in.
+//!
 //! A field read off a value is written by its name, and the branch of a
 //! `match` by the name of its constructor, where the type of the value is
 //! at hand (`type_at_hand`): a binder of the term, which states its type;
 //! a binder of the scope around it, whose type the naming reads; or a
-//! call or a mention of a member, by the result of its declared type.
+//! call or a mention of a member, by the result of its declared type. The
+//! type of a binder of the scope, and the type a member gives where a
+//! `match` takes its value apart, are read as they compute where the
+//! check is at hand (`names_read`), so that no way of writing them
+//! changes the names; a block that ended reads a member's as written.
 //! Elsewhere, as off a field of a field, the term does not say the type,
 //! and the field is written by its number, `value.0`, and the branch by
 //! the number of its constructor.
@@ -56,20 +66,23 @@ use luminus_structures::Set;
 /// that ended (`Judged`), whose walk is done.
 pub trait Says<'s>: Reads<'s> + luminus_checker_state::path_index::OnThePath<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
-    /// the scope a term reads a field of or takes apart (`local_names`).
-    fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
+    /// the scope a term reads a field of or takes apart, and the names of
+    /// the constructors of the type each member gives whose value the
+    /// term takes apart (`names_read`).
+    fn names_read(check: &mut Checker<'s, Self>, term: Term) -> NamesRead;
 }
 
 impl<'s> Says<'s> for Check<'s> {
-    fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
-        local_names(check, term)
+    fn names_read(check: &mut Checker<'s, Self>, term: Term) -> NamesRead {
+        names_read(check, term)
     }
 }
 
-/// Where a block ended no binder is open.
+/// Where a block ended no binder is open, and what a member gives is
+/// read as written.
 impl<'s> Says<'s> for Judged<'s> {
-    fn local_names(_: &mut Checker<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
-        Vec::new()
+    fn names_read(_: &mut Checker<'s, Self>, _: Term) -> NamesRead {
+        NamesRead::default()
     }
 }
 
@@ -171,6 +184,12 @@ enum Work {
     /// a solution of an unknown is under fewer binders than its mention.
     Hide(u32),
     Restore,
+    /// The statements of a sequence from a cursor on, then its value:
+    /// the body of the branch a statement's rest is (`case`).
+    Rest {
+        sequence: Term,
+        from: u32,
+    },
 }
 
 /// What stands around a term.
@@ -237,6 +256,11 @@ impl<R: Read> Printer<'_, R> {
             Work::Unbind(count) => self.opened.close(count as usize),
             Work::Hide(under) => self.opened.hide(under),
             Work::Restore => self.opened.show(),
+            Work::Rest { sequence, from } => {
+                let mut then = Vec::new();
+                self.sequence(sequence, from, false, &mut then);
+                work.extend(then.into_iter().rev());
+            }
             Work::Term(term, around) => {
                 let mut then = Vec::new();
                 self.term(term, around, solution, &mut then);
@@ -323,18 +347,11 @@ impl<R: Read> Printer<'_, R> {
             {
                 then.push(Work::Term(value, around));
             }
-            Form::Sequence { statements, result } => {
-                then.push(Work::Text("{ "));
-                let mut bound = 0;
-                for statement in statements.iter() {
-                    bound += self.statement(statement, then);
-                }
-                then.push(Work::Term(result, Around::Alone));
-                then.push(Work::Unbind(bound));
-                then.push(Work::Text(" }"));
+            Form::Sequence { statements, .. } => {
+                self.sequence(term, statements.start().word(), true, then);
             }
             Form::Match(case) => {
-                self.case(CaseAt::Match(case), then);
+                self.case(CaseAt::Match(case), None, then);
             }
             Form::TupleType { binders } => {
                 self.binders(binders.len(), |index| binders.get(index), then);
@@ -805,7 +822,8 @@ impl<R: Read> Printer<'_, R> {
                 then.extend(bound.into_iter().map(Work::Bind));
                 count
             }
-            SequenceStatement::Case(take) => self.case(CaseAt::Statement(take), then),
+            // Written with the rest of its sequence (`sequence`).
+            SequenceStatement::Case(_) => 0,
             SequenceStatement::Join {
                 type_,
                 name,
@@ -832,19 +850,69 @@ impl<R: Read> Printer<'_, R> {
 }
 
 impl<R: Read> Printer<'_, R> {
-    /// The work that writes a case, and how many names it brings into
-    /// scope for the statements after it: a `match`, or, where it has a
-    /// rest, the binding by a pattern of the rest's constructor with the
-    /// other branches after its `else`. A `match` writes a constructor by
-    /// its name where the type of its scrutinee is at hand, and its
-    /// default branch after `else`; a binding writes each by its number,
-    /// which no way of writing the type of its value changes, and its
-    /// default branch with no pattern.
-    fn case(&self, at: CaseAt<'_>, then: &mut Vec<Work>) -> u32 {
-        let constructors = match at.rest() {
-            None => self.constructor_names(at.scrutinee().term()),
-            Some(_) => Vec::new(),
+    /// The work that writes the statements of a sequence from a cursor
+    /// on, then its value. A statement that takes a value apart with a
+    /// rest is the `match` it stands for (`case`), the statements after
+    /// it the branch of the rest's constructor: so a binding with `else`
+    /// and its `match` are written alike. Braces stand around the
+    /// statements before such a statement, or before the value where
+    /// none is; where none stands before, the `match` or the value is
+    /// alone, but for the `{ }` of a `whole` sequence that holds no
+    /// statement. Each statement is read twice, in O(1).
+    fn sequence(&self, sequence: Term, from: u32, whole: bool, then: &mut Vec<Work>) {
+        let Some((statements, result)) = self.terms.form(sequence).sequence() else {
+            return then.push(Work::Term(sequence, Around::Alone));
         };
+        let mut before = 0;
+        let mut taken = None;
+        let mut cursor = statements.at(from);
+        while let Some((statement, next)) = statements.read(cursor) {
+            if let Some(take) = statement.case() {
+                taken = Some((take, next));
+                break;
+            }
+            before += 1;
+            cursor = next;
+        }
+        let braces = before > 0 || taken.is_none() && whole;
+        if braces {
+            then.push(Work::Text("{ "));
+        }
+        let mut bound = 0;
+        let mut cursor = statements.at(from);
+        for _ in 0..before {
+            let Some((statement, next)) = statements.read(cursor) else {
+                break;
+            };
+            bound += self.statement(statement, then);
+            cursor = next;
+        }
+        match taken {
+            Some((take, next)) => self.case(
+                CaseAt::Statement(take),
+                Some(Work::Rest {
+                    sequence,
+                    from: next.word(),
+                }),
+                then,
+            ),
+            None => then.push(Work::Term(result, Around::Alone)),
+        }
+        then.push(Work::Unbind(bound));
+        if braces {
+            then.push(Work::Text(" }"));
+        }
+    }
+
+    /// The work that writes a case as a `match`: each branch by its
+    /// constructor, in the order of the numbers, then its default branch
+    /// after `else`. A statement's rest is the branch of the rest's
+    /// constructor, whose body is the rest of its sequence, `after`. A
+    /// constructor is written by its name
+    /// where the type of the scrutinee is at hand, and by its number
+    /// elsewhere.
+    fn case(&self, at: CaseAt<'_>, after: Option<Work>, then: &mut Vec<Work>) {
+        let constructors = self.constructor_names(at.scrutinee().term());
         let constructor = |number: ConstructorNumber| {
             number
                 .item(&constructors)
@@ -864,51 +932,51 @@ impl<R: Read> Printer<'_, R> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let rest = at.rest().map(|rest| (rest.constructor, names(rest.names)));
-        match &rest {
-            None => {
-                then.push(Work::Text("match "));
-                then.push(Work::Term(at.scrutinee().term(), Around::Alone));
-                then.push(Work::Text(" {"));
-            }
-            Some((number, bound)) => {
-                then.push(Work::Owned(format!(
-                    ".{}({}) = ",
-                    constructor(*number),
-                    written(bound)
-                )));
-                then.push(Work::Term(at.scrutinee().term(), Around::Given));
-                then.push(Work::Text(" else {"));
-            }
-        }
-        let branches = at
+        then.push(Work::Text("match "));
+        then.push(Work::Term(at.scrutinee().term(), Around::Alone));
+        then.push(Work::Text(" {"));
+        let mut rest = at.rest().zip(after);
+        let mut arms: Vec<_> = at
             .own()
-            .map(|(number, branch)| (Some(number), branch))
-            .chain(at.default().map(|branch| (None, branch)));
-        for (number, branch) in branches {
-            let form = self.terms.branch_form(branch);
-            let branch_names = names(form.names);
-            then.push(Work::Owned(match number {
-                Some(number) => {
-                    format!(" .{}({}) {{ ", constructor(number), written(&branch_names))
+            .map(|(number, branch)| (number, Some(branch)))
+            .chain(rest.as_ref().map(|(rest, _)| (rest.constructor, None)))
+            .collect();
+        arms.sort_by_key(|(number, _)| *number);
+        for (number, branch) in arms {
+            let (bound, body) = match branch {
+                Some(branch) => {
+                    let form = self.terms.branch_form(branch);
+                    (names(form.names), Work::Term(form.body, Around::Alone))
                 }
-                None if rest.is_none() => " else { ".to_owned(),
-                None => format!(" {} {{ ", written(&branch_names)),
-            }));
-            let count = branch_names.len() as u32;
-            then.extend(branch_names.into_iter().map(Work::Bind));
+                None => {
+                    let Some((rest, after)) = rest.take() else {
+                        continue;
+                    };
+                    (names(rest.names), after)
+                }
+            };
+            then.push(Work::Owned(format!(
+                " .{}({}) {{ ",
+                constructor(number),
+                written(&bound)
+            )));
+            let count = bound.len() as u32;
+            then.extend(bound.into_iter().map(Work::Bind));
+            then.push(body);
+            then.push(Work::Unbind(count));
+            then.push(Work::Text(" }"));
+        }
+        if let Some(default) = at.default() {
+            let form = self.terms.branch_form(default);
+            let bound = names(form.names);
+            let count = bound.len() as u32;
+            then.push(Work::Text(" else { "));
+            then.extend(bound.into_iter().map(Work::Bind));
             then.push(Work::Term(form.body, Around::Alone));
             then.push(Work::Unbind(count));
             then.push(Work::Text(" }"));
         }
-        let Some((_, bound)) = rest else {
-            then.push(Work::Text(" }"));
-            return 0;
-        };
-        then.push(Work::Text(" }; "));
-        let count = bound.len() as u32;
-        then.extend(bound.into_iter().map(Work::Bind));
-        count
+        then.push(Work::Text(" }"));
     }
 }
 
@@ -951,9 +1019,30 @@ pub(crate) struct Spelling<'r, 's> {
     /// The name of each binder open, by its level.
     /// The name of each binder of the scope, the outermost first.
     levels: Vec<Option<String>>,
-    /// The names of the fields and of the constructors of the types of
-    /// the binders the term reads them of, by level (`local_names`).
+    /// The names read of the types of the binders and of the members
+    /// the term reads fields of or takes apart (`names_read`).
+    read: NamesRead,
+}
+
+/// The names a term reads of the types of what it takes apart or reads
+/// a field of, found from their values where the check is at hand
+/// (`names_read`).
+#[derive(Default)]
+pub struct NamesRead {
+    /// Of each binder of the scope, by its level.
     locals: Vec<(BinderLevel, LocalNames)>,
+    /// The constructors of the type each member gives, where the term
+    /// takes apart a mention or a call of it: the type it is declared
+    /// with may compute to its former, which no reading of its terms
+    /// finds.
+    results: Vec<(Target, Vec<Option<String>>)>,
+}
+
+impl NamesRead {
+    fn extend(&mut self, other: Self) {
+        self.locals.extend(other.locals);
+        self.results.extend(other.results);
+    }
 }
 
 /// The names the type of a binder of the scope gives a term that reads a
@@ -1149,7 +1238,7 @@ impl<'r, 's> Spelling<'r, 's> {
             run: &check.state,
             writer: check.writer(),
             levels,
-            locals: Vec::new(),
+            read: NamesRead::default(),
         }
     }
 
@@ -1257,11 +1346,13 @@ impl Naming for Spelling<'_, '_> {
         let work = Reader::Work(self.writer);
         match of {
             FieldsOf::Local(level) => self
+                .read
                 .locals
                 .iter()
                 .find(|(at, _)| *at == level)
                 .and_then(|(_, names)| names.fields.clone()),
             FieldsOf::Pointed(level) => self
+                .read
                 .locals
                 .iter()
                 .find(|(at, _)| *at == level)
@@ -1282,6 +1373,7 @@ impl Naming for Spelling<'_, '_> {
         let (reader, former) = match of {
             FieldsOf::Local(level) => {
                 return self
+                    .read
                     .locals
                     .iter()
                     .find(|(at, _)| *at == level)
@@ -1290,6 +1382,9 @@ impl Naming for Spelling<'_, '_> {
             FieldsOf::Pointed(_) => return None,
             FieldsOf::Former(target) => work.target(target),
             FieldsOf::Result(target) => {
+                if let Some((_, names)) = self.read.results.iter().find(|(of, _)| *of == target) {
+                    return Some(names.clone());
+                }
                 let (reader, member) = work.target(target);
                 reader.former_of_result(member)?
             }
@@ -1319,9 +1414,10 @@ fn named_by_number(
 /// binder of the scope a term reads a field of or takes apart, by its
 /// level, from the type of its local. O(the term as a tree, and the type
 /// of each such binder).
-fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
+fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
+    let mut targets = Vec::new();
     let mut work = vec![(term, Inside::ROOT)];
     while let Some((term, around)) = work.pop() {
         let writer = &check.writer();
@@ -1370,6 +1466,15 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
             {
                 levels.push(level);
             }
+            let called = match writer.form(read).application() {
+                Some((function, _)) => function.term(),
+                None => read,
+            };
+            if let Some((target, _)) = writer.form(called).mention()
+                && !targets.contains(&target)
+            {
+                targets.push(target);
+            }
         }
         form.parts(|branch| writer.branch_form(branch), &mut |part, under| {
             work.push((part, around.under(under)));
@@ -1388,22 +1493,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
             .worded()
             .flatten()
             .map(|(_, signs)| signs.into_iter().map(|sign| sign.name).collect());
-        let constructors = match crate::printer::called_as_it_stands(check, type_)
-            .worded()
-            .flatten()
-        {
-            Some((mentioned, _)) => {
-                let reader = match mentioned.block {
-                    None => Reader::Work(check.writer()),
-                    Some(block) => Reader::Done(block),
-                };
-                check
-                    .state
-                    .constructors(mentioned.block, mentioned.member)
-                    .map(|known| named_by_number(reader.constructors(mentioned.member), known))
-            }
-            None => None,
-        };
+        let constructors = constructors_of(check, type_);
         let pointed = match check.pointed(type_).worded().flatten() {
             Some(of) => crate::printer::field_signs(check, of)
                 .worded()
@@ -1420,7 +1510,35 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
             },
         ));
     }
-    found
+    let mut results = Vec::new();
+    for target in targets {
+        let Some(given) = check.given_type_for_words(target).worded() else {
+            continue;
+        };
+        if let Some(names) = constructors_of(check, given) {
+            results.push((target, names));
+        }
+    }
+    NamesRead {
+        locals: found,
+        results,
+    }
+}
+
+/// The names of the constructors of the `type` at the head of a type,
+/// by their numbers, as it computes; none where its head is no `type`.
+fn constructors_of(check: &mut Checker<'_>, type_: Value) -> Option<Vec<Option<String>>> {
+    let (mentioned, _) = crate::printer::called_as_it_stands(check, type_)
+        .worded()
+        .flatten()?;
+    let reader = match mentioned.block {
+        None => Reader::Work(check.writer()),
+        Some(block) => Reader::Done(block),
+    };
+    check
+        .state
+        .constructors(mentioned.block, mentioned.member)
+        .map(|known| named_by_number(reader.constructors(mentioned.member), known))
 }
 
 /// For each binder of the type a member is declared with, whether a call
@@ -1453,10 +1571,10 @@ pub fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value) -> Str
     else {
         return "_".to_owned();
     };
-    let locals = C::local_names(check, term);
+    let read = C::names_read(check, term);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
-    spelling.locals = locals;
+    spelling.read = read;
     print(
         writer,
         &spelling,
@@ -1528,13 +1646,13 @@ pub fn mismatch<'s, C: Says<'s>>(
             .worded()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
-    let mut locals = Vec::new();
+    let mut read = NamesRead::default();
     for term in [found_term, expected_term].into_iter().flatten() {
-        locals.extend(C::local_names(check, term));
+        read.extend(C::names_read(check, term));
     }
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
-    spelling.locals = locals;
+    spelling.read = read;
     let written = |term: Option<Term>, mode| {
         term.map_or_else(
             || "_".to_owned(),
