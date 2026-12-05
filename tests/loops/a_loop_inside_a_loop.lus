@@ -1,15 +1,36 @@
-// A loop inside a loop that carries a token reads the address of that
-// token where it begins, to know what it hands out, while the head of the
-// loop around is not decided yet: it reads it where it stands, as a step
-// that cannot wait (`language/values.md`, The carried type).
-(Pointer, Access) = std.memory;
+// A loop inside a loop, which reads the loop around where its head is not
+// decided yet (`language/values.md`, `loop`).
+(Pointer, Access, Allocator) = std.memory;
 external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+external step: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance)) -> (state: A.State(instance));
 
+// The inner loop reads the address of the token it carries where it
+// begins, to know what it hands out: it reads it where it stands, as a
+// step that cannot wait (The carried type).
 inside = function (at: Pointer(u64), h: Access(at, 0)) -> (got: u64, h: Access(at, 0)) { //~ RULE values.md#loop/the-carried-type
     loop outer {
         outer.break(loop inner {
             touch(at = at);
             inner.break((got = 5, h = _))
+        })
+    }
+};
+
+// A token the inner loop writes is a written variable of both: inside the
+// loop around, its binder stands for the token outside, which that loop's
+// entry takes, so the inner loop does not carry that one too (Written
+// variables).
+written = function (A: constant Allocator, instance: A.Instance, state: A.State(instance), limit: u64) -> (state: A.State(instance)) { //~ RULE values.md#loop/written-variables
+    loop outer {
+        outer.break({
+            i: u64 = 0;
+            loop inner {
+                .Yes = i < limit else { .No { (state) } };
+                (state = next) = step(A = A, instance = instance, state);
+                mutable state = next;
+                mutable i = i + 1;
+                inner()
+            }
         })
     }
 };

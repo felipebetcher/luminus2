@@ -1245,6 +1245,12 @@ impl Rebinding {
         Ok(Self { locals })
     }
 
+    /// The local the binder at `position` stands for, none where it
+    /// stands for no local.
+    pub fn stood_for(&self, position: usize) -> Option<luminus_rules::Local> {
+        self.locals.get(position).copied().flatten()
+    }
+
     /// A type of the scope outside, written where the first `open`
     /// binders are open, the first at `level` of the writer.
     pub fn written(

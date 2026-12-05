@@ -1034,7 +1034,19 @@ fn join_in<'s>(
                 Place::Invariant(at) => source.name(check, at),
             },
             |check, position, local, mark| match layout.place(position) {
-                Place::Written(at) => check.state.enter_marked(Some(written[at]), local, mark),
+                // A written variable stands for the local around the
+                // loop it was written from, which the entry takes once
+                // the body is walked: inside, that local is no token of
+                // its own that a loop within could carry.
+                Place::Written(at) => match rebinding.stood_for(at) {
+                    Some(outside) => {
+                        let origin = check.state.origin_of(outside);
+                        check
+                            .state
+                            .enter_standing_for(Some(written[at]), local, mark, origin);
+                    }
+                    None => check.state.enter_marked(Some(written[at]), local, mark),
+                },
                 Place::Carried(at) if !carried[at].cell => {
                     let origin = carried[at].origin;
                     check
