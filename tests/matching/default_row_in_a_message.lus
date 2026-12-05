@@ -1,0 +1,12 @@
+// A message writes a term so that it resolves where the error stands
+// (`language/errors.md`, Terms). A row is a pattern and a block
+// (`language/syntax.md`, Grammar), so the default row of a `match` that
+// waits is written `_ { ... }`, the name it gives the scrutinee bound in
+// its block.
+//~ RULE errors.md#terms
+external e: Natural;
+Box = type (n: Natural) { Make };
+made = function () -> Box(match e { .Successor(m) { m } rest { rest } }) { .Make };
+other = function () -> Box(match e { .Successor(m) { m } rest { .Successor(rest) } }) {
+    made() //~ ERROR LUS2001 expected="Box(match e { .Successor(m, _) { m } _ { { rest: Natural = e; Natural.Successor(rest) } } })" found="Box(match e { .Successor(m, _) { m } _ { { rest: Natural = e; rest } } })"
+};

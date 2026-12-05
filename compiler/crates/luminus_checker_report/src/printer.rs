@@ -906,11 +906,13 @@ impl<R: Read> Printer<'_, R> {
 
     /// The work that writes a case as a `match`: each branch by its
     /// constructor, in the order of the numbers, then its default branch
-    /// after `else`. A statement's rest is the branch of the rest's
+    /// as the row `_`. A row is a pattern and a block (`language/
+    /// syntax.md`, Grammar), so this is how the source writes a row that
+    /// binds no field, and the term resolves (`language/errors.md`,
+    /// Terms). A statement's rest is the branch of the rest's
     /// constructor, whose body is the rest of its sequence, `after`. A
-    /// constructor is written by its name
-    /// where the type of the scrutinee is at hand, and by its number
-    /// elsewhere.
+    /// constructor is written by its name where the type of the
+    /// scrutinee is at hand, and by its number elsewhere.
     fn case(&self, at: CaseAt<'_>, after: Option<Work>, then: &mut Vec<Work>) {
         let constructors = self.constructor_names(at.scrutinee().term());
         let constructor = |number: ConstructorNumber| {
@@ -970,7 +972,7 @@ impl<R: Read> Printer<'_, R> {
             let form = self.terms.branch_form(default);
             let bound = names(form.names);
             let count = bound.len() as u32;
-            then.push(Work::Text(" else { "));
+            then.push(Work::Text(" _ { "));
             then.extend(bound.into_iter().map(Work::Bind));
             then.push(Work::Term(form.body, Around::Alone));
             then.push(Work::Unbind(count));
