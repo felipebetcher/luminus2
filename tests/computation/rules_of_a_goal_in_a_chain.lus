@@ -1,0 +1,14 @@
+// theory.md, Rules of a goal: a condition neither decided nor refuted
+// splits the goal, and the goal is checked under each case. Here the rule
+// of `take` asks the cells under it filled, the rule of `drop` the cells
+// it drops from, and the rule of `append` the cells after the literal:
+// what the goal computes to, the goal again. Each rule's condition is
+// decided where the rule is read, and the goal is proved by `append` at
+// the reading where `cells` and `more` stand, within the budget of a
+// question.
+kept = function (
+    cells: List(Content(u64)),
+    more: List(Content(u64)),
+    all: FilledCells(cells),
+    rest: FilledCells(more),
+) -> FilledCells(take(6, drop(6, append([.Initialized(1), .Initialized(2), .Initialized(3), .Initialized(4), .Initialized(5), .Initialized(6)], append(cells, more))))) { _ }; //~ RULE theory.md#conversion-and-equality/rules-of-a-goal

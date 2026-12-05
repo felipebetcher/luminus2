@@ -11,10 +11,12 @@
 //! The condition of a rule of computation the decider neither proved nor
 //! refuted (`conditional.rs`) is split on its decision (`split_decision`):
 //! the rule, or the rule of the opposite condition, is read in each
-//! branch. Two numbers that would make two calls one and that neither the
-//! closure nor the arithmetic proves equal are split on the decision of
-//! their equation, last: theory combination for the integers, which are
-//! not convex. A proposition is split on its decision once on a path.
+//! branch. One with no decision, as `FilledCells(cells)`, is split on
+//! what it waits on: its values are the first the walk below reads, and
+//! the rule is read again in each branch. Two numbers that would make
+//! two calls one and that neither the closure nor the arithmetic proves
+//! equal are split on the decision of their equation, last: theory
+//! combination for the integers, which are not convex. A proposition is split on its decision once on a path.
 //!
 //! **Which `match`.** One walk over the goal and the types of the
 //! hypotheses, each part read at its weak head and each value once, not
@@ -147,7 +149,9 @@ pub(crate) fn split(
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     let bounded = goal.within().is_some_and(|within| within.bounded);
-    // The splits the decider names, first.
+    // The splits the decider names, first. A condition with no decision
+    // is split on what it waits on, its values the first the walk reads.
+    let mut conditions = Vec::new();
     for &split in named {
         match split {
             deciders::Split::Inverted(variable) => {
@@ -188,6 +192,10 @@ pub(crate) fn split(
                     bounded,
                     decided: decided.clone(),
                 };
+                if crate::decisions::decision_value(check, goal.at(), condition)?.is_none() {
+                    conditions.push(condition);
+                    continue;
+                }
                 if let Some(answer) = split_decision(check, goal, when, base, condition, head)? {
                     return Ok(Some(answer));
                 }
@@ -225,7 +233,7 @@ pub(crate) fn split(
         bounded,
         decided,
     };
-    for roots in [&first, &unread] {
+    for roots in [&conditions, &first, &unread] {
         if roots.is_empty() {
             continue;
         }

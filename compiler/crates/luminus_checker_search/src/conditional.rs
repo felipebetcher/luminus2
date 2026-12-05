@@ -35,18 +35,20 @@
 //! (`instances`). The instances of a goal are made once, in its rounds;
 //! a question for a condition that made them again would match every
 //! call in scope again, each match asking its conditions under it, the
-//! calls taken in every order. A condition that has a decision is asked
-//! of the procedures alone, with no contradiction and no cases
-//! (`Goal::part_of_procedures`), and so is its negation: where neither
-//! is proved, the goal is split on the decision, and in each branch the
-//! goal is asked again with the condition or its negation a hypothesis,
-//! its rounds and its cases with it, as DPLL(T) splits on a literal the
-//! theory leaves open rather than inside the theory. What the condition
-//! would have read off an instance or by cases is read there, so the
-//! answer is the one a condition decided by the whole driver gives. A
-//! condition with no decision, as `FilledCells(cells)`, cannot be split
-//! on, and is asked of the whole driver, the rules of its head and cases
-//! too, over the hypotheses alone.
+//! calls taken in every order. A condition is asked of the procedures
+//! alone, the decider of its head and the rules of a goal, with no
+//! contradiction and no cases (`Goal::part_of_procedures`), and so is its
+//! negation. Where neither is proved, the goal is split, as DPLL(T)
+//! splits on a literal the theory leaves open rather than inside the
+//! theory (`cases.rs`): on the condition's decision where it has one, the
+//! condition or its negation a hypothesis of each branch, and otherwise,
+//! as `FilledCells(cells)`, on what the condition waits on. In each
+//! branch the goal is asked again, its rounds, its rules and its cases
+//! with it. What the condition would have read off an instance or by
+//! cases is read there, so the answer is the one a condition decided by
+//! the whole driver gives; and a condition split inside its own question
+//! would be split again by each rule of a chain under it, one level of
+//! cases for each rule.
 //!
 //! The instance is the lemma applied, of the type `Computes(lhs, rhs)`,
 //! given to the closure as an equation, whose left side meets the call by
@@ -579,25 +581,17 @@ pub(crate) fn by_rules(
 /// A condition asked as a part of the goal, under its hypotheses, those a
 /// branch of cases learned among them: a local that names its proof,
 /// a step of `proof`, where it holds; none inside where neither it nor
-/// its negation is proved; none where its negation is. A condition that
-/// has a decision is asked of the procedures alone, it and its negation
-/// (`Goal::part_of_procedures`): left undecided, the goal is split on
-/// that decision (`cases.rs`), as DPLL(T) splits on a literal the theory
-/// does not decide rather than inside the theory; one with none is asked
-/// of the whole driver, cases too.
+/// its negation is proved; none where its negation is. It and its
+/// negation are asked of the procedures alone (`Goal::part_of_procedures`):
+/// left undecided, the goal is split (`cases.rs`), as DPLL(T) splits on a
+/// literal the theory does not decide rather than inside the theory.
 fn decided(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
     condition: Value,
     proof: &mut Vec<ProofStep>,
 ) -> Stopping<Option<Option<Value>>> {
-    let has_decision = crate::decisions::decision_value(check, goal.at(), condition)?.is_some();
-    let named = if has_decision {
-        goal.named_part_of_procedures(check, condition, proof)?
-    } else {
-        goal.named_part(check, condition, &[], proof)?
-    };
-    if let Ok(named) = named {
+    if let Ok(named) = goal.named_part_of_procedures(check, condition, proof)? {
         return Ok(Some(Some(named)));
     }
     let Some(negation) =
@@ -605,11 +599,7 @@ fn decided(
     else {
         return Ok(Some(None));
     };
-    let refuted = if has_decision {
-        goal.part_of_procedures(check, negation)?
-    } else {
-        goal.part(check, negation, &[])?
-    };
+    let refuted = goal.part_of_procedures(check, negation)?;
     Ok(match refuted {
         Answer::Proved(_) => None,
         Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => Some(None),
