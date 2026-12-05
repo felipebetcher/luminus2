@@ -463,6 +463,27 @@ pub fn one_token(check: &mut Tokens<'_>, parameter: &Parameter) -> Stopping<bool
     }
 }
 
+/// A request the contradiction in scope answers, at `asked`: a hole the
+/// contradiction decides where the request stands, so a step after it
+/// reads a token and no unknown; where what its type leaves open is not
+/// fixed yet, at the end of the statement or of the definition. Each
+/// argument the request leaves open is decided by it too
+/// (`language/tokens.md`, Where the hypotheses contradict).
+pub(crate) fn contradiction_answers(
+    check: &mut Tokens<'_>,
+    node: Node,
+    asked: Expected,
+) -> Stopping<Typed> {
+    let type_ = asked.type_();
+    refuted_arguments(check, node, type_)?;
+    let (hole, typed) =
+        luminus_checker_asking::unify::unknown_at(check, asked, at_node(node), Purpose::Hole)?;
+    if !check.holds_unknown(type_)? {
+        luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
+    }
+    Ok(typed)
+}
+
 /// The token for a binder of the call in work given last, asked again:
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
@@ -506,17 +527,8 @@ pub(crate) fn answered_last(
         // the definition.
         Some((_, crate::Answer::Refuted(at))) => {
             let type_ = at.unwrap_or(parameter.expected.type_());
-            refuted_arguments(check, node, type_)?;
             let asked = check.as_type(type_)?;
-            let (hole, typed) = luminus_checker_asking::unify::unknown_at(
-                check,
-                asked,
-                at_node(node),
-                Purpose::Hole,
-            )?;
-            if !check.holds_unknown(type_)? {
-                luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
-            }
+            let typed = contradiction_answers(check, node, asked)?;
             crate::checked::checked(check, node, typed, parameter.expected).map(Some)
         }
         Some((_, crate::Answer::Built)) => built(check, node, parameter.expected)?

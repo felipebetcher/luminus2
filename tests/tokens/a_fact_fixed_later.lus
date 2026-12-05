@@ -1,0 +1,19 @@
+// A fact whose address the deciders cannot place yet, because a
+// hypothesis they read holds an unknown, waits for it as a token does,
+// and is found once it is fixed, as where it stands (`language/tokens.md`,
+// Facts; A request that waits).
+(Pointer, Frozen) = std.memory;
+
+Tag = type (n: Natural) { Make };
+external seen: function (n: Natural, tag: Tag(n));
+choose = ghost function (n: Natural, a: Pointer(u64), b: Pointer(u64)) -> Pointer(u64) { match n { .Zero { a } .Successor(m) { b } } };
+external which: function (n: Natural, q: Pointer(u64), a: Pointer(u64), b: Pointer(u64)) -> (same: Equal(q, choose(n, a, b)), tag: Tag(n));
+external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(at, v) = _) -> u64;
+
+// `same` says `q` is `a` once `?n` is 0, which `seen` fixes after the call.
+later = function (q: Pointer(u64), a: Pointer(u64), b: Pointer(u64), v: ghost u64, f: Frozen(a, v)) -> u64 { //~ RULE tokens.md#the-search-for-tokens/facts
+    (same = e, tag = t) = which(n = _, q = q, a = a, b = b);
+    got = needs_frozen(at = q);
+    seen(n = 0, tag = t);
+    got
+};

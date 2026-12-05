@@ -338,7 +338,9 @@ pub(crate) fn moved_token(
 /// The moves of a request taken up once what it waited on is solved:
 /// the token asked, its moves written in front of it in their place
 /// (`place_written`, which hands out the tokens they leave), or, with no
-/// place, where it stands.
+/// place, where it stands. Answered as where it stands, it may be
+/// answered as there by a fact or by the contradiction in scope, which
+/// take no token (`called.rs`, `answered_last`).
 fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
@@ -370,7 +372,18 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
             let expected = check.as_type(type_)?;
             return deferred_here(check, node, expected, held, on);
         }
-        Answer::Fact(_) | Answer::AtItsStatementEnd { .. } | Answer::Built | Answer::Refuted(_) => {
+        // A fact is copied: the value found, and no use is counted.
+        Answer::Fact(value) => {
+            return luminus_rules::Typing::part_apart(check, |check| {
+                Ok(check.written_typed(value)?)
+            });
+        }
+        // The contradiction answers, as where the call stood.
+        Answer::Refuted(at) => {
+            let expected = check.as_type(at.unwrap_or(type_))?;
+            return crate::called::contradiction_answers(check, node, expected);
+        }
+        Answer::AtItsStatementEnd { .. } | Answer::Built => {
             return Err(luminus_rules::Wrong::malformed().into());
         }
     };
