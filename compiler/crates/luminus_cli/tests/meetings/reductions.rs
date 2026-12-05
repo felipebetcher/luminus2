@@ -211,6 +211,17 @@ fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
 /// where a scrutinee is LUS1010; a path that ends in a value of a module
 /// is left out with it. And a binding by a name that the text gives a
 /// rule of its own (`named_by_its_own_rule`).
+///
+/// Left out too: a binding in the scope of a binder whose cell the end
+/// of the block ends (`ends_a_cell_around`). "The cell ends once on each
+/// path, at the end of its scope: at the `}`" (`language/memory.md`, A
+/// local with an address), and the rest of the binding runs to that `}`,
+/// "its end included": the cell ends where what the rest bound is in
+/// scope, its hypotheses among them. The `match` written is the last
+/// expression of the block, so its `}` comes after the `match`, past the
+/// meeting of its ends, where nothing the branch bound is in scope: a
+/// token the branch moved to an address it proves the same as the cell's
+/// is not found at the cell's end.
 pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bool) -> Vec<Site> {
     let mut sites = Vec::new();
     let file_modules = modules(tree, roots);
@@ -283,6 +294,7 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
             if named != names
                 || module_path(statement, value, &modules)
                 || (named && named_by_its_own_rule(statement, value))
+                || ends_a_cell_around(statement, &parents, block, node)
             {
                 continue;
             }
@@ -353,6 +365,100 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
         }
     }
     sites
+}
+
+/// Whether a name has a cell in the frame: "a binder has a cell in the
+/// frame where, in its scope, `.pointer` of it or of a field of it is
+/// taken, or it is indexed" (`language/memory.md`, A local with an
+/// address). Read off the tokens of the whole statement, which may take
+/// in a name the binder hides. O(the tokens of the statement).
+fn has_a_cell(statement: Statement<'_>, name: &str) -> bool {
+    let tokens: Vec<_> = statement.tokens(statement.root()).collect();
+    let kind = |at: usize| tokens.get(at).map(|&token| statement.token_kind(token));
+    (0..tokens.len()).any(|start| {
+        if kind(start) != Some(TokenKind::Name) || statement.token_text(tokens[start]) != name {
+            return false;
+        }
+        let mut at = start + 1;
+        loop {
+            match (kind(at), kind(at + 1)) {
+                (Some(TokenKind::LeftBracket), _) => return true,
+                (Some(TokenKind::Dot), Some(TokenKind::Pointer)) => return true,
+                (Some(TokenKind::Dot), Some(TokenKind::Name)) => at += 2,
+                _ => return false,
+            }
+        }
+    })
+}
+
+/// Whether the end of `block` ends the cell of a binder whose scope holds
+/// `item`: a local the block binds before it, or a binder of the function
+/// or lambda whose body the block is (`language/memory.md`, A local with
+/// an address). O(the items before it and the tokens of the statement for
+/// each name).
+fn ends_a_cell_around(
+    statement: Statement<'_>,
+    parents: &[Option<Node>],
+    block: Node,
+    item: Node,
+) -> bool {
+    let mut scopes: Vec<Range<u32>> = statement
+        .children(block)
+        .take_while(|before| *before != item)
+        .filter_map(|before| match statement.statement(before) {
+            StatementForm::Definition { name, .. } => Some(statement.token_bytes(name)),
+            StatementForm::Binding { pattern, .. } => Some(statement.node_bytes(pattern)),
+            StatementForm::Declaration { .. }
+            | StatementForm::External { .. }
+            | StatementForm::Write { .. }
+            | StatementForm::Expression(_)
+            | StatementForm::Error => None,
+        })
+        .collect();
+    let binders = parents[block.index()].and_then(|owner| match statement.expression(owner) {
+        Expression::Function {
+            binders,
+            body: Some(body),
+            ..
+        } if body == block => Some(binders),
+        Expression::Lambda { parameters, body } if body == block => Some(parameters),
+        Expression::Name(_)
+        | Expression::Number(_)
+        | Expression::Float(_)
+        | Expression::String(_)
+        | Expression::Hole
+        | Expression::Sort
+        | Expression::SelfValue
+        | Expression::SelfType
+        | Expression::Constructor { .. }
+        | Expression::Marked { .. }
+        | Expression::Operand { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::TupleType { .. }
+        | Expression::Tuple { .. }
+        | Expression::List { .. }
+        | Expression::Array { .. }
+        | Expression::Block { .. }
+        | Expression::Type { .. }
+        | Expression::Function { .. }
+        | Expression::Lambda { .. }
+        | Expression::Match { .. }
+        | Expression::Loop { .. }
+        | Expression::Operation { .. }
+        | Expression::Error => None,
+    });
+    scopes.extend(
+        binders
+            .into_iter()
+            .flatten()
+            .map(|binder| statement.node_bytes(binder)),
+    );
+    statement.tokens(statement.root()).any(|token| {
+        let bytes = statement.token_bytes(token);
+        statement.token_kind(token) == TokenKind::Name
+            && scopes.iter().any(|scope| inside(&bytes, scope))
+            && has_a_cell(statement, statement.token_text(token))
+    })
 }
 
 /// `self` names the innermost `function` around it, and a label after
@@ -1083,8 +1189,7 @@ pub fn dereferences(tree: &SyntaxTree) -> Vec<Site> {
 /// of the local it hides (`language/syntax.md`, Blocks, Writes): there,
 /// `mutable x = e;` is `x: T = e;`. The binding found is the last
 /// statement of the block before the write that binds `x`; a local with
-/// `.pointer` taken or indexed anywhere in the statement has an address
-/// and is left.
+/// an address (`has_a_cell`) is left.
 pub fn writes(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
@@ -1130,14 +1235,7 @@ pub fn writes(tree: &SyntaxTree) -> Vec<Site> {
             else {
                 continue;
             };
-            let tokens: Vec<_> = statement.tokens(statement.root()).collect();
-            let addressed = tokens.windows(3).any(|three| {
-                statement.token_text(three[0]) == name
-                    && ((statement.token_kind(three[1]) == TokenKind::Dot
-                        && statement.token_kind(three[2]) == TokenKind::Pointer)
-                        || statement.token_kind(three[1]) == TokenKind::LeftBracket)
-            });
-            if addressed {
+            if has_a_cell(statement, name) {
                 continue;
             }
             let bytes = statement.node_bytes(node);
