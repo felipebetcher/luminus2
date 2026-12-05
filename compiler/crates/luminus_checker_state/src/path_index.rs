@@ -557,7 +557,10 @@ impl Index {
     /// Whether an event stands in a branch whose path never returned, of
     /// a `match` that ended, and the path being read does not stand in
     /// that branch: the count reads what such a branch used nowhere after
-    /// it. The event is read in its record, then where that record is
+    /// it. The path stands where it ends (`until`) or, with none, where
+    /// the log is written now, which a part walked later and placed in
+    /// the branch, as a step taken up after the branch ended, stands in.
+    /// The event is read in its record, then where that record is
     /// placed, outward. O(the records around it, each the log of its
     /// ranges).
     fn in_dead_branch(&self, check: &Checker<'_>, event: u32, until: Option<u32>) -> bool {
@@ -568,9 +571,11 @@ impl Index {
                 after.checked_sub(1).and_then(|at| dead.get(at))
             }) && position <= end
             {
-                let path_inside = until
-                    .and_then(|until| position_in(check, until, record))
-                    .is_some_and(|until| start <= until && until <= end);
+                let path_inside = match until {
+                    Some(until) => position_in(check, until, record),
+                    None => writing_in(check, record),
+                }
+                .is_some_and(|until| start <= until && until <= end);
                 return !path_inside;
             }
             at = check
@@ -735,6 +740,18 @@ fn position_in(check: &Checker<'_>, event: u32, record: u32) -> Option<u32> {
         }
         at = check.record_placed(inside)?;
     }
+}
+
+/// Where the log is written now stands in a record: the event that
+/// places the record written, or one it is placed in, outward. None where
+/// the record written is that record, where it is after every event
+/// logged, or stands in no part of it. O(the records around it).
+fn writing_in(check: &Checker<'_>, record: u32) -> Option<u32> {
+    let writing = check.record_writing();
+    if writing == record {
+        return None;
+    }
+    position_in(check, check.record_placed(writing)?, record)
 }
 
 /// Whether the event at `at` is counted on the path to where the search
