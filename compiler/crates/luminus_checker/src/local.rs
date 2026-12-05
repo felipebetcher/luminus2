@@ -395,7 +395,7 @@ fn function_member<'s>(
     });
     match defined {
         Ok(defined) => {
-            check.logs.bodies.push(defined);
+            crate::definition::member_written(check, defined)?;
             Ok(member)
         }
         Err(stop) => {

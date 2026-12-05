@@ -120,14 +120,27 @@ pub(crate) fn statement_ends(
     // What rests on an error said before it in the statement goes.
     check.state.withdraw_resting();
     state_budget(check, declared);
-    let bodies = check.logs.bodies.take();
+    let owed = check.logs.members_owed.take();
+    let own = check.logs.bodies.take();
+    let mut bodies = Vec::new();
     let (walked, ended) = match outcome {
         Ok(()) => {
             crate::root_module::defined(check);
-            (
-                true,
-                check.rules.statement_ends(&bodies).map_err(Stop::from),
-            )
+            // A member owed its end ends before the statement where it
+            // can, so what the statement computes after it reads it whole.
+            let ended = owed
+                .into_iter()
+                .try_for_each(|defined| {
+                    if !member_end(check, &defined)? {
+                        bodies.push(defined);
+                    }
+                    Ok::<_, Stop>(())
+                })
+                .and_then(|()| {
+                    bodies.extend(own);
+                    check.rules.statement_ends(&bodies).map_err(Stop::from)
+                });
+            (true, ended)
         }
         Err(stop) => (false, Err(stop)),
     };
@@ -181,6 +194,53 @@ pub(crate) fn statement_ends(
         }
     }
     walked
+}
+
+/// A member the statement in work wrote inside its value, a function
+/// a block binds by name or one given as a field, whose body a rule
+/// took: it ends here where the rules let it (`Check::member_ends`),
+/// and is owed its end otherwise (`members_end`). O(what `member_end`
+/// costs).
+pub(crate) fn member_written(
+    check: &mut Walking<'_>,
+    defined: luminus_rules::Defined,
+) -> Stopping<()> {
+    if !member_end(check, &defined)? {
+        check.logs.members_owed.push(defined);
+    }
+    Ok(())
+}
+
+/// Ends each member owed its end, where every entry made so far is
+/// found and no attempt is open: asked at the end of each statement of
+/// a block, before its count is replayed there, so the replay reads the
+/// bodies the replay of the whole member reads. O(what their bodies
+/// logged).
+pub(crate) fn members_end(check: &mut Walking<'_>) -> Stopping<()> {
+    if check.logs.members_owed.is_empty() || !check.rules.members_end_now() {
+        return Ok(());
+    }
+    for defined in check.logs.members_owed.take() {
+        if !member_end(check, &defined)? {
+            return Err(luminus_rules::Wrong::malformed().into());
+        }
+    }
+    Ok(())
+}
+
+/// Ends a member written inside the value of a statement where the
+/// rules let it (`Check::member_ends`): its body is written and its
+/// cycle closed, if whole, so it unfolds from the next statement on
+/// (`language/values.md`, What is chosen at compile time;
+/// `language/syntax.md`, When a definition unfolds). Whether it ended.
+/// O(what the rule costs, and the closing of its cycle).
+fn member_end(check: &mut Walking<'_>, defined: &luminus_rules::Defined) -> Stopping<bool> {
+    let Some(ended) = check.rules.member_ends(defined)? else {
+        return Ok(false);
+    };
+    check.state.holds_found(ended.not_ending, ended.asked);
+    luminus_checker_state::termination::bodies_written(check, &[defined.member()], ended.mentions);
+    Ok(true)
 }
 
 /// Checks one block of a file, given the statements of the file, the

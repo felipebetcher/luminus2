@@ -1345,7 +1345,7 @@ pub(crate) fn lifted_member<'s>(
                     return Err(refusal.into());
                 }
             };
-            check.logs.bodies.push(defined);
+            crate::definition::member_written(check, defined)?;
             crate::definition::decide_by_type(check, member, type_);
             Ok(member)
         }

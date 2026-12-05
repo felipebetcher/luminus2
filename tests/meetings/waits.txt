@@ -1,2 +1,1 @@
-constants/checker_function_local.lus declared-ahead given LUS2029 checker: a lifted local function closes its own cycle where its body is given
 matching/two_stopped_sequences.lus reduce-binding-else other LUS2001 reduced-binding: a message writes a value that waits by the term it stopped in, and a binding with `else` and the `match` it stands for are two terms of that value: one spelling of it is that of its arms by constructor, which neither a rewrite of the rows (`rows-behind-name`) nor of the type of the scrutinee (`type-bound-local`) changes

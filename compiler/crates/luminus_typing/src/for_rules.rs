@@ -356,6 +356,9 @@ pub trait TypingForRules<'s> {
     fn take_asked(&mut self) -> Vec<crate::holds::HoldsQuestion> {
         TypingForRules::typing_for_rules_mut(self).take_asked()
     }
+    fn take_logged_of(&mut self, member: Member) -> Result<crate::termination::Logged, Wrong> {
+        TypingForRules::typing_for_rules_mut(self).take_logged_of(member)
+    }
 
     // typed.rs
     fn take(&mut self, part: &Typed) -> Result<(), Wrong> {

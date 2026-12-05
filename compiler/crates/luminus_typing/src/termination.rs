@@ -134,6 +134,13 @@ pub struct CycleMention {
     pub handed: Box<[Handed]>,
 }
 
+/// What the body of one member logged of its cycle (`take_logged_of`).
+pub struct Logged {
+    pub mentions: Vec<CycleMention>,
+    pub not_ending: Vec<(Member, luminus_terms::Holds)>,
+    pub asked: Vec<crate::holds::HoldsQuestion>,
+}
+
 /// An instance binder of the caller, by its position, named in the
 /// argument of the callee's instance binder at `to`: the argument is
 /// that binder itself, or grows from it.
@@ -1358,6 +1365,66 @@ impl<'s> Typing<'s> {
         self.recursion.bodies_from = self.recursion.begun;
         self.recursion.begun_labels.clear();
         Ok(std::mem::take(&mut self.recursion.mentions))
+    }
+
+    /// What the body of one member logged of its cycle since the
+    /// mentions were last taken: its mentions, with what each argument of
+    /// a call is, the places it holds what may not end, and what it held
+    /// of definitions whose places were not stated yet. The rest stays
+    /// for the end of the statement. Asked only where every entry is
+    /// found and no attempt is open, so an argument is read as the end
+    /// of the statement would read it, and no mark of an attempt counts
+    /// what is taken. O(the mentions and the places logged).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn take_logged_of(&mut self, member: Member) -> Result<Logged, Wrong> {
+        let recursion = &mut self.recursion;
+        let calls = std::mem::take(&mut recursion.calls);
+        let (own, others): (Vec<MentionCall>, Vec<MentionCall>) = calls
+            .into_iter()
+            .partition(|call| recursion.mentions[call.0].caller == member);
+        recursion.calls = others;
+        for (mention, parameters, arguments, instances) in own {
+            let parameters = self.recursion.parameters[parameters].clone();
+            let passed = self.read_later(&arguments, &parameters)?;
+            self.recursion.mentions[mention].call = Some(passed);
+            self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
+        }
+        // The mentions left keep their order, and each call left the
+        // index of its mention among them.
+        let recursion = &mut self.recursion;
+        let mut moved = Vec::with_capacity(recursion.mentions.len());
+        let mut mentions = Vec::new();
+        let mut kept = Vec::new();
+        for mention in std::mem::take(&mut recursion.mentions) {
+            if mention.caller == member {
+                moved.push(None);
+                mentions.push(mention);
+            } else {
+                moved.push(Some(kept.len()));
+                kept.push(mention);
+            }
+        }
+        recursion.mentions = kept;
+        for call in &mut recursion.calls {
+            call.0 = moved[call.0].ok_or(Wrong::malformed())?;
+        }
+        recursion.callee = recursion.callee.and_then(|mention| moved[mention]);
+        let (not_ending, left) = std::mem::take(&mut recursion.not_ending)
+            .into_iter()
+            .partition(|(of, _)| *of == member);
+        recursion.not_ending = left;
+        let (asked, left) = std::mem::take(&mut recursion.asked)
+            .into_iter()
+            .partition(|ask: &crate::holds::HoldsQuestion| ask.member == member);
+        recursion.asked = left;
+        Ok(Logged {
+            mentions,
+            not_ending,
+            asked,
+        })
     }
 
     /// The places the bodies held what may not end, each with its

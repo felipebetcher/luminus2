@@ -296,6 +296,9 @@ pub trait CountingForRules<'s> {
     fn bracket_open(&self) -> bool {
         CountingForRules::counting_for_rules(self).bracket_open()
     }
+    fn all_found(&self) -> bool {
+        CountingForRules::counting_for_rules(self).all_found()
+    }
     fn at_value_of_definition(&self) -> bool {
         CountingForRules::counting_for_rules(self).at_value_of_definition()
     }

@@ -85,11 +85,17 @@ luminus_checker_state::logs! {
     Logs, LogsMark;
     /// The definitions that failed and gave no type.
     not_checked: Appended<NotChecked>,
-    /// The body of each definition the statement in work wrote, its own
-    /// and each function it wrote as a member of its own (`expression.rs`,
-    /// `lifted`): the rules write them where the statement ends
+    /// The body of each definition the statement in work wrote as its
+    /// own: the rules write them where the statement ends
     /// (`Check::statement_ends`), each as a rule took it (`Defined`).
     bodies: Appended<luminus_rules::Defined>,
+    /// The body of each function the statement in work wrote as a member
+    /// of its own inside its value (`local.rs`, `function`;
+    /// `expression.rs`, `lifted`) that has not ended yet: each ends at
+    /// the end of the next statement of a block where it can
+    /// (`definition.rs`, `members_end`), and the rest where the statement
+    /// ends.
+    members_owed: Appended<luminus_rules::Defined>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).

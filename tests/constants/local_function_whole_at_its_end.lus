@@ -1,0 +1,54 @@
+// A local function that is a definition of its own ends before the
+// statement around it: from the next statement of its block on it
+// unfolds, and a constant computes a call of it.
+//~ RULE syntax.md#termination/when-a-definition-unfolds
+//~ RULE values.md#constants-and-keys/what-is-chosen-at-compile-time-belongs-to-a-definition
+
+// One the checker runs, in a definition whose type is written.
+written = function (x: u64) -> u64 {
+    g = function (a: constant u64) -> constant u64 { a };
+    c: constant u64 = g(a = 4);
+    x
+};
+
+typed: function (x: u64) -> u64 = function (x: u64) -> u64 {
+    g = function (a: constant u64) -> constant u64 { a };
+    c: constant u64 = g(a = 4);
+    x
+};
+
+// One with a key, which runs.
+keyed = function (x: u64) -> u64 {
+    h = function (n: constant u64) -> u64 { n };
+    c: constant u64 = h(n = 4);
+    x
+};
+
+// A type that computes a call of it reads it whole too.
+in_a_type = function (x: u64) -> u64 {
+    h = function (n: constant u64) -> u64 { n };
+    same: Equal(h(n = 4), 4) = .Reflexivity;
+    x
+};
+
+// One the checker runs that calls itself is whole at its end too.
+Count = free type { Zero, More(less: Self) };
+recursive = function (x: u64) -> u64 {
+    last = function (n: constant Count) -> constant Count {
+        match n { .Zero { .Zero } .More(less) { self(n = less) } }
+    };
+    c: constant Count = last(n = .More(less = .More(less = .Zero)));
+    x
+};
+
+// One that calls the definition around it is in its cycle, whole only
+// where that definition's body is: a call of it before is compared as
+// it is written. This cycle goes down by no list besides.
+around: function (x: u64) -> u64;
+around = function (x: u64) -> u64 {
+    h = function (n: constant u64, y: u64) -> u64 {
+        match 0 < y { .No { n } .Yes { around(x = y - 1) } }
+    };
+    c: constant u64 = h(n = 4, y = 0); //~ ERROR LUS2029 //~ ERROR LUS5001
+    x
+};

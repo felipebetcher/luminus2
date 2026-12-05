@@ -159,6 +159,19 @@ pub struct StatementEnded {
     pub mentions: Result<Vec<CycleMention>, Wrong>,
 }
 
+/// What the body of a member that ended inside its statement logged of
+/// its cycle (`Check::member_ends`), for whoever closes the cycles.
+pub struct MemberEnded {
+    /// Each place the body held what may not end.
+    pub not_ending: Vec<(Member, Holds)>,
+    /// What the body held of definitions whose places were not stated
+    /// yet.
+    pub asked: Vec<HoldsQuestion>,
+    /// The mentions the body made of definitions whose cycle was not
+    /// whole.
+    pub mentions: Vec<CycleMention>,
+}
+
 /// What the judgments a block owes where it ends answered
 /// (`Check::block_ends`), for whoever writes the block to say.
 #[derive(Clone)]
@@ -419,6 +432,64 @@ impl<'s> Check<'s> {
             asked,
             mentions,
         })
+    }
+
+    /// Whether every member written inside the statement in work may end
+    /// now (`member_ends`): every entry made so far is found and no
+    /// attempt is open. O(1).
+    #[must_use]
+    pub fn members_end_now(&self) -> bool {
+        self.all_found() && self.attempts() == 0
+    }
+
+    /// A member the statement in work wrote as a definition of its own
+    /// inside the value of another, a function a block binds by name or
+    /// one given as a field at the top level, ends before the statement
+    /// (`language/values.md`, What is chosen at compile time): its body is
+    /// written, and what it logged of its cycle is taken, so its driver
+    /// closes its cycle there and it unfolds from the next statement of
+    /// its block on (`language/syntax.md`, When a definition unfolds).
+    /// It ends where no attempt is open, so nothing takes it back, and
+    /// where its type and its body, the arguments of its calls among
+    /// them, reach no open entry, so nothing it read can change: every
+    /// entry being found says so at once. Elsewhere the answer is none,
+    /// and the body is written with those of the statement where it
+    /// ends. O(the nodes of its type and its body, where an entry is open,
+    /// and what its body logged).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the member is not one the statement reserved and
+    /// declared with no body, and at the bound of the check.
+    pub fn member_ends(&mut self, defined: &Defined) -> Result<Option<MemberEnded>, Wrong> {
+        let member = defined.member();
+        let Some(type_) = self
+            .work()
+            .declaration(member)
+            .and_then(Declaration::declared)
+        else {
+            return Err(Wrong::malformed());
+        };
+        if member.index() < self.ended.members_before {
+            return Err(Wrong::malformed());
+        }
+        let builder = &self.work().builder;
+        if self.attempts() > 0
+            || !self.all_found()
+                && (builder.reaches_unsolved(type_)
+                    || builder.reaches_unsolved(defined.body().term()))
+        {
+            return Ok(None);
+        }
+        self.write_defined(member, defined.body());
+        let logged = self.take_logged_of(member)?;
+        self.ended.not_ending.extend_from_slice(&logged.not_ending);
+        self.ended.mentions.extend_from_slice(&logged.mentions);
+        Ok(Some(MemberEnded {
+            not_ending: logged.not_ending,
+            asked: logged.asked,
+            mentions: logged.mentions,
+        }))
     }
 
     /// The statement in work failed: what it logged is dropped with it,
