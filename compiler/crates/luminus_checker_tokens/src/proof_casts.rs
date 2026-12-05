@@ -176,7 +176,7 @@ pub(crate) fn family_of(
                 .depth()
                 .innermost()
                 .ok_or(Wrong::malformed())?;
-            let over = luminus_rules::quote_abstracting(check, whole, leaf, level, &[])
+            let over = luminus_rules::quote_abstracting(check, whole, leaf, level, &[], &[])
                 .map_err(escaped)?
                 .family;
             let typed = check.infer_written(over, inside)?;

@@ -883,6 +883,29 @@ impl Goal<'_> {
         self.parameters.iter().flatten()
     }
 
+    /// The variables the search made for a goal, which are no names of
+    /// the scope: the binders it opened, then, where it is a branch of a
+    /// proof by cases, the proof of each hypothesis of the branch as made
+    /// (a variable, or a path of one, which names none) and the fields
+    /// the splits made. Each once, in that order. O(them, squared).
+    pub(crate) fn opened_variables(&self) -> Vec<luminus_rules::Local> {
+        let mut opened: Vec<luminus_rules::Local> =
+            self.parameters().map(|&(local, _, _)| local).collect();
+        if let Some(within) = self.within() {
+            let branch = within
+                .hypotheses
+                .iter()
+                .filter_map(|&(proof, _)| proof.as_it_stands().local())
+                .chain(within.made.iter().map(|&(local, _)| local));
+            for local in branch {
+                if !opened.contains(&local) {
+                    opened.push(local);
+                }
+            }
+        }
+        opened
+    }
+
     /// The hypotheses of the scope, or those a hole that waited kept,
     /// with none set aside: what a hole that waits keeps.
     fn scope(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {

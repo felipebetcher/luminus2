@@ -3234,7 +3234,7 @@ const AS_IT_STANDS: &[(&str, &str)] = &[
         "the root an address is kept by, as it stands, as the links in scope keep it (`luminus_checker_asking`, `addresses.rs`, `key`)",
     ),
     (
-        "luminus_checker_search/src/decided.rs free read_locals",
+        "luminus_checker_search/src/deciders.rs method opened_variables",
         "the proof of each hypothesis of a branch, as made: a variable, or a path of one, which reads none",
     ),
     (

@@ -54,13 +54,14 @@ pub fn motive_read_off(
         .ok_or(Wrong::malformed())?;
     // A type expected that holds what is not known yet is read as it
     // stands: the motive is constant, and the rules fit each branch to it.
-    let read = match luminus_rules::quote_abstracting(check, expected.type_(), value, level, &[])
-        .refused_as_none()
-    {
-        Ok(read) => read,
-        Err(Stop::Waits(_)) => None,
-        Err(stop) => return Err(stop),
-    };
+    let read =
+        match luminus_rules::quote_abstracting(check, expected.type_(), value, level, &[], &[])
+            .refused_as_none()
+        {
+            Ok(read) => read,
+            Err(Stop::Waits(_)) => None,
+            Err(stop) => return Err(stop),
+        };
     Ok(match read {
         Some(read) if read.occurs => family_motive(check, read.family, inside)?.unwrap_or(constant),
         _ => constant,

@@ -31,8 +31,11 @@
 //! a call in it unfolds is read over `s` too; a fact of the scope is read
 //! as written, since at what a definition unfolds to it would be split
 //! without end (`generalized`), as Lean's `split` generalizes the
-//! discriminant of a `match`. The walk reads what the decider read first,
-//! where it says, then the binders the goal opened that it did not read. The proof is the `match` on
+//! discriminant of a `match`. A variable the search made, as a binder
+//! the goal opened, is no name of the scope, and is written as itself
+//! where a hypothesis read over `s` reads it beside `e`. The walk reads
+//! what the decider read first, where it says, then the binders the goal
+//! opened that it did not read. The proof is the `match` on
 //! `e` itself, whose motive takes the hypotheses read over its variable
 //! and whose branches have the rule's own `Equal(e, .C(fields))` for the
 //! equation: `(match e { .C(..) { function (h1: H1(.C(..)), ..) { .. } }
@@ -1059,9 +1062,15 @@ fn generalized(
         Some((root, through)) if root == type_ && opened.contains(&type_) => through,
         Some(_) | None => &[],
     };
+    // The variables the search made are no names of the scope: a type
+    // read over the variable may read them where the scrutinee is not,
+    // as the hypothesis of a default branch reads a binder of the goal
+    // the scrutinee was found under, and they are written as what they
+    // are.
+    let unnamed = goal.opened_variables();
     for &(proof, type_) in &base.hypotheses {
         match check
-            .over_variable(type_, scrutinee, variable, through_of(type_))
+            .over_variable(type_, scrutinee, variable, through_of(type_), &unnamed)
             .refused_as_none()?
             .flatten()
         {
@@ -1077,7 +1086,7 @@ fn generalized(
         }
     }
     let motive = check
-        .over_variable(goal.type_(), scrutinee, variable, &[])
+        .over_variable(goal.type_(), scrutinee, variable, &[], &unnamed)
         .refused_as_none()?
         .flatten()
         .unwrap_or(goal.type_());

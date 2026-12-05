@@ -501,19 +501,10 @@ pub(crate) fn read_locals(
         .scope()
         .iter()
         .map(|entry| entry.local)
-        .chain(of.parameters().map(|&(local, _, _)| local))
         .collect();
-    if let Some(within) = of.within() {
-        let branch = within
-            .hypotheses
-            .iter()
-            // The proof of each as made: a variable, or a path of one.
-            .filter_map(|&(proof, _)| proof.as_it_stands().local())
-            .chain(within.made.iter().map(|&(local, _)| local));
-        for local in branch {
-            if !scope.contains(&local) {
-                scope.push(local);
-            }
+    for local in of.opened_variables() {
+        if !scope.contains(&local) {
+            scope.push(local);
         }
     }
     // Then those the steps before the term name.

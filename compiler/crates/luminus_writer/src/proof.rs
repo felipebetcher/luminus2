@@ -183,7 +183,7 @@ impl<'s> Writing<'s> {
     pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
         let depth = self.work().builder.depth();
         let variable = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level(), &[]);
+        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level(), &[], &[]);
         self.work_mut().builder.abandon(depth);
         Ok(abstracted?.occurs)
     }
@@ -198,19 +198,23 @@ impl<'s> Writing<'s> {
     /// its way to it, as it read them (`luminus_checker_search`,
     /// `cases.rs`, `waited`), so a hypothesis that reads the scrutinee
     /// only once a call in it unfolds is read over the variable there, as
-    /// the text asks of each hypothesis that reads it. It is written once
-    /// with the scrutinee as a binder
-    /// and read again with the variable for it, and the binder is closed:
-    /// nothing is left written. That term is typed again with the
-    /// variable for its binder, and the answer is none where it does not
-    /// type: an array taken over by the list of its cells where an array
+    /// the text asks of each hypothesis that reads it. Each local of
+    /// `opened` is a variable the caller made that is no name of the
+    /// scope, as a binder of a goal a search opened: one that the value
+    /// reads outside the scrutinee, as the default branch of a `match`
+    /// reads it in the type of its hypothesis, is written as a binder of
+    /// its own. It is written once with the scrutinee and those locals as
+    /// binders and read again with the variable and the locals for them,
+    /// and the binders are closed: nothing is left written. That term is
+    /// typed again with those for its binders, and the answer is none
+    /// where it does not type: an array taken over by the list of its cells where an array
     /// is asked, and, at the scrutinee's own type, a call whose later
     /// argument's type reads the scrutinee too, as `at_offset(a, e)` with
     /// `a: Pointer(Array(T, e))`, since `a` is not read over the variable.
     /// So what is read over the variable is what a rule typed, as Lean's
     /// `generalize` asks `isTypeCorrect` and Rocq's `abstract_list_all`
-    /// types the abstraction again. O(the value), and one comparison for
-    /// each value in it that waits.
+    /// types the abstraction again. O(the value and `opened`), and one
+    /// comparison for each value in it that waits.
     ///
     /// # Errors
     ///
@@ -221,22 +225,31 @@ impl<'s> Writing<'s> {
         scrutinee: Value,
         variable: Local,
         through: &[(Value, Value)],
+        opened: &[Local],
     ) -> Result<Option<Value>, Escape> {
         let environment = self.work().environment_now();
         let depth = self.work().builder.depth();
         let bound = self.work_mut().builder.bind();
-        let abstracted = quote_abstracting(self, value, scrutinee, bound.level(), through);
+        let naming: Vec<(Local, BinderLevel)> = opened
+            .iter()
+            .map(|&local| (local, self.work_mut().builder.bind().level()))
+            .collect();
+        let abstracted = quote_abstracting(self, value, scrutinee, bound.level(), through, &naming);
         self.work_mut().builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {
             return Ok(None);
         }
         let abstracted = abstracted.family;
-        let frame = self.state_mut().values().frame(environment, 1);
-        self.state_mut()
-            .values()
-            .give_in_frame(frame, 0, Value::Local(variable));
-        let over_environment = Environment::of(environment, frame, 1);
+        let binders = 1 + opened.len();
+        let frame = self.state_mut().values().frame(environment, binders);
+        let given = std::iter::once(variable).chain(opened.iter().copied());
+        for (position, local) in (0u32..).zip(given) {
+            self.state_mut()
+                .values()
+                .give_in_frame(frame, position, Value::Local(local));
+        }
+        let over_environment = Environment::of(environment, frame, binders as u32);
         let over = self.evaluate(abstracted, over_environment)?;
         let trial = self.checkpoint();
         let typed = self.read_at(

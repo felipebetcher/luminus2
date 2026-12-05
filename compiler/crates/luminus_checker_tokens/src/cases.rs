@@ -102,7 +102,7 @@ impl Scrutinee {
             return Ok(value);
         }
         Ok(check
-            .over_variable(value, self.value, self.variable, &self.through)
+            .over_variable(value, self.value, self.variable, &self.through, &[])
             .refused_as_none()?
             .flatten()
             .unwrap_or(value))

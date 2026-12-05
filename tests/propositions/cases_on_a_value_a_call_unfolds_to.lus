@@ -23,3 +23,18 @@ never_held = function () -> Unit {
 beside_a_fact = function (x: u64, some: 0 < natural(x)) -> Unit {
     needs(rule = count_rule)
 };
+// A default row states that the scrutinee is no `.Yes`: the type of that
+// hypothesis reads `any` where the scrutinee is not, and is read over the
+// variable with `any` as it is.
+final_or_open = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+    match zero {
+        .Yes { .Final }
+        _ { .Open }
+    }
+};
+open_rule = function (value: u64) -> Phase {
+    final_or_open(value == 0)
+};
+never_held_by_default = function () -> Unit {
+    needs(rule = open_rule)
+};

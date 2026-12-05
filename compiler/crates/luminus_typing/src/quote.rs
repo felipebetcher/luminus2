@@ -578,20 +578,22 @@ pub struct Abstracted {
 /// (`case_written`). One comparison for each value of the type that
 /// waits. The comparison is untyped, so the caller gives a scrutinee whose
 /// type has more than one value: one that is a proof would convert with
-/// whatever it met.
+/// whatever it met. Each local of `naming` is written as the binder at
+/// the level beside it, as `quote_naming` writes it.
 pub fn quote_abstracting<'s>(
     check: &mut Typing<'s>,
     type_: Value,
     scrutinee: Value,
     level: BinderLevel,
     through: &[(Value, Value)],
+    naming: &[(Local, BinderLevel)],
 ) -> Result<Abstracted, Escape> {
     let mut state = Quote {
         target: Target::Here,
         hidden: Vec::new(),
         read: None,
-        bound: Vec::new(),
-        naming: 0,
+        bound: naming.to_vec(),
+        naming: naming.len(),
         named: Vec::new(),
         abstracted: Some((scrutinee, level)),
         occurred: false,
