@@ -102,8 +102,18 @@
 //! walked as above (`applied`), and the goal compared with what the lemma
 //! states at those values; the proof is the lemma applied, after the
 //! steps that prove its conditions. A goal asked again while the
-//! conditions of a rule on it are asked is not read again. The steps of
-//! the two procedures skip such a rule: it reads no value.
+//! conditions of a rule on it are asked is not read again by its rules.
+//! Asked in the same scope, the same hypotheses under the same
+//! refinement, it is not asked at all (`asked_further_out`): the goal
+//! further out is that question, and once its rules are asked its own
+//! deciders, contradiction and cases answer it as they would answer the
+//! one under it. Asked again, it would be split by cases inside a rule,
+//! and again under each reading of the goal the rules match, `drop(4,
+//! xs)` then `drop(3, ..)`, each spending the budget of the question.
+//! This is the check of a goal against its ancestors on the path of a
+//! search: the loop check of SLD resolution, and a call of a goal in
+//! progress in tabled resolution (SLG), which has no answer yet. The
+//! steps of the two procedures skip such a rule: it reads no value.
 //!
 //! **The bound.** Each match whose conditions are asked counts as a
 //! merge of the closure it is given to, within the budget `merges` of its
@@ -139,6 +149,7 @@ use crate::layer::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
+use std::rc::Rc;
 
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
@@ -371,7 +382,7 @@ pub(crate) fn instances(
                 return Ok(given);
             }
             matching.asked += 1;
-            check.conditions_asked.push(value);
+            check.conditions_asked.push((value, None));
             let made = applied(check, goal, &matched, &mut matching.steps.proof);
             check.conditions_asked.pop();
             match made? {
@@ -534,6 +545,10 @@ pub(crate) fn by_rules(
     if matches.iter().all(|matched| !matched.rule.of_a_goal()) || asked_under(check, value)? {
         return Ok(Err(undecided));
     }
+    let scope = Rc::new(Scope {
+        hypotheses: goal.hypotheses(check)?,
+        refinement: check.refinement(),
+    });
     for matched in matches {
         if !matched.rule.of_a_goal() {
             continue;
@@ -542,7 +557,7 @@ pub(crate) fn by_rules(
             break;
         }
         let mut steps = Vec::new();
-        check.conditions_asked.push(value);
+        check.conditions_asked.push((value, Some(scope.clone())));
         let made = applied(check, goal, &matched, &mut steps);
         check.conditions_asked.pop();
         match made? {
@@ -606,8 +621,42 @@ fn decided(
 /// O(the calls being decided), each a conversion.
 fn asked_under(check: &mut Searching<'_>, call: Value) -> Stopping<bool> {
     let asked = check.conditions_asked.clone();
-    for before in asked {
+    for (before, _) in asked {
         if before == call || check.converts_where_it_stands(before, call)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The scope a goal is asked in: its hypotheses, and the refinement in
+/// force. Two questions of one goal in one scope are one question.
+pub(crate) struct Scope {
+    hypotheses: Vec<(Value, Value)>,
+    refinement: Option<luminus_rules::Refinement>,
+}
+
+/// Whether a part is a goal whose rules' conditions are being decided
+/// further out, in the same scope (module top, Rules of a goal): the
+/// question in work there, which answers it as this one would, by the
+/// same deciders over the same hypotheses, once its rules are asked.
+/// O(the goals being decided), each a comparison of the scopes and,
+/// where they are one, a conversion.
+pub(crate) fn asked_further_out(
+    check: &mut Searching<'_>,
+    part: Value,
+    hypotheses: &[(Value, Value)],
+) -> Stopping<bool> {
+    let refinement = check.refinement();
+    let asked = check.conditions_asked.clone();
+    for (before, scope) in asked {
+        let Some(scope) = scope else {
+            continue;
+        };
+        if scope.refinement != refinement || scope.hypotheses != hypotheses {
+            continue;
+        }
+        if before == part || check.converts_where_it_stands(before, part)? {
             return Ok(true);
         }
     }

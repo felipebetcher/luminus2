@@ -784,6 +784,11 @@ impl Goal<'_> {
                 let weak = check.weak_head(type_)?;
                 return self.under_binders(check, weak, within, whole);
             }
+            // A goal in work further out, in this scope, is that
+            // question (`conditional.rs`, Rules of a goal).
+            if crate::conditional::asked_further_out(check, type_, &within.hypotheses)? {
+                return Ok(Answer::NotMine);
+            }
             let (at_head, decider) = at_head(check, type_)?;
             let part = self.branch(at_head, within);
             Ok::<_, luminus_checker_state::checker::Stop>(match whole {

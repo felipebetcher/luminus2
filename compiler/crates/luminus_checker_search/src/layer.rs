@@ -8,6 +8,8 @@
 //! value a question sets by what it was, a stack by its length, a table
 //! by its trail. O(the fields) to mark and O(what changed) to take back.
 
+use std::rc::Rc;
+
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_structures::TrailedMap;
@@ -30,9 +32,10 @@ pub struct Searching<'s> {
     /// (`deciders.rs`); none where no goal is asked.
     pub(crate) question_budget: Option<QuestionBudget>,
     /// The calls whose rules' conditions are being decided
-    /// (`conditional.rs`): a condition asked again under itself,
+    /// (`conditional.rs`), each a goal with the scope it is asked in or
+    /// a call the closure read: a condition asked again under itself,
     /// through the hypotheses that read the same call, is not taken up.
-    pub(crate) conditions_asked: Vec<Value>,
+    pub(crate) conditions_asked: Vec<(Value, Option<Rc<crate::conditional::Scope>>)>,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
 }
