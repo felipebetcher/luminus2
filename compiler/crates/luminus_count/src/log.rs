@@ -601,6 +601,15 @@ pub enum Obligation {
     Copied {
         type_: Value,
     },
+    /// `constant e` written where a value is, as no head of the type of
+    /// a binder or of a result, computes `e`: `e` is no type, since
+    /// `constant T` with `T` a type stands only at such a head
+    /// (`language/values.md`, Constants and keys, Grammar). `type_` is
+    /// the type of `e`, which may be known only later in its statement:
+    /// the answer only refuses, and nothing written waits on it.
+    Computed {
+        type_: Value,
+    },
     /// A binder that writes a default, of a function type that is not
     /// erased, does not run, and where it gives one is no token. `kind`
     /// is the kind of the function type, which may wait on the classes
@@ -651,6 +660,7 @@ impl Obligation {
             | Self::InProgram { type_ }
             | Self::NotCounted { type_ }
             | Self::Copied { type_ }
+            | Self::Computed { type_ }
             | Self::Defaulted { type_, .. }
             | Self::DefaultedField { type_, .. }
             | Self::Found { type_, .. } => Some(type_),
@@ -4027,6 +4037,10 @@ impl<'s> Counting<'s> {
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::ConstantUsedOnce),
+            Obligation::Computed { type_ } => self
+                .settled_head(type_)?
+                .sort_parts()
+                .map(|_| FaultKind::ConstantTypeOutOfPlace),
             Obligation::Defaulted {
                 kind,
                 mark,

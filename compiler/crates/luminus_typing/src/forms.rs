@@ -1034,6 +1034,20 @@ impl<'s> Typing<'s> {
         }
     }
 
+    /// The rule of `constant e` written where a value is, as no head of
+    /// the type of a binder or of a result: it computes `e`, which is no
+    /// type (`language/values.md`, Constants and keys, Grammar). Owed of
+    /// the type of `e`, which a later part of the statement may fix: it
+    /// is judged where that type is known (`Obligation::Computed`), and
+    /// the term written is the same either way.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn computes_no_type(&mut self, type_: Value) -> Result<(), Wrong> {
+        self.oblige(luminus_count::log::Obligation::Computed { type_ })
+    }
+
     /// The rule of a sort: a type of the class it states, one level
     /// above its own (`level.rs`). A sort written has a site of its own,
     /// but one at the lowest level (`lowest`), which names no level.

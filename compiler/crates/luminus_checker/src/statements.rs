@@ -951,14 +951,14 @@ pub(crate) fn bind_with<'s>(
         None => (None, false, None),
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
-    // does.
-    let (constant, value) = match marking(check.state.statement(), value) {
-        Marking::Constant(operand) => (true, operand),
+    // does, where `e` is no type (`Typing::computes_no_type`).
+    let (constant, computed, value) = match marking(check.state.statement(), value) {
+        Marking::Constant(operand) => (true, Some(value), operand),
         Marking::Plain
         | Marking::Sort(..)
         | Marking::Kind(..)
         | Marking::Type(..)
-        | Marking::Holding { .. } => (constant, value),
+        | Marking::Holding { .. } => (constant, None, value),
     };
     // Where nothing runs, `constant` changes nothing.
     let constant = constant && check.position_here().in_code();
@@ -993,7 +993,13 @@ pub(crate) fn bind_with<'s>(
         typed.map_err(|stop| blame(check, stop, at_node(value)))
     })?;
     let typed = match walked {
-        Ok(typed) => typed,
+        Ok(typed) => {
+            if let Some(computed) = computed {
+                stand_at(check, at_node(computed));
+                check.computes_no_type(typed.type_())?;
+            }
+            typed
+        }
         Err(walk_failed) => failed(check, expected, value, walk_failed)?,
     };
     // The name is blamed where it is written.

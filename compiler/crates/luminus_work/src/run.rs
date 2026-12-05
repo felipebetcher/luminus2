@@ -799,6 +799,10 @@ pub enum FaultKind {
     /// wherever it is read, into every call (`language/values.md`,
     /// Constants and keys).
     ConstantUsedOnce,
+    /// `constant` before a type, where a value is written: the type
+    /// `constant T` stands only at the head of the type of a binder or of
+    /// a result (`language/values.md`, Constants and keys, Grammar).
+    ConstantTypeOutOfPlace,
     /// The function of a join point uses a value used once of the scope
     /// around it, which goes in as an argument (`join.rs`).
     JoinCaptured,

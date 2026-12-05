@@ -1015,7 +1015,9 @@ pub(crate) fn unapplied<'s>(
 /// and to come to a value form (`luminus_rules`, `constant.rs`); where
 /// nothing runs, in what the checker computes already and at the top
 /// level, it changes nothing (`language/values.md`, One modality). Before
-/// a type it stands only at the head of the type of a binder (LUS2018).
+/// a type it stands only at the head of the type of a binder (LUS2018),
+/// which is judged where the type of `e` is known
+/// (`Typing::computes_no_type`).
 pub(crate) fn computed(
     check: &mut Walking<'_>,
     node: Node,
@@ -1033,16 +1035,8 @@ pub(crate) fn computed(
     } else {
         walk(check)?
     };
-    if check.settled_head(typed.type_())?.sort_parts().is_some() {
-        return Err(check.state.error_found_by(
-            Code::MarkDoesNotFit,
-            "values.md#constants-and-keys",
-            at_node(node),
-            Message::new(
-                "`constant` before a type stands at the head of the type of a binder or of a result",
-            ),
-        ));
-    }
+    stand_at(check, at_node(node));
+    check.computes_no_type(typed.type_())?;
     if !runs {
         check.began_unused(began)?;
         return Ok(typed);

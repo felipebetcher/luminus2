@@ -62,7 +62,9 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Stuck | FaultKind::StaticElsewhere => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantWrittenOnUndecidedPath,
-        FaultKind::ChosenInProgram | FaultKind::ConstantUsedOnce => Code::MarkDoesNotFit,
+        FaultKind::ChosenInProgram
+        | FaultKind::ConstantUsedOnce
+        | FaultKind::ConstantTypeOutOfPlace => Code::MarkDoesNotFit,
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
         FaultKind::ObservationOutsideStep => Code::ObservationOutsideStep,
@@ -112,6 +114,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::UndecidedPath
         | FaultKind::ChosenInProgram
         | FaultKind::ConstantUsedOnce
+        | FaultKind::ConstantTypeOutOfPlace
         | FaultKind::StaticElsewhere => "values.md#constants-and-keys",
         FaultKind::NotInHand => "proofs.md#contents",
         FaultKind::LookedNotHeld | FaultKind::LookedTwice => "tokens.md#a-look",
@@ -227,6 +230,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::ChosenInProgram => {
             "a function type with a key or a `Type` binder has no value in the program: a binder or a result in the program holds none, at any depth; hold it `ghost`, or make it a key"
         }
+        FaultKind::ConstantTypeOutOfPlace => {
+            "`constant` before a type stands at the head of the type of a binder or of a result"
+        }
         FaultKind::ConstantUsedOnce => {
             "a constant is copied wherever it is read, and this type is used once: take the value as a binder that is no key"
         }
@@ -334,6 +340,7 @@ fn note(kind: FaultKind) -> &'static str {
         | FaultKind::UndecidedPath
         | FaultKind::ChosenInProgram
         | FaultKind::ConstantUsedOnce
+        | FaultKind::ConstantTypeOutOfPlace
         | FaultKind::JoinCaptured
         | FaultKind::JoinNotCalled
         | FaultKind::MayNotEndErased
@@ -505,6 +512,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     | FaultKind::UndecidedPath
                     | FaultKind::ChosenInProgram
                     | FaultKind::ConstantUsedOnce
+                    | FaultKind::ConstantTypeOutOfPlace
                     | FaultKind::JoinCaptured
                     | FaultKind::JoinNotCalled
                     | FaultKind::MayNotEndErased
@@ -590,6 +598,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                 | FaultKind::UndecidedPath
                 | FaultKind::ChosenInProgram
                 | FaultKind::ConstantUsedOnce
+                | FaultKind::ConstantTypeOutOfPlace
                 | FaultKind::JoinCaptured
                 | FaultKind::JoinNotCalled
                 | FaultKind::MayNotEndErased

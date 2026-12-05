@@ -1,0 +1,29 @@
+//~ RULE values.md#constants-and-keys/grammar
+// `constant e` before a type is the type of its computed values, which
+// stands only at the head of the type of a binder or of a result. Before
+// any other expression it computes it (`language/values.md`, Constants
+// and keys, Grammar). Which of the two it is reads the type of `e`, and a
+// later part of its statement may give that type.
+
+first_of = function (T: free Type, v: T, w: T) -> T { v };
+
+// The type of `3` is given by `y`, after the scrutinee was walked.
+named_by_a_row = function (y: u64) -> u64 {
+    match constant 3 { c { first_of(T = _, v = c, w = y) } }
+};
+
+bound = function (y: u64) -> u64 {
+    c = constant 3;
+    first_of(T = _, v = c, w = y)
+};
+
+// Before a type, where a value is written, whether a binding or a row
+// names it.
+type_bound = function (y: u64) -> u64 {
+    c = constant u64; //~ ERROR LUS2018
+    y
+};
+
+type_named_by_a_row = function (y: u64) -> u64 {
+    match constant u64 { c { y } } //~ ERROR LUS2018
+};
