@@ -164,7 +164,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // where its statement ends.
                     let (type_, read) = (walked.get().0.type_(), walked.get().1);
                     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
-                        match crate::patterns::rows::split_waits(
+                        match crate::patterns::tree::split_waits(
                             check,
                             type_,
                             read,

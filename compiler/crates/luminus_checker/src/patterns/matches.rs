@@ -158,7 +158,7 @@ pub(crate) fn match_on<'s>(
     // (`Check::probe`), which reads its head. Rows that split nothing
     // read neither, and wait on nothing.
     let waits =
-        crate::patterns::rows::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
+        crate::patterns::tree::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
@@ -202,7 +202,7 @@ pub(crate) fn case_on<'s>(
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
     let statement = check.state.statement();
-    if !crate::patterns::rows::splits(statement, rows, rest) {
+    if !crate::patterns::tree::splits(statement, rows, rest) {
         // Rows that only name the scrutinee read nothing of it.
         let section = match rest {
             Some(_) => "syntax.md#blocks",
