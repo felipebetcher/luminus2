@@ -248,7 +248,7 @@ fn met_in_one_binder(
         for (position, entry, part) in walked {
             let operand = Operand::Walked { node: entry, part };
             let Operand::Walked { part, .. } =
-                crate::operators::operation::met(check, entry, form, operand, meet, of)?
+                crate::operators::comparisons::met(check, entry, form, operand, meet, of)?
             else {
                 return Err(Stop::from(luminus_rules::Wrong::malformed()));
             };

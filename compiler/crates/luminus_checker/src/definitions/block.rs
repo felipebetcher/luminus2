@@ -97,7 +97,7 @@ pub fn check_block<'s>(
     ));
     // The operations of numbers the block stands on, before anything is
     // said.
-    crate::operators::operation::read_number_operations(&mut check);
+    crate::operators::called::read_number_operations(&mut check);
     let mut exports = Vec::new();
     for &index in &source.statements {
         check.start_statement(statements[index as usize], index);

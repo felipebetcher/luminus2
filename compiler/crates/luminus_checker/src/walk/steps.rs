@@ -164,7 +164,7 @@ pub(crate) enum Step<'s> {
     Operate {
         node: Node,
         spelling: luminus_checker_state::operations::Spelling<'s>,
-        operated: crate::operators::operation::Operated,
+        operated: crate::operators::waiting::Operated,
         operands: [luminus_checker_asking::operands::Operand; 2],
         expected: Expected,
     },

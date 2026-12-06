@@ -101,7 +101,7 @@ impl<'s> Step<'s> {
                 },
                 Choice::Operate,
             ) => {
-                let typed = crate::operators::operation::taken_up(
+                let typed = crate::operators::waiting::taken_up(
                     check, node, spelling, operated, operands, true,
                 )?;
                 checked(check, node, typed, expected)
@@ -187,7 +187,7 @@ impl<'s> Step<'s> {
                 operands,
                 expected,
             } => {
-                let typed = crate::operators::operation::taken_up(
+                let typed = crate::operators::waiting::taken_up(
                     check, node, spelling, operated, operands, false,
                 )?;
                 checked(check, node, typed, expected)

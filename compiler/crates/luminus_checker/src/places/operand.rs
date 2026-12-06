@@ -140,9 +140,9 @@ pub(crate) fn operand<'s>(
     };
     let operation = match (callee, postfixes.peek().and_then(|next| next.call())) {
         _ if frame_array.is_some() => None,
-        (Some((block, member)), Some(entries)) => crate::operators::operation::operation_called(
-            check, node, block, member, entries, read,
-        )?,
+        (Some((block, member)), Some(entries)) => {
+            crate::operators::called::operation_called(check, node, block, member, entries, read)?
+        }
         _ => None,
     };
     // A member a block bound by name stands only as a callee.
