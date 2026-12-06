@@ -399,7 +399,9 @@ def public_surface(base, folder):
             who = "several crates"
         could_be = ""
         if who == "nobody":
-            could_be = "unused"
+            # No path goes through a module whose items are reached as
+            # methods and impls: it stays, private.
+            could_be = "private" if kind == "module" else "unused"
         elif who == "module":
             could_be = "private"
         elif who == "crate" and visibility == "pub":
@@ -422,7 +424,7 @@ def public_surface(base, folder):
                 "only its module (with the modules under it), only its crate, one other crate, several; "
                 "and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for "
                 "tests` (integration tests or other crates' tests name it), `move to <crate>` (named "
-                "by that crate alone) or `unused`. `unwritten_only` is `yes` where only a use no name "
+                "by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name "
                 "writes keeps it visible outside its crate. `leans_on`, for an item that could move: "
                 "the items of its own crate it and its impls name, and how many of them are not `pub`. "
                 "A name in a `use` counts: a re-export needs what it re-exports visible where it is",
