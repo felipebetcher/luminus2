@@ -521,10 +521,9 @@ impl Values<'_> {
     /// written is noted. O(the refinements in force and what the
     /// bindings in work lean on). Every field is named: what grows is
     /// kept by its length and the trail, the answers by their marks
-    /// (`answers.rs`), a count by its value, and the
-    /// caches that answer for what their key alone says (`by_type`,
-    /// `tags`, `called`, `skipped`, `reads`, and the vectors their
-    /// answers point into) are left to grow.
+    /// (`answers.rs`), a count by its value, and what each term reads of
+    /// its environment (`reads`, and `read_entries` its answers point
+    /// into), which its key alone says, is left to grow.
     #[inline]
     pub fn checkpoint(&mut self) -> RegionMark {
         self.0.checkpoint()
@@ -703,10 +702,9 @@ impl Region {
     /// written is noted. O(the refinements in force and what the
     /// bindings in work lean on). Every field is named: what grows is
     /// kept by its length and the trail, the answers by their marks
-    /// (`answers.rs`), a count by its value, and the
-    /// caches that answer for what their key alone says (`by_type`,
-    /// `tags`, `called`, `skipped`, `reads`, and the vectors their
-    /// answers point into) are left to grow.
+    /// (`answers.rs`), a count by its value, and what each term reads of
+    /// its environment (`reads`, and `read_entries` its answers point
+    /// into), which its key alone says, is left to grow.
     pub(crate) fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();

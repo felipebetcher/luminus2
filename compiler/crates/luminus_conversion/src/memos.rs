@@ -3,22 +3,20 @@
 //! answers of evaluation do (`luminus_values`, `answers.rs`): the pairs
 //! found one, the types found for terms and for neutrals, what the walk
 //! of a type found, what a call of a declared member computed to by the
-//! shape of the call; and the tables read once of a member by its key:
-//! whether a `type` needs a tag, and the positions conversion skips.
+//! shape of the call, whether a `type` needs a tag, and the positions
+//! conversion skips of a member. Each is an `Answers`, kept with what it
+//! read.
 //!
 //! The region tells each refinement that comes into force or ends, and
 //! each move of the position (`Follows`), so no rule has to remember to.
-//! A checkpoint marks the answers, the shapes and the tables read of a
-//! member with the region, and a rollback takes back what was kept,
-//! shaped and read since (`mark`, `back`): a table read of a member may
-//! read an unknown the attempt given up solved.
+//! A checkpoint marks the answers and the shapes with the region, and a
+//! rollback takes back what was kept and shaped since (`mark`, `back`).
 //!
 //! Time: O(1) to keep and to read; the shape of a call, O(its
 //! arguments), each value shaped once from the shapes of its parts; a
 //! rollback O(what was kept and shaped since its mark). Space: one entry
-//! for each answer, each member read and each value shaped.
+//! for each answer and each value shaped.
 
-use luminus_structures::Map;
 use luminus_terms::{Member, Term};
 use luminus_values::answers::{Answers, AnswersMark, Cyclic, Stable, Waiting};
 use luminus_values::shape::{Shapes, ShapesMark};
@@ -65,24 +63,16 @@ pub struct ConversionMemos {
     pub shapes: Shapes,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`constructors.rs`).
-    // tidy(table): an answer read again: whether a `type` needs a tag, read off its constructors by
-    // its key alone; a checkpoint given up takes back what was read since its mark, which may have
-    // read an unknown it solved
-    pub tags: Map<(Source, Member), bool>,
+    // tidy(table): an answer read again, as `pairs`: whether a `type` needs a tag
+    pub tags: Answers<(Source, Member), bool, Stable>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`one_value.rs`).
-    // tidy(table): an answer read again: the positions of a member conversion skips, read off its
-    // declaration by its key alone; nothing is kept where a parameter meets an unknown not solved,
-    // the position moved clears it, and a checkpoint given up takes back what was read since its
-    // mark
-    pub skipped: Map<(Source, Member), (u32, u32, bool)>,
+    // tidy(table): an answer read again, as `pairs`: the positions of a member conversion skips
+    pub skipped: Answers<(Source, Member), (u32, u32, bool), Stable>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     pub skipped_positions: Vec<bool>,
-    /// How many times the position moved and cleared `skipped`: a mark
-    /// taken before a clear takes back all that stands.
-    moves: u32,
 }
 
 /// What a call of a declared member computed to, and the call it was
@@ -96,13 +86,10 @@ pub struct Computed {
 
 /// What the answers were at a checkpoint (`ConversionMemos::mark`).
 pub struct ConversionMemosMark {
-    answers: [AnswersMark; 6],
+    answers: [AnswersMark; 8],
     shapes: ShapesMark,
     blocked: usize,
-    tags: usize,
-    skipped: usize,
     skipped_positions: usize,
-    moves: u32,
 }
 
 impl Default for ConversionMemos {
@@ -122,10 +109,9 @@ impl ConversionMemos {
             walked: Answers::new(),
             called: Answers::new(),
             shapes: Shapes::exact(),
-            tags: Map::default(),
-            skipped: Map::default(),
+            tags: Answers::new(),
+            skipped: Answers::new(),
             skipped_positions: Vec::new(),
-            moves: 0,
         }
     }
 
@@ -139,19 +125,27 @@ impl ConversionMemos {
                 self.compared_heads.mark(),
                 self.walked.mark(),
                 self.called.mark(),
+                self.tags.mark(),
+                self.skipped.mark(),
             ],
             shapes: self.shapes.mark(),
             blocked: self.blocked.len(),
-            tags: self.tags.len(),
-            skipped: self.skipped.len(),
             skipped_positions: self.skipped_positions.len(),
-            moves: self.moves,
         }
     }
 
     /// Takes back what was kept since a mark. O(what was kept since).
     pub fn back(&mut self, mark: ConversionMemosMark) {
-        let [pairs, types, neutral_types, compared_heads, walked, called] = mark.answers;
+        let [
+            pairs,
+            types,
+            neutral_types,
+            compared_heads,
+            walked,
+            called,
+            tags,
+            skipped,
+        ] = mark.answers;
         self.pairs.truncate(pairs);
         self.types.truncate(types);
         self.neutral_types.truncate(neutral_types);
@@ -160,17 +154,10 @@ impl ConversionMemos {
         self.called.truncate(called);
         self.shapes.truncate(mark.shapes);
         self.blocked.truncate(mark.blocked);
-        // A key is inserted where it is not held, so what was read since
-        // the mark stands past it; where the position moved since, all
-        // that stands was read since.
-        self.tags.truncate(mark.tags);
-        let (skipped, positions) = if self.moves == mark.moves {
-            (mark.skipped, mark.skipped_positions)
-        } else {
-            (0, 0)
-        };
+        self.tags.truncate(tags);
         self.skipped.truncate(skipped);
-        self.skipped_positions.truncate(positions);
+        // An answer kept before the mark names positions before it.
+        self.skipped_positions.truncate(mark.skipped_positions);
     }
 }
 
@@ -182,6 +169,8 @@ impl Follows for ConversionMemos {
         self.compared_heads.enter();
         self.walked.enter();
         self.called.enter();
+        self.tags.enter();
+        self.skipped.enter();
     }
 
     fn lifted(&mut self) {
@@ -191,11 +180,11 @@ impl Follows for ConversionMemos {
         self.compared_heads.lift();
         self.walked.lift();
         self.called.lift();
+        self.tags.lift();
+        self.skipped.lift();
     }
 
-    /// The answers that read a member of the block in work go, and so do
-    /// the positions conversion skips, which are read off members by
-    /// their key alone.
+    /// The answers that read a member of the block in work go.
     fn position_moved(&mut self) {
         self.pairs.forget_positional();
         self.types.forget_positional();
@@ -203,8 +192,7 @@ impl Follows for ConversionMemos {
         self.compared_heads.forget_positional();
         self.walked.forget_positional();
         self.called.forget_positional();
-        self.skipped.clear();
-        self.skipped_positions.clear();
-        self.moves = self.moves.wrapping_add(1);
+        self.tags.forget_positional();
+        self.skipped.forget_positional();
     }
 }

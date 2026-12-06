@@ -688,8 +688,7 @@ impl Region {
     /// Says that the rules stand at another position of the block: the
     /// answers that read a member of the block in work go, since its
     /// declaration and whether it unfolds may not be the same
-    /// (`termination.rs`), and so do the positions conversion skips,
-    /// which are read off members by their key alone. O(those answers).
+    /// (`termination.rs`). O(those answers).
     #[inline]
     pub(crate) fn position_moved(&mut self, beside: &mut dyn Follows) {
         self.through.forget_positional();

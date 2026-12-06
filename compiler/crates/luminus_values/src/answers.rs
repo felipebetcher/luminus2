@@ -272,6 +272,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// `unsolved` says whether an unknown is still not solved. An answer
     /// that hangs on one solved since is dropped. O(1), besides the
     /// unknowns it hangs on.
+    #[inline]
     pub fn get(&mut self, key: K, unsolved: impl Fn(Unknown) -> bool) -> Option<Kept<V>> {
         let entry = self.entries.get(&key)?;
         if (L::WAITING || entry.passed) && self.floors.last().is_some_and(|&floor| entry.at < floor)

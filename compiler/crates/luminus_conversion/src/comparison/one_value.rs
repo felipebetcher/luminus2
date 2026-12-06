@@ -36,6 +36,7 @@ use crate::comparison::undecided::Difference;
 use crate::layer::Converting;
 use crate::types::walk::Shape;
 use crate::value::{Global, Head, Value};
+use luminus_terms::Read as _;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -126,10 +127,17 @@ impl<'s> Converting<'s> {
     pub(super) fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
         if self.limits().tuning.shortcuts.kept
-            && let Some(&(start, length, any)) = self.conversion_memos.skipped.get(&key)
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .skipped
+                    .get(key, |unknown| work.solution(unknown).is_none())
+            }
         {
+            let (start, length, any) = self.state_mut().values().answer(kept);
             return Ok((any && length == count).then_some(start));
         }
+        let reading = self.reading_starts();
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut positions = Vec::new();
         if let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() {
@@ -151,9 +159,10 @@ impl<'s> Converting<'s> {
         let start = self.conversion_memos.skipped_positions.len() as u32;
         let (length, any) = (positions.len() as u32, positions.contains(&true));
         self.conversion_memos.skipped_positions.extend(positions);
+        let reads = self.reads_since(reading);
         self.conversion_memos
             .skipped
-            .insert(key, (start, length, any));
+            .keep(key, (start, length, any), reads);
         Ok((any && length == count).then_some(start))
     }
 

@@ -22,6 +22,7 @@ use crate::value::Refinement;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
+use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
@@ -215,10 +216,16 @@ impl<'s> Converting<'s> {
         }
         let key = (former.source(), former.member());
         if self.limits().tuning.shortcuts.kept
-            && let Some(known) = self.conversion_memos.tags.get(&key)
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .tags
+                    .get(key, |unknown| work.solution(unknown).is_none())
+            }
         {
-            return Ok(*known);
+            return Ok(self.state_mut().values().answer(kept));
         }
+        let start = self.reading_starts();
         let mention = self.state_mut().by_rule(former)?;
         let parameters = self.state().parameters(self.work(), former)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
@@ -234,7 +241,8 @@ impl<'s> Converting<'s> {
             None => None,
         };
         let Some(arguments) = indexed else {
-            self.conversion_memos.tags.insert(key, true);
+            let reads = self.reads_since(start);
+            self.conversion_memos.tags.keep(key, true, reads);
             return Ok(true);
         };
         let node = RigidNode::new(mention, Some(arguments));
@@ -263,7 +271,8 @@ impl<'s> Converting<'s> {
                 }
             }
         }
-        self.conversion_memos.tags.insert(key, meet);
+        let reads = self.reads_since(start);
+        self.conversion_memos.tags.keep(key, meet, reads);
         Ok(meet)
     }
 
