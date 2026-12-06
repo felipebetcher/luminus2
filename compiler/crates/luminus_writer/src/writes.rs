@@ -23,8 +23,8 @@ use crate::value::{Environment, Local, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_typing::entries::ReadAs;
 use luminus_typing::entries::Showing;
-use luminus_typing::forms::Sequence;
 use luminus_typing::in_attempt::InAttempt;
+use luminus_typing::kernel::scope::Sequence;
 use luminus_typing::quote::{
     ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_over_locals,
     quote_renamed, quote_within,

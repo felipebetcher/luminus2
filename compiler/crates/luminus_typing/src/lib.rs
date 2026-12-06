@@ -19,6 +19,7 @@
 //! tidy(costless): the modules of the crate
 
 pub mod cells;
+pub mod finished;
 pub mod for_rules;
 pub mod forms;
 pub mod kernel;

@@ -84,8 +84,8 @@ use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::forms::{Opened, Sequence, StatementAt};
 use crate::kernel::layer::Typing;
+use crate::kernel::scope::{Opened, Sequence, StatementAt};
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::GoesOn;

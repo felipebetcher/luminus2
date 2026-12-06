@@ -5,12 +5,12 @@
 //! Time: O(the binders named) beside what quote costs. Space: the terms
 //! written.
 
-use crate::forms::Sequence;
 use crate::kernel::entries::ReadAs;
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::quote::Escape;
 use crate::kernel::readback::quote::Target;
 use crate::kernel::readback::quote::quote_naming;
+use crate::kernel::scope::Sequence;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::Fitted;

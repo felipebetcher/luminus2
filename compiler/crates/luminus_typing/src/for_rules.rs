@@ -11,15 +11,15 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::evaluate::Arm;
-use crate::forms::Names;
-use crate::forms::Sequence;
-use crate::forms::StatementAt;
 use crate::forms::decided::Decided;
 use crate::kernel::entries::ReadAs;
 use crate::kernel::entries::Showing;
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::shape::BranchBody;
 use crate::kernel::readback::writes::Waits;
+use crate::kernel::scope::Names;
+use crate::kernel::scope::Sequence;
+use crate::kernel::scope::StatementAt;
 use crate::kernel::search::Probe;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::owed::Unmet;

@@ -69,7 +69,6 @@ use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Kind, Kinded, Name, Read, Variable};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::forms::{BinderPart, DefaultPart};
 use crate::kernel::layer::Typing;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::waiting::Compared;
@@ -86,6 +85,26 @@ use luminus_count::log::{Framed, Obligation};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
+
+/// What a driver answers for a binder of a function type or of a tuple
+/// type: its name, its mark, and its type typed.
+#[derive(Debug)]
+pub struct BinderPart {
+    pub name: Option<Name>,
+    pub mark: Option<Class>,
+    /// Whether its type is written `constant T`: a key.
+    pub constant: bool,
+    pub type_: Typed,
+}
+
+/// What a binder writes for a call that leaves it out: nothing, `= _`,
+/// or a default typed, which has the type of the binder.
+#[derive(Debug)]
+pub enum DefaultPart {
+    Written,
+    Found,
+    Given(Typed),
+}
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.

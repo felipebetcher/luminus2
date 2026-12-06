@@ -92,13 +92,13 @@ impl<S> std::ops::Deref for InAttempt<S> {
     }
 }
 
-impl InAttempt<crate::forms::Sequence> {
+impl InAttempt<crate::kernel::scope::Sequence> {
     /// Takes the sequence back to a mark of its own, as an attempt given
     /// up inside the one it was made in takes back what it wrote into it
     /// (`Sequence::back`). It asks no attempt: the one given up is
     /// inner, and the sequence's own is still open. O(what was added
     /// since).
-    pub fn back(&mut self, mark: crate::forms::SequenceMark) {
+    pub fn back(&mut self, mark: crate::kernel::scope::SequenceMark) {
         self.rule.back(mark);
     }
 }

@@ -30,8 +30,8 @@ use luminus_terms::{
     StatementCursor, Target,
 };
 
-use crate::forms::Names;
 use crate::kernel::layer::Typing;
+use crate::kernel::scope::Names;
 use crate::value::{
     Arguments, Closure, ClosureNode, ConstructedNode, Elimination, Environment, Head, Instance,
     ListItems, Literal, LiteralNode, Local, Neutral, Value,
@@ -1971,7 +1971,7 @@ impl<'s> Typing<'s> {
         &mut self,
         instance: Instance,
         types: &[luminus_terms::Term],
-        sequence: &mut crate::forms::Names,
+        sequence: &mut crate::kernel::scope::Names,
     ) -> Result<Vec<Local>, Wrong> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {

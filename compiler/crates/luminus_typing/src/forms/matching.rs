@@ -111,8 +111,8 @@ use luminus_terms::{Branch, Class, Declaration, Known, Name, Read, Term, Variabl
 use luminus_work::for_rules::WorkForRules;
 
 use crate::evaluate::Arm;
-use crate::forms::StatementAt;
 use crate::kernel::layer::Typing;
+use crate::kernel::scope::StatementAt;
 use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::GoesOn;
@@ -1384,7 +1384,7 @@ impl<'s> Typing<'s> {
     /// the type of the value waits on.
     pub fn take_statement(
         &mut self,
-        sequence: &crate::forms::Sequence,
+        sequence: &crate::kernel::scope::Sequence,
         value: Typed<luminus_terms::Inferable>,
         subject: Subject,
         constructor: ConstructorNumber,
@@ -2359,7 +2359,7 @@ impl<'s> InAttempt<Rest> {
     pub fn bind(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut InAttempt<crate::forms::Sequence>,
+        sequence: &mut InAttempt<crate::kernel::scope::Sequence>,
         names: Vec<Option<Name>>,
     ) -> Rule<RestStep> {
         let split = self.taken(check)?.split;
@@ -2442,7 +2442,7 @@ impl<'s> BindingRest {
     fn next(
         self: Box<Self>,
         check: &mut Typing<'s>,
-        sequence: &mut crate::forms::Sequence,
+        sequence: &mut crate::kernel::scope::Sequence,
     ) -> Rule<RestStep> {
         if self.bound.len() < self.fields + self.equations.len() {
             check.enter_type();
@@ -2520,10 +2520,12 @@ impl<'s> BindingRest {
             .map_err(|_| Wrong::BranchCount)?;
             sequence.push_written(luminus_terms::Bound::Case(take));
         }
-        sequence.opened.push(crate::forms::Opened::Taking(Taking {
-            before,
-            held_before,
-        }));
+        sequence
+            .opened
+            .push(crate::kernel::scope::Opened::Taking(Taking {
+                before,
+                held_before,
+            }));
         Ok(RestStep::Bound(bound))
     }
 }
@@ -2552,7 +2554,7 @@ impl<'s> InAttempt<AskingRest> {
     pub fn answer(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut InAttempt<crate::forms::Sequence>,
+        sequence: &mut InAttempt<crate::kernel::scope::Sequence>,
         stated: Option<Value>,
     ) -> Rule<RestStep> {
         let mut taking = self.taken(check)?.taking;

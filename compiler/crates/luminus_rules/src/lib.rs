@@ -90,10 +90,12 @@ pub use luminus_typing::divided::DividedPieces;
 pub use luminus_typing::entries::Showing;
 pub use luminus_typing::equality::ApPart;
 pub use luminus_typing::equality::CastPart;
-pub use luminus_typing::forms::{BinderPart, DefaultPart, Fields, Sequence};
+pub use luminus_typing::forms::binders::{BinderPart, DefaultPart};
 pub use luminus_typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use luminus_typing::in_attempt::InAttempt;
 pub use luminus_typing::join::{JoinBinding, LabelBinding};
+pub use luminus_typing::kernel::scope::Sequence;
+pub use luminus_typing::kernel::types::Fields;
 pub use luminus_typing::layer::{Checkpoint, Typing};
 pub use luminus_typing::matching::{
     BranchPart, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch, Offer, RestStep, SplitKind,
