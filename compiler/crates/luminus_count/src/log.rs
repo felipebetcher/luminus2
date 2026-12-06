@@ -845,6 +845,10 @@ pub enum Event {
         /// is.
         value: Option<u32>,
         place: Spot,
+        /// The refinement in force where the local was bound: whether
+        /// its binding ended the path is read under it (`paths.rs`,
+        /// `binding_ends`).
+        refined: Option<crate::value::Refinement>,
     },
     Use {
         local: Local,
@@ -3173,6 +3177,7 @@ impl<'s> Counting<'s> {
             Origin::Constant
         };
         self.state_mut().values().set_origin(local, origin);
+        let refined = self.state().region().refined();
         self.log(Event::Bind {
             local,
             mark: None,
@@ -3180,6 +3185,7 @@ impl<'s> Counting<'s> {
             field: 0,
             value: None,
             place,
+            refined,
         });
     }
 
@@ -3377,6 +3383,7 @@ impl<'s> Counting<'s> {
                 None => Origin::Bound(holding),
             },
         );
+        let refined = self.state().region().refined();
         self.log(Event::Bind {
             local,
             mark,
@@ -3384,6 +3391,7 @@ impl<'s> Counting<'s> {
             field,
             value,
             place,
+            refined,
         });
     }
 

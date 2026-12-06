@@ -931,11 +931,8 @@ impl<'s> Counting<'s> {
                 // which can be built has ended (rule 5 of Rules): what it
                 // leaves is excused, as after a `match` with no branch, but
                 // for the value that ended it, which is held at its class.
-                let type_ = self.state().region()[local].type_();
-                let never = matches!(
-                    self.built(type_),
-                    Ok(luminus_conversion::built::Built::Never)
-                );
+                // The engine stands under the refinement of the binding.
+                let never = matches!(self.binding_ends(local), Ok(true));
                 let paths = &mut replay.paths;
                 let ends = never && !paths.never_returns;
                 paths.never_returns |= never;

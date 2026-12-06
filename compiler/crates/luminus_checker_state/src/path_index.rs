@@ -31,11 +31,14 @@
 //!   ends in a refutation, ends the path where it is placed
 //!   (`LoggedEvent::Placed`), as an end whose hypotheses contradict,
 //!   which gives its refutation where it stands (`luminus_checker`,
-//!   `meetings.rs`, `met`). Not read here: a path the replay ends where
-//!   it binds a value of a type no constructor of which can be built
-//!   (rule 5), and a part walked later whose end is logged after the
-//!   record it is placed in was read past its place: their uses still
-//!   count after the `match`. No part walked later ends a path.
+//!   `meetings.rs`, `met`). A binding ends its path where the count says
+//!   it does (`luminus_count`, `paths.rs`, `binding_ends`), under the
+//!   refinement in force where it was bound; one whose type waits on an
+//!   unknown is read as one that does not, and the log is read again from
+//!   it once the unknown is found (`unsure`). Not read here: a part
+//!   walked later whose end is logged after the record it is placed in
+//!   was read past its place: its uses still count after the `match`. No
+//!   part walked later ends a path.
 //!
 //! A part that failed and was walked past keeps where it stood (`Point`),
 //! the last event of its record before it, and is asked of as a use
@@ -158,6 +161,10 @@ pub(crate) struct Index {
     /// Where the search in work stands, where it is answered later than
     /// where it was asked: the event that stands for the part it fills.
     standing_at: Option<u32>,
+    /// The first binding read whose type waited on an unknown, read as
+    /// one that does not end its path: the log is read again from it
+    /// once the unknown is found.
+    unsure: Option<u32>,
 }
 
 /// Where control gets, as the replay of the count reads it: whether it
@@ -234,8 +241,14 @@ enum ReachUndo {
 impl Index {
     /// Reads the log from where the last reading stopped, after it undid
     /// what it took from events a checkpoint took back.
-    fn read_log(&mut self, check: &Checker<'_>) {
-        let kept = check.log_kept_through(self.stamp).min(self.read);
+    fn read_log(&mut self, check: &mut Checker<'_>) {
+        let mut kept = check.log_kept_through(self.stamp).min(self.read);
+        if let Some(unsure) = self.unsure
+            && (unsure >= kept || check.binding_ends_logged(unsure).is_some())
+        {
+            kept = kept.min(unsure);
+            self.unsure = None;
+        }
         while let Some((event, _)) = self.undo.last()
             && *event >= kept
         {
@@ -347,7 +360,7 @@ impl Index {
 
     /// Reads where control gets at one event of its record, as the
     /// replay does, and notes how to take it back.
-    fn reach(&mut self, (record, at): (u32, u32), event: LoggedEvent) {
+    fn reach(&mut self, (record, at): (u32, u32), event: LoggedEvent, ends: bool) {
         // Whether control never got past the end of a record placed here.
         let placed_never = if let LoggedEvent::Placed {
             record: placed,
@@ -361,6 +374,13 @@ impl Index {
         let reach = self.reach.entry(record).or_default();
         let undo = match event {
             LoggedEvent::Unreached => ReachUndo::Never(std::mem::replace(&mut reach.never, true)),
+            // A binding that ends its path (rule 5).
+            LoggedEvent::Bound { .. } => {
+                if !ends {
+                    return;
+                }
+                ReachUndo::Never(std::mem::replace(&mut reach.never, true))
+            }
             LoggedEvent::JoinEnds { local } => {
                 if !reach.function_never_returned || !reach.never_ending.insert(local) {
                     return;
@@ -466,7 +486,6 @@ impl Index {
                 ReachUndo::Never(std::mem::replace(&mut reach.never, true))
             }
             LoggedEvent::Use { .. }
-            | LoggedEvent::Bound { .. }
             | LoggedEvent::Front { .. }
             | LoggedEvent::FrontEnd
             | LoggedEvent::Projected { .. }
@@ -478,9 +497,17 @@ impl Index {
     }
 
     /// Takes in one event.
-    fn take(&mut self, check: &Checker<'_>, at: u32) {
+    fn take(&mut self, check: &mut Checker<'_>, at: u32) {
         let event = check.logged(at);
-        self.reach((check.logged_in(at), at), event);
+        let mut ends = false;
+        if let LoggedEvent::Bound { .. } = event {
+            let answer = check.binding_ends_logged(at);
+            if answer.is_none() && self.unsure.is_none() {
+                self.unsure = Some(at);
+            }
+            ends = answer == Some(true);
+        }
+        self.reach((check.logged_in(at), at), event, ends);
         let undo = match event {
             LoggedEvent::Use { local, .. } => {
                 let stands = stands_for_later(check, at).unwrap_or(at);

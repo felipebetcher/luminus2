@@ -1473,11 +1473,9 @@ fn entered_scope(
             hypotheses.indexed[place].stuck = true;
             hypotheses.indexed[place].waited = waited;
         }
-        let built = check.built(type_);
-        if matches!(
-            stuck_on(check, place, built)?,
-            Some(luminus_rules::Built::Never)
-        ) {
+        // Rule 5, as the count states it (`luminus_count`, `paths.rs`).
+        let ends = check.binding_ends(local);
+        if stuck_on(check, place, ends)? == Some(true) {
             let found = Hypothesis {
                 position: position as u32,
                 order: next(),

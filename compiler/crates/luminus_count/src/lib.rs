@@ -22,6 +22,7 @@ pub mod logged;
 pub mod looks;
 pub mod matching;
 pub mod memos;
+pub mod paths;
 pub mod records;
 pub mod replay;
 
