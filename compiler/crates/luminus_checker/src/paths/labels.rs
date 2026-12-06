@@ -19,7 +19,10 @@
 //! Time: O(the names handed to the label) for its signature, and one
 //! statement in front. Space: one entry for the entry's ends.
 
-use crate::loops::join_point::{InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
+use crate::loops::handed::handed_locals;
+use crate::loops::in_work::{InWork, calls_a_loop};
+use crate::loops::jumps::not_a_jump;
+use crate::loops::local_recursion::Recursive;
 use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};

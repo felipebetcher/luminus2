@@ -157,9 +157,7 @@ impl<'s> Step<'s> {
                 path,
                 entries,
                 expected,
-            } => {
-                crate::loops::join_point::turned(check, node, (head, path, Some(entries)), expected)
-            }
+            } => crate::loops::calls::turned(check, node, (head, path, Some(entries)), expected),
             Self::Jump {
                 node,
                 join,
@@ -167,7 +165,7 @@ impl<'s> Step<'s> {
                 carried,
                 entries,
                 expected,
-            } => crate::loops::join_point::jump_taken_up(
+            } => crate::loops::jumps::jump_taken_up(
                 check,
                 node,
                 (join, &written, &carried),

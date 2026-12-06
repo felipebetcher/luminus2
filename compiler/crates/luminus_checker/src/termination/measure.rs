@@ -1775,9 +1775,9 @@ fn walk_fueled<'s>(
                         }
                     },
                     |check, _, asked| {
-                        crate::loops::join_point::function_body(check, |check| {
+                        crate::loops::local_recursion::function_body(check, |check| {
                             luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                                crate::loops::join_point::body(check, body, asked)
+                                crate::loops::local_recursion::body(check, body, asked)
                             })
                         })
                     },
@@ -1834,7 +1834,7 @@ fn rewritten<'s>(
                     check.state.enter_marked(name, local, mark);
                 },
                 |check, _, asked| {
-                    crate::loops::join_point::function_body(check, |check| {
+                    crate::loops::local_recursion::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
                             let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
                                 .iter()

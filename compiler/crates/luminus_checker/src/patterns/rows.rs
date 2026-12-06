@@ -1551,7 +1551,7 @@ impl Rows {
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {
-            let part = crate::loops::join_point::current_standing(check, origin)?;
+            let part = crate::loops::handed::current_standing(check, origin)?;
             operands.push(Operand::Walked { node: body, part });
         }
         stand_at(check, at_node(body));
@@ -1693,7 +1693,7 @@ impl Rows {
             .iter()
             .map(|(name, _, _)| statement.text(*name))
             .collect();
-        let carried = crate::loops::join_point::carried(check, body, &texts)?;
+        let carried = crate::loops::handed::carried(check, body, &texts)?;
         let at = writing.statement.clone();
         let local =
             luminus_checker_tokens::in_front::write_in_front(check, at, (), |check, ()| {
@@ -2128,7 +2128,7 @@ impl Rows {
             .iter()
             .map(|(name, _, _)| statement.text(*name))
             .collect();
-        let carried = crate::loops::join_point::used_once_in_rest(check, self.node, &texts)?;
+        let carried = crate::loops::handed::used_once_in_rest(check, self.node, &texts)?;
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))

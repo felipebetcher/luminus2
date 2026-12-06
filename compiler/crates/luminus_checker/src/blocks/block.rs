@@ -61,7 +61,7 @@ pub(crate) fn block<'s>(
     if value.is_none()
         && let Some(&last) = items.last()
         && let Some(jump) = check.state.statement().statement(last).expression()
-        && crate::loops::join_point::is_jump(check, jump)
+        && crate::loops::jumps::is_jump(check, jump)
     {
         items.pop();
         value = Some(jump);

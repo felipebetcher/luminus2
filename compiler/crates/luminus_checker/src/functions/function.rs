@@ -463,7 +463,7 @@ pub(crate) fn function_read<'s>(
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
     let recursive =
-        names_nothing && crate::loops::join_point::calls_itself(check, label, Some(body));
+        names_nothing && crate::loops::local_recursion::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
         .map(|item| match item {
@@ -502,10 +502,10 @@ pub(crate) fn function_read<'s>(
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
-                    crate::loops::join_point::function_body(check, |check| {
+                    crate::loops::local_recursion::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (result, None), |check| {
                             match recursive {
-                                true => crate::loops::join_point::local_recursion(
+                                true => crate::loops::local_recursion::local_recursion(
                                     check,
                                     node,
                                     label.map(|label| statement.text(label)),
@@ -513,7 +513,7 @@ pub(crate) fn function_read<'s>(
                                     body,
                                     result,
                                 ),
-                                false => crate::loops::join_point::body(check, body, result),
+                                false => crate::loops::local_recursion::body(check, body, result),
                             }
                         })
                     })
@@ -641,9 +641,9 @@ pub(crate) fn lambda<'s>(
         },
         |check, _, result| {
             let walk = |check: &mut Walking<'s>| {
-                crate::loops::join_point::function_body(check, |check| {
+                crate::loops::local_recursion::function_body(check, |check| {
                     luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                        crate::loops::join_point::body(check, body, result)
+                        crate::loops::local_recursion::body(check, body, result)
                     })
                 })
             };

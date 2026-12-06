@@ -1,0 +1,290 @@
+//! What a join point, a label or a loop is handed of the locals around
+//! it: the values used once that their body reads and every local whose
+//! type names one handed, with a name or with none, each found by the
+//! local it stands for (`luminus_checker_asking`, `heads.rs`, `Handed`;
+//! `CheckerState::standing_for`), the dependents by an index of the scope
+//! (`Dependents`).
+//!
+//! Time: O(the locals handed and their dependents).
+
+use crate::walk::layer::Walking;
+use crate::writes::places_of;
+use luminus_checker_asking::heads::{Handed, local_of, standing, standing_for};
+use luminus_checker_state::checker::{Reading as _, Stopping};
+use luminus_reduced::{Node, NodeKind};
+use luminus_rules::{Fresh, Held, Typed, Value};
+
+/// Whether a local is an access to the cell of a local with an address.
+/// What a loop hands out is decided where it begins, so the address is
+/// read where the step stands, as `with_cells` compares it: a part of the
+/// head of a loop around that it rests on is kept
+/// (`language/values.md`, The carried type).
+pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
+    let type_ = check.local_type(local);
+    let Some(address) = luminus_checker_tokens::address::access_address(check, type_)? else {
+        return Ok(false);
+    };
+    let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
+        Ok(check.settled_forced(address)?.local())
+    })?;
+    Ok(at.is_some_and(|at| crate::places::cells::cell_of(check, at).is_some()))
+}
+
+/// Whether a local of the scope holds a value used once.
+/// What a loop carries is read where it begins, since its body is read
+/// under it (`language/syntax.md`, Application, Unification).
+// tidy(forces_wait decided_for_the_block): what a loop carries of the locals around it, read where
+// the loop begins (`language/syntax.md`, Unification; `values.md`, `loop`, Tokens)
+pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
+    let mark = check.state.mark_of_local(local);
+    let type_ = check.local_type(local);
+    luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
+        Ok(matches!(
+            check.held(mark, type_, Held::Linear).refused_as_none()?,
+            Some(Held::Linear | Held::Tracked)
+        ))
+    })
+}
+
+/// The value of a local handed on where the walk stands, typed apart,
+/// for a rule that places it.
+pub(crate) fn current_standing<'s>(
+    check: &mut Walking<'s>,
+    origin: luminus_rules::Local,
+) -> Stopping<Typed> {
+    let local = standing_for(check, origin)?;
+    Ok(luminus_rules::Typing::part_apart(check, |check| {
+        check.variable(Fresh::NEW, local)
+    })?)
+}
+
+/// The type and the mark of what a part hands on, its binder or field
+/// at `position` of a telescope begun at `depth` of the scope: the
+/// value of a cell is of the type the cell holds, erased, and the access
+/// after it holds that value.
+pub(crate) fn handed_type<'s>(
+    check: &mut Walking<'s>,
+    carried: &[Handed<'s>],
+    index: usize,
+    (depth, position): (usize, usize),
+) -> Stopping<(Value, Option<luminus_rules::terms::Class>)> {
+    let handed = carried[index];
+    if handed.cell {
+        let held = crate::places::cells::cell_of(check, handed.origin)
+            .ok_or(luminus_rules::Wrong::malformed())?
+            .held;
+        return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
+    }
+    let local = standing(check, handed)?;
+    let mark = check.state.mark_of_local(local);
+    let type_ = check.local_type(local);
+    let before = index.checked_sub(1).map(|before| carried[before]);
+    if let Some(cell) = before.filter(|before| before.cell)
+        && let Some(cell_of) = crate::places::cells::cell_of(check, cell.origin)
+        && let Some(entry) = position
+            .checked_sub(1)
+            .and_then(|at| check.state.scope().get(depth + at))
+            .map(|entry| Value::from(entry.local))
+        && let Some(holding) =
+            luminus_checker_tokens::address::access_holding(check, type_, cell_of.held, entry)?
+    {
+        return Ok((holding, mark));
+    }
+    Ok((type_, mark))
+}
+
+/// What a loop or a join point carries of the locals around it that its
+/// body names and does not write (`handed_locals`): each as a binder and in its
+/// result.
+pub(crate) fn carried<'s>(
+    check: &mut Walking<'s>,
+    body: Node,
+    written: &[&'s str],
+) -> Stopping<Vec<Handed<'s>>> {
+    let named = named_in(check, body, written);
+    handed_locals(check, named, &[], written, Some(&[]))
+}
+
+/// The names of the locals around a part that its body reads and does
+/// not write, each once, in the order they are read. O(the names of the
+/// body).
+pub(super) fn named_in<'s>(check: &Walking<'s>, body: Node, written: &[&'s str]) -> Vec<&'s str> {
+    let statement = check.state.statement();
+    let mut named = Vec::new();
+    luminus_names::blocks::walk_from(
+        statement,
+        body,
+        &|name| local_of(check, name).is_some() && !written.contains(&name),
+        &mut |text, _, _| {
+            if !named.contains(&text) {
+                named.push(text);
+            }
+            false
+        },
+    );
+    named
+}
+
+/// What a join point, a label or a loop is handed of the locals around
+/// it, given the names its body reads but those `bound`, and `also`:
+/// each value used once it reads, since its body reads no value used
+/// once from before it (`luminus_rules`, `join.rs`), and each local of
+/// the scope whose type names one handed, read or not, with a name or
+/// with none, but a value used once it does not read, which handing
+/// would use. Where `tokens` is given, each token of the scope too, but
+/// the locals it names: a loop's written variables, which are binders
+/// of its own and enter as its written variables, not as what it
+/// carries (`language/values.md`, `loop`, Tokens). Its types are written over the
+/// binders before it (`Rebinding`), so a local left outside would keep
+/// a type over the local outside, which no longer converts with the
+/// binder's: a fact of the scope would not be found for the binder. In
+/// the order of the scope, so that a type names only binders before it.
+/// O(the names read and the dependents of those handed, by
+/// `Dependents`).
+pub(crate) fn handed_locals<'s>(
+    check: &mut Walking<'s>,
+    read: Vec<&'s str>,
+    also: &[Handed<'s>],
+    bound: &[&'s str],
+    tokens: Option<&[luminus_rules::Local]>,
+) -> Stopping<Vec<Handed<'s>>> {
+    let mut read_locals = Vec::new();
+    let mut handed: Vec<(usize, Handed<'s>, luminus_rules::Local)> = Vec::new();
+    for &also in also {
+        if let Some((position, local)) = check.state.standing_for(also.origin) {
+            read_locals.push(local);
+            handed.push((position, also, local));
+        }
+    }
+    // Each token of the scope, where asked: the search may take it
+    // inside, where no name reads it.
+    let live = match tokens {
+        Some(_) => luminus_checker_asking::unify::live_tokens(check)?,
+        None => Vec::new(),
+    };
+    let written = tokens.unwrap_or_default();
+    for (position, local) in live {
+        if handed.iter().any(|&(_, _, at)| at == local) || written.contains(&local) {
+            continue;
+        }
+        let run = &check.below.state;
+        let name = run.scope()[position]
+            .name
+            .filter(|name| run.find_depth(name) == Some(position) && !bound.contains(name));
+        let origin = run.origin_of(local);
+        read_locals.push(local);
+        let (token, cell) = (true, false);
+        handed.push((
+            position,
+            Handed {
+                origin,
+                name,
+                token,
+                cell,
+            },
+            local,
+        ));
+    }
+    for name in read {
+        if bound.contains(&name) {
+            continue;
+        }
+        let Some((local, position)) = local_of(check, name) else {
+            continue;
+        };
+        read_locals.push(local);
+        if used_once(check, local)? && !handed.iter().any(|&(_, _, at)| at == local) {
+            let origin = check.state.origin_of(local);
+            let (name, token, cell) = (Some(name), false, false);
+            handed.push((
+                position,
+                Handed {
+                    origin,
+                    name,
+                    token,
+                    cell,
+                },
+                local,
+            ));
+        }
+    }
+    // The dependents of each handed, and theirs.
+    let mut next = 0;
+    while let Some(&(_, _, of)) = handed.get(next) {
+        next += 1;
+        for (position, dependent) in luminus_checker_state::dependents::dependents_of(
+            check,
+            of,
+            (
+                luminus_checker_state::dependents::Through::Type,
+                luminus_checker_state::dependents::Named::AsItStands,
+            ),
+        )? {
+            if handed.iter().any(|&(_, _, local)| local == dependent)
+                || (!read_locals.contains(&dependent) && used_once(check, dependent)?)
+            {
+                continue;
+            }
+            let run = &check.below.state;
+            let name = run.scope()[position]
+                .name
+                .filter(|name| run.find_depth(name) == Some(position));
+            if name.is_some_and(|name| bound.contains(&name)) {
+                continue;
+            }
+            let (origin, token, cell) = (run.origin_of(dependent), false, false);
+            handed.push((
+                position,
+                Handed {
+                    origin,
+                    name,
+                    token,
+                    cell,
+                },
+                dependent,
+            ));
+        }
+    }
+    handed.sort_by_key(|&(position, _, _)| position);
+    Ok(handed.into_iter().map(|(_, handed, _)| handed).collect())
+}
+
+/// What a label whose body is the rest of the block of a statement is
+/// given of the locals that rest reads, but the names `bound` the
+/// statement binds (`handed_locals`). O(the places of the names of the
+/// statement), beside the places read once.
+pub(crate) fn used_once_in_rest<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    bound: &[&'s str],
+) -> Stopping<Vec<Handed<'s>>> {
+    let run = &mut check.below.state;
+    let statement = run.statement();
+    let (places, parents) = check
+        .statement_walk
+        .name_places
+        .get_or_insert_with(|| places_of(statement));
+    let mut at = node;
+    let block = loop {
+        match parents[at.index()] {
+            Some(parent) if statement.kind(parent) == NodeKind::Block => break Some(parent),
+            Some(parent) => at = parent,
+            None => break None,
+        }
+    };
+    let Some(block) = block else {
+        return Ok(Vec::new());
+    };
+    let end = |node: Node| crate::writes::end(statement, node);
+    let (from, to) = (end(node), end(block));
+    let mut read: Vec<&'s str> = places
+        .iter()
+        .filter(|(_, places)| {
+            let first = places.partition_point(|&place| place < from);
+            places.get(first).is_some_and(|&place| place < to)
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    read.sort_unstable();
+    handed_locals(check, read, &[], bound, None)
+}

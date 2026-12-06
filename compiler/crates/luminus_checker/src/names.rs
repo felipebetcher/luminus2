@@ -211,8 +211,8 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     if check.reading_role.is_some() && check.state.find(written).is_none() {
         return crate::definitions::expected_types::mention_in_text(check, written);
     }
-    if crate::loops::join_point::loop_named(check, written).is_some() {
-        return Err(crate::loops::join_point::misplaced_name(check, node, &[]));
+    if crate::loops::in_work::loop_named(check, written).is_some() {
+        return Err(crate::loops::jumps::misplaced_name(check, node, &[]));
     }
     if let Some(join) = crate::paths::labels::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);

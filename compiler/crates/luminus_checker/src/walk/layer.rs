@@ -78,10 +78,10 @@ luminus_checker_state::layer!(Walking, below: Tokens, [Searching, Asking, Checke
 
 luminus_checker_state::frames! { WalkFrame<'s>;
     0 Ends(crate::writes::Ends<'s>),
-    1 Loop(crate::loops::join_point::InWork<'s>),
-    2 Recursive(crate::loops::join_point::Recursive<'s>),
+    1 Loop(crate::loops::in_work::InWork<'s>),
+    2 Recursive(crate::loops::local_recursion::Recursive<'s>),
     3 Type(crate::definitions::local::TypeLabel<'s>),
-    4 Body(crate::loops::join_point::FunctionBody),
+    4 Body(crate::loops::local_recursion::FunctionBody),
 }
 
 luminus_checker_state::logs! {

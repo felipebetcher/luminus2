@@ -8,9 +8,8 @@
 //! in an attempt given up after.
 
 use crate::walk::layer::Walking;
-use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::heads::{
-    Choice, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
+    Choice, Handed, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
 use luminus_reduced::Node;
@@ -67,7 +66,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         types.push(at.map(|(_, type_)| type_));
         values.push(match (at, log) {
             (Some((index, _)), Some((log, start))) => {
-                let done = crate::loops::join_point::at_the_turn(check, head, carried, argument)?;
+                let done = crate::loops::calls::at_the_turn(check, head, carried, argument)?;
                 let Some((taken, turned)) = grown(check, (&log, start), done, index, argument)?
                 else {
                     let at = at_node(node);

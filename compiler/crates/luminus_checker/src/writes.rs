@@ -58,7 +58,8 @@
 
 use crate::calls::written::call_with;
 use crate::front::bound_in_front;
-use crate::loops::join_point::{InWork, current_standing, handed_type, of_a_cell, used_once};
+use crate::loops::handed::{current_standing, handed_type, of_a_cell, used_once};
+use crate::loops::in_work::InWork;
 use crate::paths::labels::{jumps_out, label};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};

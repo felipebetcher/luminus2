@@ -51,14 +51,12 @@ pub(crate) fn operand<'s>(
     // The name of a loop in work stands only as a jump, at an end of
     // the loop (`paths.rs`, `leave`).
     if let Some(head) = primary_name
-        && crate::loops::join_point::loop_named(check, statement.text(head)).is_some()
+        && crate::loops::in_work::loop_named(check, statement.text(head)).is_some()
     {
         let name = statement.text(head);
-        return match crate::loops::join_point::comes_back(check, node, name, &postfixes)? {
+        return match crate::loops::jumps::comes_back(check, node, name, &postfixes)? {
             Some(called) => Ok(called),
-            None => Err(crate::loops::join_point::misplaced_name(
-                check, node, &postfixes,
-            )),
+            None => Err(crate::loops::jumps::misplaced_name(check, node, &postfixes)),
         };
     }
     // A name that is a root or a module is the head of a path: the

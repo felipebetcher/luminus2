@@ -1817,7 +1817,7 @@ pub(crate) fn give<'s>(
         } else if position == written.len() {
             check.variable(Fresh::NEW, value)?
         } else if let Some(&one) = handed.get(after) {
-            crate::loops::join_point::current_standing(check, one.origin)?
+            crate::loops::handed::current_standing(check, one.origin)?
         } else if let Some(&part) = opened.get(after - handed.len()) {
             luminus_checker_asking::unify::written_back(check, part, parameter.expected)?
         } else {

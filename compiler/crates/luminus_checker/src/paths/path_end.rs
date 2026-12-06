@@ -62,7 +62,7 @@ pub(crate) enum Leaves {
 /// Where a path goes, and so how deep the scope it leaves began.
 enum Way<'s> {
     /// A call or a `break` of a loop in work.
-    Jump(crate::loops::join_point::Jump<'s>),
+    Jump(crate::loops::jumps::Jump<'s>),
     /// An end of a part in work, by the place of its frame
     /// (`luminus_checker_state`, `context.rs`).
     End(usize),
@@ -80,13 +80,13 @@ impl Way<'_> {
                 .get::<crate::writes::Ends>(
                     check
                         .frames
-                        .get::<crate::loops::join_point::InWork>(jump.of)
+                        .get::<crate::loops::in_work::InWork>(jump.of)
                         .ends(),
                 )
                 .depth(),
             Way::Jump(jump) => check
                 .frames
-                .get::<crate::loops::join_point::InWork>(jump.of)
+                .get::<crate::loops::in_work::InWork>(jump.of)
                 .depth(),
             Way::End(ends) => check.frames.get::<crate::writes::Ends>(*ends).depth(),
             Way::Value(Leaves::Block(depth) | Leaves::Around((depth, _))) => *depth,
@@ -120,7 +120,7 @@ pub(crate) fn leave<'s>(
         Leaves::Block(_) => crate::writes::ends_at(check, node),
         Leaves::Around((_, ends)) => ends,
     };
-    let way = match value.and_then(|value| crate::loops::join_point::jump(check, value)) {
+    let way = match value.and_then(|value| crate::loops::jumps::jump(check, value)) {
         Some(jump) => Way::Jump(jump),
         None => match (ends, expected) {
             (Some(ends), Some(_)) => Way::End(ends),
@@ -138,7 +138,7 @@ pub(crate) fn leave<'s>(
             // gives the result of; a call jumps with the current values.
             // What the scope's end refuses is said at the jump.
             let broken_value = match jump.breaks {
-                true => crate::loops::join_point::break_value(check, node, jump)?,
+                true => crate::loops::jumps::break_value(check, node, jump)?,
                 false => None,
             };
             let at_jump = End {
@@ -152,7 +152,7 @@ pub(crate) fn leave<'s>(
                         .get::<crate::writes::Ends>(
                             check
                                 .frames
-                                .get::<crate::loops::join_point::InWork>(jump.of)
+                                .get::<crate::loops::in_work::InWork>(jump.of)
                                 .ends(),
                         )
                         .value();
@@ -164,7 +164,7 @@ pub(crate) fn leave<'s>(
                 return Err(luminus_rules::Wrong::malformed().into());
             };
             let at = ends.ok_or(luminus_rules::Wrong::malformed())?;
-            crate::loops::join_point::jumped(check, node, jump, at, closed, expected)
+            crate::loops::jumps::jumped(check, node, jump, at, closed, expected)
         }
         Way::End(ends) => {
             let Some(expected) = expected else {
@@ -408,9 +408,7 @@ fn valued(
 fn hands_on(check: &Walking<'_>, value: Node) -> bool {
     match check.state.statement().expression(value).part_with_ends() {
         Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) => true,
-        Some(PartWithEnds::Loop { body, .. }) => {
-            crate::loops::join_point::calls_a_loop(check, body)
-        }
+        Some(PartWithEnds::Loop { body, .. }) => crate::loops::in_work::calls_a_loop(check, body),
         None => false,
     }
 }

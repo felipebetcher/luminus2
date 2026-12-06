@@ -83,8 +83,8 @@ pub(crate) fn infer_form<'s>(
                 .ok_or(luminus_rules::Wrong::malformed())?;
             own(check, former)
         }
-        Expression::SelfValue if crate::loops::join_point::self_join(check).is_some() => {
-            let join = crate::loops::join_point::self_join(check)
+        Expression::SelfValue if crate::loops::local_recursion::self_join(check).is_some() => {
+            let join = crate::loops::local_recursion::self_join(check)
                 .ok_or(luminus_rules::Wrong::malformed())?;
             Ok(check.variable(Fresh::NEW, join)?)
         }

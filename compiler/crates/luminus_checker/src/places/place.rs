@@ -1218,7 +1218,7 @@ fn own_address(
 /// (`rows.rs`, `name_places`).
 pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     let statement = check.state.statement();
-    let Some(parent) = crate::loops::join_point::parent_of(check, block) else {
+    let Some(parent) = crate::loops::in_work::parent_of(check, block) else {
         return Vec::new();
     };
     let names = match statement.expression(parent).function() {
