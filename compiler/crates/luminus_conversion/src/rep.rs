@@ -38,7 +38,6 @@
 
 use crate::enumerations::{ListForm, ResultSide};
 use luminus_terms::{ConstructorNumber, Known, RepWord, Stating, Table};
-use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Aside;
 use crate::layer::Converting;
@@ -64,7 +63,7 @@ enum Fields {
     },
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A call of `rep` at a type and a value, computed; none where it is
     /// stuck.
     ///
@@ -80,7 +79,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 given.push(
-                    self.state()
+                    self.machine
                         .region()
                         .argument(*run, position)
                         .ok_or(Wrong::malformed())?,
@@ -106,8 +105,8 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let layout = self.companion(rep.global(), layout)?;
-        let layout = Value::Rigid(self.state_mut().bare(layout)?);
-        let arguments = self.state_mut().run_of(&[type_]);
+        let layout = Value::Rigid(self.machine.bare(layout)?);
+        let arguments = self.machine.run_of(&[type_]);
         let call = self.evaluating(|machine, work| {
             machine.eliminate_value(work, layout, Elimination::Apply(arguments))
         })?;
@@ -132,7 +131,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -140,7 +139,7 @@ impl<'s> Converting<'s> {
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())?,
@@ -211,11 +210,11 @@ impl<'s> Converting<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let parameters = self.state_mut().run_of(&[byte]);
+                        let parameters = self.machine.run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
                             machine.constructed(work, list, ListForm::Nil.number(), parameters)
                         })?;
-                        let fields = self.state_mut().run_of(&[byte, value, nil]);
+                        let fields = self.machine.run_of(&[byte, value, nil]);
                         Ok(Some(self.evaluating(|machine, work| {
                             machine.constructed(work, list, ListForm::Prepend.number(), fields)
                         })?))
@@ -256,7 +255,7 @@ impl<'s> Converting<'s> {
                 let Some(unpacked) = self.packing(former, false, inner, value)? else {
                     return Ok(None);
                 };
-                let arguments = self.state_mut().run_of(&[inner, unpacked]);
+                let arguments = self.machine.run_of(&[inner, unpacked]);
                 Ok(Some(self.evaluating(|machine, work| {
                     machine.eliminate_value(work, rep, Elimination::Apply(arguments))
                 })?))
@@ -268,8 +267,8 @@ impl<'s> Converting<'s> {
                     return Ok(None);
                 };
                 let count = self
-                    .state()
-                    .constructor_mentions(self.work(), former.mention())
+                    .machine
+                    .constructor_mentions(&*self.writer, former.mention())
                     .len();
                 let chosen = ConstructorNumber::each(count).map(|at| at == constructor);
                 self.choice_rep(rep, type_, fields, chosen, constructors, result)
@@ -319,7 +318,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let record = loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             match self.layout_node(chain)? {
                 Some(LayoutNode::Last { record }) if this_one => break record,
                 Some(LayoutNode::Choice { record, rest }) => {
@@ -375,7 +374,7 @@ impl<'s> Converting<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
+        let arguments = self.machine.run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
             machine.constructed(work, sides, side.number(), arguments)
         })?)
@@ -429,7 +428,7 @@ impl<'s> Converting<'s> {
         let mut result = result;
         let mut position = 0u32;
         let unit = loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             match self.layout_node(chain)? {
                 Some(LayoutNode::End {}) => {
                     let Some((unit, _)) = self.former_of(result)? else {
@@ -458,7 +457,7 @@ impl<'s> Converting<'s> {
                     };
                     let field_type = self.parameter(telescope)?;
                     self.give(telescope, field)?;
-                    let arguments = self.state_mut().run_of(&[field_type, field]);
+                    let arguments = self.machine.run_of(&[field_type, field]);
                     let head = self.evaluating(|machine, work| {
                         machine.eliminate_value(work, rep, Elimination::Apply(arguments))
                     })?;
@@ -478,8 +477,8 @@ impl<'s> Converting<'s> {
         };
         let mut value = unit;
         for head in heads.into_iter().rev() {
-            let pair = self.state_mut().run_of(&[head, value]);
-            value = self.state_mut().values().tuple(pair);
+            let pair = self.machine.run_of(&[head, value]);
+            value = self.machine.values().tuple(pair);
         }
         Ok(Some(value))
     }
@@ -490,7 +489,7 @@ impl<'s> Converting<'s> {
             Fields::Projected(value) => Ok(Some(self.evaluating(|machine, work| {
                 machine.eliminate_value(work, value, Elimination::Project(position))
             })?)),
-            Fields::Given { fields, .. } => Ok(self.state().region().argument(fields, position)),
+            Fields::Given { fields, .. } => Ok(self.machine.region().argument(fields, position)),
         }
     }
 
@@ -504,7 +503,7 @@ impl<'s> Converting<'s> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let global = member.global();
-        let Some(of) = self.state().block_of(global) else {
+        let Some(of) = self.machine.block_of(global) else {
             return Ok(None);
         };
         let Some((read_global, read)) =
@@ -530,7 +529,7 @@ impl<'s> Converting<'s> {
         if !self.levels_aside(|check| check.converts_as_it_stands(gives, result))? {
             return Ok(None);
         }
-        let run = self.state_mut().run_of(arguments);
+        let run = self.machine.run_of(arguments);
         Ok(Some(self.evaluating(|machine, work| {
             machine.eliminate_value(work, read, Elimination::Apply(run))
         })?))

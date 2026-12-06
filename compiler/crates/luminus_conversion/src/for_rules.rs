@@ -18,7 +18,7 @@ use crate::convert::AsItStands;
 use crate::equality::Equality;
 use crate::equality::Row;
 use crate::evaluate::Kinding;
-use crate::layer::Converting;
+use crate::layer::{ConversionLayer, Converting};
 use crate::layout::Laid;
 use crate::layout::Laying;
 use crate::layout::Words;
@@ -62,10 +62,8 @@ use std::sync::Arc;
 
 /// What the layer of conversion offers the layers above it.
 pub trait ConvertingForRules<'s> {
-    /// The layer itself, read.
-    fn converting_for_rules(&self) -> &Converting<'s>;
-    /// The layer itself.
-    fn converting_for_rules_mut(&mut self) -> &mut Converting<'s>;
+    /// The view of conversion, lent from the layer.
+    fn converting_for_rules_mut(&mut self) -> Converting<'_, 's>;
 
     // addresses.rs
     fn packing(
@@ -240,8 +238,8 @@ pub trait ConvertingForRules<'s> {
     fn conversion_fit(&mut self, found: Value, expected: Value) -> Result<Conversion, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).conversion_fit(found, expected)
     }
-    fn reads_since(&self, start: crate::value::ReadingStart) -> Option<crate::answers::Reads> {
-        ConvertingForRules::converting_for_rules(self).reads_since(start)
+    fn reads_since(&mut self, start: crate::value::ReadingStart) -> Option<crate::answers::Reads> {
+        ConvertingForRules::converting_for_rules_mut(self).reads_since(start)
     }
     fn held_step(&mut self, neutral: Neutral, anyway: bool) -> Result<Option<Value>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).held_step(neutral, anyway)
@@ -285,11 +283,11 @@ pub trait ConvertingForRules<'s> {
     }
 
     // goals.rs
-    fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
-        ConvertingForRules::converting_for_rules(self).flexible_shape(flexible)
+    fn flexible_shape(&mut self, flexible: Flexible) -> (Unknown, Environment) {
+        ConvertingForRules::converting_for_rules_mut(self).flexible_shape(flexible)
     }
-    fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
-        ConvertingForRules::converting_for_rules(self).closure_of(telescope)
+    fn closure_of(&mut self, telescope: &Telescope) -> ClosureNode {
+        ConvertingForRules::converting_for_rules_mut(self).closure_of(telescope)
     }
 
     // judgment.rs
@@ -298,8 +296,8 @@ pub trait ConvertingForRules<'s> {
     }
 
     // values_of.rs
-    fn values_of(&self, former: Global) -> crate::values_of::ValuesOf {
-        ConvertingForRules::converting_for_rules(self).values_of(former)
+    fn values_of(&mut self, former: Global) -> crate::values_of::ValuesOf {
+        ConvertingForRules::converting_for_rules_mut(self).values_of(former)
     }
 
     // kinds.rs
@@ -317,8 +315,8 @@ pub trait ConvertingForRules<'s> {
     }
 
     // known.rs
-    fn known_name(&self, global: Global) -> Option<Known> {
-        ConvertingForRules::converting_for_rules(self).known_name(global)
+    fn known_name(&mut self, global: Global) -> Option<Known> {
+        ConvertingForRules::converting_for_rules_mut(self).known_name(global)
     }
     fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
         ConvertingForRules::converting_for_rules_mut(self).part_binder(declared)
@@ -340,8 +338,8 @@ pub trait ConvertingForRules<'s> {
     ) -> Rule<Option<(u32, crate::known::Premises)>> {
         ConvertingForRules::converting_for_rules_mut(self).fractional_at_field(function, arguments)
     }
-    fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
-        ConvertingForRules::converting_for_rules(self).is_known(global, known)
+    fn is_known(&mut self, global: Global, known: fn(Known) -> bool) -> bool {
+        ConvertingForRules::converting_for_rules_mut(self).is_known(global, known)
     }
     fn operation_of(
         &mut self,
@@ -370,11 +368,11 @@ pub trait ConvertingForRules<'s> {
         ConvertingForRules::converting_for_rules_mut(self).close_sorts(sites)
     }
     #[must_use]
-    fn level_blamed(&self) -> Option<luminus_terms::Site> {
-        ConvertingForRules::converting_for_rules(self).level_blamed()
+    fn level_blamed(&mut self) -> Option<luminus_terms::Site> {
+        ConvertingForRules::converting_for_rules_mut(self).level_blamed()
     }
-    fn keeps_facts(&self) -> bool {
-        ConvertingForRules::converting_for_rules(self).keeps_facts()
+    fn keeps_facts(&mut self) -> bool {
+        ConvertingForRules::converting_for_rules_mut(self).keeps_facts()
     }
     fn refine_to(&mut self, to: Option<crate::value::Refinement>) {
         ConvertingForRules::converting_for_rules_mut(self).refine_to(to)
@@ -389,9 +387,7 @@ pub trait ConvertingForRules<'s> {
     fn position_moved_here(&mut self) {
         ConvertingForRules::converting_for_rules_mut(self).position_moved_here()
     }
-    fn memos_and_writer(&mut self) -> (&mut ConversionMemos, &luminus_work::builder::Writer<'s>) {
-        ConvertingForRules::converting_for_rules_mut(self).memos_and_writer()
-    }
+    fn memos_and_writer(&mut self) -> (&mut ConversionMemos, &luminus_work::builder::Writer<'s>);
     fn comparing_at_last(&mut self, at_last: bool) -> bool {
         ConvertingForRules::converting_for_rules_mut(self).comparing_at_last(at_last)
     }
@@ -428,8 +424,8 @@ pub trait ConvertingForRules<'s> {
 
     // level.rs
     #[must_use]
-    fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
-        ConvertingForRules::converting_for_rules(self).level_sites(level)
+    fn level_sites(&mut self, level: Level) -> Option<Vec<Site>> {
+        ConvertingForRules::converting_for_rules_mut(self).level_sites(level)
     }
     fn sort_definable(&mut self, level: Level) {
         ConvertingForRules::converting_for_rules_mut(self).sort_definable(level)
@@ -438,17 +434,17 @@ pub trait ConvertingForRules<'s> {
         ConvertingForRules::converting_for_rules_mut(self).sort_written(site, found)
     }
     #[must_use]
-    fn one_level(&self, found: Found) -> Option<Level> {
-        ConvertingForRules::converting_for_rules(self).one_level(found)
+    fn one_level(&mut self, found: Found) -> Option<Level> {
+        ConvertingForRules::converting_for_rules_mut(self).one_level(found)
     }
     fn levels_at_most(&mut self, found: Found, steps: u32, expected: Found) -> Result<bool, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).levels_at_most(found, steps, expected)
     }
-    fn levels_mark(&self) -> u32 {
-        ConvertingForRules::converting_for_rules(self).levels_mark()
+    fn levels_mark(&mut self) -> u32 {
+        ConvertingForRules::converting_for_rules_mut(self).levels_mark()
     }
-    fn levels_refused_since(&self, mark: u32) -> bool {
-        ConvertingForRules::converting_for_rules(self).levels_refused_since(mark)
+    fn levels_refused_since(&mut self, mark: u32) -> bool {
+        ConvertingForRules::converting_for_rules_mut(self).levels_refused_since(mark)
     }
     fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).type_of_sort(site)
@@ -543,22 +539,22 @@ pub trait ConvertingForRules<'s> {
     fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).over_telescope(over)
     }
-    fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
-        ConvertingForRules::converting_for_rules(self).next_binder(telescope)
+    fn next_binder(&mut self, telescope: &Telescope) -> Result<Binder, Wrong> {
+        ConvertingForRules::converting_for_rules_mut(self).next_binder(telescope)
     }
-    fn given(&self, telescope: &Telescope) -> Arguments {
-        ConvertingForRules::converting_for_rules(self).given(telescope)
+    fn given(&mut self, telescope: &Telescope) -> Arguments {
+        ConvertingForRules::converting_for_rules_mut(self).given(telescope)
     }
     fn give(&mut self, telescope: &mut Telescope, value: impl Into<Value>) -> Result<(), Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).give(telescope, value)
     }
 
     // undecided.rs
-    fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
-        ConvertingForRules::converting_for_rules(self).answered_where_asked(comparison)
+    fn answered_where_asked(&mut self, comparison: &Comparison) -> Result<(), Wrong> {
+        ConvertingForRules::converting_for_rules_mut(self).answered_where_asked(comparison)
     }
-    fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
-        ConvertingForRules::converting_for_rules(self).refusal_of(blocked)
+    fn refusal_of(&mut self, blocked: Blocked) -> luminus_work::run::Refusal {
+        ConvertingForRules::converting_for_rules_mut(self).refusal_of(blocked)
     }
     fn fitted_after(
         &mut self,
@@ -579,14 +575,15 @@ pub trait ConvertingForRules<'s> {
     }
 }
 
-impl<'s> ConvertingForRules<'s> for Converting<'s> {
-    fn converting_for_rules(&self) -> &Converting<'s> {
-        self
-    }
-    fn converting_for_rules_mut(&mut self) -> &mut Converting<'s> {
-        self
+impl<'s> ConvertingForRules<'s> for ConversionLayer<'s> {
+    #[inline]
+    fn converting_for_rules_mut(&mut self) -> Converting<'_, 's> {
+        self.view()
     }
     fn new(below: Work<'s>, keeping: Option<Box<Keeping<'s>>>) -> Self {
-        Converting::new(below, keeping)
+        ConversionLayer::new(below, keeping)
+    }
+    fn memos_and_writer(&mut self) -> (&mut ConversionMemos, &luminus_work::builder::Writer<'s>) {
+        ConversionLayer::memos_and_writer(self)
     }
 }

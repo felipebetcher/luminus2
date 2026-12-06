@@ -605,7 +605,11 @@ impl<'s> Writing<'s> {
         self.given_up(part);
         let expected = self.evaluate(solution, environment)?;
         let levels = self.levels_mark();
-        let comparison = luminus_conversion::undecided::Comparison::exact(self, found, expected);
+        let comparison = luminus_conversion::undecided::Comparison::exact(
+            &luminus_conversion::layer::ConvertingLayer::converting(self),
+            found,
+            expected,
+        );
         let waiting = match self.conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {

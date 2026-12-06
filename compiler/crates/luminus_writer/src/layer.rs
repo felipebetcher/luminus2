@@ -30,7 +30,7 @@ impl<'s> Writing<'s> {
     /// The layers up to the writer over the block in work, keeping the
     /// facts about levels where `keeping` is some.
     pub(crate) fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self {
-        let converting = luminus_conversion::layer::Converting::new(work, keeping);
+        let converting = luminus_conversion::layer::ConversionLayer::new(work, keeping);
         let counting = luminus_count::layer::Counting::new(converting);
         Self::new(Typing::new(counting))
     }
@@ -59,18 +59,19 @@ impl<'s> luminus_typing::brackets::Driver<'s> for Writing<'s> {
 }
 
 impl<'s> Layer<'s> for Writing<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self.below.work_layer()
+    fn evaluation_machine(&mut self) -> &mut luminus_values::evaluate::State<'s> {
+        self.below.evaluation_machine()
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.work_layer().walk_stack()
+        self.below.walk_stack()
     }
 }
 
 impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Writing<'s> {
-    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
-        self
+    #[inline]
+    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
+        self.below.converting()
     }
 }
 

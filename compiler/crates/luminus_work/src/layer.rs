@@ -22,11 +22,21 @@ use crate::run::{Limits, Spot, Wrong};
 use crate::stated::{RowsInForce, StatedRow};
 use crate::value::{Environment, Region, Value};
 
-/// The check at the layer of work.
+/// The check at the layer of work: the writer, the machine and the
+/// ledger side by side, so that whoever holds the layer lends each part
+/// on its own (`WorkForRules::work_parts`).
 pub struct Work<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,
     pub(crate) state: State<'s>,
+    /// What every rule shares beside the writer and the machine.
+    pub(crate) ledger: Ledger<'s>,
+}
+
+/// What every rule shares beside the writer and the machine: the limits,
+/// the open entries, the attempts, the spot the driver stands at, the
+/// sites made, what is in force, the rows asked and the identity.
+pub struct Ledger<'s> {
     /// The limits of the definition in work (`within`): its budgets,
     /// which only refuse, and the tuning. Evaluation spends what they
     /// give it (`Limits::bounds`).
@@ -177,65 +187,17 @@ impl<'s> Work<'s> {
         Self {
             work: Writer::over(builder),
             state: State::new(region, limits.bounds()),
-            limits,
-            entries: Entries::new(),
-            serials: Attempts::default(),
-            standing: Spot::default(),
-            sites_made: Vec::new(),
-            in_force,
-            rows_asked: Set::new(),
-            identity: Identity::next(),
+            ledger: Ledger {
+                limits,
+                entries: Entries::new(),
+                serials: Attempts::default(),
+                standing: Spot::default(),
+                sites_made: Vec::new(),
+                in_force,
+                rows_asked: Set::new(),
+                identity: Identity::next(),
+            },
         }
-    }
-
-    /// How many checkpoints are open, the attempts open: the engine of
-    /// the replay runs only where none is (`count_finished`), so none has
-    /// to take it back. O(1).
-    pub(crate) fn attempts(&self) -> u32 {
-        self.serials.open.len() as u32
-    }
-
-    /// The innermost attempt open; none is 0. O(1).
-    pub(crate) fn attempt_now(&self) -> u32 {
-        self.serials.now()
-    }
-
-    /// The innermost attempt open walks a part whose failure is said: its
-    /// driver gives it up only where the walk said an error, which
-    /// refuses the block (`luminus_checker_state`, `failing`). O(1).
-    pub(crate) fn innermost_attempt_is_a_part(&mut self) {
-        let now = self.serials.now();
-        if now == 0
-            || self
-                .serials
-                .parts
-                .last()
-                .is_some_and(|(part, _)| *part == now)
-        {
-            return;
-        }
-        let members = self.work.builder.members_made();
-        self.serials.parts.push((now, members));
-    }
-
-    /// Whether an attempt open may take back what is done now of a
-    /// member: one that is no part whose failure is said is open, or the
-    /// member was reserved before the innermost attempt opened. A part
-    /// given up takes back a member reserved inside it with all it made,
-    /// and refuses the block, so what is done of that member then is read
-    /// by no block admitted. O(1).
-    pub(crate) fn may_take_back(&self, member: luminus_terms::Member) -> bool {
-        let serials = &self.serials;
-        serials.open.len() != serials.parts.len()
-            || serials
-                .parts
-                .last()
-                .is_some_and(|(_, members)| member.index() < *members)
-    }
-
-    /// The identity of the check. O(1).
-    pub(crate) fn identity(&self) -> Identity {
-        self.identity
     }
 
     /// The value of a term of the block in work.
@@ -248,10 +210,161 @@ impl<'s> Work<'s> {
         Ok(self.state.evaluate(&self.work, root, term, environment)?)
     }
 
+    /// The innermost attempt open walks a part whose failure is said: its
+    /// driver gives it up only where the walk said an error, which
+    /// refuses the block (`luminus_checker_state`, `failing`). O(1).
+    pub(crate) fn innermost_attempt_is_a_part(&mut self) {
+        let now = self.ledger.serials.now();
+        if now == 0
+            || self
+                .ledger
+                .serials
+                .parts
+                .last()
+                .is_some_and(|(part, _)| *part == now)
+        {
+            return;
+        }
+        let members = self.work.builder.members_made();
+        self.ledger.serials.parts.push((now, members));
+    }
+
+    /// From here on, the check spends within `limits`, each budget whole
+    /// again: whoever drives it calls this as each definition begins.
+    pub fn within(&mut self, limits: Limits) {
+        self.ledger.limits = Limits {
+            tuning: self.ledger.limits.tuning,
+            ..limits
+        };
+        self.state.within(limits.bounds());
+    }
+
+    /// Asks the machine of evaluation with the block in work it reads: a
+    /// rule of any layer reaches both through this, since a layer above
+    /// borrows this one whole. O(1) beside what `ask` costs.
+    pub(crate) fn evaluating<T>(
+        &mut self,
+        ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T,
+    ) -> T {
+        ask(&mut self.state, &self.work)
+    }
+
+    /// The stack the walks of the check grow (`Limits::stack`). Whoever
+    /// drives the rules runs a level of its own walk on it
+    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
+    pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.state.stack()
+    }
+
+    pub(crate) fn attempts(&self) -> u32 {
+        self.ledger.attempts()
+    }
+
+    pub(crate) fn attempt_now(&self) -> u32 {
+        self.ledger.attempt_now()
+    }
+
+    pub(crate) fn may_take_back(&self, member: luminus_terms::Member) -> bool {
+        self.ledger.may_take_back(member)
+    }
+
+    pub(crate) fn identity(&self) -> Identity {
+        self.ledger.identity()
+    }
+
+    pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
+        self.ledger.alive(serial)
+    }
+
+    /// Each site of the block in work the rules made, with the spot the
+    /// driver stood at when it was made, in the order made.
+    #[must_use]
+    pub fn sites_made(&self) -> &[(Site, Spot)] {
+        self.ledger.sites_made()
+    }
+
+    pub(crate) fn stated_row(
+        &mut self,
+        row: StatedRow,
+    ) -> Result<
+        Option<(
+            &'s std::sync::Arc<luminus_terms::Block>,
+            luminus_terms::Member,
+        )>,
+        crate::run::Wrong,
+    > {
+        self.ledger.stated_row(row)
+    }
+
+    pub(crate) fn rows_asked_since(&mut self) -> Vec<StatedRow> {
+        self.ledger.rows_asked_since()
+    }
+
+    pub(crate) fn rows_stated(&self) -> &RowsInForce<'s> {
+        self.ledger.rows_stated()
+    }
+
+    pub(crate) fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
+        self.ledger.rules_of_computation()
+    }
+
+    /// The limits of the definition in work: each budget of the run, or
+    /// `n` times each under `budget(n)`.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.ledger.limits()
+    }
+
+    pub(crate) fn driver_spot(&self) -> Spot {
+        self.ledger.driver_spot()
+    }
+
+    pub(crate) fn stand_at(&mut self, spot: Spot) {
+        self.ledger.stand_at(spot);
+    }
+
+    pub(crate) fn site_made(&mut self, site: Site) {
+        self.ledger.site_made(site);
+    }
+}
+
+impl<'s> Ledger<'s> {
+    /// How many checkpoints are open, the attempts open: the engine of
+    /// the replay runs only where none is (`count_finished`), so none has
+    /// to take it back. O(1).
+    pub fn attempts(&self) -> u32 {
+        self.serials.open.len() as u32
+    }
+
+    /// The innermost attempt open; none is 0. O(1).
+    pub fn attempt_now(&self) -> u32 {
+        self.serials.now()
+    }
+
+    /// Whether an attempt open may take back what is done now of a
+    /// member: one that is no part whose failure is said is open, or the
+    /// member was reserved before the innermost attempt opened. A part
+    /// given up takes back a member reserved inside it with all it made,
+    /// and refuses the block, so what is done of that member then is read
+    /// by no block admitted. O(1).
+    pub fn may_take_back(&self, member: luminus_terms::Member) -> bool {
+        let serials = &self.serials;
+        serials.open.len() != serials.parts.len()
+            || serials
+                .parts
+                .last()
+                .is_some_and(|(_, members)| member.index() < *members)
+    }
+
+    /// The identity of the check. O(1).
+    pub fn identity(&self) -> Identity {
+        self.identity
+    }
+
     /// Whether what was made in the attempt of this serial outlived it:
     /// that attempt, or one around it, was given up (`Attempts`). O(log
     /// of the attempts given up).
-    pub(crate) fn outlived(&self, serial: u32) -> bool {
+    pub fn outlived(&self, serial: u32) -> bool {
         serial != 0 && self.serials.outlived(serial)
     }
 
@@ -260,7 +373,7 @@ impl<'s> Work<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it was.
-    pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
+    pub fn alive(&self, serial: u32) -> Result<(), Wrong> {
         match self.outlived(serial) {
             true => Err(Wrong::Misplaced),
             false => Ok(()),
@@ -280,7 +393,7 @@ impl<'s> Work<'s> {
     /// # Errors
     ///
     /// As `RowsInForce::member`.
-    pub(crate) fn stated_row(
+    pub fn stated_row(
         &mut self,
         row: StatedRow,
     ) -> Result<
@@ -296,84 +409,61 @@ impl<'s> Work<'s> {
 
     /// The rows the rules asked since this was last asked, each once, in
     /// the order first asked.
-    pub(crate) fn rows_asked_since(&mut self) -> Vec<StatedRow> {
+    pub fn rows_asked_since(&mut self) -> Vec<StatedRow> {
         self.rows_asked.drain().collect()
     }
 
     /// The members the library answers rows with.
-    pub(crate) fn rows_stated(&self) -> &RowsInForce<'s> {
+    pub fn rows_stated(&self) -> &RowsInForce<'s> {
         &self.in_force.rows
     }
 
     /// The rules of computation in force for the block in work.
-    pub(crate) fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
+    pub fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
         self.in_force.rules
     }
 
-    /// The limits of the definition in work: each budget of the run, or
-    /// `n` times each under `budget(n)`.
+    /// The limits of the definition in work.
     #[must_use]
     pub fn limits(&self) -> Limits {
         self.limits
     }
 
-    /// From here on, the check spends within `limits`, each budget whole
-    /// again: whoever drives it calls this as each definition begins.
-    pub fn within(&mut self, limits: Limits) {
-        self.limits = Limits {
-            tuning: self.limits.tuning,
-            ..limits
-        };
-        self.state.within(limits.bounds());
-    }
-
-    /// Asks the machine of evaluation with the block in work it reads: a
-    /// rule of any layer reaches both through this, since a layer above
-    /// borrows this one whole. O(1) beside what `ask` costs.
-    pub(crate) fn evaluating<T>(
-        &mut self,
-        ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T,
-    ) -> T {
-        ask(&mut self.state, &self.work)
+    /// The open entries of the block in work.
+    pub fn entries(&self) -> &Entries {
+        &self.entries
     }
 
     /// The spot the driver stands at. O(1).
-    pub(crate) fn driver_spot(&self) -> Spot {
+    pub fn driver_spot(&self) -> Spot {
         self.standing
     }
 
     /// The driver stands at `spot` from here (`Check::at`). O(1).
-    pub(crate) fn stand_at(&mut self, spot: Spot) {
+    pub fn stand_at(&mut self, spot: Spot) {
         self.standing = spot;
     }
 
     /// Notes a site of the block in work a rule made, with the spot the
     /// driver stands at. O(1).
-    pub(crate) fn site_made(&mut self, site: Site) {
+    pub fn site_made(&mut self, site: Site) {
         self.sites_made.push((site, self.standing));
-    }
-
-    /// The stack the walks of the check grow (`Limits::stack`). Whoever
-    /// drives the rules runs a level of its own walk on it
-    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
-    pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.state.stack()
     }
 }
 
 /// A check at some layer: it holds the layer of work beneath its own
 /// state (`Converting`, `Counting`, `Typing`, `Writing`, `Check`).
 pub trait Layer<'s>: Sized {
-    /// The layer of work beneath.
-    fn work_layer(&mut self) -> &mut Work<'s>;
+    /// The machine of evaluation beneath.
+    fn evaluation_machine(&mut self) -> &mut State<'s>;
 
     /// The stack the walks of the check grow (`Work::stack`).
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack;
 }
 
 impl<'s> Layer<'s> for Work<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self
+    fn evaluation_machine(&mut self) -> &mut State<'s> {
+        &mut self.state
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
@@ -453,11 +543,11 @@ impl<'s, L: Layer<'s>> luminus_structures::setting::Setting<L> for StepsWhole {
     type Before = u64;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u64 {
-        check.work_layer().state.steps_whole()
+        check.evaluation_machine().steps_whole()
     }
 
     fn put_back(left: u64, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.work_layer().state.steps_back(left);
+        check.evaluation_machine().steps_back(left);
     }
 }
 
@@ -476,6 +566,9 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
             // opened since (`Work::stand_back`).
             work,
             state: machine,
+            ledger,
+        } = self;
+        let Ledger {
             limits,
             entries,
             serials,
@@ -489,7 +582,7 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
             rows_asked: _,
             // A check is the one it is.
             identity: _,
-        } = self;
+        } = ledger;
         WorkMark {
             serial: serials.opens(),
             stood: (work.depth(), work.environment_now()),
@@ -512,23 +605,23 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
             entries,
             members,
         } = mark;
-        self.serials.given_up(serial);
+        self.ledger.serials.given_up(serial);
         self.work.builder.forget_reserved_since(members);
-        self.limits = limits;
+        self.ledger.limits = limits;
         self.state.back(state);
-        self.entries.back(entries, &mut self.work);
+        self.ledger.entries.back(entries, &mut self.work);
         self.work.stand_back(stood.0, stood.1);
-        if self.serials.open.is_empty() {
-            self.entries.settled();
+        if self.ledger.serials.open.is_empty() {
+            self.ledger.entries.settled();
         }
     }
 
     /// Keeps what this layer did since a mark. The region's own mark is
     /// the layer of conversion's, which commits it.
     fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
-        self.serials.kept(mark.serial);
-        if self.serials.open.is_empty() {
-            self.entries.settled();
+        self.ledger.serials.kept(mark.serial);
+        if self.ledger.serials.open.is_empty() {
+            self.ledger.entries.settled();
         }
     }
 }

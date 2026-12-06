@@ -8,11 +8,10 @@ use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::value::Value;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The type of a call of `function` whose binders `telescope` was
     /// given: its result, or the address of the record for `outer`. The
     /// rule of a call and whoever reads the type of a call that waits
@@ -41,7 +40,7 @@ impl<'s> Converting<'s> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -51,7 +50,7 @@ impl<'s> Converting<'s> {
         }
         let given = self.given(telescope);
         let field = self
-            .state()
+            .machine
             .region()
             .argument(given, 2)
             .ok_or(Wrong::malformed())?;

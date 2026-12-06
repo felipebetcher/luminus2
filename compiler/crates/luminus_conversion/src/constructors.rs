@@ -20,13 +20,12 @@ use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::{ConstructorNumber, Declaration};
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 use luminus_work::run::refusal;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The constructor of a `type` that a value of a type is of, where it
     /// is told by the type alone: the one it has where it can be built,
     /// or the one of several that fits by the unification of its indices
@@ -40,21 +39,21 @@ impl<'s> Converting<'s> {
     pub fn alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
         let Some(former) = self
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         if !self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(&*self.writer, former.global())
             .and_then(Declaration::former)
             .is_some()
         {
             return Ok(None);
         }
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(&*self.writer, former.mention());
         if let [constructor] = constructors[..] {
             let only = ConstructorNumber::ONLY;
             let built = self.constructor_built(former, only, constructor)?;
@@ -67,7 +66,7 @@ impl<'s> Converting<'s> {
             }
             // What the constructor's fit puts in force ends with it.
             let fits = luminus_structures::setting::with(self, Refined::ByTheWalk, |check| {
-                let scrutinee = check.state_mut().values().local(type_);
+                let scrutinee = check.machine.values().local(type_);
                 check.fit::<Refusal>(
                     former,
                     constructor,
@@ -97,7 +96,7 @@ impl<'s> Converting<'s> {
         scrutinee: Value,
         environment: Environment,
     ) -> Result<Option<Fitted>, E> {
-        let before = self.state().region().refined();
+        let before = self.machine.region().refined();
         let constructed = self
             .constructed(former, constructor, environment)
             .map_err(refusal)?;
@@ -149,14 +148,14 @@ impl<'s> Converting<'s> {
         former: RigidNode,
         constructed_type: Value,
     ) -> Rule<Vec<Equation>> {
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(&*self.writer, former.global())?;
         let given = former.given();
         if given.count() == parameters {
             return Ok(Vec::new());
         }
         let Some(other) = self
             .settled_head(constructed_type)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Err(Wrong::ConstructorResult.into());
         };
@@ -173,8 +172,8 @@ impl<'s> Converting<'s> {
             (self.telescope_of(closure)?, self.telescope_of(closure)?);
         let mut equations = Vec::with_capacity((given.count() - parameters) as usize);
         for position in 0..given.count() {
-            let left = self.state().region().argument(given, position);
-            let right = self.state().region().argument(other, position);
+            let left = self.machine.region().argument(given, position);
+            let right = self.machine.region().argument(other, position);
             let (left, right) = (
                 left.ok_or(Wrong::malformed())?,
                 right.ok_or(Wrong::malformed())?,
@@ -205,17 +204,17 @@ impl<'s> Converting<'s> {
     /// constructors by the head of their first index would ask only the
     /// pairs that share one. Kept for each former of a check.
     pub(crate) fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal> {
-        if self.state().constructors(self.work(), former).len() < 2 {
+        if self.machine.constructors(&*self.writer, former).len() < 2 {
             return Ok(false);
         }
         let key = (former.source(), former.member());
-        if self.limits().tuning.shortcuts.kept
-            && let Some(known) = self.conversion_memos.tags.get(&key)
+        if self.ledger.limits().tuning.shortcuts.kept
+            && let Some(known) = self.kept.conversion_memos.tags.get(&key)
         {
             return Ok(*known);
         }
-        let mention = self.state_mut().by_rule(former)?;
-        let parameters = self.state().parameters(self.work(), former)?;
+        let mention = self.machine.by_rule(former)?;
+        let parameters = self.machine.parameters(&*self.writer, former)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let indexed = match self.settled_head(declared)?.function_type() {
             Some(closure) => {
@@ -229,11 +228,11 @@ impl<'s> Converting<'s> {
             None => None,
         };
         let Some(arguments) = indexed else {
-            self.conversion_memos.tags.insert(key, true);
+            self.kept.conversion_memos.tags.insert(key, true);
             return Ok(true);
         };
         let node = RigidNode::new(mention, Some(arguments));
-        let constructors = self.state().constructor_mentions(self.work(), mention);
+        let constructors = self.machine.constructor_mentions(&*self.writer, mention);
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
@@ -244,7 +243,7 @@ impl<'s> Converting<'s> {
                     let other = check.constructed(node, other, Environment::EMPTY)?;
                     let Some(left) = check
                         .settled_head(one.type_)?
-                        .member_applied(check.state().region())
+                        .member_applied(check.machine.region())
                     else {
                         return Err(Wrong::ConstructorResult.into());
                     };
@@ -258,7 +257,7 @@ impl<'s> Converting<'s> {
                 }
             }
         }
-        self.conversion_memos.tags.insert(key, meet);
+        self.kept.conversion_memos.tags.insert(key, meet);
         Ok(meet)
     }
 
@@ -270,7 +269,7 @@ impl<'s> Converting<'s> {
         former: RigidNode,
         constructor: Mention,
     ) -> Result<(Option<Telescope>, Value), Wrong> {
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(&*self.writer, former.global())?;
         let given = former.given();
         if given.count() < parameters {
             return Err(Wrong::FieldCount);
@@ -280,7 +279,7 @@ impl<'s> Converting<'s> {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
-                    let value = self.state().region().argument(given, position);
+                    let value = self.machine.region().argument(given, position);
                     self.give(&mut telescope, value.ok_or(Wrong::malformed())?)
                         .map_err(|_| Wrong::FieldCount)?;
                 }
@@ -311,17 +310,17 @@ impl<'s> Converting<'s> {
         constructor: Mention,
         environment: Environment,
     ) -> Result<Constructed, Wrong> {
-        let parameters = self.state().parameters(self.work(), former.global())?;
+        let parameters = self.machine.parameters(&*self.writer, former.global())?;
         let of_type = former.given();
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope
             .as_ref()
             .map_or(0, |telescope| telescope.count() - parameters);
         let given = self
-            .state_mut()
+            .machine
             .values()
             .reserve((parameters + fields) as usize);
-        let frame = self.state_mut().values().frame_over(
+        let frame = self.machine.values().frame_over(
             environment,
             given.skipping(parameters).ok_or(Wrong::malformed())?,
         );
@@ -329,7 +328,7 @@ impl<'s> Converting<'s> {
         let mut bound = Vec::with_capacity(fields as usize);
         for position in 0..given.count() {
             let value = if position < parameters {
-                let value = self.state().region().argument(of_type, position);
+                let value = self.machine.region().argument(of_type, position);
                 value.ok_or(Wrong::malformed())?
             } else {
                 let Some(telescope) = &mut telescope else {
@@ -340,7 +339,7 @@ impl<'s> Converting<'s> {
                 bound.push((variable, mark));
                 variable.into()
             };
-            self.state_mut().values().give(given, position, value);
+            self.machine.values().give(given, position, value);
         }
         let type_ = match &telescope {
             Some(telescope) => self.result(telescope)?,
@@ -366,14 +365,14 @@ impl<'s> Converting<'s> {
     /// that takes it up stands under it again (`refined_as`).
     #[must_use]
     pub fn refinement(&self) -> Option<Refinement> {
-        self.state().region().refined()
+        self.machine.region().refined()
     }
 
     /// Whether what was learned under a refinement still holds: it is
     /// among those in force, or is none. O(the refinements in force).
     #[must_use]
     pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
-        self.state().region().in_force(refinement)
+        self.machine.region().in_force(refinement)
     }
 }
 
@@ -404,5 +403,26 @@ impl Fitted {
     /// The equations its unification left, in order.
     pub fn left(&self) -> &[Equation] {
         &self.left
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
+        self.view().alone(type_)
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn refinement(&mut self) -> Option<Refinement> {
+        self.view().refinement()
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn in_force(&mut self, refinement: Option<Refinement>) -> bool {
+        self.view().in_force(refinement)
     }
 }

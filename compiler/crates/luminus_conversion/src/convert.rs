@@ -233,7 +233,6 @@
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
-use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
 use crate::layer::Converting;
@@ -339,14 +338,14 @@ impl<'s, L: crate::layer::ConvertingLayer<'s>> luminus_structures::setting::Sett
     type Before = u32;
 
     fn put(self, check: &mut L, _: luminus_structures::setting::Bracket) -> u32 {
-        let comparisons = &mut check.converting().comparisons;
+        let comparisons = &mut check.converting().kept.comparisons;
         let before = comparisons.levels_aside;
         comparisons.levels_aside = before + 1;
         before
     }
 
     fn put_back(before: u32, check: &mut L, _: luminus_structures::setting::Bracket) {
-        check.converting().comparisons.levels_aside = before;
+        check.converting().kept.comparisons.levels_aside = before;
     }
 }
 
@@ -671,7 +670,7 @@ struct EtaRest<A> {
 
 type Answer<T> = Result<T, Wrong>;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether two values convert: equal, apart, or blocked on what it
     /// could not decide, which no one is asked to solve: the asker goes on
     /// from the pairs.
@@ -822,7 +821,7 @@ impl<'s> Converting<'s> {
         let waits = match forced {
             Value::Neutral(_) | Value::Local(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
+                let global = self.machine.region()[rigid].global();
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             Value::Sort(..)
@@ -983,22 +982,25 @@ impl<'s> Converting<'s> {
         &mut self,
         begins: impl FnOnce(&mut Self, &mut Vec<Rest<A>>) -> Answer<Step<A>>,
     ) -> Answer<Conversion<A>> {
-        let outer = self.comparing;
-        let levels_aside = self.comparisons.levels_aside;
-        let rows_depth = self.comparisons.rows_depth;
-        let rows_in_work = self.comparisons.rows_in_work.len();
-        let matches_in_work = self.comparisons.matches_in_work.len();
+        let outer = self.kept.comparing;
+        let levels_aside = self.kept.comparisons.levels_aside;
+        let rows_depth = self.kept.comparisons.rows_depth;
+        let rows_in_work = self.kept.comparisons.rows_in_work.len();
+        let matches_in_work = self.kept.comparisons.matches_in_work.len();
         let mut rests = Vec::new();
         let answer = match begins(self, &mut rests) {
             Ok(step) => self.machine(&mut rests, step),
             Err(wrong) => Err(wrong),
         };
-        self.comparing = outer;
+        self.kept.comparing = outer;
         if answer.is_err() {
-            self.comparisons.levels_aside = levels_aside;
-            self.comparisons.rows_depth = rows_depth;
-            self.comparisons.rows_in_work.truncate(rows_in_work);
-            self.comparisons.matches_in_work.truncate(matches_in_work);
+            self.kept.comparisons.levels_aside = levels_aside;
+            self.kept.comparisons.rows_depth = rows_depth;
+            self.kept.comparisons.rows_in_work.truncate(rows_in_work);
+            self.kept
+                .comparisons
+                .matches_in_work
+                .truncate(matches_in_work);
         }
         answer
     }
@@ -1054,7 +1056,7 @@ impl<'s> Converting<'s> {
     /// the check (`Limits::space`), which no collection changes: a pair
     /// nested deeper than the bound allows is refused, never answered.
     fn holds<A>(&self, rests: &[Rest<A>]) -> Answer<()> {
-        if rests.len().saturating_mul(size_of::<Rest<A>>()) > self.limits().space {
+        if rests.len().saturating_mul(size_of::<Rest<A>>()) > self.ledger.limits().space {
             return Err(Wrong::Bound(luminus_work::run::Budget::Space));
         }
         Ok(())
@@ -1068,11 +1070,11 @@ impl<'s> Converting<'s> {
             fit,
             answer: Conversion::Equal,
             first: None,
-            start: self.state_mut().values().reading_starts(),
-            steps: self.state().steps_left(),
-            keeps_pairs: self.comparisons.levels_aside == 0,
+            start: self.machine.values().reading_starts(),
+            steps: self.machine.steps_left(),
+            keeps_pairs: self.kept.comparisons.levels_aside == 0,
             linear_asked: false,
-            outer: self.comparing,
+            outer: self.kept.comparing,
         }
     }
 
@@ -1098,45 +1100,45 @@ impl<'s> Converting<'s> {
             let (mut left, mut right, mode, fit) = (turn.left, turn.right, turn.mode, turn.fit);
             // Each turn is a reading of its own: a difference found in
             // it rests on what it read (`different`).
-            self.comparing = Some(Comparing {
-                start: self.state_mut().values().reading_starts(),
+            self.kept.comparing = Some(Comparing {
+                start: self.machine.values().reading_starts(),
                 as_written: mode == Mode::AsWritten,
                 left,
                 right,
                 fit,
             });
-            self.state_mut().step()?;
+            self.machine.step()?;
             left = self.evaluating(|machine, work| machine.force(work, left))?;
             right = self.evaluating(|machine, work| machine.force(work, right))?;
             if left == right {
                 return Ok(Step::Answer(Conversion::Equal));
             }
             // Two values of a type of one value, before either is opened.
-            if self.limits().tuning.shortcuts.single {
+            if self.ledger.limits().tuning.shortcuts.single {
                 // It only ends the turn: where it does not, what it read
                 // is no part of the answer.
-                let met = self.state().region().met_mark();
+                let met = self.machine.region().met_mark();
                 if self.single(left)? && self.single(right)? {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
-                self.state_mut().values().unmet(met);
+                self.machine.values().unmet(met);
             }
             // A pair blocked on an unknown holds the other side as found,
             // which whoever solves it solves it with: a call stays the call.
             if mode == Mode::Opened
-                && self.state().flexible(left).is_none()
-                && self.state().flexible(right).is_none()
+                && self.machine.flexible(left).is_none()
+                && self.machine.flexible(right).is_none()
             {
                 // A number is read before it is opened: its weak head, a
                 // `match` of its definition stuck on a variable, is no
                 // number the reading reads.
                 if !turn.linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
                     turn.linear_asked = true;
-                    let met = self.state().region().met_mark();
+                    let met = self.machine.region().met_mark();
                     if self.linear_one(left, right, true)? == Some(true) {
                         return Ok(Step::Answer(Conversion::Equal));
                     }
-                    self.state_mut().values().unmet(met);
+                    self.machine.values().unmet(met);
                 }
                 (left, _) = self.compared_head(left)?;
                 (right, _) = self.compared_head(right)?;
@@ -1147,15 +1149,15 @@ impl<'s> Converting<'s> {
             let pair = (left, right, fit);
             let kept = left.has_node() && right.has_node();
             if kept
-                && self.limits().tuning.shortcuts.pairs
+                && self.ledger.limits().tuning.shortcuts.pairs
                 && let Some(kept) = {
-                    let (memos, work) = self.memos_and_writer();
+                    let (memos, work) = (&mut self.kept.conversion_memos, &*self.writer);
                     memos
                         .pairs
                         .get(pair, |unknown| work.solution(unknown).is_none())
                 }
             {
-                self.state_mut().values().answer(kept);
+                self.machine.values().answer(kept);
                 return Ok(Step::Answer(Conversion::Equal));
             }
             if kept && turn.keeps_pairs && turn.first.is_none() {
@@ -1165,11 +1167,11 @@ impl<'s> Converting<'s> {
                 turn.linear_asked = true;
                 // It only accepts: where it does not, what it read is no
                 // part of the answer the turn goes on to find.
-                let met = self.state().region().met_mark();
+                let met = self.machine.region().met_mark();
                 if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
-                self.state_mut().values().unmet(met);
+                self.machine.values().unmet(met);
             }
             match self.compare_heads(rests, left, right, mode, fit)? {
                 Step::Pair {
@@ -1193,14 +1195,14 @@ impl<'s> Converting<'s> {
     /// for what a lookup costs: it is not kept. Each turn is a step.
     fn turn_ends<A: Difference>(&mut self, turn: Turn<A>, found: Conversion<A>) -> Conversion<A> {
         let answer = self.and(turn.answer, found);
-        let went_past_its_turn = turn.steps.saturating_sub(self.state().steps_left()) > 1;
+        let went_past_its_turn = turn.steps.saturating_sub(self.machine.steps_left()) > 1;
         if let (Conversion::Equal, Some(pair)) = (&answer, turn.first)
             && went_past_its_turn
         {
             let reads = self.reads_since(turn.start);
-            self.conversion_memos.pairs.keep(pair, (), reads);
+            self.kept.conversion_memos.pairs.keep(pair, (), reads);
         }
-        self.comparing = turn.outer;
+        self.kept.comparing = turn.outer;
         answer
     }
 
@@ -1225,19 +1227,21 @@ impl<'s> Converting<'s> {
                 if rest.position == rest.count || rest.answer.ends() {
                     return self.binders_end(rest);
                 }
-                let left_binder = self.state().binder(self.work(), rest.left, rest.position)?;
+                let left_binder = self
+                    .machine
+                    .binder(&*self.writer, rest.left, rest.position)?;
                 let right_binder = self
-                    .state()
-                    .binder(self.work(), rest.right, rest.position)?;
+                    .machine
+                    .binder(&*self.writer, rest.right, rest.position)?;
                 let marks = self.marks_one(left_binder.mark, right_binder.mark, rest.type_);
                 let next = self.answer_of(marks)?;
                 rest.answer = self.and(rest.answer, next);
                 if rest.answer.ends() {
                     return self.binders_end(rest);
                 }
-                let local = self.state_mut().values().local(rest.type_);
+                let local = self.machine.values().local(rest.type_);
                 for frame in rest.frames {
-                    self.state_mut()
+                    self.machine
                         .values()
                         .give_in_frame(frame, rest.position as u32, local);
                 }
@@ -1262,7 +1266,7 @@ impl<'s> Converting<'s> {
                 if rest.answer.ends() {
                     return Ok(Step::Answer(rest.answer));
                 }
-                let variable = self.state_mut().values().local(parameter);
+                let variable = self.machine.values().local(parameter);
                 self.give(&mut rest.left, variable)?;
                 self.give(&mut rest.right, variable)?;
                 self.telescopes_next(rests, rest)
@@ -1272,14 +1276,14 @@ impl<'s> Converting<'s> {
                 self.sides_next(rests, *rest)
             }
             Rest::Rows { of_types } => {
-                self.comparisons.rows_depth -= 1;
+                self.kept.comparisons.rows_depth -= 1;
                 if of_types {
-                    self.comparisons.rows_in_work.pop();
+                    self.kept.comparisons.rows_in_work.pop();
                 }
                 Ok(Step::Answer(answer))
             }
             Rest::LevelsAside => {
-                self.comparisons.levels_aside -= 1;
+                self.kept.comparisons.levels_aside -= 1;
                 Ok(Step::Answer(answer))
             }
             Rest::Written { left, right } => self.written_ends(left, right, answer),
@@ -1291,7 +1295,7 @@ impl<'s> Converting<'s> {
                 // At last, the two are one where their arguments are:
                 // what the arguments leave blocked is solved from, as
                 // their pairs make the two one.
-                Conversion::Blocked(_) if self.comparisons.at_last => {
+                Conversion::Blocked(_) if self.kept.comparisons.at_last => {
                     rests.push(Rest::AtLast { opened: answer });
                     self.written_begins(rests, left, right, Mode::Lazy)
                 }
@@ -1485,9 +1489,9 @@ impl<'s> Converting<'s> {
         mode: Mode,
         fit: bool,
     ) -> Answer<Step<A>> {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
-        let (left_kind, count, left_result) = self.state().shape(self.work(), left)?;
-        let (right_kind, right_count, right_result) = self.state().shape(self.work(), right)?;
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+        let (left_kind, count, left_result) = self.machine.shape(&*self.writer, left)?;
+        let (right_kind, right_count, right_result) = self.machine.shape(&*self.writer, right)?;
         if count != right_count {
             return Ok(Step::Answer(self.different()));
         }
@@ -1501,8 +1505,8 @@ impl<'s> Converting<'s> {
             (left, right) => left != right,
         };
         let frames = [
-            self.state_mut().values().frame(left.environment(), count),
-            self.state_mut().values().frame(right.environment(), count),
+            self.machine.values().frame(left.environment(), count),
+            self.machine.values().frame(right.environment(), count),
         ];
         let rest = BindersRest {
             left,
@@ -1541,7 +1545,7 @@ impl<'s> Converting<'s> {
         if rest.position < rest.count {
             let mut types = [Value::sort(None); 2];
             for (side, closure) in [rest.left, rest.right].into_iter().enumerate() {
-                let binder = self.state().binder(self.work(), closure, rest.position)?;
+                let binder = self.machine.binder(&*self.writer, closure, rest.position)?;
                 let inside = self.binders_inside(&rest, side, rest.position);
                 types[side] = self.evaluating(|machine, work| {
                     machine.evaluate(work, closure.instance(), binder.type_, inside)
@@ -1603,20 +1607,20 @@ impl<'s> Converting<'s> {
         right: Closure,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
-        let (_, count, Some(left_body)) = self.state().shape(self.work(), left)? else {
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+        let (_, count, Some(left_body)) = self.machine.shape(&*self.writer, left)? else {
             return Err(Wrong::malformed());
         };
-        let (_, right_count, Some(right_body)) = self.state().shape(self.work(), right)? else {
+        let (_, right_count, Some(right_body)) = self.machine.shape(&*self.writer, right)? else {
             return Err(Wrong::malformed());
         };
         if count != right_count {
             return Ok(Step::Answer(self.different()));
         }
-        let left_frame = self.state_mut().values().frame(left.environment(), count);
-        let right_frame = self.state_mut().values().frame(right.environment(), count);
+        let left_frame = self.machine.values().frame(left.environment(), count);
+        let right_frame = self.machine.values().frame(right.environment(), count);
         for position in 0..count {
-            let binder = self.state().binder(self.work(), left, position)?;
+            let binder = self.machine.binder(&*self.writer, left, position)?;
             let type_ = self.evaluating(|machine, work| {
                 machine.evaluate(
                     work,
@@ -1625,9 +1629,9 @@ impl<'s> Converting<'s> {
                     Environment::of(left.environment(), left_frame, position as u32),
                 )
             })?;
-            let local = self.state_mut().values().local(type_);
+            let local = self.machine.values().local(type_);
             for frame in [left_frame, right_frame] {
-                self.state_mut()
+                self.machine
                     .values()
                     .give_in_frame(frame, position as u32, local);
             }
@@ -1735,7 +1739,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Option<Step<A>>> {
         let equality = |check: &Self, value: Value| match value
             .as_it_stands()
-            .member_applied(check.state().region())
+            .member_applied(check.machine.region())
         {
             Some(rigid) => check.equality_of(rigid),
             None => None,
@@ -1745,7 +1749,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         if let (Some(one), Some(other)) = (one, other)
-            && self.comparisons.rows_depth == 0
+            && self.kept.comparisons.rows_depth == 0
         {
             let then = SidesThen::Outer { left, right };
             return self.sides_begin(rests, one, other, mode, then).map(Some);
@@ -1766,7 +1770,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let trial = self.trial();
         let same = self
-            .state()
+            .machine
             .same_global(one.former.global(), other.former.global());
         let written = self.equal_if(same);
         let rest = SidesRest {
@@ -1850,7 +1854,7 @@ impl<'s> Converting<'s> {
         };
         let rows = (row(self, one, left)?, row(self, other, right)?);
         if let (Some(one), Some(other)) = (one, other)
-            && self.comparisons.rows_depth > 0
+            && self.kept.comparisons.rows_depth > 0
             && !matches!(rows, (Some(_), Some(_)))
         {
             let then = SidesThen::Inner {
@@ -1910,8 +1914,8 @@ impl<'s> Converting<'s> {
             None => false,
         };
         if of_types {
-            for at in 0..self.comparisons.rows_in_work.len() {
-                let [earlier_left, earlier_right] = self.comparisons.rows_in_work[at];
+            for at in 0..self.kept.comparisons.rows_in_work.len() {
+                let [earlier_left, earlier_right] = self.kept.comparisons.rows_in_work[at];
                 let trial = self.trial();
                 let one: Conversion = self.compare(left, earlier_left, Mode::AsWritten)?;
                 let mut same = one.is_equal();
@@ -1924,9 +1928,9 @@ impl<'s> Converting<'s> {
                 }
                 self.passed_over(trial);
             }
-            self.comparisons.rows_in_work.push([left, right]);
+            self.kept.comparisons.rows_in_work.push([left, right]);
         }
-        self.comparisons.rows_depth += 1;
+        self.kept.comparisons.rows_depth += 1;
         rests.push(Rest::Rows { of_types });
         self.rows_one(rests, one_row, other_row, mode)
     }
@@ -1944,7 +1948,7 @@ impl<'s> Converting<'s> {
             // A type a row gives is mentioned at no level of its own: an
             // equality is at every level.
             (Row::Type(one), Row::Type(other)) => {
-                self.comparisons.levels_aside += 1;
+                self.kept.comparisons.levels_aside += 1;
                 rests.push(Rest::LevelsAside);
                 return Ok(Step::Ask {
                     left: one,
@@ -2079,7 +2083,7 @@ impl<'s> Converting<'s> {
         let same = match (left_head, right_head) {
             (Head::Local(left), Head::Local(right)) => left == right,
             (Head::Definition(left), Head::Definition(right)) => {
-                self.state().same_global(left.global(), right.global())
+                self.machine.same_global(left.global(), right.global())
             }
             // Two casts are compared by their parts, and two proofs the
             // checker wrote are one.
@@ -2088,8 +2092,8 @@ impl<'s> Converting<'s> {
             | (Head::Decided(_), Head::Decided(_)) => true,
             // Two moves are one where they are one term in one place.
             (Head::Unopened(left), Head::Unopened(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
-                self.state().same_term(left, right) && left.environment() == right.environment()
+                let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
+                self.machine.same_term(left, right) && left.environment() == right.environment()
             }
             // What two declared members give is compared with the
             // members at their arguments.
@@ -2099,8 +2103,8 @@ impl<'s> Converting<'s> {
             (Head::Join(left, at), Head::Join(right, there)) => {
                 at == there
                     && self
-                        .state()
-                        .same_term(self.state().region()[left], self.state().region()[right])
+                        .machine
+                        .same_term(self.machine.region()[left], self.machine.region()[right])
             }
             _ => false,
         };
@@ -2121,7 +2125,7 @@ impl<'s> Converting<'s> {
             ] {
                 if let (Some(neutral), Some(held)) =
                     (one.as_it_stands().neutral(), one_head.definition())
-                    && self.state().only_when_closed(self.work(), held.global())
+                    && self.machine.only_when_closed(&*self.writer, held.global())
                     && !self.waiting_match(one)?
                 {
                     // Against a number the call is an atom, and the
@@ -2283,10 +2287,10 @@ impl<'s> Converting<'s> {
             if let Some(to) = between {
                 let mut telescope = self.telescope_of(to)?;
                 let count = telescope.count();
-                let given = self.state_mut().values().reserve(count as usize);
+                let given = self.machine.values().reserve(count as usize);
                 for position in 0..count {
                     let variable = self.bind(&mut telescope)?;
-                    self.state_mut().values().give(given, position, variable);
+                    self.machine.values().give(given, position, variable);
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
@@ -2366,7 +2370,7 @@ impl<'s> Converting<'s> {
                 return self.compare_with_function(waiting, function, mode);
             }
             Value::Tuple(tuple) => {
-                let fields = self.state().region()[tuple].fields();
+                let fields = self.machine.region()[tuple].fields();
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
@@ -2376,7 +2380,7 @@ impl<'s> Converting<'s> {
                 fields
             }
             Value::Rigid(rigid) => {
-                let rigid = self.state().region()[rigid];
+                let rigid = self.machine.region()[rigid];
                 // An equality against a type that waits: what it stands
                 // for, where that is a type of its own.
                 if let Some(equality) = self.equality_of(rigid) {
@@ -2402,12 +2406,12 @@ impl<'s> Converting<'s> {
                 return Ok(Step::Answer(self.different()));
             }
             Value::Constructed(constructed) => {
-                let node = self.state().region()[constructed];
+                let node = self.machine.region()[constructed];
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Step::Answer(self.different()));
                 };
                 let same = record.constructor.is_some_and(|constructor| {
-                    self.state()
+                    self.machine
                         .same_global(constructor.global(), node.global())
                 });
                 if !same || node.fields().count() != record.fields() {
@@ -2448,7 +2452,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let field_pair = |check: &mut Self, rest: &EtaRest<A>, field: u32| -> Answer<[Value; 2]> {
             let written = check
-                .state()
+                .machine
                 .region()
                 .argument(rest.fields, field)
                 .ok_or(Wrong::malformed())?;
@@ -2487,10 +2491,10 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let mut telescope = self.telescope_of(function)?;
         let count = telescope.count();
-        let given = self.state_mut().values().reserve(count as usize);
+        let given = self.machine.values().reserve(count as usize);
         for position in 0..count {
             let variable = self.bind(&mut telescope)?;
-            self.state_mut().values().give(given, position, variable);
+            self.machine.values().give(given, position, variable);
         }
         let body = self.result(&telescope)?;
         let applied = self.evaluating(|machine, work| machine.applied(work, waiting, given))?;
@@ -2523,7 +2527,7 @@ impl<'s> Converting<'s> {
                 return Ok(Self::spine_answers(rests, Conversion::Equal, true));
             }
             let (left_node, right_node) =
-                (self.state().region()[left], self.state().region()[right]);
+                (self.machine.region()[left], self.machine.region()[right]);
             let rest = |at| {
                 Rest::Spine(SpineRest {
                     left: left_node,
@@ -2571,17 +2575,17 @@ impl<'s> Converting<'s> {
                             })
                         }
                         (Head::Join(one, at), Head::Join(other, there)) if one != other => {
-                            let node = self.state().region()[one];
+                            let node = self.machine.region()[one];
                             if at != there
-                                || !self.state().same_term(node, self.state().region()[other])
+                                || !self.machine.same_term(node, self.machine.region()[other])
                             {
                                 let heads = self.different();
                                 self.spine_level(rests, left_node, right_node, mode, heads, false)
                             } else {
-                                let before = self.state().names_before(self.work(), node, at)?;
+                                let before = self.machine.names_before(&*self.writer, node, at)?;
                                 rests.push(rest(SpineAt::Heads));
                                 let (left, right) =
-                                    (self.state().region()[one], self.state().region()[other]);
+                                    (self.machine.region()[one], self.machine.region()[other]);
                                 self.reads_begin(rests, (left, right), before, None, mode)
                             }
                         }
@@ -2614,7 +2618,7 @@ impl<'s> Converting<'s> {
                 (Some(left_of), Some(right_of)) => {
                     // A level walked is a step, as a turn is: no walk of a
                     // spine repeated at each level escapes the bound.
-                    self.state_mut().step()?;
+                    self.machine.step()?;
                     rests.push(rest(SpineAt::Below(None)));
                     self.holds(rests)?;
                     (left, right) = (left_of, right_of);
@@ -2672,7 +2676,7 @@ impl<'s> Converting<'s> {
                 // the binders it declares.
                 let skipped = match (left.head(), left.of()) {
                     (Head::Definition(mention), Some(of))
-                        if self.state().region()[of].of().is_none() =>
+                        if self.machine.region()[of].of().is_none() =>
                     {
                         self.skipped_positions(mention.global(), given.count())?
                     }
@@ -2763,18 +2767,18 @@ impl<'s> Converting<'s> {
         mode: Mode,
     ) -> Answer<Step<A>> {
         let (one, other) = (
-            self.state().region()[left.0],
-            self.state().region()[right.0],
+            self.machine.region()[left.0],
+            self.machine.region()[right.0],
         );
-        if left.1 == right.1 && self.state().same_term(one, other) {
-            let before = self.state().names_before(self.work(), one, left.1)?;
+        if left.1 == right.1 && self.machine.same_term(one, other) {
+            let before = self.machine.names_before(&*self.writer, one, left.1)?;
             return self.reads_begin(rests, (one, other), before, Some(left.1), mode);
         }
         if !self.matches_begin(one, other) {
             return Ok(Step::Answer(self.different()));
         }
-        let one_arms = self.state().case_arms(self.work(), one, left.1)?;
-        let other_arms = self.state().case_arms(self.work(), other, right.1)?;
+        let one_arms = self.machine.case_arms(&*self.writer, one, left.1)?;
+        let other_arms = self.machine.case_arms(&*self.writer, other, right.1)?;
         if one_arms.named != other_arms.named
             || one_arms.default.is_some() != other_arms.default.is_some()
         {
@@ -2788,15 +2792,15 @@ impl<'s> Converting<'s> {
         let Some(former) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             let different = self.different();
             return self.matches_end(different);
         };
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
-        let scrutinee = self.state_mut().values().local(type_);
+            .machine
+            .constructor_mentions(&*self.writer, former.mention());
+        let scrutinee = self.machine.values().local(type_);
         let mut arms = vec![(
             Compared::Branches([one_arms.motive, other_arms.motive], true),
             scrutinee.into(),
@@ -2860,10 +2864,10 @@ impl<'s> Converting<'s> {
             return Ok(Step::Answer(rest.answer));
         };
         let (mut one, field) = self
-            .state()
+            .machine
             .read_at(rest.reads, rest.left.environment(), at)?;
         let (mut other, _) = self
-            .state()
+            .machine
             .read_at(rest.reads, rest.right.environment(), at)?;
         if field != crate::reads::WHOLE && one != other {
             one = self.evaluating(|machine, work| machine.project(work, one, field))?;
@@ -2895,16 +2899,16 @@ impl<'s> Converting<'s> {
             (left.instance(), left.term()),
             (right.instance(), right.term()),
         ];
-        if self.comparisons.matches_in_work.contains(&pair) {
+        if self.kept.comparisons.matches_in_work.contains(&pair) {
             return false;
         }
-        self.comparisons.matches_in_work.push(pair);
+        self.kept.comparisons.matches_in_work.push(pair);
         true
     }
 
     /// The answer of the arms of two cases, their terms out of work.
     fn matches_end<A>(&mut self, answer: Conversion<A>) -> Answer<Step<A>> {
-        self.comparisons.matches_in_work.pop();
+        self.kept.comparisons.matches_in_work.pop();
         Ok(Step::Answer(answer))
     }
 
@@ -2918,7 +2922,7 @@ impl<'s> Converting<'s> {
         };
         let (arm, value) = rest.arms[at as usize];
         let taken = |check: &mut Self, (stopped, cursor): (Closure, u32), side: usize| {
-            let closure = check.state().region()[stopped];
+            let closure = check.machine.region()[stopped];
             check.evaluating(|machine, work| match arm {
                 // The case taken at the value of the constructor: its
                 // branch, or the rest of its sequence.
@@ -2974,7 +2978,7 @@ impl<'s> Converting<'s> {
         let (other, read) = self.flexible_shape(right);
         unknown == other
             && self
-                .differing(home, read, self.work().unknown_depth(unknown))
+                .differing(home, read, self.writer.unknown_depth(unknown))
                 .is_some_and(|differ| differ.is_empty())
     }
 
@@ -2987,7 +2991,7 @@ impl<'s> Converting<'s> {
         fit: bool,
     ) -> Answer<Step<A>> {
         let (left_unknown, right_unknown) =
-            (self.state().flexible(left), self.state().flexible(right));
+            (self.machine.flexible(left), self.machine.flexible(right));
         let headed = match (left_unknown, right_unknown) {
             (Some(unknown), _) => Some((unknown, Side::Left)),
             (None, Some(unknown)) => Some((unknown, Side::Right)),
@@ -3031,9 +3035,9 @@ impl<'s> Converting<'s> {
                     Side::Right => (right, left),
                 };
                 if stuck.as_it_stands().unknown().is_none() {
-                    let met = self.state().region().met_mark();
+                    let met = self.machine.region().met_mark();
                     let opened = self.weak_head(other)?;
-                    if opened != other && self.state().flexible(opened) == Some(unknown) {
+                    if opened != other && self.machine.flexible(opened) == Some(unknown) {
                         let (left, right) = match side {
                             Side::Left => (left, opened),
                             Side::Right => (opened, right),
@@ -3046,7 +3050,7 @@ impl<'s> Converting<'s> {
                             keeps: true,
                         });
                     }
-                    self.state_mut().values().unmet(met);
+                    self.machine.values().unmet(met);
                 }
             }
             return Ok(Step::Answer(self.blocked(Undecided::new(
@@ -3055,19 +3059,19 @@ impl<'s> Converting<'s> {
                 unknown,
                 Some(side),
                 fit,
-                self.comparisons.levels_aside > 0,
+                self.kept.comparisons.levels_aside > 0,
             ))));
         }
         // A held call whose arguments wait on an unknown, against a number,
         // where it is an atom until they are closed: it waits on the
         // unknown, as a call stuck on one does.
         if mode != Mode::AsWritten {
-            let met = self.state().region().met_mark();
+            let met = self.machine.region().met_mark();
             if let Some(unknown) = self.held_against_number(left, right)? {
                 return Ok(Step::Answer(self.blocked_on(unknown)?));
             }
             // Where it answers none, what it read is no part of the answer.
-            self.state_mut().values().unmet(met);
+            self.machine.values().unmet(met);
         }
         // What a member with no body gives is read by a rule on it.
         if mode != Mode::AsWritten {
@@ -3112,27 +3116,27 @@ impl<'s> Converting<'s> {
             });
         }
         // A member applied, of any kind, against another.
-        let region = self.state().region();
+        let region = self.machine.region();
         if let Some(left) = left.as_it_stands().application(region) {
             let Some(right) = right.as_it_stands().application(region) else {
                 return Ok(Step::Answer(self.different()));
             };
             // Two proofs are one, with or without the shortcut that
             // asks it before either is opened (`single`).
-            if self.state().gives_proof(self.work(), left.global())
-                && self.state().gives_proof(self.work(), right.global())
+            if self.machine.gives_proof(&*self.writer, left.global())
+                && self.machine.gives_proof(&*self.writer, right.global())
             {
                 return Ok(Step::Answer(Conversion::Equal));
             }
-            if !self.state().same_global(left.global(), right.global()) {
+            if !self.machine.same_global(left.global(), right.global()) {
                 // An array is the list of its cells: it fits a list
                 // of the contents of its element.
                 if fit {
-                    let met = self.state().region().met_mark();
+                    let met = self.machine.region().met_mark();
                     if let Some(next) = self.array_as_cells(left, right, mode)? {
                         return Ok(next);
                     }
-                    self.state_mut().values().unmet(met);
+                    self.machine.values().unmet(met);
                 }
                 return Ok(Step::Answer(self.different()));
             }
@@ -3204,8 +3208,8 @@ impl<'s> Converting<'s> {
                     return Ok(Step::Answer(self.different()));
                 };
                 let (left, right) = (
-                    self.state().region()[left].fields(),
-                    self.state().region()[right].fields(),
+                    self.machine.region()[left].fields(),
+                    self.machine.region()[right].fields(),
                 );
                 return self.compare_calls(rests, left, right, mode, None);
             }
@@ -3240,7 +3244,7 @@ impl<'s> Converting<'s> {
         mode: Mode,
     ) -> Answer<Option<Step<A>>> {
         let node = |check: &Self, value| match value {
-            Value::Literal(literal) => Some(check.state().region()[literal]),
+            Value::Literal(literal) => Some(check.machine.region()[literal]),
             Value::Sort(..)
             | Value::FunctionType(_)
             | Value::Function(_)
@@ -3277,8 +3281,8 @@ impl<'s> Converting<'s> {
                     }),
                 ) => {
                     let same = left_negative == right_negative
-                        && *self.state().region().words(left_magnitude)
-                            == *self.state().region().words(right_magnitude);
+                        && *self.machine.region().words(left_magnitude)
+                            == *self.machine.region().words(right_magnitude);
                     Some(Step::Answer(self.equal_if(same)))
                 }
                 (
@@ -3315,8 +3319,8 @@ impl<'s> Converting<'s> {
                             },
                         ..
                     }),
-                ) if *self.state().region().words(left_count)
-                    == *self.state().region().words(right_count) =>
+                ) if *self.machine.region().words(left_count)
+                    == *self.machine.region().words(right_count) =>
                 {
                     let (left_items, right_items) = self.evaluating(|machine, _| {
                         Ok::<_, Wrong>((
@@ -3333,7 +3337,7 @@ impl<'s> Converting<'s> {
                 (Some(LiteralNode::List { .. }), None)
                     if right
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
+                        .constructor_applied(self.machine.region())
                         .is_some() =>
                 {
                     Some(pair(
@@ -3344,7 +3348,7 @@ impl<'s> Converting<'s> {
                 (None, Some(LiteralNode::List { .. }))
                     if left
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
+                        .constructor_applied(self.machine.region())
                         .is_some() =>
                 {
                     Some(pair(
@@ -3373,7 +3377,7 @@ impl<'s> Converting<'s> {
         // A value that waits against a number above it, with nothing
         // dropped and no unknown to solve, is another value.
         let waits = |check: &Self, value: Value| {
-            value.as_it_stands().literal().is_none() && check.state().flexible(value).is_none()
+            value.as_it_stands().literal().is_none() && check.machine.flexible(value).is_none()
         };
         Ok(Some(
             if !dropped
@@ -3417,17 +3421,17 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let held = self
-            .state()
+            .machine
             .region()
             .argument(array_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self
-            .state()
+            .machine
             .region()
             .argument(list_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
-        let content = if self.state().flexible(of).is_some() {
+        let content = if self.machine.flexible(of).is_some() {
             match self.library_applied(
                 luminus_work::stated::StatedRow::Alone(Known::Content),
                 Known::Content,
@@ -3468,7 +3472,7 @@ impl<'s> Converting<'s> {
     /// unsolved that is still not solved. O(1) where it met none.
     pub fn rests_on(&self, start: crate::value::ReadingStart) -> RestsOn {
         RestsOn {
-            refined: self.state().region().read_refined_since(start),
+            refined: self.machine.region().read_refined_since(start),
             unknown: self.met_unsolved(start, None),
         }
     }
@@ -3476,7 +3480,7 @@ impl<'s> Converting<'s> {
     /// The deepest refinement in force a reading that began at `start`
     /// read: what it found holds wherever that one is in force.
     pub fn read_under(&self, start: crate::value::ReadingStart) -> crate::value::ReadUnder {
-        self.state().region().read_under(start)
+        self.machine.region().read_under(start)
     }
 
     /// The first unknown a reading that began at `start` met unsolved,
@@ -3487,12 +3491,12 @@ impl<'s> Converting<'s> {
         start: crate::value::ReadingStart,
         other_than: Option<Unknown>,
     ) -> Option<Unknown> {
-        self.state()
+        self.machine
             .region()
             .met_since(start)
             .iter()
             .copied()
-            .find(|&unknown| Some(unknown) != other_than && self.work().solution(unknown).is_none())
+            .find(|&unknown| Some(unknown) != other_than && self.writer.solution(unknown).is_none())
     }
 
     /// Every unknown a reading that began at `start` met unsolved that is
@@ -3500,8 +3504,8 @@ impl<'s> Converting<'s> {
     /// unknowns. O(what it met).
     pub fn rested_on(&self, start: crate::value::ReadingStart) -> Vec<Unknown> {
         let mut out: Vec<Unknown> = Vec::new();
-        for &unknown in self.state().region().met_since(start) {
-            if self.work().solution(unknown).is_none() && !out.contains(&unknown) {
+        for &unknown in self.machine.region().met_since(start) {
+            if self.writer.solution(unknown).is_none() && !out.contains(&unknown) {
                 out.push(unknown);
             }
         }
@@ -3510,7 +3514,7 @@ impl<'s> Converting<'s> {
 
     /// Where a reading begins, for `rests_on` and `different_since`.
     pub fn reading_starts(&mut self) -> crate::value::ReadingStart {
-        self.state_mut().values().reading_starts()
+        self.machine.values().reading_starts()
     }
 
     /// What a reading that began at `start` read that may change, for an
@@ -3519,7 +3523,7 @@ impl<'s> Converting<'s> {
         &self,
         start: crate::value::ReadingStart,
     ) -> Option<crate::answers::Reads> {
-        self.state().reads_since(self.work(), start)
+        self.machine.reads_since(&*self.writer, start)
     }
 
     /// Forgets the unknowns met and the refinements read so far: no
@@ -3530,21 +3534,21 @@ impl<'s> Converting<'s> {
     /// on (`reading_starts`): its own memos and searches, whose answers
     /// the rules check, never an answer of a rule.
     pub fn forget_met(&mut self) {
-        self.state_mut().values().forget_met();
+        self.machine.values().forget_met();
     }
 
     /// How many unknowns the readings in work have met so far, for a
     /// memo filled inside a reading to take back what it met
     /// (`unmet_since`). O(1).
     pub fn met_so_far(&self) -> crate::value::MetMark {
-        self.state().region().met_mark()
+        self.machine.region().met_mark()
     }
 
     /// Takes back the unknowns met since a mark: what a memo filled
     /// inside a reading read, which no answer of that reading rests on.
     /// O(1).
     pub fn unmet_since(&mut self, mark: crate::value::MetMark) {
-        self.state_mut().values().unmet(mark);
+        self.machine.values().unmet(mark);
     }
 
     /// Keeps of the unknowns met those made before the first `made`: an
@@ -3553,7 +3557,7 @@ impl<'s> Converting<'s> {
     /// driver's own readings rest on.
     pub fn keep_met_made_before(&mut self, made: usize) {
         use luminus_work::entries::Numbered as _;
-        self.state_mut()
+        self.machine
             .values()
             .keep_met(|unknown| unknown.number() < made);
     }
@@ -3563,7 +3567,7 @@ impl<'s> Converting<'s> {
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
     pub(crate) fn different<A: Difference>(&mut self) -> Conversion<A> {
-        self.different_after(self.comparing.filter(|turn| !turn.as_written))
+        self.different_after(self.kept.comparing.filter(|turn| !turn.as_written))
     }
 
     /// That two values differ, as a reading that began at `start` found:
@@ -3595,7 +3599,7 @@ impl<'s> Converting<'s> {
                 unknown,
                 None,
                 read.fit,
-                self.comparisons.levels_aside > 0,
+                self.kept.comparisons.levels_aside > 0,
             )),
             None => Conversion::Apart(A::made(No { made: () })),
         }
@@ -3604,7 +3608,7 @@ impl<'s> Converting<'s> {
     /// The pair of the turn in work, blocked on `unknown`, which a part of
     /// its comparison waits on.
     fn blocked_on<A: Difference>(&mut self, unknown: Unknown) -> Answer<Conversion<A>> {
-        let Some(turn) = self.comparing else {
+        let Some(turn) = self.kept.comparing else {
             return Err(Wrong::malformed());
         };
         Ok(self.blocked(Undecided::new(
@@ -3613,7 +3617,7 @@ impl<'s> Converting<'s> {
             unknown,
             None,
             turn.fit,
-            self.comparisons.levels_aside > 0,
+            self.kept.comparisons.levels_aside > 0,
         )))
     }
 
@@ -3622,8 +3626,8 @@ impl<'s> Converting<'s> {
     fn trial(&mut self) -> Trial {
         Trial {
             facts: self.kept().map(|kept| kept.mark()),
-            pairs: self.conversion_memos.pairs.mark(),
-            met: self.state().region().met_mark(),
+            pairs: self.kept.conversion_memos.pairs.mark(),
+            met: self.machine.region().met_mark(),
         }
     }
 
@@ -3646,7 +3650,7 @@ impl<'s> Converting<'s> {
         if let (Some(kept), Some(facts)) = (self.kept(), facts) {
             kept.back(facts);
         }
-        self.conversion_memos.pairs.truncate(pairs);
+        self.kept.conversion_memos.pairs.truncate(pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
@@ -3655,7 +3659,7 @@ impl<'s> Converting<'s> {
     fn passed_over(&mut self, trial: Trial) {
         let Trial { facts, pairs, met } = trial;
         self.give_up_kept(facts, pairs);
-        self.state_mut().values().unmet(met);
+        self.machine.values().unmet(met);
     }
 
     /// Whether a value is known, with no type found, to be of a type
@@ -3664,13 +3668,13 @@ impl<'s> Converting<'s> {
     /// gives, and a call or a field of one of those. O(1) beside the walk
     /// of the type of a variable, which is kept.
     pub(crate) fn single(&mut self, value: Value) -> Answer<bool> {
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
-            return Ok(self.state().gives_proof(self.work(), node.global()));
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
+            return Ok(self.machine.gives_proof(&*self.writer, node.global()));
         }
         let head = match value {
             Value::Local(local) => Head::Local(local),
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 if !node.plain() {
                     return Ok(false);
                 }
@@ -3691,7 +3695,7 @@ impl<'s> Converting<'s> {
         };
         match head {
             Head::Local(local) => {
-                let type_ = self.state().region()[local].type_();
+                let type_ = self.machine.region()[local].type_();
                 match self.single_type(type_) {
                     Ok(one) => Ok(one),
                     Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
@@ -3699,11 +3703,11 @@ impl<'s> Converting<'s> {
                 }
             }
             Head::Definition(mention) => {
-                Ok(self.state().gives_proof(self.work(), mention.global()))
+                Ok(self.machine.gives_proof(&*self.writer, mention.global()))
             }
             Head::Member(rigid) => {
-                let global = self.state().region()[rigid].global();
-                Ok(self.state().gives_proof(self.work(), global))
+                let global = self.machine.region()[rigid].global();
+                Ok(self.machine.gives_proof(&*self.writer, global))
             }
             Head::Ap(_) | Head::Decided(_) => Ok(true),
             Head::Unknown(_) | Head::Cast(_) | Head::Join(..) | Head::Unopened(_) => Ok(false),
@@ -3742,8 +3746,8 @@ impl<'s> Converting<'s> {
     /// binders).
     fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
-        if self.limits().tuning.shortcuts.kept
-            && let Some(&(start, length, any)) = self.conversion_memos.skipped.get(&key)
+        if self.ledger.limits().tuning.shortcuts.kept
+            && let Some(&(start, length, any)) = self.kept.conversion_memos.skipped.get(&key)
         {
             return Ok((any && length == count).then_some(start));
         }
@@ -3765,10 +3769,14 @@ impl<'s> Converting<'s> {
                 self.bind(&mut telescope)?;
             }
         }
-        let start = self.conversion_memos.skipped_positions.len() as u32;
+        let start = self.kept.conversion_memos.skipped_positions.len() as u32;
         let (length, any) = (positions.len() as u32, positions.contains(&true));
-        self.conversion_memos.skipped_positions.extend(positions);
-        self.conversion_memos
+        self.kept
+            .conversion_memos
+            .skipped_positions
+            .extend(positions);
+        self.kept
+            .conversion_memos
             .skipped
             .insert(key, (start, length, any));
         Ok((any && length == count).then_some(start))
@@ -3779,7 +3787,7 @@ impl<'s> Converting<'s> {
     /// that the comparison could solve.
     fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value; 2]) -> bool {
         skipped.is_some_and(|start| {
-            self.conversion_memos.skipped_positions[(start + position) as usize]
+            self.kept.conversion_memos.skipped_positions[(start + position) as usize]
                 && !pair
                     .iter()
                     .any(|value| value.as_it_stands().unknown().is_some())
@@ -3819,8 +3827,8 @@ impl<'s> Converting<'s> {
         fit: bool,
     ) -> Answer<bool> {
         let former = self
-            .state()
-            .declaration(self.work(), left.global())
+            .machine
+            .declaration(&*self.writer, left.global())
             .and_then(Declaration::former)
             .is_some();
         let kind = if fit && former {
@@ -3837,7 +3845,7 @@ impl<'s> Converting<'s> {
             return false;
         };
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             match node.of() {
                 Some(of) => neutral = of,
                 None => {
@@ -3853,7 +3861,7 @@ impl<'s> Converting<'s> {
     /// What a member with no body gives at its arguments, read by a
     /// rule of computation on the member. O(1) where it has none.
     fn declared_call_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let Some(member) = value.as_it_stands().member_applied(self.state().region()) else {
+        let Some(member) = value.as_it_stands().member_applied(self.machine.region()) else {
             return Ok(None);
         };
         if let crate::computation::Reading::Read(read) = self.rule_step(value)? {
@@ -3874,14 +3882,14 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         if !self
-            .state()
-            .only_when_closed(self.work(), call.mention.global())
+            .machine
+            .only_when_closed(&*self.writer, call.mention.global())
         {
             return Ok(None);
         }
         for position in 0..call.arguments.count() {
             let argument = self
-                .state()
+                .machine
                 .region()
                 .argument(call.arguments, position)
                 .ok_or(Wrong::malformed())?;
@@ -3900,10 +3908,10 @@ impl<'s> Converting<'s> {
             let Some(neutral) = one.as_it_stands().neutral() else {
                 continue;
             };
-            let Some(held) = self.state().region()[neutral].head().definition() else {
+            let Some(held) = self.machine.region()[neutral].head().definition() else {
                 continue;
             };
-            if self.state().only_when_closed(self.work(), held.global())
+            if self.machine.only_when_closed(&*self.writer, held.global())
                 && self.is_arithmetic(other)
                 && let Some(unknown) = self.held_waits(neutral)?
             {
@@ -3955,7 +3963,9 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let only_when_closed = self.state().only_when_closed(self.work(), mention.global());
+        let only_when_closed = self
+            .machine
+            .only_when_closed(&*self.writer, mention.global());
         let waits = !only_when_closed
             && self.evaluating(|machine, work| machine.waits_by_its_list(work, of, arguments))?;
         if !only_when_closed && !waits {
@@ -3964,7 +3974,7 @@ impl<'s> Converting<'s> {
         if only_when_closed && !anyway {
             for position in 0..arguments.count() {
                 let argument = self
-                    .state()
+                    .machine
                     .region()
                     .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
@@ -4009,7 +4019,7 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(given as usize);
         let mut opened = false;
         for position in 0..given {
-            let mut value = self.state().argument_of(&call, position)?;
+            let mut value = self.machine.argument_of(&call, position)?;
             if (call.first()..call.first() + call.operands()).contains(&position) {
                 let head = self.weak_head(value)?;
                 if head.as_it_stands().neutral().is_none()
@@ -4027,9 +4037,9 @@ impl<'s> Converting<'s> {
         if !opened {
             return Ok(None);
         }
-        let node = self.state().region()[neutral];
-        let arguments = self.state_mut().run_of(&values);
-        let value = self.state_mut().values().neutral(
+        let node = self.machine.region()[neutral];
+        let arguments = self.machine.run_of(&values);
+        let value = self.machine.values().neutral(
             node.head(),
             node.of(),
             Some(Elimination::Apply(arguments)),
@@ -4048,10 +4058,10 @@ impl<'s> Converting<'s> {
     /// None where the block states none. Time: the count's weak head, and
     /// the array.
     pub(crate) fn repeated_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let Some(closure) = self.state().region()[spine.lowest()].head().unopened() else {
+        let Some(closure) = self.machine.region()[spine.lowest()].head().unopened() else {
             return Ok(None);
         };
-        let closure = self.state().region()[closure];
+        let closure = self.machine.region()[closure];
         let Some(count) = self.evaluating(|machine, work| machine.repeated_count(work, closure))?
         else {
             return Ok(None);
@@ -4069,7 +4079,7 @@ impl<'s> Converting<'s> {
         };
         match self.evaluating(|machine, work| machine.array_at(work, closure, copies))? {
             Value::Neutral(neutral)
-                if self.state().region()[neutral].head().unopened().is_some() =>
+                if self.machine.region()[neutral].head().unopened().is_some() =>
             {
                 Ok(None)
             }
@@ -4100,7 +4110,7 @@ impl<'s> Converting<'s> {
     /// the head, and a comparison of two spines asks at each level, the
     /// square of the depth where each level walked.
     fn opened_neutral(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
-        if self.state().waits_on_its_head(self.work(), neutral)
+        if self.machine.waits_on_its_head(&*self.writer, neutral)
             || self.evaluating(|machine, work| machine.waits(work, neutral, true))
         {
             return Ok(None);
@@ -4140,7 +4150,7 @@ impl<'s> Converting<'s> {
         &mut self,
         neutral: Neutral,
     ) -> Result<Option<Value>, Wrong> {
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(of), Some(arguments)) = (
             node.of(),
             node.elimination().and_then(Elimination::arguments),
@@ -4149,7 +4159,7 @@ impl<'s> Converting<'s> {
         };
         // A definition alone, or a local or an unknown alone, is the
         // call's own head: its step is the call's.
-        let function = self.state().region()[of];
+        let function = self.machine.region()[of];
         if function.elimination().is_none() {
             return Ok(None);
         }
@@ -4168,7 +4178,7 @@ impl<'s> Converting<'s> {
         match value.blocking() {
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Local(local),
-            ) => Ok(self.state_mut().opened_local(local)),
+            ) => Ok(self.machine.opened_local(local)),
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Neutral(neutral),
             ) => self.opened_neutral(neutral),
@@ -4185,7 +4195,7 @@ impl<'s> Converting<'s> {
             ) => Some(Head::Local(local)),
             luminus_values::value::Blocking::OnAVariable(
                 luminus_values::value::StuckOn::Neutral(neutral),
-            ) => Some(self.state().region()[neutral].head()),
+            ) => Some(self.machine.region()[neutral].head()),
             luminus_values::value::Blocking::Whole
             | luminus_values::value::Blocking::OnAnUnknown
             | luminus_values::value::Blocking::Suspended => None,
@@ -4198,11 +4208,11 @@ impl<'s> Converting<'s> {
         let Some(neutral) = value.as_it_stands().neutral() else {
             return Ok(None);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (Some(cast), None) = (node.head().cast(), node.of()) else {
             return Ok(None);
         };
-        let to = self.state().region()[cast].to();
+        let to = self.machine.region()[cast].to();
         Ok(self.weak_head(to)?.as_it_stands().function_type())
     }
 
@@ -4229,9 +4239,9 @@ impl<'s> Converting<'s> {
     fn opened_side(&mut self, value: Value, mode: Mode) -> Result<Option<Value>, Wrong> {
         let spine = match value.as_it_stands().neutral() {
             Some(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 node.of()
-                    .is_some_and(|of| self.state().region()[of].of().is_some())
+                    .is_some_and(|of| self.machine.region()[of].of().is_some())
             }
             None => false,
         };
@@ -4249,7 +4259,7 @@ impl<'s> Converting<'s> {
         let mut neutral = value.as_it_stands().neutral()?;
         let mut depth = 0;
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             if let Some(case) = node.elimination().and_then(Elimination::case) {
                 return Some((case, depth));
             }
@@ -4287,23 +4297,24 @@ impl<'s> Converting<'s> {
             return Ok((self.weak_head(value)?, false));
         };
         let neutral = value.as_it_stands().neutral().ok_or(Wrong::malformed())?;
-        if self.limits().tuning.shortcuts.compared_heads
+        if self.ledger.limits().tuning.shortcuts.compared_heads
             && let Some(kept) = {
-                let (memos, work) = self.memos_and_writer();
+                let (memos, work) = (&mut self.kept.conversion_memos, &*self.writer);
                 memos
                     .compared_heads
                     .get(neutral, |unknown| work.solution(unknown).is_none())
             }
         {
-            return Ok(self.state_mut().values().answer(kept));
+            return Ok(self.machine.values().answer(kept));
         }
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         let waits =
-            self.state().flexible(weak).is_none() && self.outermost_case(weak) == Some(case);
+            self.machine.flexible(weak).is_none() && self.outermost_case(weak) == Some(case);
         let head = if waits { value } else { weak };
         let reads = self.reads_since(start);
-        self.conversion_memos
+        self.kept
+            .conversion_memos
             .compared_heads
             .keep(neutral, (head, waits), reads);
         Ok((head, waits))
@@ -4315,11 +4326,11 @@ impl<'s> Converting<'s> {
     /// never opens.
     fn opening_order(&self, head: Head) -> Option<(u8, u32)> {
         match head {
-            Head::Local(local) => self.state().region()[local]
+            Head::Local(local) => self.machine.region()[local]
                 .value()
                 .map(|_| (1, local.made().count())),
             Head::Definition(mention) => {
-                Some((0, self.state().height(self.work(), mention.global())))
+                Some((0, self.machine.height(&*self.writer, mention.global())))
             }
             // A cast is tried before anything around it is opened.
             Head::Cast(_) => Some((2, 0)),
@@ -4386,7 +4397,7 @@ impl<'s> Converting<'s> {
     /// The type a declared member gives at its arguments; none where
     /// it is applied and its type is no function type.
     fn member_gives(&mut self, rigid: crate::value::Rigid) -> Answer<Option<Value>> {
-        let member = self.state().region()[rigid];
+        let member = self.machine.region()[rigid];
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
         let Some(given) = member.arguments() else {
@@ -4397,7 +4408,7 @@ impl<'s> Converting<'s> {
         };
         let mut telescope = self.telescope_of(closure)?;
         for position in 0..given.count() {
-            let argument = self.state().region().argument(given, position);
+            let argument = self.machine.region().argument(given, position);
             self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {
@@ -4423,7 +4434,7 @@ impl<'s> Converting<'s> {
         let Some(node) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(Some(type_));
         };
@@ -4438,7 +4449,7 @@ impl<'s> Converting<'s> {
             return Ok(Some(type_));
         };
         let held = self
-            .state()
+            .machine
             .region()
             .argument(given, 0)
             .ok_or(Wrong::malformed())?;
@@ -4472,11 +4483,9 @@ impl<'s> Converting<'s> {
         if values.is_empty() {
             return Ok(function);
         }
-        let given = self.state_mut().values().reserve(values.len());
+        let given = self.machine.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.state_mut()
-                .values()
-                .give(given, position as u32, *value);
+            self.machine.values().give(given, position as u32, *value);
         }
         Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
@@ -4526,17 +4535,14 @@ impl<'s> Converting<'s> {
         let Some(closure) = head.into().function() else {
             return Ok(None);
         };
-        let closure = self.state().region()[closure];
-        let (_, count, Some(body)) = self.state().shape(self.work(), closure)? else {
+        let closure = self.machine.region()[closure];
+        let (_, count, Some(body)) = self.machine.shape(&*self.writer, closure)? else {
             return Err(Wrong::malformed());
         };
-        let frame = self
-            .state_mut()
-            .values()
-            .frame(closure.environment(), count);
+        let frame = self.machine.values().frame(closure.environment(), count);
         let mut locals = Vec::with_capacity(count);
         for position in 0..count {
-            let binder = self.state().binder(self.work(), closure, position)?;
+            let binder = self.machine.binder(&*self.writer, closure, position)?;
             let type_ = self.evaluating(|machine, work| {
                 machine.evaluate(
                     work,
@@ -4545,8 +4551,8 @@ impl<'s> Converting<'s> {
                     Environment::of(closure.environment(), frame, position as u32),
                 )
             })?;
-            let local = self.state_mut().values().local(type_);
-            self.state_mut()
+            let local = self.machine.values().local(type_);
+            self.machine
                 .values()
                 .give_in_frame(frame, position as u32, local);
             locals.push(local);
@@ -4574,12 +4580,12 @@ impl<'s> Converting<'s> {
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
         let waiting = self.evaluating(|machine, work| machine.force(work, waiting))?;
         let neutral = match waiting {
-            Value::Local(local) => return Ok(Some(self.state().region()[local].type_())),
+            Value::Local(local) => return Ok(Some(self.machine.region()[local].type_())),
             Value::Neutral(neutral) => neutral,
             // What a declared member gives, with no elimination after it.
             Value::Rigid(rigid)
                 if {
-                    let global = self.state().region()[rigid].global();
+                    let global = self.machine.region()[rigid].global();
                     self.evaluating(|machine, work| machine.has_no_body(work, global))
                 } =>
             {
@@ -4605,33 +4611,33 @@ impl<'s> Converting<'s> {
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if self.limits().tuning.shortcuts.neutral_types
+            if self.ledger.limits().tuning.shortcuts.neutral_types
                 && let Some(kept) = {
-                    let (memos, work) = self.memos_and_writer();
+                    let (memos, work) = (&mut self.kept.conversion_memos, &*self.writer);
                     memos
                         .neutral_types
                         .get(neutral, |unknown| work.solution(unknown).is_none())
                 }
             {
-                type_ = Some(self.state_mut().values().answer(kept));
+                type_ = Some(self.machine.values().answer(kept));
                 break;
             }
             pending.push(neutral);
-            at = self.state().region()[neutral].of();
+            at = self.machine.region()[neutral].of();
         }
         while let Some(neutral) = pending.pop() {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             let (before, eliminated) = match (type_, node.of()) {
                 (Some(type_), Some(of)) => (type_, Value::Neutral(of)),
                 _ => match node.head() {
                     Head::Local(local) => {
-                        (self.state().region()[local].type_(), Value::Local(local))
+                        (self.machine.region()[local].type_(), Value::Local(local))
                     }
                     Head::Definition(mention) => (
                         self.evaluating(|machine, work| machine.declared_type(work, mention))?,
                         Value::Neutral(neutral),
                     ),
-                    Head::Cast(cast) => (self.state().region()[cast].to(), Value::Neutral(neutral)),
+                    Head::Cast(cast) => (self.machine.region()[cast].to(), Value::Neutral(neutral)),
                     // What a declared member gives at its arguments.
                     Head::Member(rigid) => {
                         let Some(gives) = self.member_gives(rigid)? else {
@@ -4640,7 +4646,7 @@ impl<'s> Converting<'s> {
                         (gives, Value::Rigid(rigid))
                     }
                     Head::Join(sequence, cursor) => {
-                        let node = self.state().region()[sequence];
+                        let node = self.machine.region()[sequence];
                         let type_ = self.evaluating(|machine, work| {
                             machine
                                 .join_statement(work, node, cursor)
@@ -4653,10 +4659,10 @@ impl<'s> Converting<'s> {
                     }
                     // A decided hole is of its goal.
                     Head::Decided(closure) => {
-                        let node = self.state().region()[closure];
+                        let node = self.machine.region()[closure];
                         let Some((goal, _, _)) = self
-                            .state()
-                            .form(self.work(), node.instance(), node.term())
+                            .machine
+                            .form(&*self.writer, node.instance(), node.term())
                             .decided()
                         else {
                             return Err(Wrong::malformed());
@@ -4670,9 +4676,12 @@ impl<'s> Converting<'s> {
                     // that is no closed number, is of the type its term
                     // states.
                     Head::Unopened(closure) => {
-                        let node = self.state().region()[closure];
+                        let node = self.machine.region()[closure];
                         let stated =
-                            match self.state().form(self.work(), node.instance(), node.term()) {
+                            match self
+                                .machine
+                                .form(&*self.writer, node.instance(), node.term())
+                            {
                                 luminus_terms::Form::Primitive {
                                     type_,
                                     primitive:
@@ -4714,11 +4723,11 @@ impl<'s> Converting<'s> {
                     // elimination of it, as `A.Owned` of an allocator `A`
                     // not found yet.
                     Head::Unknown(flexible) => {
-                        let node = self.state().region()[flexible];
+                        let node = self.machine.region()[flexible];
                         let unknown = node.unknown();
-                        match self.entries().type_of(unknown) {
+                        match self.ledger.entries().type_of(unknown) {
                             Some(type_)
-                                if self.entries().environment(unknown)
+                                if self.ledger.entries().environment(unknown)
                                     == Some(node.environment()) =>
                             {
                                 (type_, Value::Unknown(flexible))
@@ -4738,7 +4747,7 @@ impl<'s> Converting<'s> {
                     };
                     let mut telescope = self.telescope_of(closure)?;
                     for position in 0..arguments.count() {
-                        let argument = self.state().region().argument(arguments, position);
+                        let argument = self.machine.region().argument(arguments, position);
                         self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                     }
                     match self.call_result(eliminated, &telescope) {
@@ -4750,14 +4759,14 @@ impl<'s> Converting<'s> {
                     }
                 }
                 Some(Elimination::Case(closure, cursor)) => {
-                    let node = self.state().region()[closure];
+                    let node = self.machine.region()[closure];
                     self.evaluating(|machine, work| {
                         let motive = machine.case_at(work, node, cursor)?.motive();
                         machine.enter_branch(work, node, motive, &[eliminated])
                     })?
                 }
                 Some(Elimination::Address(type_, _)) => {
-                    let node = self.state().region()[type_];
+                    let node = self.machine.region()[type_];
                     self.evaluating(|machine, work| {
                         machine.evaluate(work, node.instance(), node.term(), node.environment())
                     })?
@@ -4791,7 +4800,8 @@ impl<'s> Converting<'s> {
                 }
             };
             let reads = self.reads_since(start);
-            self.conversion_memos
+            self.kept
+                .conversion_memos
                 .neutral_types
                 .keep(neutral, after, reads);
             type_ = Some(after);
@@ -4815,7 +4825,7 @@ impl<'s> Converting<'s> {
         position: u32,
     ) -> Answer<[Value; 2]> {
         let value = |arguments: Arguments| {
-            self.state()
+            self.machine
                 .region()
                 .argument(arguments, position)
                 .ok_or(Wrong::malformed())
@@ -4865,5 +4875,115 @@ impl<'s> Converting<'s> {
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
             (Ok(_), Ok(_)) => Ok(self.different()),
         }
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn conversion_asked(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
+        self.view().conversion_asked(left, right)
+    }
+
+    #[inline]
+    pub fn compared_as_it_stands_asked(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<AsItStands, Wrong> {
+        self.view().compared_as_it_stands_asked(left, right)
+    }
+
+    #[inline]
+    pub fn compared_levels_aside(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<AsItStands, Wrong> {
+        self.view().compared_levels_aside(left, right)
+    }
+
+    #[inline]
+    pub fn blocked_beside(
+        &mut self,
+        found: Value,
+        expected: Value,
+    ) -> Result<Option<Blocked>, Wrong> {
+        self.view().blocked_beside(found, expected)
+    }
+
+    #[inline]
+    pub fn rests_on(&mut self, start: crate::value::ReadingStart) -> RestsOn {
+        self.view().rests_on(start)
+    }
+
+    #[inline]
+    pub fn read_under(&mut self, start: crate::value::ReadingStart) -> crate::value::ReadUnder {
+        self.view().read_under(start)
+    }
+
+    #[inline]
+    pub fn met_unsolved(
+        &mut self,
+        start: crate::value::ReadingStart,
+        other_than: Option<Unknown>,
+    ) -> Option<Unknown> {
+        self.view().met_unsolved(start, other_than)
+    }
+
+    #[inline]
+    pub fn rested_on(&mut self, start: crate::value::ReadingStart) -> Vec<Unknown> {
+        self.view().rested_on(start)
+    }
+
+    #[inline]
+    pub fn reading_starts(&mut self) -> crate::value::ReadingStart {
+        self.view().reading_starts()
+    }
+
+    #[inline]
+    pub fn forget_met(&mut self) {
+        self.view().forget_met()
+    }
+
+    #[inline]
+    pub fn met_so_far(&mut self) -> crate::value::MetMark {
+        self.view().met_so_far()
+    }
+
+    #[inline]
+    pub fn unmet_since(&mut self, mark: crate::value::MetMark) {
+        self.view().unmet_since(mark)
+    }
+
+    #[inline]
+    pub fn keep_met_made_before(&mut self, made: usize) {
+        self.view().keep_met_made_before(made)
+    }
+
+    #[inline]
+    pub fn different_since(
+        &mut self,
+        start: crate::value::ReadingStart,
+        left: Value,
+        right: Value,
+    ) -> Conversion {
+        self.view().different_since(start, left, right)
+    }
+
+    #[inline]
+    pub fn matched_type(&mut self, waiting: Value) -> Answer<Option<Value>> {
+        self.view().matched_type(waiting)
+    }
+
+    #[inline]
+    pub fn family_head(&mut self, value: Value) -> Result<Value, Wrong> {
+        self.view().family_head(value)
+    }
+
+    #[inline]
+    pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
+        self.view().type_of_waiting(waiting)
     }
 }

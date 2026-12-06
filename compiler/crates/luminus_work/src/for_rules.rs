@@ -14,7 +14,7 @@ use crate::builder::Writer;
 use crate::entries::Entries;
 use crate::evaluate::State;
 use crate::layer::Identity;
-use crate::layer::Work;
+use crate::layer::{Ledger, Work};
 use crate::run::{Limits, Spot, Wrong};
 use crate::stated::{RowsInForce, StatedRow};
 use crate::value::Region;
@@ -60,14 +60,14 @@ pub trait WorkForRules<'s> {
     where
         's: 'a,
     {
-        &WorkForRules::work_for_rules(self).entries
+        &WorkForRules::work_for_rules(self).ledger.entries
     }
     /// The open entries of the block in work.
     fn entries_mut<'a>(&'a mut self) -> &'a mut Entries
     where
         's: 'a,
     {
-        &mut WorkForRules::work_for_rules_mut(self).entries
+        &mut WorkForRules::work_for_rules_mut(self).ledger.entries
     }
     /// The writer of the block in work, read, beside the machine of
     /// evaluation, for a question of the machine that reads the block.
@@ -77,6 +77,17 @@ pub trait WorkForRules<'s> {
     {
         let layer = WorkForRules::work_for_rules_mut(self);
         (&mut layer.state, &layer.work)
+    }
+
+    /// The writer, the machine and the ledger, each lent on its own, for
+    /// a view of a layer above (`luminus_conversion`, `ConversionView`).
+    #[inline]
+    fn work_parts<'a>(&'a mut self) -> (&'a mut Writer<'s>, &'a mut State<'s>, &'a mut Ledger<'s>)
+    where
+        's: 'a,
+    {
+        let layer = WorkForRules::work_for_rules_mut(self);
+        (&mut layer.work, &mut layer.state, &mut layer.ledger)
     }
 
     // layer.rs

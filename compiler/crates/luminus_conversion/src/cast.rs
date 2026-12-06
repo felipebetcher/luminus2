@@ -47,7 +47,6 @@
 //! natural numbers.
 
 use luminus_terms::{ConstructorNumber, Declaration};
-use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::spine::{Spine, Stepped};
@@ -70,11 +69,11 @@ enum Constructed {
 /// Two values to compare.
 type Pair = (Value, Value);
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
     pub(crate) fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value {
-        self.state_mut()
+        self.machine
             .values()
             .cast(CastNode::new(from, to, value, None, None))
     }
@@ -91,7 +90,7 @@ impl<'s> Converting<'s> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
         if let Some(neutral) = opened.as_it_stands().neutral()
-            && let Some(_) = self.state().region()[neutral].head().cast()
+            && let Some(_) = self.machine.region()[neutral].head().cast()
         {
             return Ok(None);
         }
@@ -103,7 +102,7 @@ impl<'s> Converting<'s> {
     /// its head is no cast or the cast waits. O(1) where the head is no
     /// cast.
     pub(crate) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
-        let Some(cast) = self.state().region()[spine.lowest()].head().cast() else {
+        let Some(cast) = self.machine.region()[spine.lowest()].head().cast() else {
             return Ok(None);
         };
         if let Some(value) = self.nested(|check| check.cast_alone(cast))? {
@@ -112,7 +111,7 @@ impl<'s> Converting<'s> {
         let Some(&above) = spine.nodes().get(1) else {
             return Ok(None);
         };
-        if let Some(field) = self.state().region()[above]
+        if let Some(field) = self.machine.region()[above]
             .elimination()
             .and_then(Elimination::projection)
         {
@@ -129,9 +128,9 @@ impl<'s> Converting<'s> {
     /// applications of one `type` that it is not at, the field cast along
     /// it. None otherwise.
     fn cast_projected(&mut self, cast: Cast, field: u32) -> Answer<Option<Value>> {
-        let node = self.state().region()[cast];
+        let node = self.machine.region()[cast];
         let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
-        let region = self.state().region();
+        let region = self.machine.region();
         let (Some(left), Some(right)) = (
             from.as_it_stands().member_applied(region),
             to.as_it_stands().member_applied(region),
@@ -144,7 +143,7 @@ impl<'s> Converting<'s> {
                     if field >= fields.count() {
                         return Err(Wrong::malformed());
                     }
-                    self.state().region().argument(fields, field)
+                    self.machine.region().argument(fields, field)
                 }
                 Some(Constructed::Whole(_)) | None => None,
             },
@@ -153,7 +152,7 @@ impl<'s> Converting<'s> {
 
     /// What a cast is by its two types and its value.
     fn cast_alone(&mut self, cast: Cast) -> Answer<Option<Value>> {
-        let node = self.state().region()[cast];
+        let node = self.machine.region()[cast];
         let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
         if from == to {
             return Ok(Some(node.value()));
@@ -164,7 +163,7 @@ impl<'s> Converting<'s> {
                 self.cast_fields(left, right, node.value())?
             }
             _ => {
-                let region = self.state().region();
+                let region = self.machine.region();
                 match (
                     from.as_it_stands().member_applied(region),
                     to.as_it_stands().member_applied(region),
@@ -196,16 +195,16 @@ impl<'s> Converting<'s> {
         if from.count() != to.count() {
             return Ok(None);
         }
-        let fields = self.state_mut().values().reserve(from.count() as usize);
+        let fields = self.machine.values().reserve(from.count() as usize);
         for field in 0..from.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
             let projected = self.evaluating(|machine, work| machine.project(work, value, field))?;
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
-            self.state_mut().values().give(fields, field, seen);
+            self.machine.values().give(fields, field, seen);
         }
-        Ok(Some(self.state_mut().values().tuple(fields)))
+        Ok(Some(self.machine.values().tuple(fields)))
     }
 
     /// A cast between two applications of one `type`, on a value written
@@ -219,12 +218,12 @@ impl<'s> Converting<'s> {
         (from_type, to_type): Pair,
         value: Value,
     ) -> Answer<Option<Constructed>> {
-        if !self.state().same_global(from.global(), to.global()) {
+        if !self.machine.same_global(from.global(), to.global()) {
             return Ok(None);
         }
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), from.global())
+            .machine
+            .declaration(&*self.writer, from.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
@@ -244,11 +243,11 @@ impl<'s> Converting<'s> {
                 let read = self.weak_head(from_type)?.as_it_stands();
                 match self.record_read(read)? {
                     Some(record) if let Some(constructor) = record.constructor => {
-                        let fields = self.state_mut().values().reserve(record.fields() as usize);
+                        let fields = self.machine.values().reserve(record.fields() as usize);
                         for field in 0..record.fields() {
                             let projected = self
                                 .evaluating(|machine, work| machine.project(work, value, field))?;
-                            self.state_mut().values().give(fields, field, projected);
+                            self.machine.values().give(fields, field, projected);
                         }
                         (constructor.mention(), ConstructorNumber::ONLY, fields)
                     }
@@ -258,37 +257,35 @@ impl<'s> Converting<'s> {
         };
         let seen_at = to.given();
         let (Some(at_from), Some(at_to)) = (
-            self.state()
-                .constructor_mention(self.work(), from.mention(), number),
-            self.state()
-                .constructor_mention(self.work(), to.mention(), number),
+            self.machine
+                .constructor_mention(&*self.writer, from.mention(), number),
+            self.machine
+                .constructor_mention(&*self.writer, to.mention(), number),
         ) else {
             return Err(Wrong::malformed());
         };
         let (source, _) = self.fields_of(from, at_from)?;
         let (target, _) = self.fields_of(to, at_to)?;
         let arguments = self
-            .state_mut()
+            .machine
             .values()
             .reserve((parameters + given.count()) as usize);
         for parameter in 0..parameters {
-            let of_type = self.state().region().argument(seen_at, parameter);
-            self.state_mut().values().give(
-                arguments,
-                parameter,
-                of_type.ok_or(Wrong::malformed())?,
-            );
+            let of_type = self.machine.region().argument(seen_at, parameter);
+            self.machine
+                .values()
+                .give(arguments, parameter, of_type.ok_or(Wrong::malformed())?);
         }
         let result = match (source, target) {
             (Some(mut source), Some(mut target)) => {
                 for field in 0..given.count() {
                     let (before, after) = (self.parameter(&source)?, self.parameter(&target)?);
-                    let held = self.state().region().argument(given, field);
+                    let held = self.machine.region().argument(given, field);
                     let held = held.ok_or(Wrong::malformed())?;
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
-                    self.state_mut()
+                    self.machine
                         .values()
                         .give(arguments, parameters + field, seen);
                 }
@@ -321,13 +318,13 @@ impl<'s> Converting<'s> {
     /// A cast between two function types, called: `called` is the
     /// neutral that calls it.
     fn cast_called(&mut self, cast: Cast, called: Neutral) -> Answer<Option<Value>> {
-        let Some(given) = self.state().region()[called]
+        let Some(given) = self.machine.region()[called]
             .elimination()
             .and_then(Elimination::arguments)
         else {
             return Ok(None);
         };
-        let node = self.state().region()[cast];
+        let node = self.machine.region()[cast];
         let (Some(from), Some(to)) = (
             self.weak_head(node.from())?.as_it_stands().function_type(),
             self.weak_head(node.to())?.as_it_stands().function_type(),
@@ -344,15 +341,15 @@ impl<'s> Converting<'s> {
         {
             return Ok(None);
         }
-        let back = self.state_mut().values().reserve(given.count() as usize);
+        let back = self.machine.values().reserve(given.count() as usize);
         for position in 0..given.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
-            let argument = self.state().region().argument(given, position);
+            let argument = self.machine.region().argument(given, position);
             let argument = argument.ok_or(Wrong::malformed())?;
             let seen = self.cast_value(target, source, argument);
             self.give(&mut to, argument)?;
             self.give(&mut from, seen)?;
-            self.state_mut().values().give(back, position, seen);
+            self.machine.values().give(back, position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
         let result = self.evaluating(|machine, work| machine.applied(work, node.value(), back))?;
@@ -361,7 +358,7 @@ impl<'s> Converting<'s> {
 
     /// The parts of two casts that a comparison of the two compares.
     pub(crate) fn cast_parts(&self, left: Cast, right: Cast) -> [Pair; 3] {
-        let (left, right) = (self.state().region()[left], self.state().region()[right]);
+        let (left, right) = (self.machine.region()[left], self.machine.region()[right]);
         // Two lists seen as arrays are one where their lists are.
         if left.seen().is_some() || right.seen().is_some() {
             return [
@@ -375,5 +372,14 @@ impl<'s> Converting<'s> {
             (left.to(), right.to()),
             (left.value(), right.value()),
         ]
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn cast_opened(&mut self, from: Value, to: Value, value: Value) -> Answer<Option<Value>> {
+        self.view().cast_opened(from, to, value)
     }
 }

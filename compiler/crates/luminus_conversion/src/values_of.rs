@@ -28,7 +28,6 @@
 //! Time and space: O(1), one lookup of the name the rules know.
 
 use luminus_terms::{Declaration, Known, Target};
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 
 use crate::value::Value;
@@ -91,7 +90,7 @@ pub enum ValuesAt {
     Former(ValuesOf),
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// How two values of the `type` of a former are one. O(1).
     pub(crate) fn values_of(&self, former: Global) -> ValuesOf {
         match self.known_name(former) {
@@ -116,14 +115,25 @@ impl<'s> Converting<'s> {
         if self.is_proposition(settled.value())? {
             return Ok(Some(ValuesAt::One));
         }
-        let Some(node) = settled.member_applied(self.state().region()) else {
+        let Some(node) = settled.member_applied(self.machine.region()) else {
             return Ok(None);
         };
-        Ok(match self.state().declaration(self.work(), node.global()) {
-            Some(Declaration::Former { .. }) => {
-                Some(ValuesAt::Former(self.values_of(node.global())))
-            }
-            _ => None,
-        })
+        Ok(
+            match self.machine.declaration(&*self.writer, node.global()) {
+                Some(Declaration::Former { .. }) => {
+                    Some(ValuesAt::Former(self.values_of(node.global())))
+                }
+                _ => None,
+            },
+        )
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn values_at(&mut self, type_: Value) -> Rule<Option<ValuesAt>> {
+        self.view().values_at(type_)
     }
 }

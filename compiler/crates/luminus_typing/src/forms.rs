@@ -968,7 +968,11 @@ impl<'s> Typing<'s> {
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
         let levels = self.levels_mark();
-        let comparison = Comparison::new(self, found, expected);
+        let comparison = Comparison::new(
+            &luminus_conversion::layer::ConvertingLayer::converting(self),
+            found,
+            expected,
+        );
         match self.conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {

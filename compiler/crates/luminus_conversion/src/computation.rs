@@ -63,7 +63,6 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -161,9 +160,9 @@ enum Written {
     Other,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     pub(crate) fn symbol(&self, global: Global) -> Symbol {
-        self.state().block_of(global).map_or_else(
+        self.machine.block_of(global).map_or_else(
             || Symbol::in_work(global.member()),
             |block| Symbol::of(block, global.member()),
         )
@@ -178,7 +177,7 @@ impl<'s> Converting<'s> {
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
-        let in_force = self.rules_of_computation();
+        let in_force = self.ledger.rules_of_computation();
         if !in_force.any() {
             return None;
         }
@@ -196,7 +195,7 @@ impl<'s> Converting<'s> {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state().region()[rigid].global();
+                let global = self.machine.region()[rigid].global();
                 self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             Value::Sort(..)
@@ -228,7 +227,7 @@ impl<'s> Converting<'s> {
                     tree,
                 ))
             };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return rigid_call(self, value, node, Vec::new());
         }
         let mut neutral = match value {
@@ -247,18 +246,18 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => return None,
         };
-        let head = self.state().region()[neutral].head();
-        let called = self.state().region().member_called(head)?;
+        let head = self.machine.region()[neutral].head();
+        let called = self.machine.region().member_called(head)?;
         let tree = self.tree_of(called.global(), conditional)?;
         let mut eliminations = Vec::new();
         loop {
-            let node = self.state().region()[neutral];
+            let node = self.machine.region()[neutral];
             match (node.of(), node.elimination(), node.head()) {
                 (None, Some(elimination), Head::Member(rigid)) => {
                     // A member alone is called by the elimination nearest
                     // it, as a call of one the machine computes stands.
                     if let (None, Some(arguments)) = (
-                        self.state().region()[rigid].arguments(),
+                        self.machine.region()[rigid].arguments(),
                         elimination.arguments(),
                     ) {
                         eliminations.reverse();
@@ -273,11 +272,11 @@ impl<'s> Converting<'s> {
                     }
                     eliminations.push(elimination);
                     eliminations.reverse();
-                    let member = self.state().region()[rigid];
+                    let member = self.machine.region()[rigid];
                     return rigid_call(self, Value::Rigid(rigid), member, eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
-                    let below = self.state().region()[of];
+                    let below = self.machine.region()[of];
                     if let (None, Some(arguments)) = (below.of(), elimination.arguments())
                         && below.elimination().is_none()
                     {
@@ -307,7 +306,7 @@ impl<'s> Converting<'s> {
     /// constructor, a former or a declared member at its arguments, and
     /// a definition applied that nothing eliminates.
     fn symbol_of(&mut self, value: Value) -> Written {
-        if let Some(unknown) = self.state().flexible(value) {
+        if let Some(unknown) = self.machine.flexible(value) {
             return Written::Unknown(unknown);
         }
         // A number and a list are written with the constructor they
@@ -316,12 +315,12 @@ impl<'s> Converting<'s> {
         else {
             return Written::Other;
         };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             return Written::Applied(self.symbol(node.global()), node.given());
         }
         match value {
             Value::Neutral(neutral) => {
-                let node = self.state().region()[neutral];
+                let node = self.machine.region()[neutral];
                 let (Some(of), Some(arguments), Some(mention)) = (
                     node.of(),
                     node.elimination().and_then(Elimination::arguments),
@@ -330,7 +329,7 @@ impl<'s> Converting<'s> {
                     return Written::Other;
                 };
                 let global = mention.global();
-                let below = self.state().region()[of];
+                let below = self.machine.region()[of];
                 if below.of().is_none() && below.elimination().is_none() {
                     Written::Applied(self.symbol(global), arguments)
                 } else {
@@ -358,9 +357,9 @@ impl<'s> Converting<'s> {
     /// is written. O(the layers, each costing its words).
     fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
         if let Some(literal) = value.as_it_stands().literal()
-            && let Some((_, negative, magnitude)) = self.state().region()[literal].word()
+            && let Some((_, negative, magnitude)) = self.machine.region()[literal].word()
         {
-            let words = self.state().region().words(magnitude).to_vec();
+            let words = self.machine.region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
         }
         if self
@@ -373,7 +372,7 @@ impl<'s> Converting<'s> {
         let form = self.natural_form(value)?;
         Ok(match form.rest() {
             None => Written::Number(false, form.closed().clone()),
-            Some(rest) => match self.state().flexible(rest) {
+            Some(rest) => match self.machine.flexible(rest) {
                 Some(unknown) => Written::Unknown(unknown),
                 None => Written::Other,
             },
@@ -416,7 +415,7 @@ impl<'s> Converting<'s> {
             }
             let mut at = start;
             loop {
-                self.state_mut().step()?;
+                self.machine.step()?;
                 at = self.evaluating(|machine, work| machine.force(work, at))?;
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
@@ -448,7 +447,7 @@ impl<'s> Converting<'s> {
                             let mut below = rest.to_vec();
                             for position in (0..arguments.count()).rev() {
                                 let argument = self
-                                    .state()
+                                    .machine
                                     .region()
                                     .argument(arguments, position)
                                     .ok_or(Wrong::malformed())?;
@@ -493,7 +492,7 @@ impl<'s> Converting<'s> {
         };
         let mut todo = Vec::with_capacity(call.arguments.count() as usize);
         for position in (0..call.arguments.count()).rev() {
-            let argument = self.state().region().argument(call.arguments, position);
+            let argument = self.machine.region().argument(call.arguments, position);
             todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
@@ -549,7 +548,7 @@ impl<'s> Converting<'s> {
         };
         let mut todo = Vec::with_capacity(call.arguments.count() as usize);
         for position in (0..call.arguments.count()).rev() {
-            let argument = self.state().region().argument(call.arguments, position);
+            let argument = self.machine.region().argument(call.arguments, position);
             todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
@@ -582,7 +581,7 @@ impl<'s> Converting<'s> {
         let Some(neutral) = lemma.as_it_stands().neutral() else {
             return Err(Wrong::NoRule);
         };
-        let Some(lemma) = self.state().region()[neutral].head().definition() else {
+        let Some(lemma) = self.machine.region()[neutral].head().definition() else {
             return Err(Wrong::NoRule);
         };
         Ok(Some(lemma))
@@ -591,16 +590,11 @@ impl<'s> Converting<'s> {
     /// The environment of a closed term under these values, the first
     /// outermost.
     pub(crate) fn frame_of<V: Copy + Into<Value>>(&mut self, values: &[V]) -> Environment {
-        let given = self.state_mut().values().reserve(values.len());
+        let given = self.machine.values().reserve(values.len());
         for (position, &value) in values.iter().enumerate() {
-            self.state_mut()
-                .values()
-                .give(given, position as u32, value);
+            self.machine.values().give(given, position as u32, value);
         }
-        let frame = self
-            .state_mut()
-            .values()
-            .frame_over(Environment::EMPTY, given);
+        let frame = self.machine.values().frame_over(Environment::EMPTY, given);
         Environment::of(Environment::EMPTY, frame, values.len() as u32)
     }
 
@@ -665,7 +659,7 @@ impl<'s> Converting<'s> {
     fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
-        let region = self.state().region();
+        let region = self.machine.region();
         if let Some(left) = left.as_it_stands().application(region) {
             let Some(right) = right.as_it_stands().application(region) else {
                 return Ok(different(self));
@@ -674,7 +668,7 @@ impl<'s> Converting<'s> {
             else {
                 return Ok(different(self));
             };
-            if !self.state().same_global(left.global(), right.global()) {
+            if !self.machine.same_global(left.global(), right.global()) {
                 return Ok(different(self));
             }
             let answer = self.arguments_compared(left_given, right_given)?;
@@ -720,8 +714,8 @@ impl<'s> Converting<'s> {
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
     pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
-        let head = self.state().region()[neutral].head();
-        let Some(called) = self.state().region().member_called(head) else {
+        let head = self.machine.region()[neutral].head();
+        let Some(called) = self.machine.region().member_called(head) else {
             return false;
         };
         let global = called.global();
@@ -761,15 +755,15 @@ impl<'s> Converting<'s> {
         let mut asked: Option<Neutral> = None;
         let mut first = true;
         loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             at = self.evaluating(|machine, work| machine.force(work, at))?;
             let known = match at.as_it_stands().neutral() {
                 Some(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     (first && below)
                         || asked.is_some_and(|asked| {
                             node.of() == Some(asked)
-                                && self.state().region()[asked].elimination().is_some()
+                                && self.machine.region()[asked].elimination().is_some()
                         })
                         || self.evaluating(|machine, work| machine.waits(work, neutral, true))
                 }
@@ -785,7 +779,7 @@ impl<'s> Converting<'s> {
             }
             let next = match at {
                 Value::Neutral(neutral) => {
-                    let node = self.state().region()[neutral];
+                    let node = self.machine.region()[neutral];
                     let through = self.evaluating(|machine, work| {
                         machine
                             .values()
@@ -822,7 +816,7 @@ impl<'s> Converting<'s> {
                 }
                 // A value a refinement gave is read as one: what is found
                 // through it rests on the refinements in force.
-                Value::Local(local) => self.state_mut().opened_local(local),
+                Value::Local(local) => self.machine.opened_local(local),
                 Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
@@ -893,5 +887,28 @@ impl<'s> Converting<'s> {
             Reading::Read(read) => Ok(Some(read)),
             Reading::None | Reading::Waits(_) => Ok(None),
         }
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn has_conditional_rule(&mut self, value: Value) -> bool {
+        self.view().has_conditional_rule(value)
+    }
+
+    #[inline]
+    pub fn conditional_matches(
+        &mut self,
+        value: Value,
+        classes: Option<&Classes>,
+    ) -> Result<Vec<Matched<'s>>, Wrong> {
+        self.view().conditional_matches(value, classes)
+    }
+
+    #[inline]
+    pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
+        self.view().rule_read(value)
     }
 }

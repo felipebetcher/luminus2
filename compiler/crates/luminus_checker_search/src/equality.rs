@@ -2613,7 +2613,7 @@ pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Valu
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
-fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
+fn same_stuck(check: &mut Searching<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }

@@ -319,7 +319,7 @@ pub struct CheckedWaits {
 impl CheckedWaits {
     /// The part, at the type asked: true where the comparison held, so
     /// made under the refinement in force there.
-    fn at_type(self, check: &Typing<'_>) -> Typed {
+    fn at_type(self, check: &mut Typing<'_>) -> Typed {
         let Self { found, expected } = self;
         Typed {
             term: found.term,

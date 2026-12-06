@@ -33,7 +33,7 @@ use crate::log::{Computes, Faults, Framed, Given, SubjectKind};
 use crate::value::Mention;
 use crate::value::RigidNode;
 use crate::value::{Global, Local, Value};
-use luminus_conversion::layer::Converting;
+use luminus_conversion::layer::ConversionLayer;
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
@@ -145,7 +145,7 @@ pub trait CountingForRules<'s> {
     }
 
     // layer.rs
-    fn new(below: Converting<'s>) -> Self
+    fn new(below: ConversionLayer<'s>) -> Self
     where
         Self: Sized;
     fn lean(&mut self, leaned: Leaned, spot: Spot) {
@@ -624,7 +624,7 @@ impl<'s> CountingForRules<'s> for Counting<'s> {
     fn counting_for_rules_mut(&mut self) -> &mut Counting<'s> {
         self
     }
-    fn new(below: Converting<'s>) -> Self {
+    fn new(below: ConversionLayer<'s>) -> Self {
         Counting::new(below)
     }
 }

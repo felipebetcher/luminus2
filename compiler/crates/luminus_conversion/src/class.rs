@@ -89,7 +89,6 @@
 //! arguments, each kept. Space: one answer for each type value asked.
 
 use luminus_terms::{Class, Declaration, Kind, Known};
-use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::{Aside, Converting, Gives};
 use crate::value::{Arguments, Global, Holding, Local, Origin, RigidNode, Value};
@@ -347,7 +346,7 @@ impl<T> Answered<T> {
 /// A binder of a function type: its position, and its type.
 pub type BinderAt = (usize, Value);
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether two binders of one type, marked `left` and `right`, are
     /// one binder (`language/theory.md`, The class: a function type
     /// carries the marks of its binders): the same mark, or two that hold
@@ -426,12 +425,12 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let held = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let length = self
-            .state()
+            .machine
             .region()
             .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
@@ -451,7 +450,7 @@ impl<'s> Converting<'s> {
     fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+                let node = self.machine.region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
             other @ (Value::Sort(..)
@@ -493,7 +492,7 @@ impl<'s> Converting<'s> {
             Some(arguments) => {
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..arguments.count() {
-                    let argument = self.state().region().argument(arguments, position);
+                    let argument = self.machine.region().argument(arguments, position);
                     self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                 }
                 self.result(&telescope)?
@@ -522,8 +521,8 @@ impl<'s> Converting<'s> {
             return Ok(false);
         }
         for position in 0..left.count().min(count) {
-            let one = self.state().region().argument(left, position);
-            let other = self.state().region().argument(right, position);
+            let one = self.machine.region().argument(left, position);
+            let other = self.machine.region().argument(right, position);
             let (one, other) = (
                 one.ok_or(Wrong::malformed())?,
                 other.ok_or(Wrong::malformed())?,
@@ -542,7 +541,7 @@ impl<'s> Converting<'s> {
         former: Global,
         parameters: Option<&crate::telescope::Telescope>,
     ) -> Rule<bool> {
-        let mention = self.state_mut().by_rule(former)?;
+        let mention = self.machine.by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
         let class = self.class_by_fields(RigidNode::new(mention, arguments))?;
         Ok(class.used_once != Answer::No)
@@ -553,11 +552,11 @@ impl<'s> Converting<'s> {
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         // A type not known yet is read by the walk, whose class answers it.
-        if let Some(node) = weak.as_it_stands().member_applied(self.state().region())
+        if let Some(node) = weak.as_it_stands().member_applied(self.machine.region())
             && self.stated_class(node)? == Some(Class::Ghost)
             && let Some(_) = self
-                .state()
-                .declaration(self.work(), node.global())
+                .machine
+                .declaration(&*self.writer, node.global())
                 .and_then(Declaration::former)
         {
             return self.nested(|check| check.class_by_fields(node));
@@ -623,7 +622,7 @@ impl<'s> Converting<'s> {
     /// What `class_of` refuses.
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
-        while let Some(from) = self.state().region()[chain[chain.len() - 1]]
+        while let Some(from) = self.machine.region()[chain[chain.len() - 1]]
             .origin()
             .taken_from()
             .and_then(|from| from.as_it_stands().local())
@@ -635,7 +634,7 @@ impl<'s> Converting<'s> {
         }
         let mut held = Held::Linear;
         for &local in chain.iter().rev() {
-            let node = self.state().region()[local];
+            let node = self.machine.region()[local];
             held = match node.origin() {
                 Origin::Bound(Holding::Erased)
                 | Origin::Field {
@@ -676,7 +675,7 @@ impl<'s> Converting<'s> {
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let settled = self.settled_head(type_)?;
         let mut type_ = settled.value();
-        if let Some(former) = settled.member_applied(self.state().region()) {
+        if let Some(former) = settled.member_applied(self.machine.region()) {
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
             if let Some(closure) = self.settled_head(declared)?.function_type() {
@@ -712,7 +711,7 @@ impl<'s> Converting<'s> {
         let Some(closure) = type_.as_it_stands().function_type() else {
             return self.walk(&mut ClassOf { least }, type_);
         };
-        let node = self.state().region()[closure];
+        let node = self.machine.region()[closure];
         Ok(kind_class(self.kind_of_class(node)?))
     }
 
@@ -774,7 +773,7 @@ impl<'s> Converting<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state_mut().values().local(type_);
+            let variable = self.machine.values().local(type_);
             self.give(&mut telescope, variable)?;
             binders.push((variable, type_));
         }
@@ -799,15 +798,15 @@ impl<'s> Converting<'s> {
                 ) => true,
                 luminus_values::value::Blocking::OnAVariable(
                     luminus_values::value::StuckOn::Neutral(neutral),
-                ) => self.state().region()[neutral].head().local().is_some(),
+                ) => self.machine.region()[neutral].head().local().is_some(),
                 luminus_values::value::Blocking::Whole
                 | luminus_values::value::Blocking::OnAnUnknown
                 | luminus_values::value::Blocking::Suspended => false,
             };
             // A key is given at each call that is compiled.
             let key = self
-                .state()
-                .binder(self.work(), closure, given + position)?
+                .machine
+                .binder(&*self.writer, closure, given + position)?
                 .constant;
             let answered = open
                 || key
@@ -915,7 +914,7 @@ impl<'s> Property<'s> for ClassOf {
 
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<TypeClass>> {
@@ -923,7 +922,7 @@ impl<'s> Property<'s> for ClassOf {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
             Shape::Function(closure) => {
-                let node = check.state().region()[closure];
+                let node = check.machine.region()[closure];
                 let kind = check.kind_of_class(node)?;
                 // A function that runs is code, of class `free`, whatever
                 // its result: its value is an address, and a value used
@@ -974,8 +973,8 @@ impl<'s> Property<'s> for ClassOf {
                     | Shape::Branches(_)
                     | Shape::Waiting
                     | Shape::Unknown(_) => {
-                        let own = check.state().own(node.global());
-                        check.walking.unwhole |= own;
+                        let own = check.machine.own(node.global());
+                        check.kept.walking.unwhole |= own;
                         Ok(Some(if own && self.least {
                             TypeClass::GHOST
                         } else {
@@ -997,7 +996,7 @@ impl<'s> Property<'s> for ClassOf {
 
     // A field held `tracked` reads a `ghost type` by its fields, as a
     // binder held so does (`held`).
-    fn part(&mut self, check: &mut Converting<'s>, part: &WalkPart) -> Rule<TypeClass> {
+    fn part(&mut self, check: &mut Converting<'_, 's>, part: &WalkPart) -> Rule<TypeClass> {
         let read = if part.mark == Some(Class::Tracked) {
             check.class_under_tracked(part.type_)?
         } else {
@@ -1021,7 +1020,7 @@ impl<'s> Property<'s> for ClassOf {
     // A `type` that is used once and needs a tag is in the program.
     fn of_former(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         node: RigidNode,
         mut class: TypeClass,
     ) -> Rule<TypeClass> {
@@ -1047,5 +1046,44 @@ impl<'s> Property<'s> for ClassOf {
     // instance.
     fn by_answer(&self, class: TypeClass) -> bool {
         class.in_program != Answer::Maybe && class.used_once != Answer::Maybe
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn class_of(&mut self, type_: Value) -> Rule<TypeClass> {
+        self.view().class_of(type_)
+    }
+
+    #[inline]
+    pub fn held(&mut self, mark: Option<Class>, type_: Value, inside: Held) -> Rule<Held> {
+        self.view().held(mark, type_, inside)
+    }
+
+    #[inline]
+    pub fn held_given(&mut self, mark: Option<Class>, type_: Value, inside: Held) -> Rule<Held> {
+        self.view().held_given(mark, type_, inside)
+    }
+
+    #[inline]
+    pub fn held_local(&mut self, local: Local) -> Rule<Held> {
+        self.view().held_local(local)
+    }
+
+    #[inline]
+    pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
+        self.view().declared_erased(type_)
+    }
+
+    #[inline]
+    pub fn defaults_no_call_finds(&mut self, function_type: Value) -> Rule<Vec<BinderAt>> {
+        self.view().defaults_no_call_finds(function_type)
+    }
+
+    #[inline]
+    pub fn takes_or_gives_used_once(&mut self, function_type: Value) -> Rule<bool> {
+        self.view().takes_or_gives_used_once(function_type)
     }
 }

@@ -73,7 +73,6 @@ use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Differ;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -238,18 +237,18 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    pub fn new(check: &Converting<'_>, found: Value, expected: Value) -> Self {
+    pub fn new(check: &Converting<'_, '_>, found: Value, expected: Value) -> Self {
         Self {
             found,
             expected,
             refined: check.refinement(),
-            attempt: check.attempt_now(),
+            attempt: check.ledger.attempt_now(),
             fit: true,
         }
     }
 
     /// A comparison of two values that are to be one.
-    pub fn exact(check: &Converting<'_>, found: Value, expected: Value) -> Self {
+    pub fn exact(check: &Converting<'_, '_>, found: Value, expected: Value) -> Self {
         Self {
             fit: false,
             ..Self::new(check, found, expected)
@@ -281,7 +280,7 @@ impl Comparison {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Refuses to answer a comparison where the refinement it was asked
     /// under is not in force: what came of its pairs is known there
     /// alone.
@@ -290,7 +289,7 @@ impl<'s> Converting<'s> {
     ///
     /// `Misplaced` where it is not.
     pub(crate) fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
-        self.alive(comparison.attempt)?;
+        self.ledger.alive(comparison.attempt)?;
         match self.in_force(comparison.refined) {
             true => Ok(()),
             false => Err(Wrong::Misplaced),
@@ -305,7 +304,7 @@ impl<'s> Converting<'s> {
     /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided, on: Unknown) -> Undecided {
-        if self.work().solution(on).is_some() || on == pair.on {
+        if self.writer.solution(on).is_some() || on == pair.on {
             return pair;
         }
         Undecided {
@@ -321,7 +320,7 @@ impl<'s> Converting<'s> {
     }
 
     fn node(&mut self, node: BlockedNode) -> Blocked {
-        let blocked = &mut self.conversion_memos.blocked;
+        let blocked = &mut self.kept.conversion_memos.blocked;
         blocked.push(node);
         Blocked {
             node: blocked.len() - 1,
@@ -339,7 +338,7 @@ impl<'s> Converting<'s> {
     pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
-            match self.conversion_memos.blocked.get(at)? {
+            match self.kept.conversion_memos.blocked.get(at)? {
                 BlockedNode::Pair(pair) => return Some(pair.on),
                 BlockedNode::Both(first, _) => at = *first,
             }
@@ -389,7 +388,7 @@ impl<'s> Converting<'s> {
     /// The pairs of a blocked answer, in the order conversion met them.
     /// O(its nodes).
     pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
-        let nodes = &self.conversion_memos.blocked;
+        let nodes = &self.kept.conversion_memos.blocked;
         if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
             return vec![*pair];
         }
@@ -424,7 +423,7 @@ impl<'s> Converting<'s> {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What a comparison of a type found with a type expected answers:
     /// the one place a fit refuses, with the two types where they differ.
     ///
@@ -490,5 +489,39 @@ impl<A: Difference> Conversion<A> {
     /// every pair apart (`Difference::GOES_ON`).
     pub fn ends(&self) -> bool {
         !A::GOES_ON && self.differs()
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    #[must_use]
+    pub fn waiting_on(&mut self, pair: Undecided, on: Unknown) -> Undecided {
+        self.view().waiting_on(pair, on)
+    }
+
+    #[inline]
+    pub fn first_waits_on(&mut self, blocked: Blocked) -> Option<Unknown> {
+        self.view().first_waits_on(blocked)
+    }
+
+    #[inline]
+    pub fn and<A: Difference>(
+        &mut self,
+        one: Conversion<A>,
+        other: Conversion<A>,
+    ) -> Conversion<A> {
+        self.view().and(one, other)
+    }
+
+    #[inline]
+    pub fn blocked_pairs(&mut self, blocked: Blocked) -> Vec<Undecided> {
+        self.view().blocked_pairs(blocked)
+    }
+
+    #[inline]
+    pub fn of_pairs(&mut self, pairs: Vec<Undecided>) -> Conversion {
+        self.view().of_pairs(pairs)
     }
 }

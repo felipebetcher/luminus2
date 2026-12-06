@@ -194,8 +194,8 @@ macro_rules! layer {
         }
 
         impl<'s> luminus_rules::Layer<'s> for $upper<'s> {
-            fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
-                luminus_rules::Layer::work_layer(&mut self.$below)
+            fn evaluation_machine(&mut self) -> &mut luminus_rules::Machine<'s> {
+                luminus_rules::Layer::evaluation_machine(&mut self.$below)
             }
 
             fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {

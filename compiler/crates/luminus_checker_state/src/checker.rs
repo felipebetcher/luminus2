@@ -178,8 +178,8 @@ impl<'s> crate::layer::CheckerLayer<'s> for Checker<'s> {
 
 /// The bottom layer is a layer of the rules': its stack is the check's.
 impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
-    fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
-        luminus_rules::Layer::work_layer(&mut self.rules)
+    fn evaluation_machine(&mut self) -> &mut luminus_rules::Machine<'s> {
+        luminus_rules::Layer::evaluation_machine(&mut self.rules)
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {

@@ -1008,7 +1008,7 @@ pub trait Reads<'s> {
     /// # Errors
     ///
     /// As `Check::telescope_names`.
-    fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong>;
+    fn telescope_names(&mut self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong>;
     /// The site whose level was refused (`Check::level_blamed`).
     fn level_blamed(&self) -> Option<Site>;
     /// The sites made, each with its spot (`Check::sites_made`).
@@ -1072,13 +1072,13 @@ macro_rules! reads_of {
             let $check = self;
             luminus_typing::layer::Typing::local_type($shared, local)
         }
-        fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
+        fn telescope_names(&mut self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
             let $check = self;
-            luminus_typing::layer::Typing::telescope_names($shared, telescope)
+            luminus_typing::layer::Typing::telescope_names($unique, telescope)
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
-            luminus_conversion::layer::Converting::level_blamed($shared)
+            luminus_conversion::layer::ConversionLayer::level_blamed($shared)
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
@@ -1114,7 +1114,7 @@ macro_rules! reads_of {
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
-            luminus_conversion::layer::Converting::class_of($unique, type_)
+            luminus_conversion::layer::ConversionLayer::class_of($unique, type_)
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Refusal> {
             let $check = self;

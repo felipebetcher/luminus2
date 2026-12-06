@@ -47,7 +47,7 @@ impl Stamp {
     pub const NOTHING: Self = Self(ReadUnder::Nothing);
 
     /// What the reading that began at `start` read.
-    pub fn read_since(check: &Checker<'_>, start: ReadingStart) -> Self {
+    pub fn read_since(check: &mut Checker<'_>, start: ReadingStart) -> Self {
         Self(check.read_under(start))
     }
 
@@ -58,7 +58,7 @@ impl Stamp {
 
     /// Whether what was read still holds where the walk stands: the
     /// refinement it read is in force. O(the refinements in force).
-    pub fn holds(self, check: &Checker<'_>) -> bool {
+    pub fn holds(self, check: &mut Checker<'_>) -> bool {
         match self.0 {
             ReadUnder::Nothing => true,
             ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),

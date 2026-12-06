@@ -87,7 +87,6 @@ use luminus_terms::Member;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Head, Local, Neutral, Value};
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -207,7 +206,7 @@ impl AtomKeys {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The key of an atom, as the reading opened it. O(the values of it
     /// not keyed before in the table).
     ///
@@ -215,10 +214,10 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub(crate) fn atom_key(&mut self, keys: &mut AtomKeys, value: Value) -> Result<AtomKey, Wrong> {
-        let met = self.state().region().met_mark();
+        let met = self.machine.region().met_mark();
         let key = self.key_of(keys, value)?;
         Ok(match key {
-            Some(key) if !self.state().region().met_past(&met) => AtomKey::Of(key),
+            Some(key) if !self.machine.region().met_past(&met) => AtomKey::Of(key),
             _ => AtomKey::MetAnUnknown,
         })
     }
@@ -235,14 +234,14 @@ impl<'s> Converting<'s> {
                 AtomKey::MetAnUnknown => None,
             });
         }
-        let met = self.state().region().met_mark();
+        let met = self.machine.region().met_mark();
         let opened = self.opened_for_key(value)?;
         let key = match opened {
             Some(opened) => self.nested(|check| check.key_of_opened(keys, opened))?,
             None => None,
         };
         let known = match key {
-            Some(key) if !self.state().region().met_past(&met) => AtomKey::Of(key),
+            Some(key) if !self.machine.region().met_past(&met) => AtomKey::Of(key),
             _ => AtomKey::MetAnUnknown,
         };
         keys.of.insert(value, known);
@@ -258,8 +257,8 @@ impl<'s> Converting<'s> {
     fn opened_for_key(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
-            self.state_mut().step()?;
-            if self.state().flexible(value).is_some() {
+            self.machine.step()?;
+            if self.machine.flexible(value).is_some() {
                 return Ok(None);
             }
             if self.is_arithmetic(value) {
@@ -290,8 +289,10 @@ impl<'s> Converting<'s> {
             {
                 next = self.compared_step(neutral)?;
                 if next.is_none()
-                    && let Some(mention) = self.state().region()[neutral].head().definition()
-                    && self.state().only_when_closed(self.work(), mention.global())
+                    && let Some(mention) = self.machine.region()[neutral].head().definition()
+                    && self
+                        .machine
+                        .only_when_closed(&*self.writer, mention.global())
                 {
                     next = self.held_step(neutral, true)?;
                 }
@@ -335,14 +336,14 @@ impl<'s> Converting<'s> {
         if let Some(&known) = keys.spines.get(&neutral) {
             return Ok(known);
         }
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let key = match node.elimination() {
             Some(Elimination::Case(closure, cursor)) => {
                 let Some(waited) = node.eliminated() else {
                     return Err(Wrong::malformed());
                 };
-                let closure = self.state().region()[closure];
-                let arms = self.state().case_arms(self.work(), closure, cursor)?;
+                let closure = self.machine.region()[closure];
+                let arms = self.machine.case_arms(&*self.writer, closure, cursor)?;
                 let default = arms.default.is_some();
                 self.waited_key(keys, waited)?
                     .map(|waited| keys.number(KeyPart::Cased(waited, arms.named, default)))
@@ -381,13 +382,13 @@ impl<'s> Converting<'s> {
         keys: &mut AtomKeys,
         rigid: crate::value::Rigid,
     ) -> Result<Option<u32>, Wrong> {
-        let node = self.state().region()[rigid];
+        let node = self.machine.region()[rigid];
         let global = node.global();
         if !self.evaluating(|machine, work| machine.has_no_body(work, global)) {
             return Ok(Some(keys.number(KeyPart::Constructed)));
         }
         let member = keys.number(KeyPart::Member(
-            self.state().block_key(global.source()),
+            self.machine.block_key(global.source()),
             global.member(),
         ));
         let Some(arguments) = node.arguments() else {
@@ -404,12 +405,12 @@ impl<'s> Converting<'s> {
             Head::Local(local) => KeyPart::Local(local),
             Head::Definition(mention) => {
                 let global = mention.global();
-                KeyPart::Member(self.state().block_key(global.source()), global.member())
+                KeyPart::Member(self.machine.block_key(global.source()), global.member())
             }
             // A member at its arguments is keyed by `rigid_key`.
             Head::Member(rigid) => {
-                let global = self.state().region()[rigid].global();
-                KeyPart::Member(self.state().block_key(global.source()), global.member())
+                let global = self.machine.region()[rigid].global();
+                KeyPart::Member(self.machine.block_key(global.source()), global.member())
             }
             // An unknown at the head has no key (`spine_key`).
             Head::Unknown(_) | Head::Cast(_) => KeyPart::Unlooked(0),
@@ -443,7 +444,7 @@ impl<'s> Converting<'s> {
         arguments: crate::value::Arguments,
     ) -> Result<Option<u32>, Wrong> {
         let callee = match (node.head(), node.of()) {
-            (Head::Definition(mention), Some(of)) if self.state().region()[of].of().is_none() => {
+            (Head::Definition(mention), Some(of)) if self.machine.region()[of].of().is_none() => {
                 Some(mention.global())
             }
             _ => None,
@@ -467,7 +468,7 @@ impl<'s> Converting<'s> {
         };
         let mut read = Vec::with_capacity(positions.len());
         for (place, position) in positions.into_iter().enumerate() {
-            let Some(argument) = self.state().region().argument(arguments, place as u32) else {
+            let Some(argument) = self.machine.region().argument(arguments, place as u32) else {
                 read.push(keys.number(KeyPart::Unread));
                 continue;
             };
@@ -506,7 +507,7 @@ impl<'s> Converting<'s> {
         count: u32,
     ) -> Result<Vec<Position>, Wrong> {
         let key = (
-            self.state().block_key(global.source()),
+            self.machine.block_key(global.source()),
             global.member(),
             count,
         );

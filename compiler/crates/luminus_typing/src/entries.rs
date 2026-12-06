@@ -181,7 +181,11 @@ impl<'s> Typing<'s> {
         value: Value,
         on: Unknown,
     ) {
-        let comparison = luminus_conversion::undecided::Comparison::new(self, written, value);
+        let comparison = luminus_conversion::undecided::Comparison::new(
+            &luminus_conversion::layer::ConvertingLayer::converting(self),
+            written,
+            value,
+        );
         self.owe_told(comparison, Some(on), Some(entry));
     }
 

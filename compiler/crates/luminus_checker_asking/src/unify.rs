@@ -172,7 +172,7 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
 /// The unknown a comparison waits on once its pairs were gone on from
 /// (`undecided`): that of the first pair still blocked, or that the
 /// rules found where the search left none.
-fn waits_on(check: &Asking<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
+fn waits_on(check: &mut Asking<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
     match answer {
         Conversion::Blocked(blocked) => check.first_waits_on(blocked),
         Conversion::Equal | Conversion::Apart(_) => None,

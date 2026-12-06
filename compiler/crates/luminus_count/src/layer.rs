@@ -9,14 +9,14 @@
 use crate::log::StatementDepth;
 use crate::log::{Count, CountMark};
 use crate::memos::{CountMemos, CountMemosMark};
-use luminus_conversion::layer::{Converting, ConvertingMark};
+use luminus_conversion::layer::{ConversionLayer, ConvertingMark};
 use luminus_work::entries::Leaned;
-use luminus_work::layer::{Layer, Work};
+use luminus_work::layer::Layer;
 use luminus_work::run::Spot;
 
 /// The check at the layer of the count of uses.
 pub struct Counting<'s> {
-    below: Converting<'s>,
+    below: ConversionLayer<'s>,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count,
     /// What the count keeps of the bodies it read (`memos.rs`).
@@ -47,7 +47,7 @@ luminus_structures::field_setting!(
 );
 
 impl<'s> Counting<'s> {
-    pub(crate) fn new(below: Converting<'s>) -> Self {
+    pub(crate) fn new(below: ConversionLayer<'s>) -> Self {
         Self {
             below,
             count: Count::new(),
@@ -253,32 +253,33 @@ impl<'s> Counting<'s> {
 }
 
 impl<'s> std::ops::Deref for Counting<'s> {
-    type Target = Converting<'s>;
+    type Target = ConversionLayer<'s>;
 
-    fn deref(&self) -> &Converting<'s> {
+    fn deref(&self) -> &ConversionLayer<'s> {
         &self.below
     }
 }
 
 impl<'s> std::ops::DerefMut for Counting<'s> {
-    fn deref_mut(&mut self) -> &mut Converting<'s> {
+    fn deref_mut(&mut self) -> &mut ConversionLayer<'s> {
         &mut self.below
     }
 }
 
 impl<'s> Layer<'s> for Counting<'s> {
-    fn work_layer(&mut self) -> &mut Work<'s> {
-        self.below.work_layer()
+    fn evaluation_machine(&mut self) -> &mut luminus_values::evaluate::State<'s> {
+        self.below.evaluation_machine()
     }
 
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.work_layer().walk_stack()
+        self.below.walk_stack()
     }
 }
 
 impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Counting<'s> {
-    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
-        self
+    #[inline]
+    fn converting(&mut self) -> luminus_conversion::layer::Converting<'_, 's> {
+        self.below.converting()
     }
 }
 
@@ -333,10 +334,10 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
 }
 
 impl<'s> luminus_work::layer::Ends<'s> for Counting<'s> {
-    type Beneath = Converting<'s>;
+    type Beneath = ConversionLayer<'s>;
 
     /// Ends the check and gives back the layer of conversion.
-    fn into_beneath(self) -> Converting<'s> {
+    fn into_beneath(self) -> ConversionLayer<'s> {
         self.below
     }
 }

@@ -142,7 +142,7 @@ impl<'s> Counting<'s> {
     /// Whether a value is the static cell (`language/values.md`,
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
-    pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
+    pub(crate) fn static_cell(&mut self, value: Value) -> Option<bool> {
         let node = value.as_it_stands().member_applied(self.state().region())?;
         (self.known_name(node.global()) == Some(Known::StaticCell))
             .then(|| node.arguments().is_some())
@@ -339,8 +339,8 @@ impl<'s> Counting<'s> {
                 // program are: `splat` or `insert` projected to its vector.
                 Value::Neutral(_)
                     if let Some((rigid, arguments)) = self.state().first_of_call(value)
-                        && self.known_name(self.state().region()[rigid].global())
-                            == Some(Known::VectorLiteral) =>
+                        && let global = self.state().region()[rigid].global()
+                        && self.known_name(global) == Some(Known::VectorLiteral) =>
                 {
                     let mention = self.state().region()[rigid].mention();
                     let type_ =

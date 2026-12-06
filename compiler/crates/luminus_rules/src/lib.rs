@@ -143,6 +143,7 @@ pub use luminus_typing::waiting::Fitted;
 pub use luminus_typing::waiting::GoesOn;
 pub use luminus_typing::waiting::Next;
 pub use luminus_typing::waiting::Waiting;
+pub use luminus_values::evaluate::State as Machine;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use luminus_work::builder::Fresh;

@@ -406,7 +406,7 @@ pub fn role_mention(check: &mut Checker<'_>, role: Role) -> Stopping<Option<Type
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
 pub fn called<'s>(
-    check: &luminus_rules::Check<'s>,
+    check: &mut luminus_rules::Check<'s>,
     neutral: luminus_rules::Neutral,
 ) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);

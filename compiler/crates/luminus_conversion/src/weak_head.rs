@@ -35,12 +35,11 @@ use crate::value::{
 use luminus_terms::Class;
 use luminus_terms::Unknown;
 use luminus_values::levels::Found;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Rule, Wrong};
 use std::marker::PhantomData;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The value with definitions opened until its head is none, and a
     /// call that is then stuck read by a rule of computation.
     ///
@@ -58,7 +57,7 @@ impl<'s> Converting<'s> {
             // (`computation.rs`), and whether the rules were asked of the
             // value it waits as.
             let mut asked = true;
-            if self.rules_of_computation().any() && self.is_stuck(value) {
+            if self.ledger.rules_of_computation().any() && self.is_stuck(value) {
                 match self.nested(|check| check.read_on_the_way(from, value))? {
                     OnTheWay::Read(read) => {
                         from = read;
@@ -76,7 +75,7 @@ impl<'s> Converting<'s> {
                 // A call of a declared function used whole is a rigid
                 // value, opened by the same rule.
                 Value::Rigid(rigid) => match self.nested(|check| {
-                    let member = check.state().region()[rigid];
+                    let member = check.machine.region()[rigid];
                     check.declared_value(value, member)
                 })? {
                     Some(computed) => {
@@ -99,7 +98,7 @@ impl<'s> Converting<'s> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
-            if self.state().waits_on_its_head(self.work(), neutral)
+            if self.machine.waits_on_its_head(&*self.writer, neutral)
                 || self.evaluating(|machine, work| machine.waits(work, neutral, true))
             {
                 return Ok(value);
@@ -131,7 +130,7 @@ impl<'s> Converting<'s> {
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
-        Ok(self.state().flexible(weak).or(self.rests_on(start).unknown))
+        Ok(self.machine.flexible(weak).or(self.rests_on(start).unknown))
     }
 
     /// The value at its weak head, where that head is what it is: a
@@ -173,7 +172,7 @@ impl<'s> Converting<'s> {
             Blocking::Whole => {}
             Blocking::OnAVariable(_) | Blocking::OnAnUnknown | Blocking::Suspended => {
                 if let Some(unknown) = self
-                    .state()
+                    .machine
                     .flexible(opened)
                     .or(self.rests_on(start).unknown)
                 {
@@ -372,5 +371,29 @@ impl<O> Settled<O> {
     #[must_use]
     pub fn application(self, region: &Region) -> Option<RigidNode> {
         self.value().as_it_stands().application(region)
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn weak_head(&mut self, value: Value) -> Result<Value, Wrong> {
+        self.view().weak_head(value)
+    }
+
+    #[inline]
+    pub fn waits_on(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
+        self.view().waits_on(value)
+    }
+
+    #[inline]
+    pub fn settled_head(&mut self, value: Value) -> Rule<Settled<WeakHead>> {
+        self.view().settled_head(value)
+    }
+
+    #[inline]
+    pub fn settled_forced(&mut self, value: Value) -> Rule<Settled<Forced>> {
+        self.view().settled_forced(value)
     }
 }

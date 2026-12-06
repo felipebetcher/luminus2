@@ -13,17 +13,16 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The kind of a function or of a function type, as far as it is
     /// found. This is the one read of a kind: every rule that needs one
     /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).
     pub(crate) fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding, Wrong> {
-        Ok(match self.state().shape(self.work(), closure)?.0 {
+        Ok(match self.machine.shape(&*self.writer, closure)?.0 {
             Kinded::Is(kind) => Kinding::Is(kind),
             Kinded::Waits(unknown) => match self.kind_standing(unknown) {
                 Some((kind, true)) => Kinding::Is(kind),
@@ -49,7 +48,7 @@ impl<'s> Converting<'s> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
-                self.walking.unwhole = true;
+                self.kept.walking.unwhole = true;
                 Ok(kind)
             }
             Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
@@ -68,7 +67,7 @@ impl<'s> Converting<'s> {
         match self.kind_standing(unknown) {
             Some((kind, true)) => Ok(kind),
             Some((kind, false)) => {
-                self.walking.unwhole = true;
+                self.kept.walking.unwhole = true;
                 Ok(kind)
             }
             None => Err(Refusal::Stuck(unknown)),
@@ -85,7 +84,7 @@ impl<'s> Converting<'s> {
         match telescope.kind() {
             Some(kind) => Ok(kind),
             None => {
-                let closure = self.state().region()[telescope.closure()];
+                let closure = self.machine.region()[telescope.closure()];
                 self.kind_read(closure)
             }
         }
@@ -94,16 +93,30 @@ impl<'s> Converting<'s> {
     /// The kind an entry stands for, and whether it is final: none while
     /// the classes it rests on wait on an open entry. O(1).
     pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
-        let Entry::Kind { last } = self.entries().row(unknown) else {
+        let Entry::Kind { last } = self.ledger.entries().row(unknown) else {
             return None;
         };
-        let kind = self.work().kind_found(unknown)?;
+        let kind = self.writer.kind_found(unknown)?;
         Some((kind, last))
     }
 
     /// The type of an open entry; none for one of a kind, or given up.
     /// O(1).
     pub fn entry_type(&self, unknown: Unknown) -> Option<Value> {
-        self.entries().type_of(unknown)
+        self.ledger.entries().type_of(unknown)
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<Kind> {
+        self.view().telescope_kind(telescope)
+    }
+
+    #[inline]
+    pub fn entry_type(&mut self, unknown: Unknown) -> Option<Value> {
+        self.view().entry_type(unknown)
     }
 }

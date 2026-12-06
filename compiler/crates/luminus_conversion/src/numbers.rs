@@ -5,11 +5,10 @@
 use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// What a type is to a number written at it
     /// (`language/values.md`, Literals). O(1) past the head of the type.
     ///
@@ -19,7 +18,7 @@ impl<'s> Converting<'s> {
     pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
         let Some(node) = self
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(Numeric::Other);
         };
@@ -34,7 +33,7 @@ impl<'s> Converting<'s> {
                 for (position, of) in [(0, sign), (1, width)] {
                     let of = self.companion(node.global(), of)?;
                     let argument = self
-                        .state()
+                        .machine
                         .region()
                         .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
@@ -43,10 +42,10 @@ impl<'s> Converting<'s> {
                     let argument = self.weak_head(argument)?;
                     if let Some(written) = argument
                         .as_it_stands()
-                        .constructor_applied(self.state().region())
+                        .constructor_applied(self.machine.region())
                         && let Some(former) = self
                             .evaluating(|machine, work| machine.former_of(work, written.global()))
-                        && self.state().same_global(former, of)
+                        && self.machine.same_global(former, of)
                     {
                         numbers[position as usize] = Some(written.number());
                     }
@@ -65,7 +64,7 @@ impl<'s> Converting<'s> {
                 ..
             }) if arguments.count() == 1 => {
                 let precision = self
-                    .state()
+                    .machine
                     .region()
                     .argument(arguments, 0)
                     .ok_or(Wrong::malformed())?;
@@ -105,4 +104,13 @@ pub enum Numeric {
         double: Option<bool>,
     },
     Other,
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
+        self.view().numeric(type_)
+    }
 }

@@ -274,7 +274,11 @@ fn defined_below(
         else {
             continue;
         };
-        if arguments.count() != 3 || !is_address_type(check, check.argument_at(arguments, 0)?)? {
+        if arguments.count() != 3 {
+            continue;
+        }
+        let first = check.argument_at(arguments, 0)?;
+        if !is_address_type(check, first)? {
             continue;
         }
         let (left, right) = (

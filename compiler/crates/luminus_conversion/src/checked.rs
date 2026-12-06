@@ -14,7 +14,6 @@ use crate::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -47,7 +46,7 @@ impl ComputedArgument {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A call of a function the checker runs, at every argument, opened
     /// with the checker's memory (`language/values.md`, Functions the
     /// checker runs): its body, applied to the arguments, read to a value
@@ -67,12 +66,12 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if !self.state().runs_in_checker(self.work(), mention) {
+        if !self.machine.runs_in_checker(&*self.writer, mention) {
             return Ok(None);
         }
         let Some((_, body)) = self
-            .state()
-            .declaration(self.work(), mention.global())
+            .machine
+            .declaration(&*self.writer, mention.global())
             .and_then(Declaration::definition)
         else {
             return Ok(None);
@@ -103,21 +102,21 @@ impl<'s> Converting<'s> {
     }
 
     fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.state_mut().step()?;
+        self.machine.step()?;
         let value = self.weak_head(value)?;
         let parts = |check: &mut Self, given: crate::value::Arguments| {
             let mut parts = Vec::with_capacity(given.count() as usize);
             for position in 0..given.count() {
                 let part = check
-                    .state()
+                    .machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())?;
                 parts.push(check.value_form(part)?);
             }
-            Ok::<_, Wrong>(check.state_mut().run_of(&parts))
+            Ok::<_, Wrong>(check.machine.run_of(&parts))
         };
-        if let Some(node) = value.as_it_stands().application(self.state().region()) {
+        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
             let Some(given) = node.arguments() else {
                 return Ok(value);
             };
@@ -133,9 +132,9 @@ impl<'s> Converting<'s> {
         // stays as it is.
         Ok(match value.as_it_stands().tuple() {
             Some(tuple) => {
-                let fields = self.state().region()[tuple].fields();
+                let fields = self.machine.region()[tuple].fields();
                 let fields = parts(self, fields)?;
-                self.state_mut().values().tuple(fields)
+                self.machine.values().tuple(fields)
             }
             None => value,
         })
@@ -220,7 +219,7 @@ impl<'s> Converting<'s> {
         let Some(former) = self.evaluating(|machine, work| machine.former_of(work, member)) else {
             return Ok(None);
         };
-        Ok(Some(self.state().parameters(self.work(), former)?))
+        Ok(Some(self.machine.parameters(&*self.writer, former)?))
     }
 
     /// Whether a function type of the closure has what is chosen at
@@ -261,5 +260,18 @@ impl<'s> Converting<'s> {
             self.mentions(&mut walk, value, false)?,
             crate::mentions::Mentions::Somewhere | crate::mentions::Mentions::UnderConstructors
         ))
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn names_any(
+        &mut self,
+        value: Value,
+        locals: &[crate::value::Local],
+    ) -> Result<bool, Wrong> {
+        self.view().names_any(value, locals)
     }
 }

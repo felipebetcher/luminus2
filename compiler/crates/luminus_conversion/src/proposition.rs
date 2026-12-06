@@ -8,10 +8,9 @@ use crate::spine::Spine;
 use crate::spine::Stepped;
 use crate::value::Elimination;
 use luminus_terms::Declaration;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// A case that waits on a value of a type of one constructor, where
     /// the value is a proof or the constructor has no field: it is that
     /// constructor's arm once the indices of the type of the value
@@ -28,12 +27,12 @@ impl<'s> Converting<'s> {
     /// convert. O(1) for a neutral that holds no case; else the type of
     /// the value, which is kept, and one comparison of two types.
     pub(crate) fn case_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        if self.state().region()[spine.top()].plain() {
+        if self.machine.region()[spine.top()].plain() {
             return Ok(None);
         }
         // The case nearest the head: those around it wait on it.
         let innermost = spine.nodes().iter().enumerate().find_map(|(at, &here)| {
-            let node = self.state().region()[here];
+            let node = self.machine.region()[here];
             match node.elimination() {
                 Some(elimination @ Elimination::Case(..)) => Some((at, elimination, node)),
                 _ => None,
@@ -51,21 +50,21 @@ impl<'s> Converting<'s> {
         let Some(former) = self
             .weak_head(type_)?
             .as_it_stands()
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
         if !self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(&*self.writer, former.global())
             .and_then(Declaration::former)
             .is_some()
         {
             return Ok(None);
         }
         let [constructor] = self
-            .state()
-            .constructor_mentions(self.work(), former.mention())[..]
+            .machine
+            .constructor_mentions(&*self.writer, former.mention())[..]
         else {
             return Ok(None);
         };

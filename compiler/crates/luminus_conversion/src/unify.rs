@@ -57,8 +57,6 @@
 //! variables defined and the constructors taken apart. Space: the
 //! equations.
 
-use luminus_work::for_rules::WorkForRules;
-
 use crate::arithmetic::Cancelled;
 use crate::layer::Converting;
 use crate::mentions::{Mentions, Met, Walk};
@@ -102,7 +100,7 @@ enum Step {
     Never,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Unifies a list of equations. `defined` is told each variable
     /// defined, with its value. Where the answer is `Never`, or an error,
     /// the refinements in force are those of before.
@@ -111,7 +109,7 @@ impl<'s> Converting<'s> {
         mut equations: Vec<Equation>,
         mut defined: impl FnMut(&mut Self, Local, Value),
     ) -> Rule<Fit> {
-        let before = self.state().region().refined();
+        let before = self.machine.region().refined();
         let outcome = self.unify_from(&mut equations, &mut defined);
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
@@ -135,7 +133,7 @@ impl<'s> Converting<'s> {
     ) -> Rule<bool> {
         let mut at = 0;
         while at < equations.len() {
-            self.state_mut().step()?;
+            self.machine.step()?;
             match self.unify_step(equations[at], defined)? {
                 Step::Waits => at += 1,
                 Step::Dropped => {
@@ -163,7 +161,7 @@ impl<'s> Converting<'s> {
         let left = self.weak_head(equation.left)?;
         let right = self.weak_head(equation.right)?;
         for side in [left, right] {
-            if let Some(unknown) = self.state().flexible(side) {
+            if let Some(unknown) = self.machine.flexible(side) {
                 return Err(Refusal::Stuck(unknown));
             }
         }
@@ -185,7 +183,7 @@ impl<'s> Converting<'s> {
             value
                 .as_it_stands()
                 .local()
-                .filter(|&local| check.state().region()[local].value().is_none())
+                .filter(|&local| check.machine.region()[local].value().is_none())
         };
         // Of two variables the one bound later is defined: a variable is
         // made after those its type mentions.
@@ -227,7 +225,7 @@ impl<'s> Converting<'s> {
             // Two constructors: injectivity and conflict. Anything else,
             // as a call of a member with no body, waits.
             Value::Rigid(_) | Value::Constructed(_) => {
-                let region = self.state().region();
+                let region = self.machine.region();
                 // The match read `left`'s head; `right` not written with a
                 // constructor waits (`Step::Waits`).
                 let (Some(one), Some(other)) = (
@@ -248,7 +246,7 @@ impl<'s> Converting<'s> {
                 let Some(by_constructors) = self.values_of(former).by_constructors() else {
                     return Ok(Step::Waits);
                 };
-                if !self.state().same_global(one.global(), other.global()) {
+                if !self.machine.same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
                 }
                 let parameters = one.parameters().count();
@@ -276,8 +274,8 @@ impl<'s> Converting<'s> {
                 };
                 let telescope = self.telescope_of(closure)?;
                 let (one, other) = (
-                    self.state().region()[one].fields(),
-                    self.state().region()[other].fields(),
+                    self.machine.region()[one].fields(),
+                    self.machine.region()[other].fields(),
                 );
                 let tuple = ByConstructors::of_a_tuple();
                 Ok(Step::Split(self.pairs(
@@ -352,8 +350,8 @@ impl<'s> Converting<'s> {
         let (mut left_types, mut right_types) = (telescope, right_types);
         let mut equations = Vec::new();
         for position in 0..one.count() {
-            let left = self.state().region().argument(one, position);
-            let right = self.state().region().argument(other, position);
+            let left = self.machine.region().argument(one, position);
+            let right = self.machine.region().argument(other, position);
             let (left, right) = (
                 left.ok_or(Wrong::malformed())?,
                 right.ok_or(Wrong::malformed())?,

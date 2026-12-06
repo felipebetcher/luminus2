@@ -5,13 +5,12 @@
 //! Time: O(1) to read a literal, beside the steps that open it.
 
 use luminus_terms::{Declaration, Known, NumberOf, Stating};
-use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Global, LiteralNode, RigidNode, Value};
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The float literal a value is, read at its weak head: `from_bits`
     /// at a precision and a closed word, projected to its float. None for
     /// any other value.
@@ -35,7 +34,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let node = self.state().region()[neutral];
+        let node = self.machine.region()[neutral];
         let (None, Some(arguments), Some(rigid)) = (
             node.of(),
             node.elimination().and_then(Elimination::arguments),
@@ -43,7 +42,7 @@ impl<'s> Converting<'s> {
         ) else {
             return Ok(None);
         };
-        let global = self.state().region()[rigid].global();
+        let global = self.machine.region()[rigid].global();
         if !matches!(
             self.known_name(global),
             Some(Known::NumberOf {
@@ -57,14 +56,14 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let read = self
-            .state()
+            .machine
             .region()
             .argument(arguments, arguments.count() - 1)
             .ok_or(Wrong::malformed())?;
         if self.evaluating(|machine, work| machine.force(work, read))? != variable {
             return Ok(None);
         }
-        let Some(of) = self.state().block_of(global) else {
+        let Some(of) = self.machine.block_of(global) else {
             return Ok(None);
         };
         let from_bits = self.stated_mention(Stating::FromBits, Some((of, global.member())))?;
@@ -81,14 +80,14 @@ impl<'s> Converting<'s> {
         bits: &[u32],
     ) -> Result<Option<Value>, Wrong> {
         if !self
-            .state()
-            .declaration(self.work(), from_bits)
+            .machine
+            .declaration(&*self.writer, from_bits)
             .and_then(Declaration::external)
             .is_some()
         {
             return Ok(None);
         }
-        let mention = self.state_mut().by_rule(from_bits)?;
+        let mention = self.machine.by_rule(from_bits)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
             return Ok(None);
@@ -111,15 +110,15 @@ impl<'s> Converting<'s> {
         if !fits {
             return Ok(None);
         }
-        let magnitude = self.state_mut().magnitude(bits)?;
-        let word = self.state_mut().values().literal(LiteralNode::Word {
+        let magnitude = self.machine.magnitude(bits)?;
+        let word = self.machine.values().literal(LiteralNode::Word {
             of: word_type,
             negative: false,
             magnitude,
         });
         let function = self
             .evaluating(|machine, work| machine.member_at(work, RigidNode::new(mention, None)))?;
-        let arguments = self.state_mut().run_of(&[precision, word]);
+        let arguments = self.machine.run_of(&[precision, word]);
         let call = self.evaluating(|machine, work| {
             machine.eliminate_value(work, function, Elimination::Apply(arguments))
         })?;

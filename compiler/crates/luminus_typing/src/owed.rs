@@ -268,7 +268,11 @@ impl<'s> Typing<'s> {
             true => self.fit_or_waits(found, expected)?,
             false => {
                 let levels = self.levels_mark();
-                let asked = Comparison::exact(self, found, expected);
+                let asked = Comparison::exact(
+                    &luminus_conversion::layer::ConvertingLayer::converting(self),
+                    found,
+                    expected,
+                );
                 match self.conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
                     answer @ (Conversion::Equal | Conversion::Apart(_)) => {

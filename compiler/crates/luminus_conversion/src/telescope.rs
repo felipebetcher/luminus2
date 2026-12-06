@@ -33,13 +33,12 @@ use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The telescope of a function type, with no binder given.
     ///
     /// # Errors
@@ -99,7 +98,7 @@ impl<'s> Converting<'s> {
                     constructor: None,
                 }));
             }
-            Value::Rigid(rigid) => self.state().region()[rigid],
+            Value::Rigid(rigid) => self.machine.region()[rigid],
             Value::Sort(..)
             | Value::Constructed(_)
             | Value::FunctionType(_)
@@ -137,8 +136,8 @@ impl<'s> Converting<'s> {
             };
         }
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(&*self.writer, former.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
@@ -149,8 +148,8 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let [mention] = self
-            .state()
-            .constructor_mentions(self.work(), former.mention())[..]
+            .machine
+            .constructor_mentions(&*self.writer, former.mention())[..]
         else {
             return Ok(None);
         };
@@ -201,7 +200,7 @@ impl<'s> Converting<'s> {
         }
         let Some(former) = self
             .settled_head(type_)?
-            .member_applied(self.state().region())
+            .member_applied(self.machine.region())
         else {
             return Ok(None);
         };
@@ -210,8 +209,8 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let Some((_, parameters, _)) = self
-            .state()
-            .declaration(self.work(), former.global())
+            .machine
+            .declaration(&*self.writer, former.global())
             .and_then(Declaration::former)
         else {
             return Ok(None);
@@ -234,8 +233,8 @@ impl<'s> Converting<'s> {
             },
         };
         let mentions = self
-            .state()
-            .constructor_mentions(self.work(), former.mention());
+            .machine
+            .constructor_mentions(&*self.writer, former.mention());
         let Some(&mention) = number.item(&mentions) else {
             // A number named past the constructors is no field.
             return match named {
@@ -260,8 +259,8 @@ impl<'s> Converting<'s> {
     }
 
     pub(crate) fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
-        let node = self.state().region()[closure];
-        let (kind, count, _) = self.state().shape(self.work(), node)?;
+        let node = self.machine.region()[closure];
+        let (kind, count, _) = self.machine.shape(&*self.writer, node)?;
         Ok(Telescope {
             closure,
             outside: node.environment(),
@@ -269,7 +268,7 @@ impl<'s> Converting<'s> {
                 Kinded::Is(kind) => Some(kind),
                 Kinded::Waits(_) => None,
             },
-            frame: self.state_mut().values().frame(node.environment(), count),
+            frame: self.machine.values().frame(node.environment(), count),
             given: 0,
             count: count as u32,
             row: None,
@@ -286,14 +285,14 @@ impl<'s> Converting<'s> {
             // A proof of an equality of two functions is erased.
             telescope.kind = Some(Kind::Erased);
         }
-        telescope.row = Some(self.state_mut().values().row(row));
+        telescope.row = Some(self.machine.values().row(row));
         telescope
     }
 
     /// The binders a row type is over (`equality.rs`, `row_part_binders`). A
     /// proof of it is erased.
     pub(crate) fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
-        let node = self.state().region()[over];
+        let node = self.machine.region()[over];
         let mut telescope = self.row_part_binders(node)?.ok_or(Wrong::malformed())?;
         telescope.kind = Some(Kind::Erased);
         telescope.row = Some(over);
@@ -301,19 +300,19 @@ impl<'s> Converting<'s> {
     }
 
     fn row_of(&self, telescope: &Telescope) -> Option<crate::value::RowNode> {
-        Some(self.state().region()[telescope.row?])
+        Some(self.machine.region()[telescope.row?])
     }
 
     pub(crate) fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
-        let node = self.state().region()[telescope.closure];
-        self.state()
-            .binder(self.work(), node, telescope.given as usize)
+        let node = self.machine.region()[telescope.closure];
+        self.machine
+            .binder(&*self.writer, node, telescope.given as usize)
             .map_err(|_| Wrong::ArgumentCount)
     }
 
     /// The values given to the binders of a telescope so far.
     pub(crate) fn given(&self, telescope: &Telescope) -> Arguments {
-        self.state()
+        self.machine
             .region()
             .frame_values(telescope.frame, telescope.given)
     }
@@ -338,13 +337,13 @@ impl<'s> Converting<'s> {
                 .filter(|field| *field < types.count())
                 .ok_or(Wrong::ArgumentCount)?;
             return self
-                .state()
+                .machine
                 .region()
                 .argument(types, field)
                 .ok_or(Wrong::malformed());
         }
         let binder = self.next_binder(telescope)?;
-        let instance = self.state().region()[telescope.closure].instance();
+        let instance = self.machine.region()[telescope.closure].instance();
         Ok(self.evaluating(|machine, work| {
             machine.evaluate(work, instance, binder.type_, Self::inside(telescope))
         })?)
@@ -366,7 +365,7 @@ impl<'s> Converting<'s> {
         if telescope.given == telescope.count {
             return Err(Wrong::ArgumentCount);
         }
-        self.state_mut()
+        self.machine
             .values()
             .give_in_frame(telescope.frame, telescope.given, value);
         telescope.given += 1;
@@ -380,7 +379,7 @@ impl<'s> Converting<'s> {
     /// `ArgumentCount` where every binder has a value.
     pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Local, Wrong> {
         let type_ = self.parameter(telescope)?;
-        let local = self.state_mut().values().local(type_);
+        let local = self.machine.values().local(type_);
         self.give(telescope, local)?;
         Ok(local)
     }
@@ -401,8 +400,8 @@ impl<'s> Converting<'s> {
             let given = self.given(telescope);
             return self.part_past_its_binders(row, Some(given));
         }
-        let node = self.state().region()[telescope.closure];
-        let (_, _, Some(result)) = self.state().shape(self.work(), node)? else {
+        let node = self.machine.region()[telescope.closure];
+        let (_, _, Some(result)) = self.machine.shape(&*self.writer, node)? else {
             return Err(Wrong::malformed());
         };
         let result = self.evaluating(|machine, work| {
@@ -439,7 +438,7 @@ impl<'s> Converting<'s> {
 
     fn one_value_inside(&mut self, type_: Value, inside: &mut Vec<Global>) -> Rule<Option<Value>> {
         let type_ = self.weak_head(type_)?;
-        if let Some(unknown) = self.state().flexible(type_) {
+        if let Some(unknown) = self.machine.flexible(type_) {
             return Err(Refusal::Stuck(unknown));
         }
         let Some(mut record) = self.record(type_)? else {
@@ -450,7 +449,7 @@ impl<'s> Converting<'s> {
         if let Some(constructor) = record.constructor {
             if inside
                 .iter()
-                .any(|other| self.state().same_global(*other, constructor.global()))
+                .any(|other| self.machine.same_global(*other, constructor.global()))
             {
                 return Ok(None);
             }
@@ -491,7 +490,7 @@ impl<'s> Converting<'s> {
                     constructor.at(given.filter(|given| given.count() > 0)),
                 )
             })?,
-            None => self.state_mut().values().tuple(match given {
+            None => self.machine.values().tuple(match given {
                 Some(given) => given.skipping(before).ok_or(Wrong::malformed())?,
                 None => Arguments::NONE,
             }),
@@ -579,4 +578,38 @@ pub enum Told {
     Value(Option<Value>),
     /// The constructor of that number.
     Constructor(ConstructorNumber),
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn telescope(&mut self, type_: Value) -> Rule<Telescope> {
+        self.view().telescope(type_)
+    }
+
+    #[inline]
+    pub fn inside(telescope: &Telescope) -> Environment {
+        crate::layer::Converting::inside(telescope)
+    }
+
+    #[inline]
+    pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
+        self.view().parameter(telescope)
+    }
+
+    #[inline]
+    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Local, Wrong> {
+        self.view().bind(telescope)
+    }
+
+    #[inline]
+    pub fn result(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
+        self.view().result(telescope)
+    }
+
+    #[inline]
+    pub fn one_value(&mut self, type_: Value) -> Rule<Option<Value>> {
+        self.view().one_value(type_)
+    }
 }

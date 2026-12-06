@@ -152,7 +152,7 @@ impl Typing<'_> {
     /// Whether a shell's family is the access: its former is the
     /// `Access` of `memory.lus`, which is cut with a shell and no
     /// instance. O(1).
-    pub(crate) fn of_access(&self, shelled: Shelled) -> bool {
+    pub(crate) fn of_access(&mut self, shelled: Shelled) -> bool {
         matches!(
             self.known_name(shelled.former),
             Some(luminus_terms::Known::Former {

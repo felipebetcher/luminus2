@@ -15,7 +15,6 @@
 use crate::layer::Converting;
 use crate::value::{Rigid, Value};
 use luminus_terms::ConstructorNumber;
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.
@@ -134,7 +133,7 @@ pub fn flag(signed: bool) -> ConstructorNumber {
     crate::enumerations::Bool::of(signed).number()
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// The node a value of `Layout` is at its weak head; none where it
     /// is no constructor.
     ///
@@ -166,8 +165,8 @@ impl<'s> Converting<'s> {
         node: LayoutNode<Value>,
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state_mut().run_of(&fields);
-        let layout = self.state().region()[layout];
+        let arguments = self.machine.run_of(&fields);
+        let layout = self.machine.region()[layout];
         Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
     }
 
@@ -178,8 +177,8 @@ impl<'s> Converting<'s> {
         node: ScalarKind<Value>,
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state_mut().run_of(&fields);
-        let kind = self.state().region()[kind];
+        let arguments = self.machine.run_of(&fields);
+        let kind = self.machine.region()[kind];
         Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
     }
 
@@ -194,12 +193,26 @@ impl<'s> Converting<'s> {
         let (number, given) = (node.number(), node.fields());
         let fields = (0..given.count())
             .map(|position| {
-                self.state()
+                self.machine
                     .region()
                     .argument(given, position)
                     .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;
         Ok(Some((number, fields)))
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn layout_node(&mut self, value: Value) -> Result<Option<LayoutNode<Value>>, Wrong> {
+        self.view().layout_node(value)
+    }
+
+    #[inline]
+    pub fn scalar_kind(&mut self, value: Value) -> Result<Option<ScalarKind<Value>>, Wrong> {
+        self.view().scalar_kind(value)
     }
 }

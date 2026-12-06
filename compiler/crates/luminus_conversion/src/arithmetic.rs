@@ -12,7 +12,6 @@
 
 use luminus_structures::natural;
 use luminus_terms::Known;
-use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::{LiteralNode, Value};
@@ -31,12 +30,12 @@ pub struct Cancelled {
     pub dropped: bool,
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
-            Value::Literal(literal) => match self.state().region()[literal] {
+            Value::Literal(literal) => match self.machine.region()[literal] {
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. } => true,
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => false,
             },
@@ -87,8 +86,8 @@ impl<'s> Converting<'s> {
             return Ok(Some(None));
         }
         let mut side = |form: &Layer| match form.rest() {
-            Some(rest) => self.state_mut().more(of, form.closed(), rest),
-            None => self.state_mut().number(of, form.closed()),
+            Some(rest) => self.machine.more(of, form.closed(), rest),
+            None => self.machine.number(of, form.closed()),
         };
         let (left, right) = (side(&one)?, side(&other)?);
         Ok(Some(Some(Cancelled {
@@ -131,7 +130,7 @@ impl<'s> Converting<'s> {
     fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
         let (mut closed, mut of) = (Vec::new(), None);
         loop {
-            self.state_mut().step()?;
+            self.machine.step()?;
             let head = self.weak_head(value)?;
             let layer = self.evaluating(|machine, work| machine.layer(work, head));
             of = of.or(layer.of());
@@ -161,7 +160,7 @@ impl<'s> Converting<'s> {
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
         let node = value
             .as_it_stands()
-            .constructor_applied(self.state().region())?;
+            .constructor_applied(self.machine.region())?;
         let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
@@ -172,7 +171,16 @@ impl<'s> Converting<'s> {
         }
         Some((
             crate::enumerations::IntegerForm::of_number(node.number())?,
-            self.state().region().argument(fields, 0)?,
+            self.machine.region().argument(fields, 0)?,
         ))
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn closed_natural(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
+        self.view().closed_natural(value)
     }
 }

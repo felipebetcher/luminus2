@@ -853,7 +853,7 @@ impl<'s> Typing<'s> {
     }
 
     #[must_use]
-    pub fn neutral(&self, neutral: Neutral) -> NeutralShape<'s> {
+    pub fn neutral(&mut self, neutral: Neutral) -> NeutralShape<'s> {
         let node = self.state().region()[neutral];
         NeutralShape {
             head: match node.head() {
@@ -1094,7 +1094,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Malformed` for a telescope of no function type.
     pub(crate) fn telescope_names(
-        &self,
+        &mut self,
         telescope: &Telescope,
     ) -> Result<Vec<Option<String>>, Wrong> {
         let closure = self.closure_of(telescope);
@@ -1131,7 +1131,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `ArgumentCount` where a binder has none.
-    pub(crate) fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
+    pub(crate) fn body(&mut self, telescope: &Telescope) -> Result<Body, Wrong> {
         if telescope.given() != telescope.count() {
             return Err(Wrong::ArgumentCount);
         }

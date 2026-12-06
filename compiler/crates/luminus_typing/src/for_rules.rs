@@ -331,8 +331,8 @@ pub trait TypingForRules<'s> {
     }
 
     // shape.rs
-    fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
-        TypingForRules::typing_for_rules(self).telescope_names(telescope)
+    fn telescope_names(&mut self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
+        TypingForRules::typing_for_rules_mut(self).telescope_names(telescope)
     }
     fn branch_body(
         &mut self,

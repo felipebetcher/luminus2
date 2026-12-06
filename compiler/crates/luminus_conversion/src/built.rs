@@ -31,7 +31,6 @@ use crate::layer::Converting;
 use crate::value::{Mention, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part, Property, Shape};
 use luminus_terms::{ConstructorNumber, Polarity};
-use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -61,13 +60,13 @@ impl<'s> Property<'s> for CanBeBuilt {
         Built::Yes
     }
 
-    fn cycle(&self, _: &mut Converting<'s>, _: RigidNode) -> Result<Built, Wrong> {
+    fn cycle(&self, _: &mut Converting<'_, 's>, _: RigidNode) -> Result<Built, Wrong> {
         Ok(Built::Never)
     }
 
     fn leaf(
         &mut self,
-        check: &mut Converting<'s>,
+        check: &mut Converting<'_, 's>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<Built>> {
@@ -75,12 +74,12 @@ impl<'s> Property<'s> for CanBeBuilt {
             Shape::Unknown(unknown) => return Err(Refusal::Stuck(unknown)),
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
             Shape::Former(node) => check
-                .state()
-                .constructor_mentions(check.work(), node.mention())
+                .machine
+                .constructor_mentions(&*check.writer, node.mention())
                 .is_empty()
                 .then_some(Built::Never),
             Shape::Ahead(node) => {
-                check.walking.unwhole |= check.state().own(node.global());
+                check.kept.walking.unwhole |= check.machine.own(node.global());
                 Some(Built::Waits)
             }
             // What waits only on values whoever builds the type chooses
@@ -132,7 +131,7 @@ impl<'s> Property<'s> for CanBeBuilt {
     }
 }
 
-impl<'s> Converting<'s> {
+impl<'s> Converting<'_, 's> {
     /// Whether a value of a type can be built.
     ///
     /// # Errors
@@ -151,8 +150,8 @@ impl<'s> Converting<'s> {
     /// The unknown a field's type waits on, and the bound of the check.
     pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
         let constructors = self
-            .state()
-            .constructor_mentions(self.work(), node.mention());
+            .machine
+            .constructor_mentions(&*self.writer, node.mention());
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             built.push(self.constructor_built(node, number, constructor)?);
@@ -181,5 +180,14 @@ impl<'s> Converting<'s> {
             })?;
         }
         Ok(product)
+    }
+}
+
+/// The rules of this module, as the layers above reach them: each lends
+/// the view and runs the rule of the same name on it. O(1) beside it.
+impl<'s> crate::layer::ConversionLayer<'s> {
+    #[inline]
+    pub fn built(&mut self, type_: Value) -> Rule<Built> {
+        self.view().built(type_)
     }
 }
