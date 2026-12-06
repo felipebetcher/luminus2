@@ -768,7 +768,7 @@ pub(crate) fn known_read(
     // `same` is an `Equal`, of one constructor.
     let only = luminus_rules::terms::ConstructorNumber::ONLY;
     luminus_checker_tokens::in_front::taken_apart(check, node, same, only)?;
-    crate::paths::path_end::frozen_in_front(check, node, depth)?;
+    crate::front::refreezing::frozen_in_front(check, node, depth)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
 

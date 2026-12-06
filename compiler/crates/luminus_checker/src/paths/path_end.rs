@@ -365,34 +365,6 @@ pub(crate) fn close<'s>(
     Ok(())
 }
 
-/// Freezes again, in front of the statement in work, each access a
-/// `Frozen` thawed since the scope stood at `depth`: where what took it
-/// was just bound in front, a read or a call that is no term, which is
-/// a statement of its own, so a call through a fact is whole wherever it
-/// stands. Each is no more after. O(the binders since `depth`).
-pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize) -> Stopping<()> {
-    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.state.scope()
-        [depth.min(check.state.scope().len())..]
-        .iter()
-        .rev()
-        .filter_map(|entry| {
-            check
-                .thawed(entry.local)
-                .map(|thawed| (entry.local, thawed))
-        })
-        .collect();
-    for (local, thawed) in thawed {
-        let began = check.began();
-        let call =
-            crate::front::refreezing::frozen_again(check, node, thawed.address, thawed.former)?;
-        if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {
-            return Err(luminus_rules::Wrong::malformed().into());
-        }
-        check.frozen_again(local);
-    }
-    Ok(())
-}
-
 /// The value of a path that gives the value of what it leaves, named
 /// where the scope it leaves closes after it.
 ///
