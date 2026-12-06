@@ -59,7 +59,7 @@
 //! Space: the `Opened`s held, and what each `match` and function around
 //! keeps of them.
 
-use super::{Analysis, At, Match, Paths, Rule, Using};
+use super::{Analysis, At, Paths, Rule, Using};
 use crate::layer::Counting;
 use crate::log::{Event, Framed, Instructed};
 use crate::value::Value;
@@ -358,7 +358,7 @@ impl<'s> Analysis<'s> for Region {
     }
 
     fn branch_ends(&mut self, _check: &mut Counting<'s>, paths: &Paths, _place: Spot) -> Rule<()> {
-        if paths.never_returns {
+        if paths.never_returns() {
             return Ok(());
         }
         let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
@@ -372,7 +372,7 @@ impl<'s> Analysis<'s> for Region {
         Ok(())
     }
 
-    fn branches_end(&mut self, _paths: &Paths, _ended: &Match) {
+    fn branches_end(&mut self, _paths: &Paths, _returning: u32) {
         if let Some(branches) = self.branches.pop() {
             self.state = branches.after.unwrap_or(branches.began);
         }

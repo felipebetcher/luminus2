@@ -186,6 +186,20 @@ impl<'s> Counting<'s> {
         (before != NONE).then_some(before)
     }
 
+    /// The event after `at` in its record, none for its last.
+    #[must_use]
+    pub fn logged_after(&self, at: u32) -> Option<u32> {
+        let after = self.count.next[at as usize];
+        (after != NONE).then_some(after)
+    }
+
+    /// Whether the walk of a record is in work, or waits to be taken up:
+    /// where its path gets at its end is not said yet.
+    #[must_use]
+    pub fn record_open(&self, record: u32) -> bool {
+        self.count.records[record as usize].open
+    }
+
     /// The record the event at `at` is in.
     #[must_use]
     pub fn logged_in(&self, at: u32) -> u32 {

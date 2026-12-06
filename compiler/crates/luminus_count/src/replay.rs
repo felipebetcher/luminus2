@@ -10,7 +10,7 @@
 //! flows there and what a rule looks at there (`At`); the
 //! statements bound in front, which stand where their statement began,
 //! the scope of binders with how each is held, the functions and the
-//! `match`es around, whether control reaches the point (`never_returns`),
+//! `match`es around, whether control reaches the point (`paths/skeleton.rs`),
 //! the outermost part the checker computes, and the refinements of the
 //! branch in work. It replays the events in the order of the source:
 //! the log is records of events, the member's and one for each part
@@ -25,8 +25,10 @@
 //! but that value, which is held at its class, so that one dropped is
 //! still refused; and at an end whose value is of such a type
 //! (`Event::Unreached`), and after a call of a join point no path of
-//! whose function ends. A function written where control never gets is
-//! never made, so control never gets anywhere in its body either.
+//! whose function ends. Where control gets is the count's one fold of it
+//! (`paths/skeleton.rs`), which the engine runs forward and the search's
+//! index runs over a statement in work; the engine says which events
+//! end a path, by rule 5 (`paths.rs`, `binding_ends`) for a binding.
 //!
 //! **An analysis** keeps its own state, and its own join where the
 //! branches of a `match` meet. The engine calls each at fixed hooks
@@ -101,6 +103,7 @@ use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
 
+use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
 use compiled::Compiled;
 use luminus_structures::{Map, Set};
@@ -188,10 +191,7 @@ struct Binder {
 /// what code it is, `Here` says.
 struct Frame {
     framed: Framed,
-    /// Whether control reached it, and the constant standing around it,
-    /// given back where it ends: its body is code that runs, where a
-    /// call is compiled again.
-    never_returns: bool,
+    /// The constant standing around it, given back where it ends.
     constant: Option<Computing>,
     /// The outermost constant standing it stands in where it is not the
     /// whole value of that standing, or a function around it does: its
@@ -203,10 +203,6 @@ struct Frame {
 /// A `match` whose branches the replay walks.
 struct Match {
     number: u32,
-    /// Whether control never reached the `match`.
-    never_returns: bool,
-    /// The branches that return, so far.
-    returning: u32,
     /// The refinement in force where the branch in work began.
     refined: Option<Refinement>,
 }
@@ -247,14 +243,12 @@ struct Paths {
     /// with the number of that `match`: in its branch `.C`, a use of the
     /// local whole is `.C` of the fields the branch binds.
     taken_apart: Vec<(Local, u32)>,
-    /// Whether control never gets past this point of the path.
-    never_returns: bool,
+    /// Where control gets (`paths/skeleton.rs`).
+    reach: Skeleton,
     /// The binders that ended the path they were bound on (`Binder::ends`),
     /// in the order bound: a `match` none of whose branches returns
     /// excuses those of its function.
     ending: Vec<u32>,
-    /// Whether no path of the function that ended last got to its end.
-    function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
     // tidy(table): no answer: the join points no path of whose function gets to its end, in one
     // replay of a log
@@ -284,13 +278,17 @@ impl Paths {
             matches: Vec::new(),
             match_number: 0,
             taken_apart: Vec::new(),
-            never_returns: false,
+            reach: Skeleton::default(),
             ending: Vec::new(),
-            function_never_returned: false,
             never_ending: Set::default(),
             constant: None,
             subjects: Map::default(),
         }
+    }
+
+    /// Whether control never gets past this point of the path.
+    fn never_returns(&self) -> bool {
+        self.reach.never()
     }
 
     /// What the position the replay stands at is (`here.rs`).
@@ -525,8 +523,9 @@ trait Analysis<'s> {
         Ok(())
     }
 
-    /// The branches of `ended` ended: the engine stands after it.
-    fn branches_end(&mut self, _paths: &Paths, _ended: &Match) {}
+    /// The branches of the innermost `match` ended, `returning` of them
+    /// returning: the engine stands after it.
+    fn branches_end(&mut self, _paths: &Paths, _returning: u32) {}
 
     /// An event the engine does not read.
     fn event(
@@ -934,8 +933,10 @@ impl<'s> Counting<'s> {
                 // The engine stands under the refinement of the binding.
                 let never = matches!(self.binding_ends(local), Ok(true));
                 let paths = &mut replay.paths;
-                let ends = never && !paths.never_returns;
-                paths.never_returns |= never;
+                let ends = never && !paths.never_returns();
+                if never {
+                    paths.reach.step(Step::Ended);
+                }
                 let binder = paths.binders.len() as u32;
                 if ends {
                     paths.ending.push(binder);
@@ -1063,9 +1064,9 @@ impl<'s> Counting<'s> {
                 // A function written where control never gets is never
                 // made, so its body is a path control never gets on either:
                 // a join point of a `match` or a loop as much as a lambda.
+                paths.reach.step(Step::Function);
                 paths.functions.push(Frame {
                     framed,
-                    never_returns: paths.never_returns,
                     constant: paths.constant.take(),
                     beside,
                 });
@@ -1080,8 +1081,7 @@ impl<'s> Counting<'s> {
                 if frame.framed == Framed::Function {
                     paths.closures.pop();
                 }
-                paths.function_never_returned = paths.never_returns;
-                paths.never_returns = frame.never_returns;
+                paths.reach.step(Step::FunctionEnd);
                 paths.constant = frame.constant;
                 let left = paths.leave();
                 paths.positions.function_ends();
@@ -1092,10 +1092,9 @@ impl<'s> Counting<'s> {
             Event::Branches => {
                 let paths = &mut replay.paths;
                 paths.match_number += 1;
+                paths.reach.step(Step::Branches);
                 paths.matches.push(Match {
                     number: paths.match_number,
-                    never_returns: paths.never_returns,
-                    returning: 0,
                     refined: None,
                 });
                 let events: &[Event] = events;
@@ -1105,21 +1104,23 @@ impl<'s> Counting<'s> {
                 let refined = self.state().region().refined();
                 let paths = &mut replay.paths;
                 let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
-                paths.never_returns = branches.never_returns;
+                paths.reach.step(Step::Branch);
                 branches.refined = refined;
                 each!(replay, branch_begins());
             }
-            Event::Unreached => replay.paths.never_returns = true,
+            Event::Unreached => {
+                replay.paths.reach.step(Step::Ended);
+            }
             Event::JoinEnds { local } => {
                 let paths = &mut replay.paths;
-                if paths.function_never_returned {
+                if paths.reach.join_never_ends() {
                     paths.never_ending.insert(local);
                 }
             }
             Event::JoinCalled { local } => {
                 let paths = &mut replay.paths;
                 if paths.never_ending.contains(&local) {
-                    paths.never_returns = true;
+                    paths.reach.step(Step::Ended);
                 }
             }
             Event::Refine { local, value } => {
@@ -1127,12 +1128,9 @@ impl<'s> Counting<'s> {
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
-                let returns = !paths.never_returns;
-                let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
-                if returns {
-                    branches.returning += 1;
-                }
+                let branches = paths.matches.last().ok_or(Wrong::malformed())?;
                 let refined = branches.refined;
+                paths.reach.step(Step::BranchEnd);
                 let ended = each_checked!(replay, self, branch_ends(place));
                 self.refine_to(refined);
                 ended?;
@@ -1147,11 +1145,14 @@ impl<'s> Counting<'s> {
                 {
                     paths.taken_apart.pop();
                 }
-                paths.never_returns = ended.returning == 0 || ended.never_returns;
-                if ended.returning == 0 {
+                let Some(Undone::Ended { ended: reach, .. }) = paths.reach.step(Step::BranchesEnd)
+                else {
+                    return Err(Wrong::malformed().into());
+                };
+                if reach.returning() == 0 {
                     paths.excused();
                 }
-                each!(replay, branches_end(&ended));
+                each!(replay, branches_end(reach.returning()));
             }
             Event::Oblige(obligation, place) => {
                 self.count.place = place;

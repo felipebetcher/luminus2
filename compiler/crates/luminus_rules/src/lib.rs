@@ -73,6 +73,7 @@ pub use luminus_count::log::{
     WalkHeld,
 };
 pub use luminus_count::logged::LoggedEvent;
+pub use luminus_count::paths;
 pub use luminus_structures::Stacks;
 pub use luminus_typing::binders::{BindersStep, Closing, FunctionStep};
 pub use luminus_typing::brackets::Driver;

@@ -3,6 +3,9 @@
 //! in work (`luminus_checker_state`, `path_index.rs`) both read the log by,
 //! stated once.
 //!
+//! **Where control gets** is one fold (`skeleton.rs`): the replay runs it
+//! forward over the member, and the index over each record, with a trail.
+//!
 //! **Rule 5.** A path that holds a value of a type no constructor of
 //! which can be built has ended (`language/syntax.md`, A path that has
 //! ended; `language/theory.md`, Rules, rule 5). A binding ends its path
@@ -14,6 +17,8 @@
 //! Time: `binding_ends`, that of `built` (kept in the memo of the walk);
 //! `binding_ends_logged` adds, where the refinement in force is another,
 //! O(the refinements between the two) twice. Space: nothing.
+
+pub mod skeleton;
 
 use crate::layer::Counting;
 use crate::log::Event;

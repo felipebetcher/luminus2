@@ -28,7 +28,7 @@
 
 use luminus_terms::Member;
 
-use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
+use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::layer::Counting;
 use crate::log::{Event, SubjectKind};
 use luminus_conversion::class::Held;
@@ -164,7 +164,7 @@ impl<'s> Analysis<'s> for Runs {
         Ok(())
     }
 
-    fn branches_end(&mut self, paths: &Paths, _ended: &Match) {
+    fn branches_end(&mut self, paths: &Paths, _returning: u32) {
         // A `match` on a value out of the program whose branches ran
         // nothing ran nothing.
         if self

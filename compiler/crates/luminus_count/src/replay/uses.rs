@@ -54,7 +54,7 @@
 //! fields once where its scope ends. Space: one slot for each local
 //! bound, and one for each field a path names.
 
-use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
+use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::layer::Counting;
 use crate::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
@@ -578,11 +578,11 @@ impl<'s> Analysis<'s> for Uses {
         self.branch_ended(check, paths, place)
     }
 
-    fn branches_end(&mut self, paths: &Paths, ended: &Match) {
+    fn branches_end(&mut self, paths: &Paths, returning: u32) {
         let Some(branches) = self.branches.pop() else {
             return;
         };
-        if ended.returning == 0 {
+        if returning == 0 {
             return;
         }
         for (node, around) in branches.touched {
@@ -642,7 +642,7 @@ impl Uses {
             return Ok(());
         }
         self.fill(node, Some(first));
-        if !paths.never_returns && self.used_below(node).is_none() {
+        if !paths.never_returns() && self.used_below(node).is_none() {
             let binder = &paths.binders[self.nodes[node].binder as usize];
             check.count.faults.push(Fault {
                 kind: FaultKind::NeverUsed,
@@ -670,8 +670,8 @@ impl Uses {
             let branches = self.branches.last().ok_or(Wrong::malformed())?;
             (branches.bound, branches.trail, branches.binders)
         };
-        let ended = paths.matches.last().ok_or(Wrong::malformed())?;
-        let (number, returning) = (ended.number, ended.returning);
+        let number = paths.matches.last().ok_or(Wrong::malformed())?.number;
+        let returning = paths.reach.innermost().map_or(0, |reach| reach.returning());
         self.close(check, paths, bound, place)?;
         // A log whose branch began past what was filled is no log the
         // walk writes: refused, never a panic.
@@ -680,7 +680,7 @@ impl Uses {
         }
         let filled = self.trail.split_off(trail);
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
-        let returns = !paths.never_returns;
+        let returns = !paths.never_returns();
         let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
         let mut agreed = 0;
         let mut lacking = Vec::new();
@@ -840,7 +840,7 @@ impl Uses {
                 let binder = &paths.binders[binder as usize];
                 (binder.local, binder.held, binder.place, binder.ends)
             };
-            if (paths.never_returns && !ends) || !held.once() {
+            if (paths.never_returns() && !ends) || !held.once() {
                 continue;
             }
             let node = self.slots[binder as usize];
