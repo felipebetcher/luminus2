@@ -94,7 +94,7 @@ pub(crate) fn loop_<'s>(
     let handed = (handed_written, handed_out(check, node, &carried)?);
     // At an end of another part a loop that jumps to a loop around it
     // gives that part's result, as its jumps do; any other is a value
-    // there, with a result of its own (`paths.rs`, `hands_on`).
+    // there, with a result of its own (`path_end.rs`, `hands_on`).
     let inherited = ends_at(check, node).filter(|_| calls_a_loop(check, body));
     // Anywhere else, one that jumps to a loop around it is the entry of a
     // label (`label`).

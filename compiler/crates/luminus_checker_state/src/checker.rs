@@ -813,15 +813,15 @@ pub struct CheckerState<'s> {
     /// The roles read of other modules, each once.
     pub(crate) roles_read: Vec<luminus_names::role_table::Role>,
     /// The roles the block in work plays, each once a statement declared
-    /// it and it stood (`luminus_checker`, `definition.rs`, `state_role`).
+    /// it and it stood (`luminus_checker`, `roles.rs`, `state_role`).
     pub(crate) roles_in_work: Vec<(luminus_names::role_table::Role, Member)>,
     /// The instances the block in work declares, by their slot, each once
-    /// its statement declared it (`luminus_checker`, `definition.rs`, `state_instance`).
+    /// its statement declared it (`luminus_checker`, `statement.rs`, `state_instance`).
     pub(crate) instances_in_work: Vec<(luminus_names::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
     pub(crate) instances_failed: Vec<(&'s str, u32)>,
     /// The operations of numbers this block read as it began, those its
-    /// file and the modules below had not (`luminus_checker`, `operators.rs`,
+    /// file and the modules below had not (`luminus_checker`, `called.rs`,
     /// `read_number_operations`), for the table of the run.
     numbers: Vec<luminus_names::NumberOperation>,
     /// What the field of the instance at a former holds, once read

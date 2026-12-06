@@ -195,7 +195,7 @@ impl<'s> Callee<'s> {
 /// over numbers): the `Integer` where one is an `Integer`, a word of a
 /// signed type or of a sign not known, or a number below zero, and the
 /// `Natural` otherwise. Operands meet so, and arguments of one binder
-/// whose type is open where nothing runs (`expression.rs`, `call`).
+/// whose type is open where nothing runs (`call.rs`, `call`).
 pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: bool) -> Domain {
     let integer = below_zero
         || kinds.into_iter().any(|kind| {

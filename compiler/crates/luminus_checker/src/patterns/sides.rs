@@ -196,7 +196,7 @@ impl Rows {
     }
 
     /// Binds the names of a row to their places, in the sequence the path
-    /// writes into, and gives each that has one its cell (`places.rs`,
+    /// writes into, and gives each that has one its cell (`place.rs`,
     /// `binder_cells`), at `at`: the one place a name a row binds gets
     /// both, whether its leaf is a body or the rest of the block.
     pub(super) fn name_places<'s>(

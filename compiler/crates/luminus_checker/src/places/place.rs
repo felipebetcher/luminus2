@@ -12,7 +12,7 @@
 //! - `Value`: a value held in the program, in no cell; a field is a
 //!   projection, through the constructor of the value: of a record, the
 //!   one a branch knows a value of several is, or the one its indices
-//!   leave (`expression::project`);
+//!   leave (`operand::project`);
 //! - `Cell`: the cell at an address; a field is the address of the cell of
 //!   the field (`cells::field_address`), a term;
 //! - `Element`: an element of the array at an address, not reached yet,
@@ -693,7 +693,7 @@ fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
 
 /// A read of the cell at an address: `read` or `move_out` by the class of
 /// what it holds, bound in front, its equation taken apart, so that the
-/// value read is the content (`expression.rs`, `read_at`). A cell of a
+/// value read is the content (`cells.rs`, `read_at`). A cell of a
 /// some-type is read packed, and the path goes through to its value.
 pub(crate) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(check, node, &at)?;
@@ -740,7 +740,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
 /// `press`, where the read ends as a statement): a read of a content that
 /// is not full is the hole's
 /// error, not the equation's. What a `Frozen` gave the read since the
-/// scope stood at `depth` is frozen again after it (`paths.rs`,
+/// scope stood at `depth` is frozen again after it (`refreezing.rs`,
 /// `frozen_in_front`). The one end of every read, of a cell and of an
 /// element.
 // tidy(forces_wait statement_ends): a read is bound in front, a statement of its own
@@ -1215,7 +1215,7 @@ fn own_address(
 /// The cells of the binders of the function or lambda whose body is the
 /// block `block`, at its head. None where the block is no such body; the
 /// names a row of a `match` binds get theirs where they are bound
-/// (`rows.rs`, `name_places`).
+/// (`sides.rs`, `name_places`).
 pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     let statement = check.state.statement();
     let Some(parent) = crate::loops::in_work::parent_of(check, block) else {

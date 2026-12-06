@@ -1,6 +1,6 @@
 //! The view of a type into a number system (`language/proofs.md`, Decided
 //! arithmetic, Terms): an instance of the trait `View(T, N)` that the
-//! table of instances holds at the former of `T` (`luminus_checker`, `operators.rs`), applied
+//! table of instances holds at the former of `T` (`luminus_checker`, `operation.rs`), applied
 //! to the arguments of the former, where `N` is the `Natural` or the
 //! `Integer`. Its fields are the number of a value, its injectivity, the
 //! range of a number and the proof that each number is in it.

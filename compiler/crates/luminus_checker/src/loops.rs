@@ -23,7 +23,7 @@
 //! asks and each call finds it again; where no token answers, the loop is
 //! written without it and the rule refuses it (LUS4018). A loop at an end
 //! of another part gives that part's result only where it jumps to a loop around it; any other
-//! is a value there, with a result of its own (`paths.rs`, `hands_on`).
+//! is a value there, with a result of its own (`path_end.rs`, `hands_on`).
 //!
 //! A join point, a loop and a label are handed the values used once that
 //! their body reads and every local whose type names one handed, with a
@@ -61,7 +61,7 @@
 //! reads the loop's result where it stands, as a step that cannot wait
 //! does: the head keeps every part and is decided there
 //! (`heads::decided_where_read`), and so is the meeting of the exits, over
-//! the exits walked before the call (`meetings::decided_where_read`).
+//! the exits walked before the call (`decided_early::decided_where_read`).
 //!
 //! **A function in a body** whose body names `self` or its label is a join
 //! point called with its binders. A join point of a loop or of such a

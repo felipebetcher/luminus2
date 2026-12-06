@@ -61,7 +61,7 @@ use luminus_rules::{Parameter, Sign};
 
 /// How whoever writes a call walks an operand that is a part of the
 /// source against its binder: given the call, the entry, the binder and
-/// its sign (`luminus_checker`, `call.rs`, `argument`). A call the search for tokens
+/// its sign (`luminus_checker`, `entries.rs`, `argument`). A call the search for tokens
 /// writes has no such operand (`no_entry`).
 pub(crate) type WalkEntry<'e, L> =
     &'e mut dyn FnMut(&mut L, Node, Node, Parameter, &Sign) -> Stopping<Answer>;
@@ -848,7 +848,7 @@ pub struct Constructing {
 /// one constructor of a `type` at the parameters the type gives, each
 /// field so; in a branch no value reaches, a tuple is the refutation of
 /// the branch. What a block with no value is where a type is expected
-/// (`luminus_checker`, `statements.rs`, `block_value`), and what the search builds of
+/// (`luminus_checker`, `block.rs`, `block_value`), and what the search builds of
 /// a type no token answers (`lib.rs`, `buildable`). None where
 /// the type is neither. O(the fields) beside what each costs.
 // tidy(decides shape): the value of a tuple type or of a `type` of one constructor with every entry

@@ -29,7 +29,7 @@ pub struct Tokens<'s> {
     pub(crate) below: Searching<'s>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`): a statement reserved in front of a statement
-    /// of one that ended is settled with it (`luminus_checker`, `front.rs`, `settle`).
+    /// of one that ended is settled with it (`luminus_checker`, `bound_in_front.rs`, `settle`).
     pub(crate) sequences_ended: Vec<bool>,
     /// The statements reserved in front whose part is not walked yet,
     /// each with the serial of its sequence and the unknown that names
@@ -100,7 +100,7 @@ luminus_checker_state::logs! {
     /// Each access a `Frozen` gave for a call that gives it back, by the
     /// local the thaw bound it to, to be frozen again where a path closes
     /// the scope that local stands in (`frozen.rs`; `luminus_checker`,
-    /// `paths.rs`, `close`).
+    /// `path_end.rs`, `close`).
     // tidy(table): no answer: each access a `Frozen` thawed and not frozen again yet, by the local
     // the thaw bound it to
     thawed: TrailedMap<Local, crate::frozen::Thawed>,
@@ -115,7 +115,7 @@ luminus_checker_state::logs! {
     environments: Appended<crate::in_front::Reached>,
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
-    /// ends (`luminus_checker`, `front.rs`, `settle`).
+    /// ends (`luminus_checker`, `bound_in_front.rs`, `settle`).
     held_late: Appended<(u32, luminus_rules::WalkHeld)>,
     /// The second name of each place kept for a step that waits, which
     /// holds what its block leaves (`waiting.rs`, `reserve_place`).

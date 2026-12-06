@@ -118,7 +118,7 @@ pub(crate) struct LocalMember<'s> {
 }
 
 /// A function a block binds by name, its signature read once where it
-/// is written (`functions::signature`): a member of its own, or a
+/// is written (`function::signature`): a member of its own, or a
 /// function in the body.
 pub(crate) enum Function {
     Member(SettledSignature),
@@ -430,7 +430,7 @@ pub(crate) fn type_(
 
 /// A `type` that nothing binds, as the type of a field: the same former,
 /// whose value where it is written is the former at the locals it closes
-/// over. It belongs to no module (`definition.rs`, `type_over`).
+/// over. It belongs to no module (`types.rs`, `type_over`).
 pub(crate) fn unbound_type(
     check: &mut Walking<'_>,
     class: Option<luminus_rules::terms::Class>,

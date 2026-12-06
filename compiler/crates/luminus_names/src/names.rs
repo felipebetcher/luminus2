@@ -586,7 +586,7 @@ pub struct Names {
     // tidy(table): no answer: the symbol of each declared function of the blocks added
     pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
-    /// instances of the file (`luminus_checker`, `operators.rs`).
+    /// instances of the file (`luminus_checker`, `operation.rs`).
     // tidy(table): no answer: the instances the blocks added declare, by their slot
     pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.

@@ -25,7 +25,7 @@ use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
 /// and the binders of both agree in mark and in whether a call writes
 /// them, which is how a call places its entries. Their names are not
 /// compared: a call the checker writes names the binders of the text,
-/// read at the place they have in it (`binder_names`, `expression.rs`,
+/// read at the place they have in it (`binder_names`, `written.rs`,
 /// `call_written`), so a declaration names its binders as it likes. A
 /// `type` is checked so at its former and at each
 /// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the

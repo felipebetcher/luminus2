@@ -49,7 +49,7 @@ pub(crate) fn operand<'s>(
     // The name the operand starts with, where its primary is one.
     let primary_name = statement.expression(primary).name();
     // The name of a loop in work stands only as a jump, at an end of
-    // the loop (`paths.rs`, `leave`).
+    // the loop (`path_end.rs`, `leave`).
     if let Some(head) = primary_name
         && crate::loops::in_work::loop_named(check, statement.text(head)).is_some()
     {
@@ -87,7 +87,7 @@ pub(crate) fn operand<'s>(
     let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
     let mut postfixes = postfixes.into_iter().peekable();
     // A call of the function of an operation on its operands alone is
-    // the operation (`operators.rs`, `operation_called`).
+    // the operation (`called.rs`, `operation_called`).
     let callee = match (reached, primary_name) {
         (Some(reached), _) => Some(reached),
         (None, Some(name)) => {
@@ -231,7 +231,7 @@ pub(crate) fn operand<'s>(
         Some(_) | None => None,
     };
     // A local of the scope that a step or `.pointer` follows is the root
-    // of a place (`places.rs`).
+    // of a place (`place.rs`).
     let head = match primary_name {
         Some(name)
             if local.is_none()
@@ -337,7 +337,7 @@ pub(crate) fn operand<'s>(
                 construct(check, node, type_, Which::Name(None), entries)?
             }
             // `break` is the one field of the name of a loop, which a
-            // jump reads (`loops.rs`, `jump`); no other value has it.
+            // jump reads (`jumps.rs`, `jump`); no other value has it.
             Postfix::Break => {
                 return Err(check.state.error_found_by(
                     Code::NoSuchField,

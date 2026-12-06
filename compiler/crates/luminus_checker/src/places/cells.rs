@@ -1,5 +1,5 @@
 //! A local with an address (`language/memory.md`, A local with an
-//! address): a binder that has a cell in the frame (`places.rs`,
+//! address): a binder that has a cell in the frame (`place.rs`,
 //! `has_cell`), a value in no place an index is taken of, which has
 //! one for its statement, and a call of `alloca` where code runs
 //! (`language/library.md`, The stack), an array whose length is known
@@ -20,7 +20,7 @@
 //! value into the cell, whose operand the value is: the write uses it,
 //! once where it is used once. The name of the local stands for the address, and
 //! the checker keeps the cell beside it (`Logs::cells`): a read by name
-//! is a read of the cell (`places.rs`, `read_cell`) where code runs, and
+//! is a read of the cell (`place.rs`, `read_cell`) where code runs, and
 //! the value the access in scope at the address holds where nothing runs;
 //! `mutable x = e;` is `write`; `x.pointer` is the address. Each access
 //! is found by the search (`luminus_checker_tokens`), which forgets a content of class
@@ -31,7 +31,7 @@
 //!
 //! Every way a path leaves a block that bound a cell ends the cell on that
 //! path, after the value of the path is named, where the path closes what
-//! the scope it leaves holds (`paths.rs`, `close`). A write opens
+//! the scope it leaves holds (`path_end.rs`, `close`). A write opens
 //! what it gives back, so the access is a local of its own, which a loop
 //! carries as it is.
 //!
@@ -459,7 +459,7 @@ pub(crate) fn written<'s>(
 /// The end of the cell whose address is `at`: `end_cell` at its address
 /// with its mark, a statement of the block in work, its token found by
 /// the search. Where and when a cell ends is the end of a path's
-/// (`paths.rs`, `close`).
+/// (`path_end.rs`, `close`).
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
     let end = role(check, node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {

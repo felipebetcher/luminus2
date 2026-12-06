@@ -8,10 +8,10 @@
 //! by a bracket: `ended`, which gives what the statement walked, or
 //! `settled`, which hands it on as a `Settled`, which nothing else
 //! makes, for a step that reads a value as its statement left it, as the
-//! rows of a `match` take their scrutinee apart (`expression.rs`,
+//! rows of a `match` take their scrutinee apart (`matches.rs`,
 //! `case_on`): it takes a `Settled`, and no path hands it one whose end
 //! did not run. A signature holds its `Unsettled` until the body reads
-//! it (`functions.rs`, `Signature`). This is evidence of a fact that does
+//! it (`function.rs`, `Signature`). This is evidence of a fact that does
 //! not go back, as rustc's `ErrorGuaranteed`: an attempt given up takes
 //! back the value with its statement.
 //!
@@ -31,7 +31,7 @@
 //! **The end of a statement** fills what the statement left open by one
 //! list of stages, run by one driver (`stages`): the search for a token
 //! (`luminus_checker_tokens`), the value of a type that has one, the table of instances
-//! (`operators.rs`), a hypothesis in scope, the deciders of goals
+//! (`operation.rs`), a hypothesis in scope, the deciders of goals
 //! (`luminus_checker_search`, `deciders.rs`), and the default. The same driver runs the list where
 //! binders close before their statement ends, where an unknown a stage
 //! waited on is solved, and where the definition ends; what differs is
@@ -80,7 +80,7 @@
 //! The signature
 //! of a function written with its body, compared first with the type
 //! expected of the function, and the written type of a binding, are each
-//! ended so before what they type is read (`functions.rs`, `Before`).
+//! ended so before what they type is read (`function.rs`, `Before`).
 //! A proposition a call leaves out whose type holds no unknown is
 //! answered where it stands, by a hypothesis or a decider, before the
 //! tokens of its statement (`answered_where_it_stands`, `call.rs`,
@@ -171,7 +171,7 @@ impl Unsettled {
 /// defaults, a lambda's environment) is fixed in it. Only
 /// `Unsettled::settle` makes one, and `read_in_cell` the tag read through
 /// an address of one, so a step that takes one, as the rows of a `match`
-/// take the scrutinee (`expression.rs`, `case_on`), cannot be handed a
+/// take the scrutinee (`matches.rs`, `case_on`), cannot be handed a
 /// value whose statement is still open.
 pub(crate) struct Settled<T>(T);
 
@@ -199,7 +199,7 @@ impl<T> Settled<T> {
 
 impl Settled<luminus_rules::Typed> {
     /// The scrutinee its statement walked, named where it began
-    /// (`front.rs`, `named_with_its_type`), and its value. Whether the
+    /// (`bound_in_front.rs`, `named_with_its_type`), and its value. Whether the
     /// part needs a statement in front is read off what the part calls,
     /// which the end may fix, so it is named after the end; and binding it
     /// in front may make unknowns of its own, so the naming is a statement

@@ -18,7 +18,7 @@
 //! field holds is read where it is asked, from the instance admitted, and
 //! kept for the run, which the printer reads to write an operator back
 //! (`operator_of_member`). The call is then written as any call
-//! (`luminus_checker`, `expression.rs`, `call_written`): what the function owes is a binder
+//! (`luminus_checker`, `written.rs`, `call_written`): what the function owes is a binder
 //! the call leaves out, which the end of the statement fills. Where the
 //! run has no trait of the operation's role, the operator is LUS1004,
 //! naming the form.

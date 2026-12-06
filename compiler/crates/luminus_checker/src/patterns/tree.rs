@@ -495,7 +495,7 @@ impl Rows {
                     }
                     match self.block {
                         // A branch after `else` gives the value of the
-                        // block around it (`paths.rs`).
+                        // block around it (`path_end.rs`).
                         Some(around) => crate::paths::path_end::leave(
                             check,
                             body,
@@ -606,9 +606,9 @@ pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option
 /// split reads the type of the scrutinee, and one that takes it apart by
 /// its constructors asks each whether it fits the value (`fits_wait`),
 /// which reads its head. Rows that split nothing read neither. A `match`
-/// keeps its step on the unknown (`expression.rs`, `match_on`); a
+/// keeps its step on the unknown (`matches.rs`, `match_on`); a
 /// binding by a pattern, whose rest of the block reads what it takes
-/// apart, reads it where its statement ends (`statements.rs`). `rest` is
+/// apart, reads it where its statement ends (`block.rs`). `rest` is
 /// the pattern of a binding. O(what `fits_wait` costs).
 pub(crate) fn split_waits(
     check: &mut Walking<'_>,

@@ -198,7 +198,7 @@ pub(crate) fn break_value(
 
 /// A jump at an end of a part in work: a call of the loop, at its
 /// binders, or the tuple its exit gives, with the value of a `break`
-/// named where the path closed (`paths.rs`).
+/// named where the path closed (`path_end.rs`).
 pub(crate) fn jumped<'s>(
     check: &mut Walking<'s>,
     node: Node,

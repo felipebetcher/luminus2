@@ -309,7 +309,7 @@ pub(super) enum Toward {
 /// none for a binding: its statements are in the sequence of the block.
 // tidy(as_it_stands): the value of a scrutinee as it was walked: whether it is a variable with no
 // value is a question of its form, and a part the ends leave different is read back over one
-// (`meetings.rs`, `read_back`)
+// (`read_back.rs`, `read_back`)
 pub(crate) fn written<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee, section): (Node, Node, &'static str),
@@ -321,7 +321,7 @@ pub(crate) fn written<'s>(
 ) -> Stopping<Option<Typed>> {
     let (root, value) = walked.walked();
     // A part the ends leave different is read back over a scrutinee that
-    // is a variable (`meetings.rs`, `read_back`).
+    // is a variable (`read_back.rs`, `read_back`).
     if let Some(variable) = value.as_it_stands().local()
         && check.local_value(variable).is_none()
     {
@@ -512,7 +512,7 @@ impl Rows {
     }
 
     /// A statement that binds a place to a name, or to none, by the one
-    /// rule of a binding by a name (`statements.rs`, `bind_with`): `match
+    /// rule of a binding by a name (`binding.rs`, `bind_with`): `match
     /// e { n { .. } }` binds as `n = e;` does. The value stands where the
     /// name holds it, and the scrutinee, walked apart, is counted there.
     /// The answer is the level of the binder, none where no sequence

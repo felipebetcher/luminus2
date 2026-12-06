@@ -24,7 +24,7 @@
 //! that writes one gives its join point a constant binder, which the
 //! rules refuse (LUS2034). A write through a path, `mutable
 //! p.dereference = e;` or `mutable a[i] = e;`, writes the place the path
-//! names (`places.rs`): the cell and not the local `p`
+//! names (`place.rs`): the cell and not the local `p`
 //! (`written_locals`), its access left out for the search.
 //!
 //! The types of a loop, and the value of each part in work while its
@@ -630,7 +630,7 @@ pub(crate) fn exit_tried(check: &mut Walking<'_>, node: Node, ends: usize) -> St
 }
 
 /// The tuple a part's end gives: the current value of each name written,
-/// the value, named where the path closed (`paths.rs`), or written where
+/// the value, named where the path closed (`path_end.rs`), or written where
 /// the rule asks it as a block ends with none, then each name carried.
 pub(crate) fn exit<'s>(
     check: &mut Walking<'s>,
@@ -652,7 +652,7 @@ pub(crate) fn exit<'s>(
         (ends.written.clone(), ends.carried.clone())
     };
     // The value ran as a statement of the block, whatever its type
-    // (`paths.rs`), and the tuple holds its name.
+    // (`path_end.rs`), and the tuple holds its name.
     stand_at(check, at_node(node));
     // A meeting decided to give the value alone gives it so.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting
@@ -989,7 +989,7 @@ pub(crate) fn write<'s>(
             .with("name", luminus_checker_report::blame::text(text)),
         ));
     }
-    // A write through a path writes the place it names (`places.rs`).
+    // A write through a path writes the place it names (`place.rs`).
     // A top-level name that is an address, as a cell of static memory, is
     // the root of a path that writes the cell there; the name itself is
     // never written.

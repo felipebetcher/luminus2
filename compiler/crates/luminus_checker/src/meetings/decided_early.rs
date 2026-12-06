@@ -38,7 +38,7 @@ pub(crate) fn decided_before(
 /// A meeting whose join point takes no value used once: a call of it
 /// reads whether it gives one from its result, and nothing crosses, so
 /// the meeting is decided before the body of the join point
-/// (`loops.rs`, `join_point`; `rows.rs`, a body several leaves take).
+/// (`join_point.rs`, `join_point`; `rows.rs`, a body several leaves take).
 /// `join` is the type of the join point.
 // tidy(waits stop_waits): a join point whose class waits is read as one that carries nothing used
 // once, as before it was read: what a call of it gives is read where it stands
@@ -58,7 +58,7 @@ pub(crate) fn decided_unless_carried(
 }
 
 /// A meeting read where a call that comes back stands, before every end
-/// is walked (`loops.rs`, `comes_back`): what the call gives is read
+/// is walked (`jumps.rs`, `comes_back`): what the call gives is read
 /// where it stands, so the meeting is decided over the ends walked so
 /// far, as for a step that cannot wait, and each end walked after gives
 /// its value or its tuple at the result decided (`decided_asked`). Where

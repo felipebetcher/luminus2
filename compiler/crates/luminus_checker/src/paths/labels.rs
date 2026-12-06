@@ -8,7 +8,7 @@
 //! label's body (`label`). One inside an expression is the entry of a
 //! label the same way, bound in front of its statement in the order the
 //! statement runs: the terms of the statement written before it are
-//! raised under the label's parameters (`front.rs`), and the rest of the
+//! raised under the label's parameters (`bound_in_front.rs`), and the rest of the
 //! statement is the start of the label's body. A statement form that
 //! takes the value of a part that jumps out of itself some other way than
 //! by a name, as a pattern does, joins `label` where it walks it.

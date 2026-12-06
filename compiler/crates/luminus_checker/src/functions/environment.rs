@@ -7,7 +7,7 @@
 //! No name is read: a lambda is walked with an environment where a
 //! binder of the type expected of it is of a type that is an unknown of a
 //! `tracked` sort, left open once every other stage of its statement ran
-//! (`functions.rs`, the lambda waits on it until then). That binder is
+//! (`function.rs`, the lambda waits on it until then). That binder is
 //! the environment.
 //!
 //! Inside the lambda, a token of the scope around is no capture: the
@@ -34,7 +34,7 @@
 //! A binding by a pattern opens its value as the last thing its statement
 //! does: where the value's type waits, what the statement left open is
 //! filled first, the lambda and its environment among it
-//! (`statements.rs`), so `(t = a, o = b) = once(step = ...)` opens the
+//! (`block.rs`), so `(t = a, o = b) = once(step = ...)` opens the
 //! tuple of the tokens the body used. Its fields are found where left
 //! out, so the pattern names them.
 //!

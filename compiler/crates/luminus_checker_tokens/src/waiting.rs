@@ -18,7 +18,7 @@
 //! the block leaves are the second. A step that ends its path, a call of
 //! a loop or an end of a branch whose ends meet, needs no statement: what
 //! it writes stands in front of it, in a block whose value it is
-//! (`luminus_checker`, `steps.rs`, `in_its_place`). A step that stood
+//! (`luminus_checker`, `taken_up.rs`, `in_its_place`). A step that stood
 //! where nothing runs has no place, and writes nothing in front.
 //!
 //! **Where it waits.** A request whose token is chosen, but whose part
@@ -791,7 +791,7 @@ pub(crate) fn claimed_by_type(
 /// `reserved` says so. The step a place the text names presses
 /// (`stages.rs`, `pressed`): where paths meet, LUS2002 for what it waits
 /// on where pressing leaves it open, since no later statement fixes it
-/// for this path (`luminus_checker`, `meetings.rs`, `pressed`); where a
+/// for this path (`luminus_checker`, `meeting.rs`, `pressed`); where a
 /// later request reads a claim, that request waits on it (`find_among`).
 /// A claim whose request is woken and not taken up yet waits on nothing:
 /// its moves are a walk, which the walk takes up.
@@ -928,7 +928,7 @@ impl Place {
 /// otherwise the term is the unknown that stands for it, where it
 /// stands. A step that ends its path, a call of a loop or an end of a
 /// branch, has nothing after it, and writes in front of itself where it
-/// is taken up (`luminus_checker`, `steps.rs`, `in_its_place`). O(1).
+/// is taken up (`luminus_checker`, `taken_up.rs`, `in_its_place`). O(1).
 pub fn postponed<S>(
     check: &mut Tokens<'_>,
     (step, in_front): (S, Option<(String, Option<Node>)>),
@@ -1063,7 +1063,7 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// The statement in work, where a place may be reserved in front of it
 /// for a step of the walk (`in_front::reserved_local`): code runs there,
 /// since a part where nothing runs binds nothing in front (`luminus_checker`,
-/// `front.rs`, `named`), and a sequence stands to take it.
+/// `bound_in_front.rs`, `named`), and a sequence stands to take it.
 fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
     if check.position_here().erased() {
         return None;

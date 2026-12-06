@@ -5,7 +5,7 @@
 //! `minimum(a, b)` at an integer type is the instruction, with its
 //! equation. At a type the table gives no instance, it is the call of the
 //! function, its instance given or filled at the end of its statement.
-//! Standing unapplied, the name is the operation too (`expression.rs`,
+//! Standing unapplied, the name is the operation too (`names.rs`,
 //! `unapplied`).
 //!
 //! The operation each instance at a number of the language gives is read

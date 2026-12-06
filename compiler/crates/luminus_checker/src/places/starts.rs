@@ -31,7 +31,7 @@
 //! its own cell.
 //!
 //! A cell of an array is started the same way, at the address of the
-//! element (`places::element_written`): the whole access to the cell is
+//! element (`place::element_written`): the whole access to the cell is
 //! cut down from the access to the array, and the array is mended from
 //! the cell mended from its shell (`luminus_checker_tokens`, `sliced.rs`).
 //!
@@ -70,7 +70,7 @@ pub(crate) fn started(
         };
         let uninitialized = is_uninitialized(check.state.statement(), entry.value);
         // A field written a start is started in its own cell
-        // (`places::write_cell`).
+        // (`place::write_cell`).
         empty |= uninitialized || is_start(check.state.statement(), entry.value);
         given.push((field, entry.value, uninitialized));
     }

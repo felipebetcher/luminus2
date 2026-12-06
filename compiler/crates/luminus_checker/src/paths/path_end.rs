@@ -25,7 +25,7 @@
 //!   goes.
 //!
 //! `Closed` is made here alone, and every giver of the value of a path
-//! (`writes::exit`, `meetings`, `loops::jumped`, the value of a block)
+//! (`writes::exit`, `meetings`, `jumps::jumped`, the value of a block)
 //! takes one: so a way out that does not close what it leaves cannot be
 //! written. The end of a statement closes what lives for that statement
 //! by the same `close`, so a thaw or a cell of a statement ends at the
@@ -208,7 +208,7 @@ pub(crate) struct End {
 
 /// What a path gives where it closed: its value named, the part as
 /// walked, or none, whose value the giver makes where it gives it, as a
-/// block with no value is made (`statements::block_value`).
+/// block with no value is made (`block::block_value`).
 pub(crate) enum Given {
     Named(Local),
     Part(Typed),
@@ -236,7 +236,7 @@ impl Closed {
 /// Otherwise the scope holds nothing to close, and a value left as the
 /// part as walked leaves nothing to close either: a call in it that is
 /// no term is a statement in front of it, which freezes again what a
-/// `Frozen` thawed for it (`front.rs`).
+/// `Frozen` thawed for it (`bound_in_front.rs`).
 pub(crate) fn closed<'s>(
     check: &mut Walking<'s>,
     end: End,
@@ -372,7 +372,7 @@ pub(crate) fn close<'s>(
 /// left there and the hypotheses contradict, no value reaches it, and the
 /// path ends there with what it holds (`language/tokens.md`, Where the
 /// hypotheses contradict): a statement of `Empty` the contradiction
-/// decides stands before the end (`statements::contradiction_bound`).
+/// decides stands before the end (`block::contradiction_bound`).
 fn valued(
     check: &mut Walking<'_>,
     end: End,
@@ -415,7 +415,7 @@ fn hands_on(check: &Walking<'_>, value: Node) -> bool {
 
 /// The value of `name.break(value)` named, at the type of the loop's
 /// value: where that is the `Unit` of a loop that gives none, a value
-/// that is no `Unit` is LUS2027, as a block's is (`statements.rs`,
+/// that is no `Unit` is LUS2027, as a block's is (`block.rs`,
 /// `takes_its_type`).
 fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stopping<Given> {
     let Some(node) = value else {

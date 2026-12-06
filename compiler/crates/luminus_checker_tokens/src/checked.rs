@@ -7,8 +7,7 @@
 //! `unknown_type`), a field written (`field_written`), and the one
 //! driver of the rule of a call and of a tuple (`driven`, `called`,
 //! `tupled`), which answers each step, and where the place of a call
-//! meets its result before its entries (`meeting`). The walk of the forms is
-//! `luminus_checker`, `expression.rs` and the entries of a call are `luminus_checker`, `call.rs`.
+//! meets its result before its entries (`meeting`). The walk of the forms is//! `luminus_checker`, `forms.rs` and the entries of a call are `luminus_checker`, `entries.rs`.
 //!
 //! **Equal types where unknowns stand** (`language/proofs.md`, Equal
 //! types). A cast is planned once both types are known, and the
@@ -152,7 +151,7 @@ pub fn inferred_here(check: &mut Tokens<'_>, typed: Typed) -> Stopping<Typed<Inf
 /// A path of a local mentioned where the walk stands, as the source
 /// writes it: a subject for each field announced before the local is
 /// walked, the outermost first, and the fields read in order, each of
-/// the value before it (`luminus_checker`, `expression.rs`, `operand`).
+/// the value before it (`luminus_checker`, `operand.rs`, `operand`).
 /// So its uses are of that path alone. O(the fields).
 pub fn path_mentioned(
     check: &mut Tokens<'_>,

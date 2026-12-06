@@ -1,4 +1,4 @@
-//! Writing in front of the statement in work (`luminus_checker`, `front.rs`, where the
+//! Writing in front of the statement in work (`luminus_checker`, `bound_in_front.rs`, where the
 //! account is): a statement bound in front (`write_in_front`, `bind`,
 //! `bound_local`, `bound`, `bound_as`), one reserved for a part that
 //! waits (`reserved_local`), a local opened into names (`opened`,
@@ -950,5 +950,5 @@ pub struct Reservation {
 }
 
 /// A statement of a block whose value is walked, by a number of its own
-/// (`luminus_checker`, `expression.rs`, `statements_made`).
+/// (`luminus_checker`, `layer.rs`, `statements_made`).
 pub struct OpenStatement(pub u32);

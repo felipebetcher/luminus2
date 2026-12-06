@@ -27,7 +27,7 @@ pub(crate) fn call_written(
 
 /// An entry of the source given to a binder of a call the checker
 /// writes, walked as an entry of a call of the source is
-/// (`call.rs`, `argument`).
+/// (`entries.rs`, `argument`).
 pub(crate) fn entry(
     check: &mut Walking<'_>,
     call: Node,
@@ -41,7 +41,7 @@ pub(crate) fn entry(
 /// The rule of a call over operands the checker gives, of a function
 /// walked since `subject` was asked: they fill its first binders, in
 /// order, and the entries the source writes after them, where there are,
-/// are read against the binders left as any list is (`call.rs`).
+/// are read against the binders left as any list is (`entries.rs`).
 pub(crate) fn call_with<'s>(
     check: &mut Walking<'s>,
     node: Node,

@@ -20,7 +20,7 @@
 //! written, which read it against its type and alone make what the
 //! declaration states of it (`stated_of_external`,
 //! `Check::external_stated`). That a `type` needs a tag is checked where
-//! its constructors are known (`luminus_checker`, `definition.rs`,
+//! its constructors are known (`luminus_checker`, `types.rs`,
 //! `type_definition`).
 //!
 //! What is read of each. `tag(W)` gives a `type` the tag shape with a
@@ -36,9 +36,9 @@
 //! admissions reads. `role(name)` names the role the declaration plays
 //! (`language/library.md`, Roles), and a name that is no role is LUS1015;
 //! whether the declaration has the role's shape is checked once it is
-//! declared (`luminus_checker`, `definition.rs`, `state_role`). `instance` puts the
+//! declared (`luminus_checker`, `roles.rs`, `state_role`). `instance` puts the
 //! declaration in the table of instances at its slot, which its type
-//! gives once it is declared (`luminus_checker`, `definition.rs`, `state_instance`).
+//! gives once it is declared (`luminus_checker`, `statement.rs`, `state_instance`).
 //! `depth(binder)` names the binder whose value is the level a declared
 //! former reaches, which the declaration states beside its polarities
 //! (`Declaration::External`) and the reach of a type reads
@@ -299,7 +299,7 @@ pub struct Ahead {
     /// The role `role(name)` says the definition plays, and where the
     /// attribute stands: the shape its body or its constructors give is
     /// read where the definition gives them (`luminus_checker`,
-    /// `definition.rs`, `RoleOwed`).
+    /// `roles.rs`, `RoleOwed`).
     pub role: Option<(Role, luminus_names::names::Place)>,
     /// The class of the type the declaration writes was refused there:
     /// what the definition asks of it rests on that error.
@@ -522,7 +522,7 @@ pub fn read(
             }
             // `budget(n)`: the rest of the statement is checked within `n`
             // times each budget of the run, and the block states `n` on
-            // what the statement defines (`luminus_checker`, `definition.rs`, `check_block`).
+            // what the statement defines (`luminus_checker`, `block.rs`, `check_block`).
             Reading::Budget => {
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")

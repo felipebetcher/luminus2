@@ -384,7 +384,7 @@ impl Rows {
             // the type of its sequence. Where the meeting of the ends is
             // not decided, the join point's is an unknown under its
             // binders, which the meeting solves to what it decides, read
-            // over them (`meetings.rs`, `read_under`).
+            // over them (`decision.rs`, `read_under`).
             |check, _| {
                 if let Some(meeting) = meeting {
                     let typed =

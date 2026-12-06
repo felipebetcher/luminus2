@@ -87,7 +87,7 @@ fn texts() -> &'static Texts {
 
 /// The names of the binders of a role's expected type, in the order its
 /// text writes them: what a call the checker writes names, read at
-/// their places (`luminus_checker`, `expression.rs`, `call_written`). None for a role with
+/// their places (`luminus_checker`, `written.rs`, `call_written`). None for a role with
 /// no text, or one whose type is no function type.
 pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
     role.expected()?;
@@ -384,7 +384,7 @@ pub fn plays(
 /// A mention of a member of the block in work.
 pub fn own(check: &mut Checker<'_>, member: Member) -> Stopping<Typed> {
     // A definition of a cycle walked again stands for the definition
-    // with a fuel there (`luminus_checker`, `measure.rs`, `again_part`).
+    // with a fuel there (`luminus_checker`, `walked_again.rs`, `again_part`).
     let member = check
         .state
         .cycles

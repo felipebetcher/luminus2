@@ -32,8 +32,8 @@
 //! and `Role::RationalFraction`), and a part is above zero by the rules'
 //! verdict on the literal (`Typing::literal_fits`, LUS2039). A
 //! number of the integers where a part or a rational is expected is
-//! LUS2001 with its conversion named (`expression.rs`,
-//! `conversion_named`).
+//! LUS2001 with its conversion named (`luminus_checker_tokens`,
+//! `checked.rs`, `conversion_named`).
 //!
 //! A float is `from_bits(p, bits).x`, a value form, at the precision `p`
 //! of its type: the bits are those Rust's reading of the decimal gives at
@@ -50,7 +50,7 @@
 //! `text_address` of `memory.lus` where code runs and of `text_of` where
 //! nothing does (`string`): the zero after them is the lowering's, laid
 //! at the address, and no value holds it. `.pointer` of a constant is `constant_address`
-//! of its value, a key (`constant_address`; `expression.rs`, `operand`).
+//! of its value, a key (`constant_address`; `operand.rs`, `operand`).
 //! The `Frozen` of each, of `text_frozen` and `constant_frozen`, is read
 //! by the search where no access answers (`luminus_checker_tokens`, `thawed`).
 //!

@@ -1059,7 +1059,7 @@ impl<'s> Typing<'s> {
     /// head, an unknown not solved, each binder before it a new variable:
     /// what a value there is of is not known yet. A lambda waits on it
     /// until the end of its statement (`luminus_checker`,
-    /// `functions.rs`). O(the binders), a weak head each.
+    /// `function.rs`). O(the binders), a weak head each.
     ///
     /// # Errors
     ///

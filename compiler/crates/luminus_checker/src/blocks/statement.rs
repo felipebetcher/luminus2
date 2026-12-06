@@ -105,7 +105,7 @@ fn member_or_function(
 
 /// A binding of the source just made: one that hides a variable a loop
 /// in work writes is marked so (`writes.rs`, `hiding`), and one that has a
-/// cell (`places.rs`, `has_cell`) has its name stand for the cell from
+/// cell (`place.rs`, `has_cell`) has its name stand for the cell from
 /// here on.
 pub(crate) fn addressed<'s>(
     check: &mut Walking<'s>,
@@ -136,7 +136,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
     };
     match source.statement(item) {
         // A loop as a statement gives no value: its exits give none, and
-        // a `break` with one is LUS2027 (`paths.rs`).
+        // a `break` with one is LUS2027 (`path_end.rs`).
         StatementForm::Expression(value) if is_loop(value) => {
             let unit = unit_typed(check, value)?;
             let unit = check.value(&unit)?;
@@ -156,7 +156,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 true => bind(check, None, None, value).map(|_| ()),
                 false => {
                     // The binding is the `match` whose first row goes on
-                    // with the rest of the block (`expression.rs`, `case_on`).
+                    // with the rest of the block (`matches.rs`, `case_on`).
                     let walked =
                         crate::patterns::matches::scrutinee_walked(check, value, Some(pattern))?;
                     // How the binding takes its value apart is decided for

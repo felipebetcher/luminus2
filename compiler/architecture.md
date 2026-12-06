@@ -412,7 +412,7 @@ The rules are shown every argument of a call and search for none. What
 a call of the source leaves out, the checker finds and writes. The
 rule of a call asks its driver each binder, with its type under the
 arguments before it and its default as a value there; the checker's
-driver (`luminus_checker`, `call.rs`, `driven`) answers the entry
+driver (`luminus_checker`, `entries.rs`, `driven`) answers the entry
 the source writes, or an unknown for a binder left out. The entries of a call, a constructor, a tuple, a lambda and a
 pattern are read against the binders in one place: by name, a bare name
 as the binder of its name where the callee is counted, and the rest by
@@ -547,7 +547,7 @@ as the rules walk it among the statements of its sequence.
 
 A path ends at the `}` of its block, at an end of a part in work, by a
 jump of a loop or by a branch after `else`, and every end is one
-function (`luminus_checker`, `paths.rs`, `closed`): the value is made,
+function (`luminus_checker`, `path_end.rs`, `closed`): the value is made,
 named where anything follows it, then the scope the path leaves closes,
 the last bound first, each access a `Frozen` thawed there frozen again
 and each cell ended, and only then is the value given. The giver of the
@@ -941,7 +941,7 @@ The checker types a literal by the type expected of it. Where that
 type is an unknown the literal waits, and when its definition ends it
 is of the `Natural`, or of the `Integer` below zero, where nothing
 runs, and LUS2002 where code runs. An operator is a role, by one
-table (`luminus_checker`, `operators.rs`), and the call is written
+table (`luminus_checker`, `operation.rs`), and the call is written
 as any call.
 
 ## Decided holes
@@ -1131,7 +1131,7 @@ checker asks whether a statement stands in front to bind a part into,
 which is its own state, only after the rules' answer: where none may
 stand the part stays in place and the rules refuse it (rule 6), and
 where code stands and no statement takes the part, the checker says it
-does not build that form (`luminus_checker`, `front.rs`,
+does not build that form (`luminus_checker`, `bound_in_front.rs`,
 `no_statement_takes`). A value the checker finds for a `_` or a binder a
 call leaves out is made by the rules (`Typing::found_value`), which
 refuse it where the program asks a value, at once where the class is

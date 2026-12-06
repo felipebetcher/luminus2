@@ -13,7 +13,7 @@
 //! one no value reaches, and what it brought into scope, as the access
 //! the read gives back, crosses nowhere. Its value is a statement,
 //! and it gives the result as a body with no value gives it there: the
-//! refutation of what the branch cannot hold (`statements.rs`,
+//! refutation of what the branch cannot hold (`block.rs`,
 //! `refuted_body`), after which its path ends with what it holds (`End`).
 //! A meeting none of whose ends a value reaches is reached by no value
 //! itself: nothing crosses, and where an end of it was refuted so and its
@@ -328,7 +328,7 @@ pub(crate) fn begin<'s>(
 }
 
 /// An end of a `match` whose ends meet: its value made and the scope
-/// it leaves closed by the one end of a path (`paths.rs`, `closed`),
+/// it leaves closed by the one end of a path (`path_end.rs`, `closed`),
 /// what crosses answered, and then a step that waits for the meeting to
 /// be decided.
 pub(crate) fn end<'s>(
@@ -491,7 +491,7 @@ fn tuple_asked(check: &mut Walking<'_>, reach: Reach, meeting: usize) -> Stoppin
 }
 
 /// A `break` of a loop whose exits meet: its value, named where the path
-/// closed (`paths.rs`), or the block's with none, made here.
+/// closed (`path_end.rs`), or the block's with none, made here.
 pub(crate) fn broken<'s>(
     check: &mut Walking<'s>,
     node: Node,

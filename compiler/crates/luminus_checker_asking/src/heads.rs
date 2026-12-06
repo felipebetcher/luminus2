@@ -6,7 +6,7 @@
 //! **The parts.** A value used once that a loop carries, whose type is a
 //! former called on arguments, is typed at the head of a turn as that
 //! former called on one unknown for each argument, made in the join
-//! point's telescope where its binder stands (`luminus_checker`, `loops.rs`, `signature`).
+//! point's telescope where its binder stands (`luminus_checker`, `signature.rs`, `signature`).
 //! The join point has one more binder, erased, after its written
 //! variables: the opened parts, whose type is an unknown solved, once the
 //! body is walked, to the tuple of their types, as a lambda's environment
@@ -15,7 +15,7 @@
 //! **Logs** (`language/syntax.md`, Where paths meet, Logs). An argument
 //! that is a log of the token's former is `join(t0, E)` at the head, `t0`
 //! the index at the entry and the part `E` what the turns added, since a
-//! log only grows (`luminus_checker`, `loops.rs`, `Parted::argument_of`): so a step that reads
+//! log only grows (`luminus_checker`, `signature.rs`, `Parted::argument_of`): so a step that reads
 //! the index reads the entry's under the part, and no step keeps the part
 //! for reading `t0`. The value of `E` at the entry is the unit, and at
 //! each call what the turn did, `did`, the index at the head of the turn

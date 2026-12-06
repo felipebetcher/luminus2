@@ -24,7 +24,7 @@ use luminus_rules::terms::{Read as _, Unknown};
 // read
 pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
-    // is answered first (`meetings.rs`, `pressed`).
+    // is answered first (`meeting.rs`, `pressed`).
     crate::meetings::meeting::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
         let head = &check.heads()[head];
@@ -164,7 +164,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
 }
 
 /// A head read where a call of its loop that comes back stands
-/// (`loops.rs`, `comes_back`): the call gives the loop's result there,
+/// (`jumps.rs`, `comes_back`): the call gives the loop's result there,
 /// which reads every part, so each part is kept, as a step that cannot
 /// wait keeps what it reads, and the head is decided over the paths
 /// walked so far. A call walked before that gives a part another value

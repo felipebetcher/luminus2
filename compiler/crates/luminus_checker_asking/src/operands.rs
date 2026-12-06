@@ -8,7 +8,7 @@ use luminus_reduced::Node;
 use luminus_rules::{Typed, Value};
 
 /// An operand of a call the checker writes for a form of the language,
-/// as an operator or a literal (`luminus_checker`, `operators.rs`, `luminus_checker`, `literals.rs`).
+/// as an operator or a literal (`luminus_checker`, `operation.rs`, `luminus_checker`, `literals.rs`).
 pub enum Operand {
     /// A part of the source, walked against the type of its binder.
     Node(Node),

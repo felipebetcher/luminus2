@@ -128,7 +128,7 @@
 //! count and types it as any call.
 //!
 //! **Loops and join points.** A loop and a join point are handed every
-//! token the search could take inside (`luminus_checker`, `loops.rs`, `handed_locals`, never
+//! token the search could take inside (`luminus_checker`, `handed.rs`, `handed_locals`, never
 //! the mark of a cell). At a call of a loop, a token a use on the path
 //! spent is asked of the search, as a call asks one it leaves out
 //! (`carried_operand`), and its exits meet as the ends of a `match` do

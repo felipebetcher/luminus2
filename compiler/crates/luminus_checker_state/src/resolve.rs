@@ -437,7 +437,7 @@ impl<'s> crate::checker::CheckerState<'s> {
 
     /// The instance at a slot (`language/tokens.md`, The table of
     /// instances). Only the module of the trait or of the former may
-    /// declare it (`luminus_checker`, `definition.rs`, `state_instance`), and the one of the
+    /// declare it (`luminus_checker`, `statement.rs`, `state_instance`), and the one of the
     /// two that reaches the other is the only one that can name both, so
     /// the slot is read in the block in work, the file, and the modules of
     /// the two: no other module may hold it. A failed instance with a type

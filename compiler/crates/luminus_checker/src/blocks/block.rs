@@ -12,9 +12,9 @@
 //! frame.
 //!
 //! The sequence of a block is held by the front while a statement's value
-//! is walked (`front.rs`), and taken to add the statement once it is. A
+//! is walked (`bound_in_front.rs`), and taken to add the statement once it is. A
 //! binder of the block, or of the function or lambda whose body the
-//! block is, that has a cell gets it where it is bound (`places.rs`).
+//! block is, that has a cell gets it where it is bound (`place.rs`).
 //!
 //! Time: O(1) for each statement beside the walk of its parts, and
 //! O(log statements) for each name found while the block is checked_block.
@@ -93,7 +93,7 @@ fn count_finished(check: &mut Walking<'_>) {
 }
 
 /// A block's statements, then its value: where it is an end of a part in
-/// work, what that part's end gives (`paths.rs`, `leave`).
+/// work, what that part's end gives (`path_end.rs`, `leave`).
 fn block_in<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -102,7 +102,7 @@ fn block_in<'s>(
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     // The binders of the function or lambda whose body the block is that
-    // have a cell get it at its head (`places.rs`).
+    // have a cell get it at its head (`place.rs`).
     let owed = crate::places::place::body_binders(check, node);
     // What the first thread holds is in scope in the body of `main` from
     // its first statement (`root_module.rs`).
@@ -166,7 +166,7 @@ fn statements_and_value<'s>(
         walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
-            // that leaves it before (`paths.rs`).
+            // that leaves it before (`path_end.rs`).
             .and_then(|()| crate::paths::path_end::close(check, item, first, Closing::Statement))
             .and_then(|()| crate::statement_end::members_owed::members_end(check))
             .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(item)));
@@ -185,7 +185,7 @@ fn statements_and_value<'s>(
         _ => None,
     };
     // The block's value leaves it, and the cells it bound end on the way
-    // (`paths.rs`).
+    // (`path_end.rs`).
     walked.map_err(Stop::from).and_then(|()| {
         settled_in_scope(check, |check| {
             leave(check, node, value, Leaves::Block(depth), expected)

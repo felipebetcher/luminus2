@@ -1,6 +1,6 @@
 //! A `Frozen` that answers a request that only reads, by `thaw`, and the
 //! access frozen again where the path that thawed it closes what it
-//! holds (`luminus_checker`, `paths.rs`, `close`): where its statement
+//! holds (`luminus_checker`, `path_end.rs`, `close`): where its statement
 //! ends, and wherever a path leaves the statement before.
 //!
 //! Time: a thaw is a request at the address or above it and a cut down,

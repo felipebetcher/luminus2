@@ -8,7 +8,7 @@
 //! rules say it chooses at compile time, written back over the locals
 //! it closes over as the type of a member of its own (`local.rs`). A
 //! function written in a body that calls itself is a join point
-//! (`loops.rs`, `local_recursion`). A function with no `->` takes the kind
+//! (`local_recursion.rs`, `local_recursion`). A function with no `->` takes the kind
 //! of the function type expected, and `function () { body }` where nothing
 //! is expected is a function with no binder and no value (`Form`).
 //!
@@ -461,7 +461,7 @@ pub(crate) fn function_read<'s>(
     let names_nothing = declare_none && check.statement_walk.self_function() != Some(node);
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
-    // its binders (`loops.rs`, `local_recursion`).
+    // its binders (`local_recursion.rs`, `local_recursion`).
     let recursive =
         names_nothing && crate::loops::local_recursion::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders

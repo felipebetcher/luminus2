@@ -25,7 +25,7 @@
 //! - `known(name = Role, ... => Known)`: what the rules know the member
 //!   that plays it as (`luminus_rules`, `known.rs`), each other role it
 //!   names bound by a name, which the checker states where the role is
-//!   declared (`luminus_checker`, `definition.rs`, `state_role`);
+//!   declared (`luminus_checker`, `roles.rs`, `state_role`);
 //! - `constructors(table)` or `constructors(one)`: how the rules read the
 //!   constructors of its type (`ConstructorsRead`);
 //! - `operator("/")`: the operator a call of it is written as in a
@@ -466,7 +466,7 @@ roles! {
     Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
     Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)"
         known(Known::Replicate),
-    // The operations at each number (`luminus_checker`, `operators.rs`).
+    // The operations at each number (`luminus_checker`, `operation.rs`).
     NaturalDifference = "natural_difference": "function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural"
         known(of = Natural => Known::Operation { operation: Operation::Difference, of }),
     NaturalQuotient = "natural_quotient": "function (a: Natural, b: Natural, nonzero: b != 0) -> Natural",

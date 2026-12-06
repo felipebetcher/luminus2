@@ -123,7 +123,7 @@ pub(crate) enum Step<'s> {
         expected: Expected,
     },
     /// A type walked whose own type waits, which must be a sort
-    /// (`expression.rs`, `sort_waits`), against the sort its placeholder
+    /// (`entries.rs`, `sort_waits`), against the sort its placeholder
     /// is of.
     Type {
         node: Node,
@@ -131,7 +131,7 @@ pub(crate) enum Step<'s> {
         expected: Expected,
     },
     /// A call of a loop with no head, a jump, whose join point's result
-    /// has a class not found yet (`loops.rs`, `jumped`): its join point,
+    /// has a class not found yet (`jumps.rs`, `jumped`): its join point,
     /// written variables and what it carries.
     Jump {
         node: Node,
@@ -143,7 +143,7 @@ pub(crate) enum Step<'s> {
     },
     /// An end of a block with no value, of the type of the environment
     /// of its lambda, which waits for that environment to close
-    /// (`statements.rs`, `block_value`; `environment.rs`).
+    /// (`block.rs`, `block_value`; `environment.rs`).
     End { node: Node, expected: Expected },
     /// `decide(P)` with `P` walked, the head of which waits
     /// (`decide.rs`, `decided_of`).
@@ -152,7 +152,7 @@ pub(crate) enum Step<'s> {
         proposition: luminus_rules::Value,
     },
     /// The rest of a path read from a value of a type that waits, from a
-    /// `.dereference` on (`places.rs`, `read_from_value`): the value and
+    /// `.dereference` on (`place.rs`, `read_from_value`): the value and
     /// the steps from there.
     Path {
         node: Node,
@@ -160,7 +160,7 @@ pub(crate) enum Step<'s> {
         rest: Vec<luminus_reduced::Step>,
     },
     /// An operator of two operands walked, one of a type that waits
-    /// (`operators.rs`, `waits`).
+    /// (`waiting.rs`, `waits`).
     Operate {
         node: Node,
         spelling: luminus_checker_state::operations::Spelling<'s>,
@@ -232,7 +232,7 @@ pub(crate) enum Choice {
     /// A tuple whose type nothing gave makes its own.
     OwnTuple,
     /// A lambda whose type is known at its head by then: its binders are
-    /// of what is left open (`functions.rs`).
+    /// of what is left open (`function.rs`).
     Lambda,
     /// A number whose type nothing gave, where its definition ends.
     Number,
@@ -265,7 +265,7 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 /// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
 /// what that wakes, of every layer: a walk here, the rest by the layer
 /// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the walk takes up a walk,
-/// at its own points: where a part is walked (`expression.rs`,
+/// at its own points: where a part is walked (`entries.rs`,
 /// `infer` and `check_against`) and where a statement, a block or a
 /// definition ends. What was woken before `mark` is left to whoever is
 /// taking it up further out. A walk taken up drains all that is woken
@@ -477,7 +477,7 @@ impl<'s> Taken<'s> {
 /// What a part that waits chooses for itself where the end of its
 /// statement comes: a tuple whose type nothing gave makes its own, and a
 /// lambda whose type is known at its head by then, a function type,
-/// takes its binders from it with what is left open (`functions.rs`).
+/// takes its binders from it with what is left open (`function.rs`).
 /// Any other waits on.
 pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
     let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {

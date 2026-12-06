@@ -438,7 +438,7 @@ fn entries_cast(
 
 /// The refutation an end no value reaches gives at the type expected,
 /// as a body with no value gives it there: a `match` with no branch,
-/// after which the path ends (`statements.rs`, `refuted_body`).
+/// after which the path ends (`block.rs`, `refuted_body`).
 pub(crate) fn refuted(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
     match luminus_checker_tokens::called::refuted_body(check, node, expected, true)? {
         Some(typed) => luminus_checker_tokens::checked::checked(check, node, typed, expected),

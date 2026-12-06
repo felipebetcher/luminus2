@@ -312,7 +312,7 @@ pub(crate) fn check_form<'s>(
     }
     // A lambda whose binder is of a type not known yet waits for what its
     // statement fixes, and is walked at its end whatever is left open
-    // (`functions.rs`, The environment of a lambda).
+    // (`function.rs`, The environment of a lambda).
     if lambda && let Some(on) = crate::functions::function::open_binder(check, expected)? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));

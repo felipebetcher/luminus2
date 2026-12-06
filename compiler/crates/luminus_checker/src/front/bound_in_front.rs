@@ -18,7 +18,7 @@
 //! statement only groups, and has none. Nothing is bound at the top level,
 //! where nothing runs. A part whose walk is taken up after other terms
 //! were written around where it stood is bound in the place kept for it
-//! (`steps.rs`, `in_its_place`), and one that has none, since nothing ran
+//! (`taken_up.rs`, `in_its_place`), and one that has none, since nothing ran
 //! where it stood, binds nothing (`closed`).
 //!
 //! **The terms written before.** The name opens a binder under terms of

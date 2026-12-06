@@ -129,7 +129,7 @@ impl<'s> Step<'s> {
                 crate::operators::decide::decided_of(check, node, proposition)
             }
             // A part of its own, as the read of a path is where it is
-            // walked (`expression.rs`, `infer`).
+            // walked (`entries.rs`, `infer`).
             Self::Path { node, value, rest } => luminus_rules::Typing::part(check, |check| {
                 crate::places::place::read_from_value(check, node, value, rest)
             }),

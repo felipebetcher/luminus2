@@ -39,7 +39,7 @@
 //! what its body logged. What it held of a member of its own part is
 //! answered when the part closes, as a least fixed point, each place added
 //! once (`holds_of_part`): LUS5003 where code had to end. Where no list of
-//! a part goes down, it is walked again with a fuel (`luminus_checker`, `measure.rs`,
+//! a part goes down, it is walked again with a fuel (`luminus_checker`, `walked_again.rs`,
 //! `again_part`), and closes then as the definitions with a fuel and
 //! the definitions calling them; where it cannot be, a part whose types
 //! name it or whose functions no statement wrote, LUS5001.

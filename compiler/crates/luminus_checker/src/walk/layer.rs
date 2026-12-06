@@ -37,7 +37,7 @@ pub(crate) struct Walking<'s> {
     /// this field where a borrow of it stands beside one of the walk's.
     pub(crate) below: Tokens<'s>,
     /// How many statements of a block whose value is walked were opened,
-    /// the number of the next (`statements.rs`).
+    /// the number of the next (`block.rs`).
     pub(crate) statements_made: u32,
     /// Where each constructor of the block was written.
     // tidy(table): no answer: where each constructor of the block was written
@@ -94,14 +94,14 @@ luminus_checker_state::logs! {
     bodies: Appended<luminus_rules::Defined>,
     /// The body of each function the statement in work wrote as a member
     /// of its own inside its value (`local.rs`, `function`;
-    /// `expression.rs`, `lifted`) that has not ended yet: each ends at
+    /// `lifted.rs`, `lifted`) that has not ended yet: each ends at
     /// the end of the next statement of a block where it can
-    /// (`definition.rs`, `members_end`), and the rest where the statement
+    /// (`members_owed.rs`, `members_end`), and the rest where the statement
     /// ends.
     members_owed: Appended<luminus_rules::MemberOwed>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
-    /// (`definition.rs`, `state_role`).
+    /// (`roles.rs`, `state_role`).
     known_owed: Appended<(crate::definitions::roles::RoleOwed, Member)>,
     /// Each `type` of the block, with the statement and the place of its
     /// name: where what its class reads was not final, the rules ask it
@@ -174,7 +174,7 @@ pub(crate) struct StatementWalk<'s> {
     /// of its token, read when first asked (`writes.rs`, `read_after`).
     // tidy(table): an answer read again: where each name is written in the statement in work and
     // the parent of each node, read off the statement as written, which no step of the walk
-    // changes; dropped when the walk stands in another statement (`measure.rs`, `in_statement`)
+    // changes; dropped when the walk stands in another statement (`walked_again.rs`, `in_statement`)
     pub(crate) name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,

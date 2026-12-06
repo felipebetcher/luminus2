@@ -94,7 +94,7 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
 /// says LUS2001. The part is of `Decision` of the head read; `decide(P)`
 /// checks it against what it asks. A `Not` nests once for each `Not`
 /// written, its decision a part of the call of `decide_not`, as `!=`
-/// writes it (`operators.rs`).
+/// writes it (`operation.rs`).
 pub(crate) fn decision(
     check: &mut Walking<'_>,
     node: Node,
