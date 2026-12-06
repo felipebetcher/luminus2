@@ -4,5 +4,8 @@ public external Small: function (n: Natural) -> tracked Type;
 public external one_value_of_small: function (n: Natural, small: n < 3) -> OneValue(Small(n));
 #[instance]
 public external no_mask_of_small: function (n: Natural) -> NoMask(Small(n));
-public Twin = tracked type (T: tracked Type) { public (rest: Self(Small(1)), left: T, right: T) };
+// `rest` is a function, so a `Twin` can be built and a value of it in scope
+// is no contradiction (theory.md, Rules, rule 5): its walk meets
+// `Twin(Small(1))` all the same.
+public Twin = tracked type (T: tracked Type) { public (rest: function (u: Unit) -> Self(Small(1)), left: T, right: T) };
 public Turn = type (U: Type, a: U, b: U) { public Stop, public More(rest: Self(U, b, a)) };

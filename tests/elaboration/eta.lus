@@ -54,8 +54,9 @@ two_points = function (p: Point, q: Point) -> IsPoint(p) {
 };
 
 // A record that holds itself has eta against its constructor, and two
-// values of it are still two.
-Chain = type { (next: Self) };
+// values of it are still two. Its `next` may hold none, so it can be built
+// and a value of it in scope is no contradiction (theory.md, Rules, rule 5).
+Chain = type { (next: Option(Self)) };
 IsChain = type (c: Chain) { Is };
 of_chain = function (c: Chain) -> IsChain(c) { IsChain(.(next = c.next)).Is };
 two_chains = function (c: Chain, d: Chain) -> IsChain(c) {

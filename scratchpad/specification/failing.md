@@ -1686,29 +1686,17 @@ Run as written here, each at `8053e4ee6`.
   };
   ```
 
-- A value of a record that holds itself, as `Twin` holding a `Twin` in
-  its field `rest`, is of a type no constructor of which is built
-  (theory.md, Rules, rule 5): the path that holds it has ended. A request
-  there is answered by the contradiction, and the end of the path leaves
-  no token (tokens.md, Where the hypotheses contradict). The search reads
-  the scope as ended (`never_built_here`), but the contradiction is
-  written as a refutation, and `refutation`
-  (`luminus_checker_search/src/equality.rs`) finds none for a type met
-  again on the way down: `match c { }` is LUS2014, since coverage reads
-  the indices alone (syntax.md, `match`). So the request is LUS2002, and a
-  body that leaves the token is LUS4001. The text holds two readings
-  here, a path ended by rule 5 and no `match` of finite depth that
-  refutes it; which one gives way is a decision of the language.
-  `tokens/a_token_of_a_record_that_holds_itself.lus` passes because each
-  of its definitions fails elsewhere first. Read, at the commit that
-  added that program.
-
-  ```
-  Twin = tracked type (T: tracked Type) { (rest: Self(Small(1)), left: T, right: T) };
-  external take: function (T: tracked Type, c: Twin(T) = _) -> Natural;
-  taken = function (c: Twin(Small(5))) -> Natural { take(T = Small(5)) };   // LUS2002
-  left = function (c: Twin(Small(5))) -> Unit { .() };                     // LUS4001
-  ```
+- A `match` with no branch for a constructor whose answer of rule 5
+  waits on a member of the block declared ahead, a `type` that lacks its
+  constructors still (`Shape::Ahead`, `luminus_conversion/src/built.rs`).
+  Coverage (`enter_constructor`, `luminus_typing/src/matching.rs`) reads
+  the wait as "can be built" and refuses with LUS2014, where the answer
+  once the block is whole may be "never built". The rule has no unknown
+  to wait on there. Waiting would take the `match` up again where the
+  block ends, as `former_ends` (`luminus_typing/src/declarations.rs`) does
+  for the class of a `type`. No program was found that reaches it: a name
+  is in scope only after its statement, so a `match` meets such a type
+  only inside the group that declares it. Read, not probed.
 
 ## Accepted where the text refuses
 
@@ -1735,4 +1723,23 @@ Run as written here, each at `8053e4ee6`.
       keep(pair = pair);                                    // accepted
       (data)
   };
+  ```
+
+## Warned where the text says nothing
+
+- A value cast along an equality that a contradiction in scope proves
+  (proofs.md, Equal types), where the arguments that differ are of a
+  `tracked` type: LUS2057 at the value, "a `ghost function` does not take
+  a value used once", with the fix `ghost y`. The program writes no
+  `ghost function`. The function the warning reads is the family of the
+  cast that the checker writes, a type former over a binder of
+  `Small(5)`, which theory.md, The class, says counts nothing; a binder no
+  program wrote has no mark to fix. Probed with the program below, whose
+  contradiction is of arithmetic.
+
+  ```
+  external Any: function (T: Type, value: T) -> ghost Type;
+  external Small: function (n: Natural) -> tracked Type;
+  cast = function (n: Natural, h: n < n, a: ghost Small(5), b: ghost Small(5),
+      y: Any(Small(5), a)) -> Any(Small(5), b) { y };   // LUS2057 at `y`
   ```

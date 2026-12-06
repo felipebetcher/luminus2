@@ -1,0 +1,11 @@
+//~ RULE proofs.md#decided-holes/contradiction
+// proofs.md, Contradiction: a value in scope of a type no constructor of
+// which can be built is refuted by the `match` with no branch on it,
+// though the type holds itself and no `match` of finite depth reaches a
+// type of no constructor (theory.md, Rules, rule 5). Of a tuple type, the
+// refutation is of its field.
+Twin = type { (left: Unit, rest: Self) };
+Two = type { One(rest: Self), Both(rest: Self, more: Self) };
+twin = function (c: ghost Twin) -> Empty { _ };
+two = function (c: ghost Two) -> Empty { _ };
+in_a_tuple = function (n: Natural, c: ghost (first: Natural, then: Twin)) -> n < n { _ };

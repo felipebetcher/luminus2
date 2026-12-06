@@ -5,8 +5,10 @@
 //! The rules' `match` refines. For each constructor the indices of the
 //! type of the scrutinee are unified with those the constructor fixes,
 //! then the scrutinee with the constructor over its fields (`unify.rs`):
-//! a constructor that does not fit needs no branch, and the branch of
-//! one that fits is checked with the variables the unification defined
+//! a constructor that does not fit needs no branch, nor one that fits
+//! and is never built (`language/theory.md`, Rules, rule 5), which is
+//! how a `match` with no branch refutes a value of a record that holds
+//! itself; the branch of one that fits is checked with the variables the unification defined
 //! in force (`value.rs`, Refinements), against the motive at the
 //! constructor. Where an equation of the indices is left, the
 //! constructor is not known to have the type of the scrutinee: the two
@@ -98,7 +100,9 @@
 //!
 //! Time: one unification for each constructor that has a branch, and for
 //! each constructor where there is no default; beside it O(the fields)
-//! for a branch. Space: the fields of each branch.
+//! for a branch, and for a constructor that fits with no branch the
+//! walk of rule 5 over its fields (`luminus_conversion/src/built.rs`).
+//! Space: the fields of each branch.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
@@ -116,6 +120,7 @@ use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Next;
 use crate::waiting::Waiting;
+use luminus_conversion::built::Built;
 use luminus_conversion::constructors::Fitted;
 use luminus_conversion::layer::Aside;
 use luminus_conversion::mentions::{Mentions, Met, Walk};
@@ -686,14 +691,24 @@ impl<'s> Typing<'s> {
             return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
+            // A constructor that is never built (rule 5 of Rules) needs
+            // no branch: no value of it reaches the `match`. Its answer
+            // is read under the refinement of its fit, and one that
+            // waits on an unknown waits with it. One that waits on a
+            // variable of the scope, or on a member declared ahead, is
+            // not shown never built and needs its branch.
+            let built = self.constructor_built(former, number, constructor);
             self.refine_to(before);
-            return Ok(Entry::Missing);
+            return Ok(match built? {
+                Built::Never => Entry::Omitted,
+                Built::Waits | Built::Yes => Entry::Missing,
+            });
         }
         // No value reaches the branch of a constructor that is never
         // built (rule 5 of Rules): it never returns.
         let never = matches!(
             self.constructor_built(former, number, constructor),
-            Ok(luminus_conversion::built::Built::Never)
+            Ok(Built::Never)
         );
         if never {
             self.unreached_branch_begins();
@@ -1012,10 +1027,12 @@ impl<'s> Typing<'s> {
     }
 
     /// The `type` a value taken apart is of, and its constructors: a
-    /// `type` that is no record.
+    /// `type` that is no record, or a record a `match` of no branch
+    /// looks at, which its one constructor answers (rule 5 of Rules).
     fn taken_apart<E: From<Refusal>>(
         &mut self,
         type_: Value,
+        branches: bool,
     ) -> Result<(RigidNode, Vec<Mention>), E> {
         let Some(former) = self.settled_head(type_).map_err(E::from)?.rigid() else {
             return Err(Refusal::from(Wrong::NotAnInductive).into());
@@ -1032,10 +1049,12 @@ impl<'s> Typing<'s> {
             .state()
             .constructor_mentions(self.work(), former.mention());
         let given = former.given().count();
-        // A record is read by its fields. A class of a quotient is no
-        // record: a `match` alone reads its value.
+        // A record is read by its fields, and a `match` with no branch
+        // looks at it only to say that its constructor is never built.
+        // A class of a quotient is no record: a `match` alone reads its
+        // value.
         let quotient = self.values_of(former.global()).by_constructors().is_none();
-        if constructors.len() == 1 && given == parameters && !quotient {
+        if branches && constructors.len() == 1 && given == parameters && !quotient {
             return Err(refusal(Wrong::RecordMatched));
         }
         Ok((former, constructors))
@@ -1308,7 +1327,8 @@ impl<'s> Typing<'s> {
         let scrutinee_type = scrutinee.type_();
         let in_cell = InCell::of(self.work().form(scrutinee_term.term()));
         let scrutinee = self.value(scrutinee)?;
-        let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
+        let branches = !own.is_empty() || default || but.is_some();
+        let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type, branches)?;
         branches_stand(&own, but, constructors.len())?;
         let variable = self.state_mut().values().local(scrutinee_type);
         let frame = self.state_mut().values().frame(environment, 1);

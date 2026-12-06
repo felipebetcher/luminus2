@@ -238,7 +238,8 @@ an address: used as a value where code runs, either is LUS4002.
    can be built where one of its branches can, and a type that waits on them
    alone is not shown to have no value. A path that holds
    a value of a type with no constructor that can be built, or such a value in
-   a field, has ended. A type with exactly one constructor that can be built
+   a field, has ended, and a constructor that is never built needs no branch
+   of a `match` ([`match`](syntax.md#match)). A type with exactly one constructor that can be built
    has that one value, for every value of it, in the program or erased.
 
    In an erased position and in a tracked function, any `match` is allowed. In

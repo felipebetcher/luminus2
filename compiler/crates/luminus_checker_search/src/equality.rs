@@ -174,8 +174,7 @@ use luminus_rules::Nesting;
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::terms::{Member, Read as _, Target as Import};
 use luminus_rules::{
-    Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
-    Shape, Value,
+    Budget, EliminationShape, HeadShape, Local, Numeric, ProofPart as Part, ProofStep, Shape, Value,
 };
 
 use crate::deciders::{self, Answer, Failure, Proof, Split};
@@ -4195,82 +4194,40 @@ fn congruence_over(
 /// The refutation of the innermost value in scope whose type no
 /// constructor of which can be built (rule 5 of `language/theory.md`,
 /// Rules), at the type `motive`: the `match` with no branch on the
-/// value, or on its field of such a type, or, of a `type` of several
-/// constructors on a variable, the `match` whose branch for each that
-/// fits refutes such a field. None where no value in scope is of such a
-/// type, or the evidence passes through a value of several constructors
-/// that is no variable. O(the depth of the evidence, and the constructors
-/// at each level).
+/// value, which coverage accepts since each constructor that fits is
+/// never built (`language/syntax.md`, `match`), or, of a tuple type,
+/// which no `match` takes apart, the refutation of its field of such a
+/// type. None where no value in scope is of such a type. O(the depth of
+/// the tuples around the value refuted, each field's type asked once).
 pub(crate) fn refuted_by_scope(check: &mut Searching<'_>, motive: Value) -> Stopping<Option<Part>> {
     let Some((value, type_)) = luminus_checker_asking::unify::never_built_here(check)? else {
         return Ok(None);
     };
-    refutation(
-        check,
-        value,
-        Part::Value(value),
-        type_,
-        motive,
-        &mut Vec::new(),
-    )
-}
-
-/// The refutation of a value of a type no constructor of which can be
-/// built, written as `part` (`refuted_by_scope`).
-fn refutation(
-    check: &mut Searching<'_>,
-    value: Value,
-    part: Part,
-    type_: Value,
-    motive: Value,
-    path: &mut Vec<(usize, Member)>,
-) -> Stopping<Option<Part>> {
-    // A type met again on the way down holds itself, as `Chain = type {
-    // (next: Self) }`: never built, and refuted by no `match` of finite
-    // depth.
-    let mut met = false;
-    if let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
-        check,
-        luminus_checker_asking::shapes::Stands::AsItStands,
-        type_,
-    )? {
-        let former = (
-            mentioned
-                .block
-                .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
-            mentioned.member,
-        );
-        if path.contains(&former) {
-            return Ok(None);
-        }
-        path.push(former);
-        met = true;
-    }
-    let refuted = refutation_at(check, value, part, type_, motive, path);
-    if met {
-        path.pop();
-    }
-    refuted
-}
-
-/// `refutation` one level down, under the formers met on the way.
-fn refutation_at(
-    check: &mut Searching<'_>,
-    value: Value,
-    part: Part,
-    type_: Value,
-    motive: Value,
-    path: &mut Vec<(usize, Member)>,
-) -> Stopping<Option<Part>> {
+    let motive = Box::new(Part::Value(motive));
     check.nested(|check| {
-        let never = |check: &mut Searching<'_>, type_| {
-            Ok::<_, luminus_checker_state::checker::Stop>(matches!(
-                check.built(type_).refused_as_none()?,
-                Some(luminus_rules::Built::Never)
-            ))
-        };
-        // A record or a tuple: its field of such a type.
-        if let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)? {
+        let (mut value, mut part, mut type_) = (value, Part::Value(value), type_);
+        'tuples: loop {
+            let weak = check.weak_head(type_)?;
+            let called = luminus_checker_asking::shapes::called(
+                check,
+                luminus_checker_asking::shapes::Stands::AsItStands,
+                weak,
+            )?;
+            if let Some((mentioned, _)) = called
+                && check
+                    .state
+                    .constructors(mentioned.block, mentioned.member)
+                    .is_some()
+            {
+                return Ok(Some(Part::NoBranch {
+                    scrutinee: Box::new(part),
+                    motive,
+                }));
+            }
+            let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)?
+            else {
+                return Ok(None);
+            };
             let Some(mut telescope) = fields.telescope else {
                 return Ok(None);
             };
@@ -4278,82 +4235,18 @@ fn refutation_at(
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field)?;
                 luminus_checker_asking::unify::give_fitted(check, &mut telescope, field_value)?;
-                if never(check, field_type)? {
-                    let field_part = Part::Field(Box::new(part), field);
-                    return refutation(check, field_value, field_part, field_type, motive, path);
+                let never = matches!(
+                    check.built(field_type).refused_as_none()?,
+                    Some(luminus_rules::Built::Never)
+                );
+                if never {
+                    (value, part, type_) =
+                        (field_value, Part::Field(Box::new(part), field), field_type);
+                    continue 'tuples;
                 }
             }
             return Ok(None);
         }
-        let weak = check.weak_head(type_)?;
-        let count = match luminus_checker_asking::shapes::called(
-            check,
-            luminus_checker_asking::shapes::Stands::AsItStands,
-            weak,
-        )? {
-            Some((mentioned, _)) => check
-                .state
-                .constructors(mentioned.block, mentioned.member)
-                .map_or(0, <[_]>::len),
-            _ => return Ok(None),
-        };
-        if count == 0 {
-            return Ok(Some(Part::NoBranch {
-                scrutinee: Box::new(part),
-                motive: Box::new(Part::Value(motive)),
-            }));
-        }
-        let Some(variable) = check.settled_head(value)?.local() else {
-            return Ok(None);
-        };
-        let environment = check.writer().environment_now();
-        let mut branches = Vec::with_capacity(count);
-        for number in luminus_rules::terms::ConstructorNumber::each(count) {
-            let asked = (weak, value, number, environment);
-            let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-                let mut found = None;
-                for &local in &probe.fields {
-                    let field_type = check.local_type(local);
-                    if never(check, field_type)? {
-                        found = Some((local, field_type));
-                        break;
-                    }
-                }
-                let bound = crate::cases::case_bound(check, probe);
-                let result = match (found, &bound) {
-                    (Some((local, field_type)), Ok(Some(_))) => refutation(
-                        check,
-                        Value::Local(local),
-                        Part::Value(Value::Local(local)),
-                        field_type,
-                        motive,
-                        path,
-                    ),
-                    _ => Ok(None),
-                };
-                Ok::<_, luminus_checker_state::checker::Stop>((result, bound))
-            })?
-            else {
-                continue;
-            };
-            let (result, bound) = probed?;
-            let (Some(result), Some(bound)) = (result?, bound?) else {
-                return Ok(None);
-            };
-            branches.push(ProofCase {
-                number,
-                fields: bound.fields,
-                hypotheses: bound.hypotheses,
-                steps: Vec::new(),
-                result,
-            });
-        }
-        Ok(Some(Part::Cases {
-            scrutinee: variable,
-            motive: Box::new(Part::Value(motive)),
-            branches,
-            over: None,
-        }))
     })
 }
 

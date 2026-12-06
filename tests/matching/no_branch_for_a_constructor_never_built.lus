@@ -1,0 +1,35 @@
+//~ RULE syntax.md#match/unification
+//~ RULE theory.md#rules
+// syntax.md, `match`: coverage is unification and rule 5 of Rules. A
+// constructor that is never built needs no branch, so `match c { }` on a
+// value of a type no constructor of which can be built is its refutation,
+// at depth zero, whether the value is in the program or erased.
+Wrap = type { Holds(e: Empty) };
+Loop = type { Again(next: Self) };
+Twin = type { (left: Unit, rest: Self) };
+wrap = function (c: ghost Wrap) -> Empty { match c { } };
+loop_in_the_program = function (c: Loop) -> Empty { match c { } };
+twin = function (c: ghost Twin) -> Empty { match c { } };
+
+// A branch written for a constructor never built is still accepted, and
+// so is the nest that refutes its field.
+wrap_nested = function (c: ghost Wrap) -> Empty { match c { .Holds(e) { match e { } } } };
+loop_nested = function (c: ghost Loop) -> Empty { match c { .Again(next) { self(next) } } };
+
+// Whether a constructor is built is read at the parameters of the type,
+// and only for the constructors unification leaves.
+Holder = type (A: Type) { Hold(a: A) };
+holds_empty = function (c: ghost Holder(Empty)) -> Empty { match c { } };
+holds_unit = function (c: ghost Holder(Unit)) -> Empty { match c { } }; //~ ERROR LUS2014
+Chain = type (n: Natural) { End: Self(.Zero), Link(m: Natural, here: Loop, rest: Self(m)): Self(.Successor(m)) };
+long = function (n: Natural, c: ghost Chain(.Successor(n))) -> Empty { match c { } };
+short = function (c: ghost Chain(.Zero)) -> Empty { match c { } }; //~ ERROR LUS2014
+
+// A field whose type waits on a variable of the scope is not shown to
+// have no value: at `A = Unit` it has one.
+any = function (A: Type, c: ghost Holder(A)) -> Empty { match c { } }; //~ ERROR LUS2014
+
+// A tuple type has no constructor of a `type`: it is refuted by the
+// `match` on its field.
+pair = function (c: ghost (one: Unit, two: Loop)) -> Empty { match c { } }; //~ ERROR LUS2014
+pair_field = function (c: ghost (one: Unit, two: Loop)) -> Empty { match c.two { } };

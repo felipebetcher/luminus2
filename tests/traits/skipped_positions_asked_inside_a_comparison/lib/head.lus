@@ -8,6 +8,8 @@ public external P: function (n: Natural) -> free Type;
 #[instance]
 public external one_value_of_p: function (n: Natural, small: n < 3) -> OneValue(P(n));
 public external g: function (s: P(5)) -> Natural;
-public Rec = tracked type (n: Natural, s: P(5)) { public (rest: Self(g(s = s), s)) };
-public Twin = tracked type (T: tracked Type) { public (rest: Self(Small(1)), item: T) };
+// Each `rest` may hold no value, so a `Rec` and a `Twin` can be built and a
+// value of them in scope is no contradiction (theory.md, Rules, rule 5).
+public Rec = tracked type (n: Natural, s: P(5)) { public (rest: Option(Self(g(s = s), s))) };
+public Twin = tracked type (T: tracked Type) { public (rest: Option(Self(Small(1))), item: T) };
 public Turn = type (U: Type, a: U, b: U) { public Stop, public More(rest: Self(U, b, a)) };

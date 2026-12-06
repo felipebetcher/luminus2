@@ -62,8 +62,8 @@ contradictions are:
 
 - a hypothesis that computes to `Empty`;
 - a value in scope of a type no constructor of which can be built
-  ([Rules](theory.md#rules), rule 5), refuted by the `match` on it, or on
-  its field of such a type, down to a type of no constructor;
+  ([Rules](theory.md#rules), rule 5), refuted by the `match` with no branch
+  on it, or, of a tuple type, on its field of such a type;
 - hypotheses that [Decided arithmetic](#decided-arithmetic) refutes;
 - two different constructors made equal, of a type that is no proposition
   (at a proposition `Equal` is `Unit`:

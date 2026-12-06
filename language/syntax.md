@@ -972,8 +972,10 @@ a block ([Blocks](#blocks)); there is no `=>`, no `,` between branches, and no
 written result type. In each branch the indices of the scrutinee's type are
 unified with the constructor's result type, and the equalities found are
 applied to the whole context (Agda style, with the K rule). A `match` with
-no branches is allowed when no constructor fits (`match e { }` with
-`e: Empty`).
+no branches is allowed when no constructor that can be built fits: `match e { }`
+with `e: Empty`, and `match c { }` with `c: Loop` of `Loop = type { Again(next:
+Self) }`, whose one constructor is never built ([Rules](theory.md#rules),
+rule 5).
 
 **Unification.** The indices give a list of equations, left to right. Each step
 takes the first equation that a rule fits, reading each side in weak head
@@ -1025,8 +1027,12 @@ The type of the scrutinee, read at its head, is a `type` or a tuple type, or
 an address of one (below). Any other, a declared type, a sort, a function
 type or a variable, has no constructors to look at (LUS2013).
 
-So coverage is unification alone: an omitted constructor needs no branch,
-and every other one does (LUS2014). A branch for a constructor that
+So coverage is unification and rule 5 of [Rules](theory.md#rules): a
+constructor that unification omits needs no branch, nor does one that is never
+built, read under the variables unification defined, and every other one does
+(LUS2014). A tuple type has no constructor of a `type`: `match t { }` is
+LUS2014, and a field of it of a type no constructor of which can be built is
+refuted by the `match` on that field. A branch for a constructor that
 unification omits is accepted and is no code: its fields are bound as the
 constructor declares them, and the equations of its indices with those of
 the scrutinee are its hypotheses, which contradict. It is checked as a

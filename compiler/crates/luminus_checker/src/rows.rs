@@ -12,7 +12,9 @@
 //!   names are bound and its body is the value;
 //! - where the place is of a record, a tuple type or a `type` of one
 //!   constructor with no index, the place is opened by its fields, and
-//!   each row that tests it tests its fields instead;
+//!   each row that tests it tests its fields instead; with no row, a
+//!   `type` of one constructor is taken apart as below, so the rules
+//!   say whether its constructor needs a branch;
 //! - otherwise the place is taken apart by a `match` of the core: the
 //!   branch of a constructor holds the rows that name it, each testing
 //!   its fields, with the rows that test nothing there; and the default
@@ -26,8 +28,8 @@
 //! row names is never looked at: it goes to the default branch, so a
 //! `match` of a few rows over a type of thousands of constructors costs
 //! its rows. Whether a constructor with no row needs one is the rules'
-//! answer, by the unification of its indices: one that fits and has none
-//! is LUS2014.
+//! answer, by the unification of its indices and by rule 5 of Rules: one
+//! that fits, can be built and has none is LUS2014.
 //!
 //! A row reached on several paths has one body, checked once with its
 //! names as variables (`language/syntax.md`, Rows). Before the tree is
@@ -678,7 +680,6 @@ impl Rows {
     }
 
     /// Whether a place is taken apart by its fields, or by a `match`.
-    // tidy(decides shape): waits on an unknown head where the constructors of a type are asked
     fn kind(&self, check: &mut Walking<'_>, place: usize, pattern: Node) -> Stopping<Kind> {
         let type_ = self.places[place].type_;
         let statement = check.state.statement();
@@ -699,6 +700,23 @@ impl Rows {
         if !by_constructor && field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
+        match Self::constructors(check, type_)? {
+            Some(variant) => Ok(variant),
+            None => {
+                let blamed = self.blamed(place, pattern);
+                Err(check.state.error(
+                    Code::MatchOnTypeWithoutConstructors,
+                    at_node(blamed),
+                    Message::new(""),
+                ))
+            }
+        }
+    }
+
+    /// A type taken apart by a `match` of the core: its constructors and
+    /// the address of its block, where it is a `type`; none otherwise.
+    // tidy(decides shape): waits on an unknown head where the constructors of a type are asked
+    fn constructors(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<Kind>> {
         let weak = check.weak_head(type_)?;
         let mut of = None;
         let constructors = match check.shape(weak)? {
@@ -722,17 +740,7 @@ impl Rows {
             }
             _ => None,
         };
-        match constructors {
-            Some(constructors) => Ok(Kind::Variant(constructors, of)),
-            None => {
-                let blamed = self.blamed(place, pattern);
-                Err(check.state.error(
-                    Code::MatchOnTypeWithoutConstructors,
-                    at_node(blamed),
-                    Message::new(""),
-                ))
-            }
-        }
+        Ok(constructors.map(|constructors| Kind::Variant(constructors, of)))
     }
 
     /// The rows with every name, `_`, `as` and or-pattern at the head of
@@ -1094,18 +1102,19 @@ impl Rows {
         kind: Kind,
         expected: Expected,
     ) -> Stopping<Typed> {
-        match kind {
+        // A `match` with no branch on a `type` of one constructor is the
+        // rule's to answer: its constructor needs none where it is never
+        // built (`language/syntax.md`, `match`).
+        let kind = match kind {
             Kind::Record if rows.is_empty() => {
-                let type_ =
-                    luminus_checker_report::printer::printed(check, self.places[place].type_);
-                Err(check.state.error_found_by(
-                    Code::ConstructorHasNoBranch,
-                    self.section,
-                    at_node(self.node),
-                    Message::new("the constructor of `{type}` has no branch")
-                        .with("type", text(&type_)),
-                ))
+                match Self::constructors(check, self.places[place].type_)? {
+                    Some(variant) => variant,
+                    None => return Err(self.record_has_no_branch(check, place)),
+                }
             }
+            kind @ (Kind::Record | Kind::Through(_) | Kind::Variant(..)) => kind,
+        };
+        match kind {
             kind @ (Kind::Record | Kind::Through(_)) => {
                 let depth = check.state.scope().len();
                 let mut writing = Writing::new(check, 1, Some(expected));
@@ -2168,6 +2177,18 @@ impl Rows {
         Ok(())
     }
 
+    /// The error of the one constructor of a record, or of a tuple type,
+    /// at a place no row takes: named by the type of the place.
+    fn record_has_no_branch(&self, check: &mut Walking<'_>, place: usize) -> Stop {
+        let type_ = luminus_checker_report::printer::printed(check, self.places[place].type_);
+        check.state.error_found_by(
+            Code::ConstructorHasNoBranch,
+            self.section,
+            at_node(self.node),
+            Message::new("the constructor of `{type}` has no branch").with("type", text(&type_)),
+        )
+    }
+
     /// The error of a constructor that fits a place and has no row: the
     /// value no row takes, written as a pattern on the scrutinee
     /// (`language/syntax.md`, Rows). The pattern names the constructor at
@@ -2177,6 +2198,11 @@ impl Rows {
     /// specialization (`usefulness.rs`, `WitnessStack::apply_constructor`).
     /// O(the splits on the way).
     fn no_branch(&self, check: &mut Walking<'_>, place: usize, name: Option<&str>) -> Stop {
+        // The constructor of a record, which only a `match` with no row
+        // looks at, is named by its type.
+        if name.is_none() && !self.from.contains_key(&place) {
+            return self.record_has_no_branch(check, place);
+        }
         let mut pattern = match name {
             Some(name) => format!(".{name}"),
             None => ".()".to_owned(),
