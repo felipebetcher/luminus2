@@ -18,4 +18,9 @@ it and what it needs. The tables it writes are `scratchpad/structure/`.
   added says it too. Read a number by the source it comes from: the
   compiler's names are exact, and rust-analyzer's index is the check on
   them.
+- An item a `macro_rules!` body writes is made again by each call: its
+  key carries the call site after `@`. Without it, the items of every
+  crate that calls one macro share a key, and the crates merge.
+- A limit of a search only refuses: a cut the lazy covers did not finish
+  is reported `heuristic` with its bound, never as exact.
 - Indexing takes about 1.8 GB for some 15 s, and the run uses four jobs.

@@ -20,11 +20,37 @@ cycles (a minimum feedback arc set, by weight).
   weight, paid with its lightest edge's weight. Any cut pays at least the
   packing, so the gap between the two says how far from the least the cut
   can be. Time O(c (n + e)) for c cycles packed, at most e.
+- An exact cut of a larger component where it can be had in budget:
+  Baharev, Schichl, Neumaier and Achterberg, "An exact method for the
+  minimum feedback arc set problem" (2021). The cut is a weighted set
+  cover of the component's simple cycles; the cycles are added lazily, a
+  shortest one through each edge of a heuristic cut of what the cover
+  leaves cyclic, until the cover's arcs break every cycle. The cover is
+  solved by `hitting_set`, a branch and bound written here (no integer
+  programming solver is used). At its node budget it stops and the cut
+  stays heuristic, with the best lower bound the covers proved: a limit
+  only refuses.
+- The cover of a component by short cycles (Falleri, Denier, Laval,
+  Vismara and Ducasse, "Efficient retrieval and ranking of undesired
+  package cycles", 2011): for each edge, one shortest cycle through it,
+  by one breadth-first search from each node. At most e cycles; time
+  O(n (n + e)). An edge in many of them is the "shared" edge of Laval,
+  Denier and Ducasse's CycleTable (2009), whose removal breaks them all.
+- Reach (the visibility matrix of MacCormack, Rusnak and Baldwin 2006):
+  for each node, the set of nodes it reaches, itself included, as a bit
+  set built over the components in reverse topological order. Time
+  O(e n / w) and space O(n^2 / w) bits for words of w bits.
 """
 
 import collections
 
 EXACT_NODES = 16
+# The nodes the branch and bound of one cover may open, and the covers the
+# lazy loop may solve, before the cut is left heuristic.
+COVER_NODES = 200000
+COVER_ROUNDS = 60
+
+Cut = collections.namedtuple("Cut", "order edges total exact bound")
 
 
 def components(nodes, successors):
@@ -239,19 +265,279 @@ def packing_bound(members, weights):
     return bound
 
 
+def backward(order, inner):
+    place = {node: position for position, node in enumerate(order)}
+    return sorted(((source, target, weight) for (source, target), weight in inner.items()
+                   if place[source] > place[target]), key=lambda edge: (-edge[2], str(edge)))
+
+
 def cut(members, weights):
-    """The edges to cut to break the cycles of a component, their weight,
-    whether the cut is exact, and a lower bound on any cut."""
+    """The order of a component that leaves the least weight on edges
+    pointing back, those edges, their weight, whether that is exact, and
+    a lower bound on any cut."""
     inner = {edge: weight for edge, weight in weights.items() if edge[0] != edge[1]}
     if len(members) <= EXACT_NODES:
         order = exact_order(members, inner)
-        exact = True
-    else:
-        order = heuristic_order(members, inner)
-        exact = False
-    place = {node: position for position, node in enumerate(order)}
-    edges = sorted(((source, target, weight) for (source, target), weight in inner.items()
-                    if place[source] > place[target]), key=lambda edge: (-edge[2], str(edge)))
+        edges = backward(order, inner)
+        total = sum(edge[2] for edge in edges)
+        return Cut(order, edges, total, True, total)
+    order = heuristic_order(members, inner)
+    edges = backward(order, inner)
     total = sum(edge[2] for edge in edges)
-    bound = total if exact else packing_bound(members, inner)
-    return edges, total, exact, bound
+    bound = packing_bound(members, inner)
+    if bound == total:
+        return Cut(order, edges, total, True, total)
+    lazy = lazy_exact(members, inner, order, total)
+    if lazy.exact:
+        return lazy
+    return Cut(order, edges, total, False, max(bound, lazy.bound))
+
+
+def shortest_path(start, goal, out_edges, removed):
+    """A shortest path from start to goal on the edges not removed."""
+    parent = {start: None}
+    queue = collections.deque([start])
+    while queue:
+        node = queue.popleft()
+        if node == goal:
+            path = []
+            while node is not None:
+                path.append(node)
+                node = parent[node]
+            return path[::-1]
+        for target in out_edges[node]:
+            if target not in parent and (node, target) not in removed:
+                parent[target] = node
+                queue.append(target)
+    return None
+
+
+def _cycles_through(cut_edges, out_edges, removed):
+    """A shortest cycle through each edge, on the edges not removed but it."""
+    rows = []
+    for source, target in cut_edges:
+        path = shortest_path(target, source, out_edges, removed)
+        if path is not None:
+            rows.append(frozenset(zip(path, path[1:])) | {(source, target)})
+    return rows
+
+
+def hitting_set(rows, weights, budget):
+    """The least weight of edges that meets every row, by branch and
+    bound, or None where the budget of nodes ran out; and the lower bound
+    proved at the root (a packing paid from residual weights, a feasible
+    point of the dual of the cover)."""
+    # A fixed order of the rows, so that the search, and where the budget
+    # stops it, are the same on every run.
+    rows = sorted(rows, key=lambda row: (len(row), sorted(map(str, row))))
+    best = [sum(weights[edge] for row in rows for edge in row) + 1, None]
+    opened = [0]
+
+    def packing(uncovered, banned):
+        residual = {}
+        total = 0
+        for row in sorted(uncovered, key=len):
+            allowed = [edge for edge in row if edge not in banned]
+            if not allowed:
+                return None
+            paid = min(residual.get(edge, weights[edge]) for edge in allowed)
+            if paid <= 0:
+                continue
+            for edge in allowed:
+                residual[edge] = residual.get(edge, weights[edge]) - paid
+            total += paid
+        return total
+
+    root = packing(rows, frozenset())
+
+    class OutOfBudget(Exception):
+        pass
+
+    def search(chosen, cost, uncovered, banned):
+        opened[0] += 1
+        if opened[0] > budget:
+            raise OutOfBudget
+        if not uncovered:
+            if cost < best[0]:
+                best[0], best[1] = cost, chosen
+            return
+        bound = packing(uncovered, banned)
+        if bound is None or cost + bound >= best[0]:
+            return
+        row = min(uncovered, key=lambda each: (len(each - banned), sorted(each)))
+        options = sorted(row - banned, key=lambda edge: (weights[edge], str(edge)))
+        excluded = set(banned)
+        for edge in options:
+            search(chosen | {edge}, cost + weights[edge],
+                   [each for each in uncovered if edge not in each], frozenset(excluded))
+            excluded.add(edge)
+
+    try:
+        search(frozenset(), 0, list(rows), frozenset())
+    except OutOfBudget:
+        return None, root
+    return best[1], best[0]
+
+
+def lazy_exact(members, inner, order, total):
+    """Baharev et al.'s method: covers of a growing set of cycles until
+    one's arcs leave the component acyclic, or its weight meets the best
+    cut found. Exact where it ends in budget."""
+    out_edges = collections.defaultdict(list)
+    for source, target in inner:
+        out_edges[source].append(target)
+    for node in out_edges:
+        out_edges[node].sort(key=str)
+    best_order, best_total = order, total
+    best_edges = backward(order, inner)
+    rows = set(_cycles_through([(edge[0], edge[1]) for edge in best_edges], out_edges, set()))
+    lower = 0
+    for _ in range(COVER_ROUNDS):
+        chosen, value = hitting_set(list(rows), inner, COVER_NODES)
+        if chosen is None:
+            return Cut(best_order, best_edges, best_total, False, max(lower, value))
+        lower = max(lower, value)
+        if lower >= best_total:
+            return Cut(best_order, best_edges, best_total, True, best_total)
+        rest = {edge: weight for edge, weight in inner.items() if edge not in chosen}
+        successors = collections.defaultdict(list)
+        for source, target in rest:
+            successors[source].append(target)
+        found = components(list(members), successors)
+        cyclic = [component for component in found if len(component) > 1]
+        if not cyclic:
+            # The cover breaks every cycle: it is a cut, and the least.
+            acyclic_order = [node for component in reversed(found) for node in component]
+            edges = backward(acyclic_order, inner)
+            return Cut(acyclic_order, edges, sum(edge[2] for edge in edges), True, value)
+        # A heuristic cut of what is left, joined to the cover, is a cut.
+        more = []
+        for component in cyclic:
+            part = {edge: weight for edge, weight in rest.items()
+                    if edge[0] in component and edge[1] in component}
+            part_order = heuristic_order(component, part)
+            more.extend((edge[0], edge[1]) for edge in backward(part_order, part))
+        candidate = set(chosen) | set(more)
+        candidate_total = sum(inner[edge] for edge in candidate)
+        if candidate_total < best_total:
+            kept = {edge: weight for edge, weight in inner.items() if edge not in candidate}
+            successors = collections.defaultdict(list)
+            for source, target in kept:
+                successors[source].append(target)
+            acyclic_order = [node for component in reversed(components(list(members), successors))
+                             for node in component]
+            best_order = acyclic_order
+            best_edges = backward(acyclic_order, inner)
+            best_total = sum(edge[2] for edge in best_edges)
+        added = set(_cycles_through(more, out_edges, set(chosen))) - rows
+        if not added:
+            break
+        rows |= added
+    return Cut(best_order, best_edges, best_total, False, lower)
+
+
+def shortest_cycle_cover(members, edges):
+    """For each edge of a strongly connected component, one shortest
+    cycle through it, as a tuple of nodes starting at the least; each
+    cycle once."""
+    member_set = set(members)
+    out_edges = collections.defaultdict(list)
+    in_edges = collections.defaultdict(list)
+    for source, target in edges:
+        if source != target and source in member_set and target in member_set:
+            out_edges[source].append(target)
+            in_edges[target].append(source)
+    for node in out_edges:
+        out_edges[node].sort(key=str)
+    found = {}
+    for root in sorted(member_set, key=str):
+        # Each predecessor y of the root closes the cycle root .. y -> root.
+        waiting = set(in_edges[root])
+        parent = {root: None}
+        queue = collections.deque([root])
+        while queue and waiting:
+            node = queue.popleft()
+            for target in out_edges[node]:
+                if target in parent:
+                    continue
+                parent[target] = node
+                queue.append(target)
+            if node in waiting:
+                waiting.discard(node)
+                path = []
+                step = node
+                while step is not None:
+                    path.append(step)
+                    step = parent[step]
+                path.reverse()
+                least = min(range(len(path)), key=lambda index: str(path[index]))
+                cycle = tuple(path[least:] + path[:least])
+                found.setdefault(cycle, None)
+        if root in waiting:
+            # A self-loop is no cycle here.
+            waiting.discard(root)
+    return list(found)
+
+
+def cycle_edges(cycle):
+    return [(cycle[index], cycle[(index + 1) % len(cycle)]) for index in range(len(cycle))]
+
+
+def condensed_order(nodes, weights):
+    """An order of all nodes, those that depend first, that leaves the
+    least weight on edges pointing up (from a later node to an earlier),
+    exact within each component the cut is exact for; the components it
+    is not exact for; and the layer of each node: 0 for a node with no
+    edge down, else one more than the highest layer below it once the
+    edges pointing up are set aside."""
+    successors = collections.defaultdict(list)
+    for source, target in weights:
+        if source != target:
+            successors[source].append(target)
+    found = components(sorted(nodes, key=str), successors)
+    # Tarjan gives a component after every one it reaches: reversed, the
+    # components that depend come first.
+    order = []
+    inexact = []
+    for component in reversed(found):
+        if len(component) == 1:
+            order.extend(component)
+            continue
+        members = set(component)
+        inner = {edge: weight for edge, weight in weights.items()
+                 if edge[0] in members and edge[1] in members and edge[0] != edge[1]}
+        result = cut(sorted(component, key=str), inner)
+        order.extend(result.order)
+        if not result.exact:
+            inexact.append((sorted(component, key=str), result.total, result.bound))
+    place = {node: index for index, node in enumerate(order)}
+    layer = {}
+    for node in reversed(order):
+        below = [layer[target] for target in successors.get(node, ())
+                 if place[target] > place[node]]
+        layer[node] = 1 + max(below) if below else 0
+    return order, inexact, layer
+
+
+def reach(nodes, successors):
+    """For each node, the number of nodes it reaches, itself included."""
+    index = {node: position for position, node in enumerate(nodes)}
+    found = components(nodes, successors)
+    component_of = {}
+    for number, component in enumerate(found):
+        for node in component:
+            component_of[node] = number
+    masks = [0] * len(found)
+    counts = [0] * len(found)
+    for number, component in enumerate(found):
+        mask = 0
+        for node in component:
+            mask |= 1 << index[node]
+        for node in component:
+            for target in successors.get(node, ()):
+                other = component_of[target]
+                if other != number:
+                    mask |= masks[other]
+        masks[number] = mask
+        counts[number] = bin(mask).count("1")
+    return {node: counts[component_of[node]] for node in nodes}, found

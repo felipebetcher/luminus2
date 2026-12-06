@@ -19,6 +19,10 @@ Every table starts with a line `# <what it is>. Measured on <commit>.
   much of it it names.
 - The cross-check (`crosscheck.tsv`, `crosscheck_causes.tsv`): the names
   of the compiler against the references of rust-analyzer's index.
+- What holds each cycle, the layers and the items that point up
+  (`holding.py`); the reach of a change (`reach.py`); who writes each
+  field (`writers.py`); the door through `Deref` (`door.py`). A proposal
+  is tested by `propose.py`, a command of its own.
 
 Cost: one pass over the names and the uses for each measure, linear in
 the facts; the cycles add `graphs.py`.
@@ -29,8 +33,12 @@ import os
 import re
 import sqlite3
 
+import door
 import facts
 import graphs
+import holding
+import reach
+import writers
 
 KIND_GROUP = {
     "function": "functions",
@@ -101,6 +109,9 @@ class Base:
         self.names = list(connection.execute(
             "SELECT view, owner, package, target, kind, how, sites, by_macro, first_site FROM names"))
         self.uses = list(connection.execute("SELECT view, owner, package, target, kind, how FROM uses"))
+        self.writes = list(connection.execute(
+            "SELECT view, owner, package, target, how, sites, first_site FROM writes"))
+        self.derefs = list(connection.execute("SELECT type, type_package, target, target_package, mutable FROM derefs"))
         self.reexports = list(connection.execute("SELECT * FROM reexports"))
         self.reexporters = collections.defaultdict(set)
         for package, _, _, visibility, target, target_package, _ in self.reexports:
@@ -499,7 +510,7 @@ def cycles(base, folder):
             members = set(component)
             inner = {edge: weight for edge, weight in weights.items()
                      if edge[0] in members and edge[1] in members}
-            edges, total, exact, bound = graphs.cut(component, inner)
+            edges, total, exact, bound = graphs.cut(component, inner)[1:]
             module_rows.append([unit, number, len(component), len(inner), total,
                                 "exact" if exact else "heuristic", bound,
                                 ",".join(module or "(root)" for module in component)])
@@ -520,7 +531,7 @@ def cycles(base, folder):
             members = set(component)
             inner = {edge: weight for edge, weight in weights.items()
                      if edge[0] in members and edge[1] in members}
-            edges, total, exact, bound = graphs.cut(component, inner)
+            edges, total, exact, bound = graphs.cut(component, inner)[1:]
             modules_of = collections.Counter(base.items[node][5] or "(root)" for node in component)
             function_rows.append([unit, number, len(component), len(inner), total,
                                   "exact" if exact else "heuristic", bound,
@@ -533,9 +544,10 @@ def cycles(base, folder):
                               ",".join(sorted(base.items[node][8] for node in recursive[unit]))])
     exactness = (base.names_exact + " Edges are the names an item's code writes (types as well as "
                  "calls), with the calls the MIR makes to an impl's method through a trait at "
-                 "function grain. A cut is exact for a component of at most "
-                 f"{graphs.EXACT_NODES} nodes; above, a heuristic (Eades-Lin-Smyth then sifting) with "
-                 "`lower_bound` on any cut (a packing of cycles), so the least cut lies between the two.")
+                 "function grain. A cut is exact where `cut` says so: up to "
+                 f"{graphs.EXACT_NODES} nodes by the program over subsets, above by Baharev et al.'s "
+                 "lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then "
+                 "sifting), `lower_bound` bounds any cut, so the least cut lies between the two.")
     write_table(folder, "module_cycles.tsv",
                 "The strongly connected components of the modules of each crate: an edge is a module "
                 "whose items name items of another, weighted by the distinct pairs of items; the "
@@ -731,7 +743,7 @@ def crosscheck(base, folder):
     return table, cause_rows, used, unwritten
 
 
-def summary(base, folder, results):
+def summary(base, folder, results, deeper):
     boundary_rows, facade_rows, public_rows, module_rows, function_rows, dependency_rows, check = results
     lines = [
         "# The structure of the compiler, measured",
@@ -799,8 +811,80 @@ def summary(base, folder, results):
     for row in dependency_rows:
         if row[8]:
             lines.append(f"- {row[0]} -> {row[1]} ({row[2]}): {row[8]}" + (f": {row[9]}" if row[9] else ""))
+    lines += deeper_summary(base, deeper)
     with open(os.path.join(folder, "summary.md"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
+
+
+def deeper_summary(base, deeper):
+    (causes, spread, layering, components), reached, written, doors = deeper
+    cause_rows, _ = causes
+    layer_rows, upward_rows = layering
+    component_rows, step_rows = components
+    reach_rows, _, _, fixes_by_kind = reached
+    field_rows, difference_rows = written
+    door_rows, _ = doors
+    lines = ["", "## 5. What holds each cycle", "",
+             "Module cycles by cause (`cycle_causes.tsv`): pairs inside one type, through a type whose "
+             "methods sit in several modules, and separate; the modules left in cycles once the first, "
+             "then the first two, are set aside:", ""]
+    for row in cause_rows:
+        if row[2] >= 5:
+            lines.append(f"- {row[0]}: {row[2]} modules, {row[3]} pairs: one type {row[4]}, through a type "
+                         f"{row[5]}, separate {row[6]}; cut {row[7]}. Without one type: {row[9]} modules, "
+                         f"cut {row[10]}. Only separate: {row[12]} modules, cut {row[13]}.")
+    lines += ["", "Layers (`layering.tsv`, `module_layers.tsv`), and the items the greedy pick needs to end "
+              "half, 80% and all of the pairs that point up (`upward_items.tsv`):", ""]
+    for row in layer_rows:
+        if row[4]:
+            lines.append(f"- {row[0]}: {row[1]} modules in {row[2]} layers; {row[4]} of {row[3]} pairs point "
+                         f"up ({row[5]}); items {row[6]} / {row[7]} / {row[8]} of {row[9]}.")
+    lines += ["", "Item components of 10 or more (`item_components.tsv`), and the shared edges that, "
+              "removed one by one, leave none above half (`item_unravel.tsv`):", ""]
+    steps = collections.defaultdict(list)
+    for row in step_rows:
+        steps[(row[0], row[1])].append(f"`{row[3].split('::')[-1]}` -> `{row[4].split('::')[-1]}`")
+    for row in component_rows:
+        if row[2] >= 10:
+            lines.append(f"- {row[0]} #{row[1]}: {row[2]} items, cut {row[4]} places on {row[7]} edges "
+                         f"({row[5]}); halved by {row[8] or '-'} edges ("
+                         + ", ".join(steps[(row[0], row[1])]) + f"), leaving {row[9] or 'none'}.")
+    lines += ["", "## 6. The reach of a change", "", "`reach.tsv`, `reach_modules.tsv`, `reach_items.tsv`. "
+              "Compare within one grain:", ""]
+    for row in reach_rows:
+        lines.append(f"- {row[0]} grain: {row[1]} nodes, {row[2]} edges, propagation cost {row[3]}%. Core "
+                     f"{row[4]} ({row[5]}%), next {row[6]}: {row[7]}. Core packages: {row[-1]}.")
+    if fixes_by_kind is None:
+        lines += ["", "The column `fixes` is `-`: `history.md` is not here."]
+    else:
+        lines += ["", "The fixes of `history.md` by kind of module (fix commits that changed code in "
+                  "the module, per thousand lines of its files):", ""]
+        for name, modules, size, fixes in fixes_by_kind:
+            lines.append(f"- {name}: {modules} modules, {size} lines, {fixes} fixes, "
+                         f"{round(1000 * fixes / size, 2) if size else 0} per thousand lines")
+    lines += ["", "## 7. Who writes each field", "",
+              "`field_writers.tsv`; the fields written from the most crates and modules:", ""]
+    for row in field_rows[:8]:
+        lines.append(f"- {row[1]}.{row[2]} ({row[0]}, `{row[3]}`): {row[4]} functions ({row[5]} assign, "
+                     f"{row[6]} borrow) in {row[8]} modules of {row[9]} crates")
+    verdicts = collections.Counter(row[-1].split(":")[0] for row in difference_rows)
+    lines += ["", "Against `state.md` (`field_writers_against_state.tsv`): "
+              + ", ".join(f"{name} {count}" for name, count in verdicts.most_common()) + ".", "",
+              "## 8. The door through `Deref`", "", "`door.tsv`: for each crate, the `pub` methods of the "
+              "layers of other crates its types reach by `Deref`, and those it calls:", ""]
+    totals = collections.defaultdict(lambda: [0, 0, 0])
+    for row in door_rows:
+        entry = totals[row[0]]
+        entry[0] += row[8]
+        entry[1] += row[9]
+        entry[2] += 1
+    for package, (callable_count, called, layer_count) in sorted(totals.items()):
+        lines.append(f"- {package}: {layer_count} layers below, {callable_count} methods callable, "
+                     f"{called} called ({round(100 * called / callable_count) if callable_count else 0}%)")
+    lines += ["", "## 9. A proposal tested", "",
+              "`python3 tools/structure/propose.py <assignment> [--out <file.md>]` (its first lines say the "
+              "format). An example and its result: `proposal_typing_layers.txt`, `proposal_typing_layers.md`."]
+    return lines
 
 
 def write_all(database, folder, compiler):
@@ -814,5 +898,10 @@ def write_all(database, folder, compiler):
     module_rows, function_rows = cycles(base, folder)
     dependency_rows = dependencies(base, folder)
     check = crosscheck(base, folder)
+    modules, functions, _ = crate_graphs(base)
+    held = holding.write(base, folder, modules, functions)
+    reached = reach.write(base, folder)
+    written = writers.write(base, folder)
+    doors = door.write(base, folder)
     summary(base, folder, (boundary_rows, facade_rows, public_rows, module_rows, function_rows,
-                           dependency_rows, check))
+                           dependency_rows, check), (held, reached, written, doors))

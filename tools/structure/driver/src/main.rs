@@ -10,7 +10,9 @@
 //! An item is known by its key, where its name is written:
 //! `file:line:column`, the line from 1 and the column in bytes from 0. It
 //! is where rust-analyzer's index puts the item's definition, so the two
-//! sources join on it with no path to compare. An owner is the item whose
+//! sources join on it with no path to compare. An item a macro's body
+//! writes is made anew by each call: its key adds `@` and the place of
+//! the call. An owner is the item whose
 //! code holds a name: a field or a variant is its type's, an item nested in
 //! a body is the outermost body's, and what an `impl` header or a `use`
 //! writes is its module's, `mod:<path>`. A target outside the workspace
@@ -44,6 +46,15 @@
 //!   impl a call through a trait reaches (`impl_function`), the types of
 //!   its places (`type`), the fields and variants it projects or builds.
 //!   Fields: owner, crate, key, kind, `how`.
+//! - `write`: an owner's MIR writes a field: assigns it (`set`) or takes
+//!   it by `&mut` or `&raw mut` (`lend`), as the last field of the place
+//!   written; `set_within` and `lend_within` where a field further in is
+//!   written in place (`a` of `a.b = x` when `a` is held by value or in a
+//!   `Box`; not when it is a reference). Fields: owner, crate, key, `how`,
+//!   the first place, and how many MIR statements do it.
+//! - `deref`: a type that dereferences (`Deref`) to another: the crate and
+//!   key of each. A target that is a parameter of the type is the
+//!   parameter's default. `deref_mut`: a type that implements `DerefMut`.
 //!
 //! Cost: one walk of the HIR and one of the MIR of each body, linear in
 //! the size of the crate. The MIR is built with no optimization
@@ -121,6 +132,7 @@ impl rustc_driver::Callbacks for Callbacks {
             calls: HashSet::new(),
             names: HashMap::new(),
             uses: HashSet::new(),
+            writes: HashMap::new(),
         };
         facts.collect();
         let crate_name = tcx.crate_name(LOCAL_CRATE);
@@ -164,6 +176,7 @@ struct Facts<'tcx> {
     calls: HashSet<(LocalDefId, rustc_span::BytePos, DefId)>,
     names: HashMap<(String, String, String, &'static str, &'static str), Sites>,
     uses: HashSet<(String, String, &'static str)>,
+    writes: HashMap<(String, String, String, &'static str), Sites>,
 }
 
 /// The kinds of definition that are items of the fact base.
@@ -270,6 +283,7 @@ impl<'tcx> Facts<'tcx> {
             let kind = tcx.def_kind(local);
             if matches!(kind, DefKind::Impl { .. }) && !self.generated(local) {
                 self.impl_of(local);
+                self.deref_of(local);
             }
             if !is_item(kind) || self.generated(local) {
                 continue;
@@ -303,6 +317,7 @@ impl<'tcx> Facts<'tcx> {
         for owner in tcx.hir_body_owners() {
             self.body(owner);
         }
+        self.write_writes();
     }
 
     /// Where a span starts, as `file:line:column`, for a file of the
@@ -339,7 +354,7 @@ impl<'tcx> Facts<'tcx> {
     /// implements.
     fn impl_of(&mut self, local: LocalDefId) {
         let tcx = self.tcx;
-        let Some(location) = self.location(tcx.def_span(local)) else {
+        let Some(location) = self.identity(tcx.def_span(local)) else {
             return;
         };
         let self_type = tcx
@@ -367,6 +382,82 @@ impl<'tcx> Facts<'tcx> {
         .unwrap();
     }
 
+    /// The fact `deref`, for an impl of `Deref`.
+    fn deref_of(&mut self, local: LocalDefId) {
+        let tcx = self.tcx;
+        let lang = tcx.lang_items();
+        let Some(trait_def) = tcx.impl_opt_trait_id(local.to_def_id()) else {
+            return;
+        };
+        let self_type = tcx
+            .type_of(local)
+            .instantiate_identity()
+            .skip_normalization();
+        let ty::Adt(adt, arguments) = self_type.kind() else {
+            return;
+        };
+        if Some(trait_def) == lang.deref_mut_trait() {
+            let (self_crate, self_key, _) = self.target(adt.did());
+            writeln!(self.out, "deref_mut\t{self_crate}\t{self_key}").unwrap();
+            return;
+        }
+        if Some(trait_def) != lang.deref_trait() {
+            return;
+        }
+        let Some(target_item) = tcx
+            .associated_item_def_ids(local)
+            .iter()
+            .find(|item| tcx.associated_item(**item).trait_item_def_id() == lang.deref_target())
+        else {
+            return;
+        };
+        let mut target = tcx
+            .type_of(*target_item)
+            .instantiate_identity()
+            .skip_normalization();
+        if let ty::Param(_) = target.kind() {
+            // A target the impl leaves open is the type's own parameter:
+            // read its default where the type gives one.
+            let position = arguments
+                .iter()
+                .position(|argument| argument.as_type() == Some(target));
+            let generics = tcx.generics_of(adt.did());
+            let default = position
+                .and_then(|index| u32::try_from(index).ok())
+                .map(|index| generics.param_at(index as usize, tcx))
+                .and_then(|parameter| parameter.default_value(tcx))
+                .and_then(|value| value.instantiate_identity().skip_normalization().as_type());
+            match default {
+                Some(default) => target = default,
+                None => return,
+            }
+        }
+        let ty::Adt(target_adt, _) = target.kind() else {
+            return;
+        };
+        let (self_crate, self_key, _) = self.target(adt.did());
+        let (target_crate, target_key, _) = self.target(target_adt.did());
+        writeln!(
+            self.out,
+            "deref\t{self_crate}\t{self_key}\t{target_crate}\t{target_key}"
+        )
+        .unwrap();
+    }
+
+    /// Where a definition is written, as its identity: where a macro's
+    /// body wrote it, the place in the macro and, after `@`, the place
+    /// the macro was called, since each call makes the item anew.
+    fn identity(&self, span: Span) -> Option<String> {
+        let place = self.location(span)?;
+        if span.from_expansion()
+            && let Some(call) = self.location(span.source_callsite())
+            && call != place
+        {
+            return Some(format!("{place}@{call}"));
+        }
+        Some(place)
+    }
+
     /// The key of a definition: where its name is written.
     fn key(&self, def: DefId) -> Option<String> {
         let tcx = self.tcx;
@@ -375,7 +466,7 @@ impl<'tcx> Facts<'tcx> {
             _ => def,
         };
         let span = tcx.def_ident_span(def)?;
-        self.location(span)
+        self.identity(span)
     }
 
     fn parent_key(&self, local: LocalDefId) -> String {
@@ -384,7 +475,7 @@ impl<'tcx> Facts<'tcx> {
         while let Some(parent) = tcx.opt_local_parent(current) {
             let kind = tcx.def_kind(parent);
             if matches!(kind, DefKind::Impl { .. })
-                && let Some(location) = self.location(tcx.def_span(parent))
+                && let Some(location) = self.identity(tcx.def_span(parent))
             {
                 return format!("impl@{location}");
             }
@@ -575,6 +666,19 @@ impl<'tcx> Facts<'tcx> {
         }
     }
 
+    fn write_writes(&mut self) {
+        let mut writes: Vec<_> = std::mem::take(&mut self.writes).into_iter().collect();
+        writes.sort_by(|a, b| a.0.cmp(&b.0));
+        for ((owner, crate_name, key, how), sites) in writes {
+            writeln!(
+                self.out,
+                "write\t{owner}\t{crate_name}\t{key}\t{how}\t{}\t{}",
+                sites.first, sites.count
+            )
+            .unwrap();
+        }
+    }
+
     fn uses(&mut self, owner: &str, def: DefId, how: &'static str) {
         let (crate_name, key, kind) = self.target(def);
         if !self
@@ -638,6 +742,73 @@ impl<'tcx> BodyUses<'_, 'tcx> {
     }
 }
 
+impl<'tcx> BodyUses<'_, 'tcx> {
+    /// The fields a place written writes: the last field projected, and
+    /// those further in that hold it by value or in a `Box`.
+    fn writes(
+        &mut self,
+        place: &mir::Place<'tcx>,
+        mutation: mir::visit::MutatingUseContext,
+        location: mir::Location,
+    ) {
+        use mir::visit::MutatingUseContext as Mutation;
+        let tcx = self.facts.tcx;
+        let (direct, within) = match mutation {
+            Mutation::Store
+            | Mutation::SetDiscriminant
+            | Mutation::AsmOutput
+            | Mutation::Call
+            | Mutation::Yield => ("set", "set_within"),
+            Mutation::Borrow | Mutation::RawBorrow => ("lend", "lend_within"),
+            Mutation::Drop | Mutation::Projection => return,
+        };
+        let projections: Vec<_> = place.as_ref().iter_projections().collect();
+        let mut first = true;
+        for (base, element) in projections.into_iter().rev() {
+            match element {
+                mir::ProjectionElem::Deref => {
+                    // Past a reference, what holds it is not changed.
+                    if !base.ty(self.body, tcx).ty.is_box() {
+                        return;
+                    }
+                }
+                mir::ProjectionElem::Field(field, _) => {
+                    let place_ty = base.ty(self.body, tcx);
+                    let ty::Adt(adt, _) = place_ty.ty.kind() else {
+                        // A closure's captures or a tuple: no field of an
+                        // item, but what holds them is written in place.
+                        first = false;
+                        continue;
+                    };
+                    let variant = match place_ty.variant_index {
+                        Some(index) => adt.variant(index),
+                        None if !adt.is_enum() => adt.non_enum_variant(),
+                        None => return,
+                    };
+                    let how = if first { direct } else { within };
+                    first = false;
+                    let span = self.body.source_info(location).span.source_callsite();
+                    let Some(site) = self.facts.location(span) else {
+                        continue;
+                    };
+                    let (crate_name, key, _) = self.facts.target(variant.fields[field].did);
+                    let entry = self
+                        .facts
+                        .writes
+                        .entry((self.owner.clone(), crate_name, key, how))
+                        .or_insert_with(|| Sites {
+                            first: site,
+                            count: 0,
+                            by_macro: 0,
+                        });
+                    entry.count += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 impl<'tcx> mir::visit::Visitor<'tcx> for BodyUses<'_, 'tcx> {
     fn visit_ty(&mut self, ty: ty::Ty<'tcx>, _: mir::visit::TyContext) {
         self.types(ty);
@@ -674,6 +845,9 @@ impl<'tcx> mir::visit::Visitor<'tcx> for BodyUses<'_, 'tcx> {
         location: mir::Location,
     ) {
         let tcx = self.facts.tcx;
+        if let mir::visit::PlaceContext::MutatingUse(mutation) = context {
+            self.writes(place, mutation, location);
+        }
         for (base, element) in place.as_ref().iter_projections() {
             match element {
                 mir::ProjectionElem::Field(field, _) => {

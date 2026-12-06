@@ -38,6 +38,12 @@ Tables:
   `impl@<place>`.
 - `implements(item, trait_item, trait_package)`: an item of a trait impl
   and the item of the trait it implements.
+- `writes(view, owner, package, target, how, sites, first_site)`: an
+  owner's MIR assigns a field (`set`) or takes it by `&mut` (`lend`), or
+  writes a field further in in place (`set_within`, `lend_within`).
+  `sites` counts MIR statements.
+- `derefs(type, type_package, target, target_package, mutable)`: a type
+  that dereferences to another; `mutable` is 1 where it is `DerefMut`.
 - `scip_definitions(key, symbol)`: where the index defines each symbol.
 - `scip_names(view, owner, target, sites, first_site)`: the references
   of rust-analyzer's index, each given to the innermost item around it
@@ -69,6 +75,10 @@ CREATE TABLE reexports(package TEXT, module TEXT, name TEXT,
     visibility TEXT, target TEXT, target_package TEXT, kind TEXT);
 CREATE TABLE impls(impl TEXT PRIMARY KEY, self_type TEXT, self_package TEXT,
     trait TEXT, trait_package TEXT);
+CREATE TABLE writes(view TEXT, owner TEXT, package TEXT, target TEXT,
+    how TEXT, sites INTEGER, first_site TEXT);
+CREATE TABLE derefs(type TEXT, type_package TEXT, target TEXT,
+    target_package TEXT, mutable INTEGER);
 CREATE TABLE scip_definitions(key TEXT, symbol TEXT);
 CREATE TABLE implements(item TEXT, trait_item TEXT, trait_package TEXT);
 CREATE TABLE scip_names(view TEXT, owner TEXT, target TEXT, sites INTEGER,
@@ -158,6 +168,9 @@ def read_compiler_facts(folder, workspace):
     reexports = set()
     implements = set()
     impls = {}
+    writes = collections.defaultdict(lambda: [0, None])
+    derefs = {}
+    mutable = set()
     units = {}
     source_owners = collections.defaultdict(set)
     for package, target_name, cargo_kind, harness, lines in builds:
@@ -214,6 +227,22 @@ def read_compiler_facts(folder, workspace):
                     continue
                 crate, target, kind, how = fields[2:6]
                 uses.add((view, owner, workspace.package_of_crate(crate, target), target, kind, how))
+            elif tag == "write":
+                owner = owner_of(fields[1])
+                view = view_of(owner)
+                if view is None:
+                    continue
+                crate, target, how, site, sites = fields[2:7]
+                entry = writes[(view, owner, workspace.package_of_crate(crate, target), target, how)]
+                entry[0] += int(sites)
+                if entry[1] is None:
+                    entry[1] = site
+            elif tag == "deref":
+                type_crate, type_key, target_crate, target = fields[1:5]
+                derefs[type_key] = (type_key, workspace.package_of_crate(type_crate, type_key),
+                                    target, workspace.package_of_crate(target_crate, target))
+            elif tag == "deref_mut":
+                mutable.add(fields[2])
             elif tag == "impl":
                 key, type_crate, self_type, trait_crate, trait = fields[1:6]
                 impls.setdefault(key, (key, self_type, workspace.package_of_crate(type_crate, self_type),
@@ -231,7 +260,9 @@ def read_compiler_facts(folder, workspace):
         (view, owner, package, target, kind, how, entry[0], entry[1], entry[2])
         for (view, owner, package, target, kind, how), entry in names.items()
     ]
-    return units, items, name_rows, uses, reexports, implements, impls
+    write_rows = [key + tuple(entry) for key, entry in writes.items()]
+    deref_rows = [row + (int(row[0] in mutable),) for row in derefs.values() if row[0] != "-"]
+    return units, items, name_rows, uses, reexports, implements, impls, write_rows, deref_rows
 
 
 # The wire format of protocol buffers, enough to read a SCIP index
@@ -431,7 +462,8 @@ def scip_names(documents, items):
 
 def build(database_path, metadata, compiler, facts_folder, index_path, meta):
     workspace = Workspace(metadata, compiler)
-    units, items, names, uses, reexports, implements, impls = read_compiler_facts(facts_folder, workspace)
+    (units, items, names, uses, reexports, implements, impls, writes,
+     derefs) = read_compiler_facts(facts_folder, workspace)
     documents = read_index(index_path)
     scip_rows, matched, unresolved = scip_names(documents, items)
     meta = dict(meta)
@@ -459,6 +491,8 @@ def build(database_path, metadata, compiler, facts_folder, index_path, meta):
     connection.executemany("INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?)", sorted(uses))
     connection.executemany("INSERT INTO reexports VALUES (?, ?, ?, ?, ?, ?, ?)", sorted(reexports))
     connection.executemany("INSERT INTO impls VALUES (?, ?, ?, ?, ?)", sorted(impls.values()))
+    connection.executemany("INSERT INTO writes VALUES (?, ?, ?, ?, ?, ?, ?)", sorted(writes))
+    connection.executemany("INSERT INTO derefs VALUES (?, ?, ?, ?, ?)", sorted(derefs))
     connection.executemany("INSERT INTO scip_definitions VALUES (?, ?)", sorted(
         (f"{file}:{place[0] + 1}:{place[1]}", symbol)
         for file, (definitions, _) in documents.items() for symbol, place, _ in definitions))

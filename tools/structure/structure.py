@@ -31,6 +31,9 @@ What it does, in under a minute at four jobs:
    its numbers are.
 
 `--measures` skips steps 1 to 4 and measures the fact base as it is.
+
+`propose.py` tests an assignment of modules and items to crates against
+the fact base this builds (its first lines say how).
 """
 
 import datetime
