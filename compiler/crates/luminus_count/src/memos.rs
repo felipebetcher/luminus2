@@ -4,15 +4,13 @@
 //! calls through, and whether a declared function is an action by its
 //! type.
 //!
-//! What a body ran and the binders called through are maps a checkpoint
-//! takes back (`TrailedMap`);
-//! whether a function is an action by its type is what its key alone
-//! says, left to grow.
+//! Each is a map a checkpoint takes back (`TrailedMap`): whether a
+//! declared function is an action is read off its type by its key alone,
+//! and that reading may read an unknown the attempt given up solved.
 //!
 //! Time: O(1) expected to keep and to read; a rollback O(what was kept
 //! since its mark). Space: one entry for each function read.
 
-use luminus_structures::Map;
 use luminus_terms::{Member, Term};
 use luminus_values::value::{Local, Source};
 
@@ -28,13 +26,14 @@ pub struct CountMemos {
     called_through: TrailedMap<Local, ()>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
-    pub by_type: Map<(Source, Member), bool>,
+    pub by_type: TrailedMap<(Source, Member), bool>,
 }
 
 /// What was kept at a checkpoint (`CountMemos::mark`).
 pub struct CountMemosMark {
     ran: TrailMark,
     called_through: TrailMark,
+    by_type: TrailMark,
 }
 
 impl Default for CountMemos {
@@ -48,7 +47,7 @@ impl CountMemos {
         Self {
             ran: TrailedMap::new(),
             called_through: TrailedMap::new(),
-            by_type: Map::default(),
+            by_type: TrailedMap::new(),
         }
     }
 
@@ -73,6 +72,7 @@ impl CountMemos {
         CountMemosMark {
             ran: self.ran.mark(),
             called_through: self.called_through.mark(),
+            by_type: self.by_type.mark(),
         }
     }
 
@@ -80,11 +80,13 @@ impl CountMemos {
     pub fn back(&mut self, mark: CountMemosMark) {
         self.ran.back(mark.ran);
         self.called_through.back(mark.called_through);
+        self.by_type.back(mark.by_type);
     }
 
     /// Keeps what was kept since a mark.
     pub fn commit(&mut self, mark: CountMemosMark) {
         self.ran.commit(mark.ran);
         self.called_through.commit(mark.called_through);
+        self.by_type.commit(mark.by_type);
     }
 }

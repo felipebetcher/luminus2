@@ -8,9 +8,10 @@
 //!
 //! The region tells each refinement that comes into force or ends, and
 //! each move of the position (`Follows`), so no rule has to remember to.
-//! A checkpoint marks the answers and the shapes with the region, and a
-//! rollback takes back what was kept and shaped since (`mark`, `back`).
-//! The tables keyed by what their key alone says are left to grow.
+//! A checkpoint marks the answers, the shapes and the tables read of a
+//! member with the region, and a rollback takes back what was kept,
+//! shaped and read since (`mark`, `back`): a table read of a member may
+//! read an unknown the attempt given up solved.
 //!
 //! Time: O(1) to keep and to read; the shape of a call, O(its
 //! arguments), each value shaped once from the shapes of its parts; a
@@ -60,6 +61,9 @@ pub struct ConversionMemos {
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     pub skipped_positions: Vec<bool>,
+    /// How many times the position moved and cleared `skipped`: a mark
+    /// taken before a clear takes back all that stands.
+    moves: u32,
 }
 
 /// What a call of a declared member computed to, and the call it was
@@ -76,6 +80,10 @@ pub struct ConversionMemosMark {
     answers: [AnswersMark; 6],
     shapes: ShapesMark,
     blocked: usize,
+    tags: usize,
+    skipped: usize,
+    skipped_positions: usize,
+    moves: u32,
 }
 
 impl Default for ConversionMemos {
@@ -98,6 +106,7 @@ impl ConversionMemos {
             tags: Map::default(),
             skipped: Map::default(),
             skipped_positions: Vec::new(),
+            moves: 0,
         }
     }
 
@@ -114,6 +123,10 @@ impl ConversionMemos {
             ],
             shapes: self.shapes.mark(),
             blocked: self.blocked.len(),
+            tags: self.tags.len(),
+            skipped: self.skipped.len(),
+            skipped_positions: self.skipped_positions.len(),
+            moves: self.moves,
         }
     }
 
@@ -128,6 +141,17 @@ impl ConversionMemos {
         self.called.truncate(called);
         self.shapes.truncate(mark.shapes);
         self.blocked.truncate(mark.blocked);
+        // A key is inserted where it is not held, so what was read since
+        // the mark stands past it; where the position moved since, all
+        // that stands was read since.
+        self.tags.truncate(mark.tags);
+        let (skipped, positions) = if self.moves == mark.moves {
+            (mark.skipped, mark.skipped_positions)
+        } else {
+            (0, 0)
+        };
+        self.skipped.truncate(skipped);
+        self.skipped_positions.truncate(positions);
     }
 }
 
@@ -162,5 +186,6 @@ impl Follows for ConversionMemos {
         self.called.forget_positional();
         self.skipped.clear();
         self.skipped_positions.clear();
+        self.moves = self.moves.wrapping_add(1);
     }
 }
