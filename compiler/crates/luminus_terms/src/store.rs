@@ -85,12 +85,12 @@ use std::sync::Arc;
 use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
-use crate::form::{
-    Binders, Branch, BranchForm, BranchNames, Case, Class, ConstructorNumber, Declaration, Default,
-    Form, Inferables, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term,
-    Terms, Unknown,
-};
+use crate::declaration::{Class, Declaration, Default, Kind, Kinded};
+use crate::form::{BranchForm, Form, Inferables, Terms};
+use crate::handles::{Branch, ConstructorNumber, Member, Offsets, Site, Target, Term, Unknown};
 use crate::inferable::Inferable;
+use crate::known::Primitive;
+use crate::statements::{Binders, BranchNames, Case, Statements};
 use crate::{Import, Read};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -254,8 +254,8 @@ pub(crate) struct Entry {
     pub(crate) declaration: Declaration,
     pub(crate) constructors: Vec<Member>,
     pub(crate) height: u32,
-    pub(crate) written: crate::form::Written,
-    pub(crate) stated: crate::form::Stated,
+    pub(crate) written: crate::declaration::Written,
+    pub(crate) stated: crate::declaration::Stated,
 }
 
 pub(crate) struct Store {
@@ -506,8 +506,8 @@ pub(crate) fn match_stands(extra: &[u32], start: usize) -> bool {
         return false;
     };
     match case.arms {
-        crate::form::Arms::Constructors { branches, .. } => branches.stand(),
-        crate::form::Arms::Quotient { .. } => true,
+        crate::statements::Arms::Constructors { branches, .. } => branches.stand(),
+        crate::statements::Arms::Quotient { .. } => true,
     }
 }
 
@@ -900,16 +900,16 @@ macro_rules! read_store {
                 .map_or(&[], |entry| &entry.constructors)
         }
 
-        fn stated(&self, member: Member) -> Option<&crate::form::Stated> {
+        fn stated(&self, member: Member) -> Option<&crate::declaration::Stated> {
             self.store.entry(member).map(|entry| &entry.stated)
         }
 
-        fn written(&self, member: Member) -> Option<crate::form::Written> {
+        fn written(&self, member: Member) -> Option<crate::declaration::Written> {
             self.store.entry(member).map(|entry| entry.written)
         }
 
-        fn of_site(&self, site: Site) -> crate::form::OfSite {
-            crate::form::OfSite {
+        fn of_site(&self, site: Site) -> crate::read::OfSite {
+            crate::read::OfSite {
                 path: self.store.path(site),
                 mentioned: self.store.mentioned_at(site),
             }

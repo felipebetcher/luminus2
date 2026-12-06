@@ -9,11 +9,16 @@ pub mod arithmetic;
 mod block;
 mod builder;
 mod bytes;
+mod declaration;
 mod form;
+mod handles;
 mod inferable;
+mod known;
 mod levels;
+mod read;
 mod scope;
 mod share;
+mod statements;
 mod store;
 
 pub use block::{Apart, Block, FreezeError, Reached, Shape};
@@ -21,17 +26,23 @@ pub use builder::{
     ArmsBound, Bound, CaseBound, Detached, JoinEnds, RestBound, TakeBound, TermBuilder, Variable,
 };
 pub use bytes::{FORMAT, Unreadable};
-pub use form::{
-    Acts, Arm, Arms, AskedBy, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames,
-    Branches, Case, CaseAt, Class, ConstructorNumber, Declaration, Default, EachTerm, Ending, Ends,
-    Form, FractionLaw, Giving, Holds, Import, Imports, Inferables, Instruction, Judgment, Kind,
-    Kinded, Known, LawKind, Log, Measure, Member, Memory, Never, NumberOf, OfSite, Operation,
-    Polarities, Polarity, Primitive, Read, RepWord, Rest, SequenceStatement, Site, Stated,
-    StatementCursor, Statements, Stating, Table, TagWidth, Take, Taker, Target, Term, Termination,
-    Terms, Unknown, Written, WrittenPrimitive,
+pub use declaration::{
+    Acts, Binder, Class, Declaration, Default, Ending, Giving, Holds, Kind, Kinded, Log, Measure,
+    Polarities, Polarity, Stated, Termination, Written,
 };
+pub use form::{BranchForm, EachTerm, Form, Inferables, Terms};
+pub use handles::{Branch, ConstructorNumber, Import, Member, Never, Site, Target, Term, Unknown};
 pub use inferable::{Checkable, Inferable};
+pub use known::{
+    AskedBy, AtDeclared, FractionLaw, Instruction, Judgment, Known, LawKind, Memory, NumberOf,
+    Operation, Primitive, RepWord, Stating, Table, TagWidth, WrittenPrimitive,
+};
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
+pub use read::{Imports, OfSite, Read};
 pub use scope::{Among, BinderLevel, Depth, Index, Inside, Named, Opened};
+pub use statements::{
+    Arm, Arms, Binders, BranchNames, Branches, Case, CaseAt, Ends, Rest, SequenceStatement,
+    StatementCursor, Statements, Take, Taker,
+};
 pub use store::Tag;

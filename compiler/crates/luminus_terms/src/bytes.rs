@@ -36,10 +36,13 @@ use std::sync::Arc;
 use luminus_structures::{Id, Table};
 
 use crate::block::Block;
-use crate::form::{
-    Acts, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction, Judgment,
-    Known, Log, Measure, Member, Memory, NumberOf, Offsets, Operation, Polarities, RepWord, Stated,
-    Table as Laid, TagWidth, Target, Term, Termination, Written,
+use crate::declaration::{
+    Acts, Class, Declaration, Holds, Log, Measure, Polarities, Stated, Termination, Written,
+};
+use crate::handles::{ConstructorNumber, Import, Member, Offsets, Target, Term};
+use crate::known::{
+    FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table as Laid,
+    TagWidth,
 };
 use crate::levels::Levels;
 use crate::store::{

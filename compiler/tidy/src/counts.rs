@@ -15,7 +15,7 @@ use crate::workspace::Group;
 #[rustfmt::skip]
 pub const COUNTS: &[(&str, Group, u32)] = &[
     ("//! as_it_stands", Group::Rules, 30),
-    ("//! costless", Group::Base, 10),
+    ("//! costless", Group::Base, 15),
     ("//! costless", Group::Syntax, 1),
     ("//! costless", Group::Source, 2),
     ("//! costless", Group::Rules, 7),

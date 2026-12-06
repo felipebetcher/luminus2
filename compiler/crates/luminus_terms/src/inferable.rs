@@ -45,7 +45,9 @@
 //! the solutions of unknowns, O(their statements); the rest is O(1), and
 //! an `Inferable` is the `Term` it wraps.
 
-use crate::form::{Form, Read, Term};
+use crate::form::Form;
+use crate::handles::Term;
+use crate::read::Read;
 
 /// A term whose type the rules find from it (the top of this module).
 /// Only this crate makes one: a constructor of a form that infers, a read
@@ -83,7 +85,7 @@ impl Checkable for Term {}
 impl Checkable for Inferable {}
 
 pub(crate) mod sealed {
-    use crate::form::Term;
+    use crate::handles::Term;
 
     /// What only this crate makes, so that only it calls `of_same_form`,
     /// though a crate that holds a class may see the method.

@@ -45,7 +45,8 @@ use luminus_structures::{Id, Name};
 
 use crate::builder::TermBuilder;
 
-use crate::form::{Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown};
+use crate::declaration::{Declaration, Kind, Termination};
+use crate::handles::{Import, Member, Site, Target, Term, Unknown};
 use crate::levels::Levels;
 use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
 use luminus_structures::Map;

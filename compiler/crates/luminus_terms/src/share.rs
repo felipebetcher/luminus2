@@ -45,7 +45,8 @@
 
 use luminus_structures::{Id, Table};
 
-use crate::form::{ABSOLUTE, Declaration, Term};
+use crate::declaration::Declaration;
+use crate::handles::{ABSOLUTE, Term};
 use crate::store::{Node, StatementKind, Store, Tag};
 use luminus_structures::Map;
 

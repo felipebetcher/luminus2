@@ -22,12 +22,15 @@ use std::sync::Arc;
 use luminus_structures::{Id, InternTable, Name, hash_words};
 
 use crate::block::Block;
-use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, ConstructorNumber, Declaration, Default, Ending, Form,
-    Import, Kind, Kinded, Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination,
-    Unknown, Written, WrittenPrimitive,
+use crate::declaration::{
+    Acts, Binder, Class, Declaration, Default, Ending, Kind, Kinded, Polarities, Stated,
+    Termination, Written,
 };
+use crate::form::{BranchForm, Form};
+use crate::handles::{Branch, ConstructorNumber, Import, Member, Site, Target, Term, Unknown};
 use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
+use crate::known::{Known, WrittenPrimitive};
+use crate::read::Read;
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
     CASE, Entry, Node, OPEN, Store, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -479,7 +482,7 @@ impl<'s> TermBuilder<'s> {
         member: Member,
         type_: impl Into<Term>,
         parameters: u32,
-        tag: Option<crate::form::TagWidth>,
+        tag: Option<crate::known::TagWidth>,
     ) {
         let type_ = type_.into();
         self.declare(
@@ -601,7 +604,7 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When the member is not declared.
-    pub fn state_log(&mut self, former: Member, log: crate::form::Log) {
+    pub fn state_log(&mut self, former: Member, log: crate::declaration::Log) {
         let stated = &mut self.store.members[former.index()]
             .as_mut()
             .expect("a former is declared before it is stated a log")

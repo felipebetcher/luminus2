@@ -36,7 +36,7 @@
 //! then checks. A
 //! lookup is O(log) of the entries of its kind; the space is the entries.
 
-use crate::form::{Member, Site};
+use crate::handles::{Member, Site};
 
 /// A fact `lower + steps <= upper`. An end that is none is the lowest
 /// level.
