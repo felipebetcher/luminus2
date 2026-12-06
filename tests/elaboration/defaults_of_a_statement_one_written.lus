@@ -1,0 +1,11 @@
+//~ RULE syntax.md#application/defaults
+// syntax.md, Defaults: a default goes in only where nothing in the statement
+// fixes the binder. With `m` written, the statement fixes the `n` of `make`
+// by inverting `flip`, and its default is not read.
+Bit = type { Off, On };
+Is = type (b: Bit) { Proof };
+flip = function (b: Bit) -> Bit { match b { .Off { .On } .On { .Off } } };
+same = function (b: Bit) -> Bit { match b { .Off { .Off } .On { .Off } } };
+need = function (m: Bit = .Off, x: Is(same(m))) -> Bit { m };
+make = function (n: Bit = .Off) -> Is(flip(n)) { .Proof };
+outer_same: Bit = need(m = .Off, x = make());

@@ -1,0 +1,11 @@
+//~ RULE syntax.md#application/defaults
+// syntax.md, Defaults: a `_` with no default is read with the defaults of
+// its statement in: `m` takes `.Off`, and the `n` of `make` is fixed by
+// inverting `flip`.
+Bit = type { Off, On };
+Is = type (b: Bit) { Proof };
+flip = function (b: Bit) -> Bit { match b { .Off { .On } .On { .Off } } };
+same = function (b: Bit) -> Bit { match b { .Off { .Off } .On { .Off } } };
+need = function (m: Bit = .Off, x: Is(same(m))) -> Bit { m };
+make = function (n: Bit) -> Is(flip(n)) { .Proof };
+outer_same: Bit = need(x = make(_));

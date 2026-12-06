@@ -1,0 +1,13 @@
+//~ RULE syntax.md#application/defaults
+// syntax.md, Defaults: the binders of a statement that take their default
+// are decided all at once, so no default fixes another. `m` and `n` both
+// take `.Off`, and `make()` is then `Is(flip(.Off))` where `Is(same(.Off))`
+// is expected. One at a time, `m` first, `n` would be found by inverting
+// `flip`, and the call would stand.
+Bit = type { Off, On };
+Is = type (b: Bit) { Proof };
+flip = function (b: Bit) -> Bit { match b { .Off { .On } .On { .Off } } };
+same = function (b: Bit) -> Bit { match b { .Off { .Off } .On { .Off } } };
+need = function (m: Bit = .Off, x: Is(same(m))) -> Bit { m };
+make = function (n: Bit = .Off) -> Is(flip(n)) { .Proof };
+outer_same: Bit = need(x = make()); //~ ERROR LUS2001 expected="Is(same(.Off))" found="Is(flip(.Off))"

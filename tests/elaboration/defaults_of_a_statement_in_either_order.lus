@@ -1,0 +1,11 @@
+//~ RULE syntax.md#application/defaults
+// syntax.md, Defaults: as `defaults_of_a_statement_all_at_once.lus`, with
+// the two functions read the other way: the verdict does not turn on which
+// binder is older.
+Bit = type { Off, On };
+Is = type (b: Bit) { Proof };
+flip = function (b: Bit) -> Bit { match b { .Off { .On } .On { .Off } } };
+same = function (b: Bit) -> Bit { match b { .Off { .Off } .On { .Off } } };
+need = function (m: Bit = .Off, x: Is(flip(m))) -> Bit { m };
+make = function (n: Bit = .Off) -> Is(same(n)) { .Proof };
+outer_flip: Bit = need(x = make()); //~ ERROR LUS2001 expected="Is(flip(.Off))" found="Is(same(.Off))"

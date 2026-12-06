@@ -467,7 +467,13 @@ A.home(.())`, and the default of `instance` is read at the `A` of the call. A
 default is put in where nothing in the call's statement fixes the binder, once
 the tokens and hypotheses of the statement are found, and a later statement
 never changes what a call took: with `mk = function (n: Natural = 0) -> Is(n)`,
-`w = mk();` has the type `Is(0)`. The written type of a binding, and the
+`w = mk();` has the type `Is(0)`. The binders of a statement that take their
+default are all decided at that point, before any default goes in: a default
+never fixes a binder that has a default of its own, so the defaults of a
+statement have no order. What the statement left is then read with all of
+them in: a `_` with no default may be fixed by them, and two defaults that do
+not fit are LUS2001 at the call, where writing one of the two lets the
+statement fix the other. The written type of a binding, and the
 signature of a function written with its body, are each a statement of their
 own that ends before the value or the body is read, as when the function is
 declared ahead: what they leave out is found from them and from the type
