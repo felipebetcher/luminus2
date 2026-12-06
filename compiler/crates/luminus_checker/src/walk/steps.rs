@@ -66,21 +66,16 @@
 //! from (`CheckerState::move_to`), nothing where it stood in a scope still
 //! open around that one. Space: one entry for each walk kept.
 
-use crate::calls::call::call;
-use crate::construction::tuples::tuple_of_its_fields;
-use crate::patterns::matches::match_on;
-use crate::places::operand::project;
-use crate::walk::entries::check_against;
+use crate::dispatch::taken_up::in_its_place;
 use crate::walk::layer::Walking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{Waiting, Waits};
-use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::layer::ReachesTokens;
 use luminus_checker_tokens::waiting::TokensStep;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
-use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, TypeSource};
+use luminus_reduced::{Children, LiteralKind, Name, Node, TypeSource};
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
@@ -215,7 +210,7 @@ pub(crate) fn postpone<'s>(
 
 /// A step taken up: of the walk, or of the search for tokens, which the
 /// walk takes up in turn with its own (`Waits::Tokens`).
-enum Taken<'s> {
+pub(crate) enum Taken<'s> {
     Walk(Step<'s>),
     Tokens(TokensStep),
 }
@@ -233,7 +228,7 @@ pub(crate) struct Chosen {
 }
 
 #[derive(Clone, Copy)]
-enum Choice {
+pub(crate) enum Choice {
     /// A tuple whose type nothing gave makes its own.
     OwnTuple,
     /// A lambda whose type is known at its head by then: its binders are
@@ -438,41 +433,6 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     filled.map_err(|wrong| blame(check, wrong.into(), at))?
 }
 
-/// Walks a step taken up in the place kept for it where it stood, so
-/// that what it writes in front stands where its statement stood, in
-/// the order of the source: the block of the statement reserved for it
-/// (`waiting.rs`, `place_written`). A step that ends its path, a call of a
-/// loop or the end of a branch whose ends meet, has nothing after it:
-/// what it writes in front stands in front of it, in a block whose value
-/// it is (`in_front::body`), as it would stand in front of its
-/// statement. Only a step that stood where nothing runs, or where no
-/// statement stands, has no place: nothing is written in front of it.
-fn in_its_place<'s>(
-    check: &mut Walking<'s>,
-    step: Taken<'s>,
-    chosen: Option<Choice>,
-    place: Option<(Expected, Option<Node>, String)>,
-) -> Stopping<Typed> {
-    let ends = step.ends_its_path();
-    // The moves of a request give the token they name, a part apart.
-    let apart = matches!(step, Taken::Tokens(TokensStep::Moves(_)));
-    let walk = |check: &mut Walking<'s>| match chosen {
-        None => step.go_on(check),
-        Some(choice) => step.chosen(check, choice),
-    };
-    match (ends, place) {
-        (Some(expected), _) => {
-            luminus_checker_tokens::in_front::body(check, (expected, None), walk)
-        }
-        (None, Some((expected, node, text))) => luminus_checker_tokens::waiting::place_written(
-            check,
-            (expected, node, &text, apart),
-            walk,
-        ),
-        (None, None) => crate::front::bound_in_front::closed(check, walk),
-    }
-}
-
 /// The part a walk gave, where a comparison solved the unknown that
 /// stood for it while the step waited: the part is of the unknown's type
 /// (`unify::fits`), and is its value, which the rules compare with the
@@ -499,153 +459,9 @@ fn solved_meanwhile(
     }
 }
 
-impl<'s> Step<'s> {
-    /// Walks what the step chose at an end (`Chosen`): the rule of its
-    /// form, which does not wait on the type it waited on.
-    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
-        let statement = check.state.statement();
-        match (self, choice) {
-            (Self::Check { node, expected }, Choice::OwnTuple) => {
-                let entries = statement
-                    .expression(node)
-                    .tuple()
-                    .ok_or(luminus_rules::Wrong::malformed())?;
-                let typed = tuple_of_its_fields(check, node, entries)?;
-                checked(check, node, typed, expected)
-            }
-            (Self::Check { node, expected }, Choice::Lambda) => {
-                let (parameters, body) = match statement.expression(node).function() {
-                    Some(FunctionWritten::Lambda { parameters, body }) => (parameters, body),
-                    Some(FunctionWritten::Function { .. } | FunctionWritten::Type { .. })
-                    | None => {
-                        return Err(luminus_rules::Wrong::malformed().into());
-                    }
-                };
-                crate::definitions::lifted::walked_lambda(check, node, parameters, body, expected)
-            }
-            (Self::Check { node, expected }, Choice::Number) => {
-                let (kind, token) = statement
-                    .expression(node)
-                    .literal()
-                    .ok_or(luminus_rules::Wrong::malformed())?;
-                match kind {
-                    LiteralKind::Number => {}
-                    LiteralKind::Float | LiteralKind::String => {
-                        return Err(luminus_rules::Wrong::malformed().into());
-                    }
-                }
-                crate::operators::literals::number(check, node, token, Some(expected), true)
-            }
-            (
-                Self::Operate {
-                    node,
-                    spelling,
-                    operated,
-                    operands,
-                    expected,
-                },
-                Choice::Operate,
-            ) => {
-                let typed = crate::operators::operation::taken_up(
-                    check, node, spelling, operated, operands, true,
-                )?;
-                checked(check, node, typed, expected)
-            }
-            _ => Err(luminus_rules::Wrong::malformed().into()),
-        }
-    }
-
-    /// Goes on with the step: its part, of the type it finds where it
-    /// was given none.
-    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
-        match self {
-            Self::Check { node, expected } => check_against(check, node, expected),
-            Self::Type {
-                node,
-                part,
-                expected,
-            } => checked(check, node, part, expected),
-            Self::Project {
-                value,
-                subject,
-                name,
-            } => project(check, value, subject, name),
-            Self::Decide { node, proposition } => {
-                crate::operators::decide::decided_of(check, node, proposition)
-            }
-            // A part of its own, as the read of a path is where it is
-            // walked (`expression.rs`, `infer`).
-            Self::Path { node, value, rest } => luminus_rules::Typing::part(check, |check| {
-                crate::places::place::read_from_value(check, node, value, rest)
-            }),
-            Self::Call {
-                node,
-                function,
-                subject,
-                entries,
-            } => call(check, node, function, subject, (entries, None)),
-            Self::Match {
-                node,
-                scrutinee,
-                branches,
-                value,
-                expected,
-            } => match_on(check, node, scrutinee, branches, value, expected),
-            Self::Meet {
-                node,
-                given,
-                expected,
-            } => crate::meetings::meeting::give(check, node, given, expected),
-            Self::Turn {
-                node,
-                head,
-                path,
-                entries,
-                expected,
-            } => {
-                crate::loops::join_point::turned(check, node, (head, path, Some(entries)), expected)
-            }
-            Self::Jump {
-                node,
-                join,
-                written,
-                carried,
-                entries,
-                expected,
-            } => crate::loops::join_point::jump_taken_up(
-                check,
-                node,
-                (join, &written, &carried),
-                entries,
-                expected,
-            ),
-            // The parts reserved for the tokens the environment holds
-            // woke with the end: they are walked first, so the search of
-            // the end reads each token where its part stands, whatever
-            // the order what woke is taken up in.
-            Self::End { node, expected } => {
-                drain(check)?;
-                crate::blocks::block::block_value(check, node, None, Some(expected))
-            }
-            Self::Operate {
-                node,
-                spelling,
-                operated,
-                operands,
-                expected,
-            } => {
-                let typed = crate::operators::operation::taken_up(
-                    check, node, spelling, operated, operands, false,
-                )?;
-                checked(check, node, typed, expected)
-            }
-        }
-    }
-}
-
 impl<'s> Taken<'s> {
     /// The type of a step that ends its path, where it is one.
-    fn ends_its_path(&self) -> Option<Expected> {
+    pub(crate) fn ends_its_path(&self) -> Option<Expected> {
         match self {
             Self::Walk(
                 Step::Turn { expected, .. }
@@ -654,20 +470,6 @@ impl<'s> Taken<'s> {
                 | Step::End { expected, .. },
             ) => Some(*expected),
             Self::Walk(_) | Self::Tokens(_) => None,
-        }
-    }
-
-    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
-        match self {
-            Self::Walk(step) => step.chosen(check, choice),
-            Self::Tokens(_) => Err(luminus_rules::Wrong::malformed().into()),
-        }
-    }
-
-    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
-        match self {
-            Self::Walk(step) => step.go_on(check),
-            Self::Tokens(step) => step.go_on(check),
         }
     }
 }
