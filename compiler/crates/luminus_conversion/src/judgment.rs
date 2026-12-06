@@ -274,6 +274,8 @@ struct Judging<'a, 'f> {
     /// Whether the answer is kept by the type: the walk with no fact
     /// that conversion asks (`Check::one_value_type`).
     keeps: bool,
+    /// Whether the walk compares two answers (`Property::comparing`).
+    comparing: bool,
 }
 
 impl<'s> Converting<'s> {
@@ -374,6 +376,20 @@ impl<'s> Converting<'s> {
         premises: Premises,
         read: &mut Vec<FactRead>,
     ) -> Rule<Option<Value>> {
+        self.judge_premise_type(judgment, type_, facts, premises, read, false)
+    }
+
+    /// `judge_type`, for a premise of a walk that may compare two answers
+    /// (`Property::comparing`): the premise's walk compares too.
+    fn judge_premise_type(
+        &mut self,
+        judgment: Judgment,
+        type_: Value,
+        facts: &mut JudgedFacts<'_>,
+        premises: Premises,
+        read: &mut Vec<FactRead>,
+        comparing: bool,
+    ) -> Rule<Option<Value>> {
         let mut judging = Judging {
             judgment,
             facts,
@@ -382,6 +398,7 @@ impl<'s> Converting<'s> {
             bounds: Vec::new(),
             open: false,
             keeps: false,
+            comparing,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -423,6 +440,7 @@ impl<'s> Converting<'s> {
             bounds: Vec::new(),
             open: false,
             keeps: true,
+            comparing: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -451,6 +469,7 @@ impl<'s> Converting<'s> {
             bounds: Vec::new(),
             open: false,
             keeps: false,
+            comparing: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -908,6 +927,7 @@ impl<'s> Converting<'s> {
             bounds: Vec::new(),
             open: true,
             keeps: false,
+            comparing: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -1156,12 +1176,12 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // The facts differ from one walk to the next: only the walk with
     // none that conversion asks is kept, by whether it holds.
     fn kept(&self, answer: Judged) -> Option<Kept> {
-        self.keeps.then_some(Kept::Holds(answer.is_none()))
+        (self.keeps && !self.comparing).then_some(Kept::Holds(answer.is_none()))
     }
 
     fn unkept(&self, kept: Kept, type_: Value) -> Option<Judged> {
         match kept {
-            Kept::Holds(holds) if self.keeps => Some((!holds).then_some(type_)),
+            Kept::Holds(holds) if self.keeps && !self.comparing => Some((!holds).then_some(type_)),
             Kept::Holds(_) | Kept::Class(_) | Kept::Built(_) => None,
         }
     }
@@ -1182,6 +1202,10 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     fn records(&self) -> bool {
         true
+    }
+
+    fn comparing(&mut self, comparing: bool) -> bool {
+        std::mem::replace(&mut self.comparing, comparing)
     }
 }
 
@@ -1314,9 +1338,14 @@ impl<'s> Judging<'_, '_> {
         for premise in premises {
             let failed = match premise {
                 Premise::Judged(premise, part) if premise == judgment => check.walk(self, part)?,
-                Premise::Judged(premise, part) => {
-                    check.judge_type(premise, part, self.facts, self.premises, self.read)?
-                }
+                Premise::Judged(premise, part) => check.judge_premise_type(
+                    premise,
+                    part,
+                    self.facts,
+                    self.premises,
+                    self.read,
+                    self.comparing,
+                )?,
                 Premise::Fact(fact) => self.premise(check, fact, type_)?,
             };
             if failed.is_some() {
@@ -1328,9 +1357,9 @@ impl<'s> Judging<'_, '_> {
 
     /// A premise that is no judgment, of the instance at `type_`: answered
     /// by a fact, or else failing, or taken to hold and owed
-    /// (`Premises`). Where two answers are compared it makes the answer
-    /// not final (`Walking::owed`), whatever the facts, so both walks read
-    /// the `type` again. None where it holds or is owed, and otherwise
+    /// (`Premises`). Where this walk compares two answers it makes the
+    /// answer not final (`Property::comparing`), whatever the facts, so
+    /// both walks read the `type` again. None where it holds or is owed, and otherwise
     /// the part that fails.
     fn premise(
         &mut self,
@@ -1338,7 +1367,7 @@ impl<'s> Judging<'_, '_> {
         premise: Value,
         type_: Value,
     ) -> Rule<Judged> {
-        if check.walking.comparing {
+        if self.comparing {
             check.walking.owed = true;
             return Ok(None);
         }

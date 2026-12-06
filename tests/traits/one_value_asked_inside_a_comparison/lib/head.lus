@@ -1,0 +1,8 @@
+public external Any: function (T: Type, value: T) -> ghost Type;
+public external Small: function (n: Natural) -> tracked Type;
+#[instance]
+public external one_value_of_small: function (n: Natural, small: n < 3) -> OneValue(Small(n));
+#[instance]
+public external no_mask_of_small: function (n: Natural) -> NoMask(Small(n));
+public Twin = tracked type (T: tracked Type) { public (rest: Self(Small(1)), left: T, right: T) };
+public Turn = type (U: Type, a: U, b: U) { public Stop, public More(rest: Self(U, b, a)) };

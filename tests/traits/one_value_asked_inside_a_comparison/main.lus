@@ -1,0 +1,15 @@
+// proofs.md, OneValue: conversion reads none of the facts, so `Small(5)`,
+// whose instance asks `5 < 3`, has no one value. Walking `Turn` meets it
+// again at `d, c`, and telling whether it is met again compares the
+// answers of `c` and `d`; that comparison takes the premise of
+// `Small(1)` to hold. What it finds answers no question asked outside it:
+// `c.left` and `c.right` stay two values.
+(Any, Small, Twin, Turn) = lib.head;
+turned = function (c: ghost Twin(Small(5)), d: ghost Twin(Small(5)), r: ghost Turn(Twin(Small(5)), c, d), y: Any(Small(5), c.left)) -> Any(Small(5), c.right) { //~ RULE proofs.md#onevalue
+    y //~ ERROR LUS2001
+};
+// The same, where `Turn` meets itself at the same arguments and nothing is
+// compared.
+same = function (c: ghost Twin(Small(5)), r: ghost Turn(Twin(Small(5)), c, c), y: Any(Small(5), c.left)) -> Any(Small(5), c.right) {
+    y //~ ERROR LUS2001
+};

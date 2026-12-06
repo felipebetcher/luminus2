@@ -1,0 +1,14 @@
+// proofs.md, OneValue: conversion reads none of the facts, so `P(5)` has
+// no one value, and `g(s = e)` and `g(s = f)` are two values. Telling
+// whether `Turn` is met again compares the answers of `c` and `d`, and
+// that comparison reads `g` while it takes the premise of `Small(1)` to
+// hold. Which binders of `g` conversion skips is asked there as anywhere
+// else, outside the comparison.
+(Any, Small, P, g, Rec, Twin, Turn) = lib.head;
+turned = function (a: P(5), b: P(5), c: ghost Twin(Rec(g(s = a), b)), d: ghost Twin(Rec(g(s = a), b)), r: ghost Turn(Twin(Rec(g(s = a), b)), c, d), e: P(5), f: P(5), y: Any(Natural, g(s = e))) -> Any(Natural, g(s = f)) { //~ RULE proofs.md#onevalue
+    y //~ ERROR LUS2001
+};
+// The same, with no comparison.
+bare = function (e: P(5), f: P(5), y: Any(Natural, g(s = e))) -> Any(Natural, g(s = f)) {
+    y //~ ERROR LUS2001
+};

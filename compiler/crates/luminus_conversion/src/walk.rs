@@ -210,10 +210,11 @@ pub struct Walking {
     /// constructors since this was last lowered.
     pub unwhole: bool,
     /// Whether the answers of two arguments are being compared, to tell
-    /// whether a type is met again: that comparison nests once.
+    /// whether a type is met again: that comparison nests once, and a
+    /// walk begun inside it compares no further.
     pub comparing: bool,
-    /// Whether such a comparison met a premise of a judgment, which makes
-    /// its answer not final (`judgment.rs`, `premise`).
+    /// Whether the property walked in such a comparison took a premise
+    /// to hold, which makes its answer not final (`Property::comparing`).
     pub owed: bool,
 }
 
@@ -395,6 +396,19 @@ pub trait Property<'s> {
     /// differ only in which of them they name is then the one read
     /// (`renamed_alike`).
     fn records(&self) -> bool {
+        false
+    }
+
+    /// Enters the comparison of two answers that tells a `type` met
+    /// again (`final_answer`), or leaves it, and says whether the walk
+    /// was in it. In it a premise that is no judgment is taken to hold
+    /// and makes the answer not final (`Walking::owed`), so what the walk
+    /// finds answers no question asked outside it: it keeps nothing and
+    /// reads nothing kept. A conversion or a judgment begun inside it is
+    /// a walk of its own, outside it. A property that reads no premise
+    /// has no such mode.
+    fn comparing(&mut self, comparing: bool) -> bool {
+        let _ = comparing;
         false
     }
 }
@@ -1144,12 +1158,14 @@ impl<'s> Converting<'s> {
             Owed(false),
             Comparing(true),
         );
+        let outside = property.comparing(true);
         let (found, rests) = luminus_structures::setting::with(self, alone, |check| {
             let found = check.walk(property, argument);
             let walking = &check.walking;
             let rests = walking.leaned != usize::MAX || walking.unwhole || walking.owed;
             (found, rests)
         });
+        property.comparing(outside);
         match found {
             Ok(answer) if !rests && property.by_answer(answer) => Ok(Some(answer)),
             Ok(_) | Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(None),
