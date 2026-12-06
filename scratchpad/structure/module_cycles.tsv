@@ -1,0 +1,19 @@
+# The strongly connected components of the modules of each crate: an edge is a module whose items name items of another, weighted by the distinct pairs of items; the weight of the cheapest cut that breaks every cycle. Measured on a214fa1b9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact for a component of at most 16 nodes; above, a heuristic (Eades-Lin-Smyth then sifting) with `lower_bound` on any cut (a packing of cycles), so the least cut lies between the two.
+unit	component	modules	edges	cut_weight	cut	lower_bound	members
+luminus_checker	1	39	268	239	heuristic	208	arrays,call,casts,cells,constructors,decide,definition,ends,environment,expected_types,expression,front,functions,labels,layer,literals,local,logs_declared,loop_heads,loops,measure,meetings,operators,paths,places,records,refreezing,root_module,rows,servers,signatures,some,starts,statements,steps,tags,tuples,waits,writes
+luminus_checker_asking	1	12	50	33	exact	33	addresses,function_drivers,heads,instances,layer,library,log_entries,shapes,token_requests,unify,views,woken
+luminus_checker_report	1	3	5	2	exact	2	blame,copies,usage
+luminus_checker_search	1	13	54	64	exact	64	cases,conditional,contents,decided,deciders,decisions,disjunction,equality,held,judgment,layer,token_facts,valid
+luminus_checker_state	1	10	22	55	exact	55	attributes,checker,dependents,layer,logs,path_index,resolve,roles,termination,unknowns
+luminus_checker_tokens	1	25	174	122	heuristic	112	(root),address,called,cases,checked,divided,errors,facts,frozen,fuel,in_front,layer,mend,motives,moves,pieces,proof_casts,reinterpreted,relation,request,sliced,stages,stages::value_open,viewed,waiting
+luminus_cli	1	3	4	1	exact	1	check,order,sources
+luminus_conversion	1	36	264	146	heuristic	131	addresses,arithmetic,atom_keys,built,calls,cast,checked,class,computation,constructors,convert,equality,equation,floats,goals,judgment,kinds,known,layer,layout,layout_node,level,memos,mentions,numbers,proposition,reading,rep,sites,spine,telescope,undecided,unify,values_of,walk,weak_head
+luminus_count	1	18	65	97	heuristic	96	action,constant,entries,frames,here,layer,log,looks,matching,memos,records,replay,replay::captured,replay::closed,replay::compiled,replay::region,replay::runs,replay::uses
+luminus_names	1	3	5	5	exact	5	names,operations,role_table
+luminus_reduced	1	4	8	13	exact	13	form,nodes,origin,statement
+luminus_rules	1	9	17	6	exact	6	admitted,check,copies,crossing,declaring,ends,known,positive,termination
+luminus_terms	1	8	28	75	exact	75	block,builder,form,inferable,inferable::sealed,levels,share,store
+luminus_typing	1	32	162	201	heuristic	197	binders,brackets,call,cell_views,cells,decided,divided,entries,equality,forms,holds,in_attempt,join,keys,known,layer,main_type,matching,memos,numbers,owed,parts,proposition,quote,search,shape,tags,termination,typed,verdict,waiting,writes
+luminus_values	1	8	25	73	exact	73	answers,collect,evaluate,floats,holds,levels,numbers,value
+luminus_work	1	2	2	1	exact	1	rules_in_force,stated
+luminus_writer	1	2	2	3	exact	3	proof,writes

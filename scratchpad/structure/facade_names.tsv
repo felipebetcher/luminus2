@@ -1,0 +1,385 @@
+# Each name a facade re-exports, and the packages that name it. Measured on a214fa1b9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+facade	name	item	kind	defined_in	consumers	source_users	test_users
+luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
+luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
+luminus_conversion	judgment::Judgment	luminus_terms::form::Judgment	enum	luminus_terms	3	luminus_count,luminus_rules,luminus_typing	
+luminus_conversion	level::Found	luminus_values::levels::Found	struct	luminus_values	2	luminus_rules,luminus_typing	
+luminus_conversion	level::Level	luminus_values::levels::Level	struct	luminus_values	1	luminus_rules	
+luminus_conversion	level::LevelNode	luminus_values::levels::LevelNode	struct	luminus_values	0		
+luminus_conversion	level::Parts	luminus_values::levels::Parts	type_alias	luminus_values	0		
+luminus_count	records::Told	luminus_conversion::telescope::Told	enum	luminus_conversion	1	luminus_typing	
+luminus_reduced	Mark	luminus_syntax::form::Mark	enum	luminus_syntax	1	luminus_names	luminus_cli
+luminus_reduced	Level	luminus_syntax::form::Level	enum	luminus_syntax	0		luminus_cli
+luminus_rules	terms::ConstructorNumber	luminus_terms::form::ConstructorNumber	struct	luminus_terms	8	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_decide,luminus_names	luminus_decide
+luminus_rules	Value	luminus_values::value::Value	enum	luminus_values	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
+luminus_rules	terms::Block	luminus_terms::block::Block	struct	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
+luminus_rules	terms::Kind	luminus_terms::form::Kind	enum	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
+luminus_rules	terms::Member	luminus_terms::form::Member	struct	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
+luminus_rules	terms::Read	luminus_terms::form::Read	trait	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
+luminus_rules	terms::Target	luminus_terms::form::Target	enum	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
+luminus_rules	Refusal	luminus_work::run::Refusal	enum	luminus_work	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Wrong	luminus_work::run::Wrong	enum	luminus_work	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	terms::Class	luminus_terms::form::Class	enum	luminus_terms	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state,luminus_checker_tokens,luminus_names	
+luminus_rules	terms::Declaration	luminus_terms::form::Declaration	enum	luminus_terms	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_names	luminus_checker
+luminus_rules	terms::Unknown	luminus_terms::form::Unknown	struct	luminus_terms	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Arguments	luminus_values::value::Arguments	struct	luminus_values	5	luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Budget	luminus_values::limits::Budget	enum	luminus_values	5	luminus_checker,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli	
+luminus_rules	Driver	luminus_typing::brackets::Driver	trait	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Fresh	luminus_work::builder::Fresh	struct	luminus_work	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Layer	luminus_work::layer::Layer	trait	luminus_work	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Local	luminus_values::value::Local	struct	luminus_values	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Numeric	luminus_conversion::numbers::Numeric	enum	luminus_conversion	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Typed	luminus_typing::typed::Typed	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Typing	luminus_typing::layer::Typing	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	enumerations	luminus_values::enumerations	module	luminus_values	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
+luminus_rules	terms::Known	luminus_terms::form::Known	enum	luminus_terms	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
+luminus_rules	Callee	luminus_writer::applied::Callee	enum	luminus_writer	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
+luminus_rules	Environment	luminus_values::value::Environment	struct	luminus_values	4	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Escape	luminus_typing::quote::Escape	enum	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	Expected	luminus_typing::typed::Expected	struct	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
+luminus_rules	GoalHead	luminus_conversion::goals::GoalHead	enum	luminus_conversion	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	Nesting	luminus_work::layer::Nesting	trait	luminus_work	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
+luminus_rules	Shape	luminus_typing::shape::Shape	enum	luminus_typing	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
+luminus_rules	Sign	luminus_conversion::goals::Sign	struct	luminus_conversion	4	luminus_checker,luminus_checker_report,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	terms::BinderLevel	luminus_terms::scope::BinderLevel	struct	luminus_terms	4	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state	
+luminus_rules	terms::Depth	luminus_terms::scope::Depth	struct	luminus_terms	4	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state	
+luminus_rules	Answer	luminus_conversion::class::Answer	enum	luminus_conversion	3	luminus_checker,luminus_checker_search,luminus_checker_tokens	
+luminus_rules	Asked	luminus_conversion::goals::Asked	enum	luminus_conversion	3	luminus_checker,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	BinderPart	luminus_typing::forms::BinderPart	struct	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Conversion	luminus_conversion::undecided::Conversion	enum	luminus_conversion	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	DefaultPart	luminus_typing::forms::DefaultPart	enum	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	EliminationShape	luminus_typing::shape::EliminationShape	enum	luminus_typing	3	luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	FieldAt	luminus_values::value::FieldAt	struct	luminus_values	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	FoundFor	luminus_count::log::FoundFor	enum	luminus_count	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Held	luminus_conversion::class::Held	enum	luminus_conversion	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Judgment	luminus_terms::form::Judgment	enum	luminus_terms	3	luminus_checker,luminus_checker_search,luminus_names	
+luminus_rules	Mentioned	luminus_typing::shape::Mentioned	struct	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_report	
+luminus_rules	Neutral	luminus_values::value::Neutral	struct	luminus_values	3	luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	Next	luminus_typing::waiting::Next	enum	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Refinement	luminus_values::value::Refinement	struct	luminus_values	3	luminus_checker_asking,luminus_checker_search,luminus_checker_state	
+luminus_rules	Spot	luminus_work::run::Spot	struct	luminus_work	3	luminus_checker,luminus_checker_state,luminus_names	
+luminus_rules	Step	luminus_typing::shape::Step	enum	luminus_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Telescope	luminus_conversion::telescope::Telescope	struct	luminus_conversion	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	terms::Kinded	luminus_terms::form::Kinded	enum	luminus_terms	3	luminus_checker,luminus_checker_asking,luminus_checker_report	luminus_checker
+luminus_rules	terms::Memory	luminus_terms::form::Memory	enum	luminus_terms	3	luminus_checker,luminus_checker_asking,luminus_names	
+luminus_rules	terms::Name	luminus_structures::names::Name	type_alias	luminus_structures	3	luminus_checker,luminus_checker_asking,luminus_checker_report	
+luminus_rules	terms::Term	luminus_terms::form::Term	struct	luminus_terms	3	luminus_checker,luminus_checker_report,luminus_checker_tokens	
+luminus_rules	Arm	luminus_terms::form::Arm	enum	luminus_terms	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	AwaitedBody	luminus_typing::termination::AwaitedBody	struct	luminus_typing	2	luminus_checker,luminus_checker_asking	
+luminus_rules	AwaitedSignature	luminus_typing::termination::AwaitedSignature	struct	luminus_typing	2	luminus_checker,luminus_checker_asking	
+luminus_rules	Began	luminus_count::log::Began	struct	luminus_count	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Blocked	luminus_conversion::undecided::Blocked	struct	luminus_conversion	2	luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Blocking	luminus_values::value::Blocking	enum	luminus_values	2	luminus_checker_search,luminus_checker_tokens	
+luminus_rules	BranchPart	luminus_typing::matching::BranchPart	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Built	luminus_conversion::built::Built	enum	luminus_conversion	2	luminus_checker_asking,luminus_checker_search	
+luminus_rules	Declared	luminus_typing::declarations::Declared	enum	luminus_typing	2	luminus_checker,luminus_checker_state	
+luminus_rules	DefaultShape	luminus_typing::shape::DefaultShape	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	DividedPieces	luminus_typing::divided::DividedPieces	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	Equation	luminus_conversion::unify::Equation	struct	luminus_conversion	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	FailedMember	luminus_work::builder::FailedMember	enum	luminus_work	2	luminus_checker,luminus_checker_state	
+luminus_rules	FieldCell	luminus_typing::cells::FieldCell	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Fields	luminus_typing::forms::Fields	struct	luminus_typing	2	luminus_checker,luminus_checker_report	
+luminus_rules	HeadShape	luminus_typing::shape::HeadShape	enum	luminus_typing	2	luminus_checker_asking,luminus_checker_search	
+luminus_rules	InAttempt	luminus_typing::in_attempt::InAttempt	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Later	luminus_typing::brackets::Later	struct	luminus_typing	2	luminus_checker_state,luminus_checker_tokens	
+luminus_rules	LayoutNode	luminus_conversion::layout_node::LayoutNode	enum	luminus_conversion	2	luminus_checker_search,luminus_names	
+luminus_rules	Limits	luminus_work::run::Limits	struct	luminus_work	2	luminus_checker,luminus_cli	luminus_checker,luminus_cli
+luminus_rules	MatchEnds	luminus_typing::matching::MatchEnds	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Mismatched	luminus_typing::typed::Mismatched	struct	luminus_typing	2	luminus_checker_state,luminus_checker_tokens	
+luminus_rules	NeutralShape	luminus_typing::shape::NeutralShape	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_search	
+luminus_rules	NotFrozen	luminus_work::builder::NotFrozen	enum	luminus_work	2	luminus_checker,luminus_checker_state	
+luminus_rules	Nowhere	luminus_count::log::Nowhere	enum	luminus_count	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Owed	luminus_typing::owed::Owed	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_state	
+luminus_rules	Parameter	luminus_typing::call::Parameter	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Passed	luminus_typing::termination::Passed	enum	luminus_typing	2	luminus_checker,luminus_checker_state	
+luminus_rules	Piece	luminus_typing::cells::Piece	enum	luminus_typing	2	luminus_checker_asking,luminus_checker_tokens	
+luminus_rules	ProofCase	luminus_writer::proof::ProofCase	struct	luminus_writer	2	luminus_checker,luminus_checker_search	
+luminus_rules	ProofPart	luminus_writer::proof::ProofPart	enum	luminus_writer	2	luminus_checker,luminus_checker_search	
+luminus_rules	QuoteTarget	luminus_typing::quote::Target	enum	luminus_typing	2	luminus_checker,luminus_checker_report	
+luminus_rules	ReadingStart	luminus_values::value::ReadingStart	struct	luminus_values	2	luminus_checker_search,luminus_checker_state	
+luminus_rules	Reason	luminus_count::action::Reason	enum	luminus_count	2	luminus_checker_asking,luminus_checker_state	
+luminus_rules	Region	luminus_values::value::Region	struct	luminus_values	2	luminus_checker,luminus_cli	luminus_checker
+luminus_rules	RestStep	luminus_typing::matching::RestStep	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	RowsInForce	luminus_work::stated::RowsInForce	struct	luminus_work	2	luminus_checker_state,luminus_names	
+luminus_rules	ScalarKind	luminus_conversion::layout_node::ScalarKind	enum	luminus_conversion	2	luminus_checker_search,luminus_names	
+luminus_rules	Sequence	luminus_typing::forms::Sequence	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	SplitStep	luminus_typing::matching::SplitStep	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	StatedRow	luminus_work::stated::StatedRow	enum	luminus_work	2	luminus_checker_state,luminus_names	
+luminus_rules	StatementDepth	luminus_count::log::StatementDepth	struct	luminus_count	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	StuckOn	luminus_values::value::StuckOn	enum	luminus_values	2	luminus_checker_search,luminus_checker_tokens	
+luminus_rules	Subject	luminus_count::log::Subject	struct	luminus_count	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	Work	luminus_work::layer::Work	struct	luminus_work	2	luminus_checker,luminus_checker_state	
+luminus_rules	Writer	luminus_work::builder::Writer	struct	luminus_work	2	luminus_checker_report,luminus_checker_state	
+luminus_rules	terms::Acts	luminus_terms::form::Acts	enum	luminus_terms	2	luminus_checker,luminus_checker_asking	luminus_checker
+luminus_rules	terms::Form	luminus_terms::form::Form	enum	luminus_terms	2	luminus_checker_report,luminus_checker_state	luminus_checker
+luminus_rules	terms::Inferable	luminus_terms::inferable::Inferable	struct	luminus_terms	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	terms::Log	luminus_terms::form::Log	struct	luminus_terms	2	luminus_checker,luminus_checker_asking	
+luminus_rules	terms::Table	luminus_terms::form::Table	enum	luminus_terms	2	luminus_checker_asking,luminus_names	
+luminus_rules	terms::TagWidth	luminus_terms::form::TagWidth	enum	luminus_terms	2	luminus_checker,luminus_checker_state	
+luminus_rules	terms::arithmetic	luminus_terms::arithmetic	module	luminus_terms	2	luminus_checker_search,luminus_decide	luminus_decide
+luminus_rules	AddressStep	luminus_conversion::addresses::AddressStep	enum	luminus_conversion	1	luminus_checker_asking	
+luminus_rules	Addressed	luminus_values::value::Addressed	enum	luminus_values	1	luminus_checker_search	
+luminus_rules	Ahead	luminus_typing::call::Ahead	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Alone	luminus_typing::cells::Alone	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	ApPart	luminus_typing::equality::ApPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	AsItStands	luminus_conversion::convert::AsItStands	enum	luminus_conversion	1	luminus_checker_asking	
+luminus_rules	Asking	luminus_typing::call::Asking	struct	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Below	luminus_values::holds::Below	enum	luminus_values	1	luminus_checker_state	
+luminus_rules	BindersStep	luminus_typing::binders::BindersStep	enum	luminus_typing	1	luminus_checker_asking	
+luminus_rules	CallStep	luminus_typing::call::CallStep	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Candidates	luminus_values::holds::Candidates	type_alias	luminus_values	1	luminus_checker_state	
+luminus_rules	CastPart	luminus_typing::equality::CastPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Checked	luminus_typing::typed::Checked	type_alias	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Checkpoint	luminus_typing::layer::Checkpoint	struct	luminus_typing	1	luminus_checker_state	
+luminus_rules	Classes	luminus_conversion::computation::Classes	struct	luminus_conversion	1	luminus_checker_search	
+luminus_rules	ClosedBinder	luminus_typing::quote::ClosedBinder	struct	luminus_typing	1	luminus_checker	
+luminus_rules	ClosedGoal	luminus_writer::writes::ClosedGoal	struct	luminus_writer	1	luminus_checker_search	
+luminus_rules	Closing	luminus_typing::binders::Closing	trait	luminus_typing	1	luminus_checker_asking	
+luminus_rules	Comparison	luminus_conversion::undecided::Comparison	struct	luminus_conversion	1	luminus_checker_state	
+luminus_rules	ConstructorAt	luminus_writer::applied::ConstructorAt	struct	luminus_writer	1	luminus_checker_asking	
+luminus_rules	CopyStopped	luminus_work::run::CopyStopped	enum	luminus_work	1	luminus_checker_report	
+luminus_rules	Counting	luminus_count::layer::Counting	struct	luminus_count	1	luminus_checker	
+luminus_rules	CutPart	luminus_typing::cells::CutPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	CutThroughPart	luminus_typing::cells::CutThroughPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	CycleMention	luminus_typing::termination::CycleMention	struct	luminus_typing	1	luminus_checker_state	
+luminus_rules	DecidedPart	luminus_writer::proof::DecidedPart	struct	luminus_writer	1	luminus_checker_search	
+luminus_rules	Defined	luminus_typing::declarations::Defined	struct	luminus_typing	1	luminus_checker	
+luminus_rules	Exclusion	luminus_typing::matching::Exclusion	struct	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	FactRead	luminus_conversion::judgment::FactRead	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Fault	luminus_count::log::Fault	struct	luminus_count	1	luminus_checker_report	
+luminus_rules	FaultKind	luminus_work::run::FaultKind	enum	luminus_work	1	luminus_checker_report	
+luminus_rules	Fitted	luminus_typing::waiting::Fitted	struct	luminus_typing	1	luminus_checker_asking	
+luminus_rules	FunctionStep	luminus_typing::binders::FunctionStep	enum	luminus_typing	1	luminus_checker_asking	
+luminus_rules	Given	luminus_work::run::Given	enum	luminus_work	1	luminus_checker_state	
+luminus_rules	GoalRead	luminus_conversion::goals::GoalRead	enum	luminus_conversion	1	luminus_checker_state	
+luminus_rules	GoesOn	luminus_typing::waiting::GoesOn	trait	luminus_typing	1	luminus_checker_asking	
+luminus_rules	HeldGoal	luminus_conversion::reading::HeldGoal	struct	luminus_conversion	1	luminus_checker_search	
+luminus_rules	HeldReading	luminus_conversion::reading::HeldReading	struct	luminus_conversion	1	luminus_checker_search	
+luminus_rules	HeldWhere	luminus_typing::holds::HeldWhere	enum	luminus_typing	1	luminus_checker_state	
+luminus_rules	HoldsQuestion	luminus_typing::holds::HoldsQuestion	struct	luminus_typing	1	luminus_checker_state	
+luminus_rules	Hypothesis	luminus_typing::matching::Hypothesis	struct	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	InForce	luminus_work::rules_in_force::InForce	struct	luminus_work	1	luminus_names	
+luminus_rules	InForceForBlock	luminus_work::rules_in_force::InForceForBlock	struct	luminus_work	1	luminus_checker	
+luminus_rules	JoinBinding	luminus_typing::join::JoinBinding	struct	luminus_typing	1	luminus_checker	
+luminus_rules	JudgedFacts	luminus_conversion::judgment::JudgedFacts	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	KindQuestion	luminus_work::run::KindQuestion	struct	luminus_work	1	luminus_checker_state	
+luminus_rules	LabelBinding	luminus_typing::join::LabelBinding	struct	luminus_typing	1	luminus_checker	
+luminus_rules	Late	luminus_writer::writes::Late	struct	luminus_writer	1	luminus_checker_asking	
+luminus_rules	Leaned	luminus_work::entries::Leaned	enum	luminus_work	1	luminus_checker_tokens	
+luminus_rules	LiteralShape	luminus_typing::shape::LiteralShape	enum	luminus_typing	1	luminus_checker_search	
+luminus_rules	LoggedEvent	luminus_count::logged::LoggedEvent	enum	luminus_count	1	luminus_checker_state	
+luminus_rules	MadeAs	luminus_work::entries::MadeAs	enum	luminus_work	1	luminus_checker_state	
+luminus_rules	MarkInside	luminus_count::log::MarkInside	struct	luminus_count	1	luminus_names	
+luminus_rules	Matched	luminus_conversion::computation::Matched	struct	luminus_conversion	1	luminus_checker_search	
+luminus_rules	MendPart	luminus_typing::cells::MendPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	MendThroughPart	luminus_typing::cells::MendThroughPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Motive	luminus_typing::matching::Motive	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	No	luminus_conversion::convert::No	struct	luminus_conversion	1	luminus_checker_state	
+luminus_rules	OfMatch	luminus_typing::matching::OfMatch	struct	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Offer	luminus_typing::matching::Offer	struct	luminus_typing	1	luminus_checker	
+luminus_rules	Opens	luminus_conversion::goals::Opens	type_alias	luminus_conversion	1	luminus_checker_state	
+luminus_rules	PartBinder	luminus_writer::proof::PartBinder	type_alias	luminus_writer	1	luminus_checker_search	
+luminus_rules	PartStep	luminus_typing::parts::PartStep	enum	luminus_typing	1	luminus_checker_asking	
+luminus_rules	Parts	luminus_typing::parts::Parts	trait	luminus_typing	1	luminus_checker_asking	
+luminus_rules	Premises	luminus_conversion::judgment::Premises	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Probe	luminus_typing::search::Probe	struct	luminus_typing	1	luminus_checker_search	
+luminus_rules	ProbeAsked	luminus_typing::search::ProbeAsked	type_alias	luminus_typing	1	luminus_checker_search	
+luminus_rules	ProbesInTurn	luminus_typing::search::ProbesInTurn	trait	luminus_typing	1	luminus_checker_search	
+luminus_rules	ProofBinder	luminus_writer::proof::ProofBinder	type_alias	luminus_writer	1	luminus_checker_search	
+luminus_rules	ProofStep	luminus_writer::proof::ProofStep	struct	luminus_writer	1	luminus_checker_search	
+luminus_rules	Reach	luminus_work::certificate::Reach	struct	luminus_work	1	luminus_decide	
+luminus_rules	ReadUnder	luminus_values::value::ReadUnder	enum	luminus_values	1	luminus_checker_state	
+luminus_rules	Reading	luminus_conversion::reading::Reading	struct	luminus_conversion	1	luminus_checker_search	
+luminus_rules	RecordFields	luminus_writer::applied::RecordFields	struct	luminus_writer	1	luminus_checker_asking	
+luminus_rules	Relation	luminus_conversion::reading::Relation	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Renaming	luminus_typing::quote::Renaming	struct	luminus_typing	1	luminus_checker_asking	
+luminus_rules	Replayed	luminus_work::run::Replayed	enum	luminus_work	1	luminus_checker	luminus_cli
+luminus_rules	Reserved	luminus_writer::writes::Reserved	struct	luminus_writer	1	luminus_checker_tokens	
+luminus_rules	Restricts	luminus_typing::quote::Restricts	enum	luminus_typing	1	luminus_checker_asking	
+luminus_rules	RowsByBlock	luminus_work::stated::RowsByBlock	type_alias	luminus_work	1	luminus_names	
+luminus_rules	Rule	luminus_work::rules_in_force::Rule	struct	luminus_work	1	luminus_cli	
+luminus_rules	RuleRefused	luminus_writer::rule_stands::RuleRefused	enum	luminus_writer	1	luminus_checker	
+luminus_rules	Rules	luminus_work::rules_in_force::Rules	struct	luminus_work	1	luminus_names	
+luminus_rules	RulesByBlock	luminus_work::rules_in_force::RulesByBlock	type_alias	luminus_work	1	luminus_names	
+luminus_rules	SizedPart	luminus_typing::cells::SizedPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Source	luminus_conversion::reading::Source	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	SplitKind	luminus_typing::matching::SplitKind	trait	luminus_typing	1	luminus_checker	
+luminus_rules	Standing	luminus_count::here::Standing	enum	luminus_count	1	luminus_checker	
+luminus_rules	StandsFor	luminus_conversion::reading::StandsFor	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Stated	luminus_typing::matching::Stated	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	StatedRows	luminus_work::stated::StatedRows	type_alias	luminus_work	1	luminus_names	
+luminus_rules	Stood	luminus_writer::rule_stands::Stood	struct	luminus_writer	1	luminus_names	
+luminus_rules	Stops	luminus_conversion::goals::Stops	type_alias	luminus_conversion	1	luminus_checker_state	
+luminus_rules	StuckAt	luminus_count::log::StuckAt	enum	luminus_count	1	luminus_checker_report	
+luminus_rules	TagBytes	luminus_conversion::layout::TagBytes	enum	luminus_conversion	1	luminus_checker	
+luminus_rules	TagPart	luminus_typing::tags::TagPart	enum	luminus_typing	1	luminus_checker	
+luminus_rules	TakenOver	luminus_writer::proof::TakenOver	struct	luminus_writer	1	luminus_checker_search	
+luminus_rules	Through	luminus_typing::cells::Through	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	TypeClass	luminus_conversion::class::TypeClass	struct	luminus_conversion	1	luminus_checker_report	
+luminus_rules	Unanswered	luminus_work::stated::Unanswered	struct	luminus_work	1	luminus_checker_state	
+luminus_rules	Undecided	luminus_conversion::undecided::Undecided	struct	luminus_conversion	1	luminus_checker_asking	
+luminus_rules	Unrefuted	luminus_work::certificate::Unrefuted	enum	luminus_work	1	luminus_checker_state	
+luminus_rules	ValuesAt	luminus_conversion::values_of::ValuesAt	enum	luminus_conversion	1	luminus_checker_search	
+luminus_rules	Verdict	luminus_work::entries::Verdict	enum	luminus_work	1	luminus_checker	
+luminus_rules	ViewPart	luminus_typing::cell_views::ViewPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	ViewedPart	luminus_typing::cell_views::ViewedPart	enum	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	Waiting	luminus_typing::waiting::Waiting	struct	luminus_typing	1	luminus_checker_asking	
+luminus_rules	WalkGave	luminus_count::log::WalkGave	struct	luminus_count	1	luminus_checker	
+luminus_rules	WalkHeld	luminus_count::log::WalkHeld	struct	luminus_count	1	luminus_checker_tokens	
+luminus_rules	Woken	luminus_work::run::Woken	enum	luminus_work	1	luminus_checker_state	luminus_cli
+luminus_rules	integer_spelling	luminus_values::numbers::integer_spelling	function	luminus_values	1	luminus_checker	
+luminus_rules	progresses	luminus_typing::termination::progresses	function	luminus_typing	1	luminus_checker_state	
+luminus_rules	quote_abstracting	luminus_typing::quote::quote_abstracting	function	luminus_typing	1	luminus_checker_tokens	
+luminus_rules	quote_naming	luminus_typing::quote::quote_naming	function	luminus_typing	1	luminus_checker	
+luminus_rules	reach	luminus_work::certificate::reach	function	luminus_work	1	luminus_decide	
+luminus_rules	refutes	luminus_work::certificate::refutes	function	luminus_work	1	luminus_checker_search	luminus_decide
+luminus_rules	terms::AskedBy	luminus_terms::form::AskedBy	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::Binder	luminus_terms::form::Binder	struct	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::BranchNames	luminus_terms::form::BranchNames	struct	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::CaseAt	luminus_terms::form::CaseAt	enum	luminus_terms	1	luminus_checker_report	luminus_checker
+luminus_rules	terms::Default	luminus_terms::form::Default	enum	luminus_terms	1	luminus_checker_report	luminus_checker
+luminus_rules	terms::Ending	luminus_terms::form::Ending	type_alias	luminus_terms	1	luminus_checker_state	
+luminus_rules	terms::Ends	luminus_terms::form::Ends	enum	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::FractionLaw	luminus_terms::form::FractionLaw	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::FreezeError	luminus_terms::block::FreezeError	enum	luminus_terms	1	luminus_checker	
+luminus_rules	terms::Giving	luminus_terms::form::Giving	enum	luminus_terms	1	luminus_checker_asking	
+luminus_rules	terms::Holds	luminus_terms::form::Holds	struct	luminus_terms	1	luminus_checker_state	
+luminus_rules	terms::Index	luminus_terms::scope::Index	struct	luminus_terms	1	luminus_checker_report	luminus_checker
+luminus_rules	terms::Inside	luminus_terms::scope::Inside	struct	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::Instruction	luminus_terms::form::Instruction	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::Measure	luminus_terms::form::Measure	enum	luminus_terms	1	luminus_checker_state	luminus_checker
+luminus_rules	terms::Named	luminus_terms::scope::Named	enum	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::NumberOf	luminus_terms::form::NumberOf	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::Opened	luminus_terms::scope::Opened	struct	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::Operation	luminus_terms::form::Operation	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::Polarity	luminus_terms::form::Polarity	enum	luminus_terms	1	luminus_checker_state	
+luminus_rules	terms::Primitive	luminus_terms::form::Primitive	enum	luminus_terms	1	luminus_checker_report	
+luminus_rules	terms::RepWord	luminus_terms::form::RepWord	enum	luminus_terms	1	luminus_names	
+luminus_rules	terms::SequenceStatement	luminus_terms::form::SequenceStatement	enum	luminus_terms	1	luminus_checker_report	luminus_checker
+luminus_rules	terms::Site	luminus_terms::form::Site	struct	luminus_terms	1	luminus_checker	
+luminus_rules	terms::Stating	luminus_terms::form::Stating	enum	luminus_terms	1	luminus_checker_state	
+luminus_rules	waits	luminus_typing::termination::waits	function	luminus_typing	1	luminus_checker_state	
+luminus_rules	Abstracted	luminus_typing::quote::Abstracted	struct	luminus_typing	0		
+luminus_rules	Answered	luminus_conversion::class::Answered	enum	luminus_conversion	0		
+luminus_rules	Ap	luminus_typing::equality::Ap	enum	luminus_typing	0		
+luminus_rules	Application	luminus_typing::shape::Application	type_alias	luminus_typing	0		
+luminus_rules	Arms	luminus_typing::shape::Arms	struct	luminus_typing	0		
+luminus_rules	AskingAgain	luminus_typing::call::AskingAgain	struct	luminus_typing	0		
+luminus_rules	AskingBinder	luminus_typing::binders::AskingBinder	struct	luminus_typing	0		
+luminus_rules	AskingBody	luminus_typing::binders::AskingBody	struct	luminus_typing	0		
+luminus_rules	AskingBranch	luminus_typing::matching::AskingBranch	struct	luminus_typing	0		
+luminus_rules	AskingBranchAt	luminus_typing::matching::AskingBranchAt	struct	luminus_typing	0		
+luminus_rules	AskingDefault	luminus_typing::binders::AskingDefault	struct	luminus_typing	0		
+luminus_rules	AskingFunctionBinder	luminus_typing::binders::AskingFunctionBinder	struct	luminus_typing	0		
+luminus_rules	AskingFunctionDefault	luminus_typing::binders::AskingFunctionDefault	struct	luminus_typing	0		
+luminus_rules	AskingHypothesis	luminus_typing::matching::AskingHypothesis	struct	luminus_typing	0		
+luminus_rules	AskingMotive	luminus_typing::matching::AskingMotive	struct	luminus_typing	0		
+luminus_rules	AskingRespects	luminus_typing::matching::AskingRespects	struct	luminus_typing	0		
+luminus_rules	AskingRest	luminus_typing::matching::AskingRest	struct	luminus_typing	0		
+luminus_rules	AskingResult	luminus_typing::binders::AskingResult	struct	luminus_typing	0		
+luminus_rules	AskingStated	luminus_typing::matching::AskingStated	struct	luminus_typing	0		
+luminus_rules	Assignment	luminus_work::rules_in_force::Assignment	type_alias	luminus_work	0		
+luminus_rules	BinderShape	luminus_typing::shape::BinderShape	struct	luminus_typing	0		
+luminus_rules	Binders	luminus_typing::binders::Binders	struct	luminus_typing	0		
+luminus_rules	BindersWaits	luminus_typing::binders::BindersWaits	struct	luminus_typing	0		
+luminus_rules	Binding	luminus_typing::forms::Binding	struct	luminus_typing	0		
+luminus_rules	Body	luminus_typing::shape::Body	struct	luminus_typing	0		
+luminus_rules	BodyShape	luminus_typing::shape::BodyShape	enum	luminus_typing	0		
+luminus_rules	BranchWaits	luminus_typing::matching::BranchWaits	struct	luminus_typing	0		
+luminus_rules	CType	luminus_conversion::layout::CType	enum	luminus_conversion	0		
+luminus_rules	CallWaits	luminus_typing::call::CallWaits	enum	luminus_typing	0		
+luminus_rules	Cast	luminus_typing::equality::Cast	enum	luminus_typing	0		
+luminus_rules	CheckedWaits	luminus_typing::typed::CheckedWaits	struct	luminus_typing	0		
+luminus_rules	Closure	luminus_values::value::Closure	struct	luminus_values	0		
+luminus_rules	Collection	luminus_work::run::Collection	struct	luminus_work	0		luminus_checker,luminus_cli
+luminus_rules	Computes	luminus_count::log::Computes	enum	luminus_count	0		
+luminus_rules	Converting	luminus_conversion::layer::Converting	struct	luminus_conversion	0		
+luminus_rules	Copy	luminus_count::replay::compiled::Copy	struct	luminus_count	0		
+luminus_rules	Decided	luminus_typing::decided::Decided	struct	luminus_typing	0		
+luminus_rules	DeclaringBinding	luminus_typing::forms::DeclaringBinding	struct	luminus_typing	0		
+luminus_rules	DeclaringJoin	luminus_typing::join::DeclaringJoin	struct	luminus_typing	0		
+luminus_rules	DeclaringLabel	luminus_typing::join::DeclaringLabel	struct	luminus_typing	0		
+luminus_rules	DeclaringType	luminus_typing::declarations::DeclaringType	struct	luminus_typing	0		
+luminus_rules	DefiningBody	luminus_typing::declarations::DefiningBody	struct	luminus_typing	0		
+luminus_rules	Demanded	luminus_count::replay::compiled::Demanded	type_alias	luminus_count	0		
+luminus_rules	DepthBinder	luminus_conversion::judgment::DepthBinder	enum	luminus_conversion	0		
+luminus_rules	Differ	luminus_work::run::Differ	struct	luminus_work	0		
+luminus_rules	Differs	luminus_conversion::goals::Differs	struct	luminus_conversion	0		
+luminus_rules	Entered	luminus_typing::binders::Entered	type_alias	luminus_typing	0		
+luminus_rules	Faults	luminus_count::log::Faults	type_alias	luminus_count	0		
+luminus_rules	Flexible	luminus_values::value::Flexible	struct	luminus_values	0		
+luminus_rules	Formed	luminus_typing::declarations::Formed	struct	luminus_typing	0		
+luminus_rules	Forming	luminus_typing::declarations::Forming	struct	luminus_typing	0		
+luminus_rules	Found	luminus_values::levels::Found	struct	luminus_values	0		
+luminus_rules	Function	luminus_typing::binders::Function	struct	luminus_typing	0		
+luminus_rules	FunctionTypeStep	luminus_typing::binders::FunctionTypeStep	type_alias	luminus_typing	0		
+luminus_rules	FunctionTyped	luminus_typing::binders::FunctionTyped	type_alias	luminus_typing	0		
+luminus_rules	FunctionWaits	luminus_typing::binders::FunctionWaits	enum	luminus_typing	0		
+luminus_rules	GivenLast	luminus_typing::call::GivenLast	struct	luminus_typing	0		
+luminus_rules	Goal	luminus_typing::decided::Goal	struct	luminus_typing	0		
+luminus_rules	GoalReading	luminus_conversion::goals::GoalReading	struct	luminus_conversion	0		
+luminus_rules	Handed	luminus_typing::termination::Handed	struct	luminus_typing	0		
+luminus_rules	Here	luminus_count::here::Here	struct	luminus_count	0		
+luminus_rules	HoldsWhat	luminus_typing::typed::HoldsWhat	struct	luminus_typing	0		
+luminus_rules	Instance	luminus_values::value::Instance	struct	luminus_values	0		
+luminus_rules	JoinFunction	luminus_typing::join::JoinFunction	struct	luminus_typing	0		
+luminus_rules	LabelEntry	luminus_typing::join::LabelEntry	struct	luminus_typing	0		
+luminus_rules	LabelTyped	luminus_typing::join::LabelTyped	struct	luminus_typing	0		
+luminus_rules	Level	luminus_values::levels::Level	struct	luminus_values	0		
+luminus_rules	Logged	luminus_count::log::Logged	struct	luminus_count	0		
+luminus_rules	Made	luminus_work::entries::Made	struct	luminus_work	0		
+luminus_rules	MetMark	luminus_values::value::MetMark	struct	luminus_values	0		
+luminus_rules	Numbered	luminus_work::entries::Numbered	trait	luminus_work	0		
+luminus_rules	OfFunctionType	luminus_typing::binders::OfFunctionType	struct	luminus_typing	0		
+luminus_rules	OfTake	luminus_typing::matching::OfTake	struct	luminus_typing	0		
+luminus_rules	OfTupleType	luminus_typing::binders::OfTupleType	struct	luminus_typing	0		
+luminus_rules	OthersWalked	luminus_typing::call::OthersWalked	struct	luminus_typing	0		
+luminus_rules	OwedMade	luminus_typing::owed::OwedMade	struct	luminus_typing	0		
+luminus_rules	PartAsking	luminus_typing::parts::PartAsking	struct	luminus_typing	0		
+luminus_rules	PartAt	luminus_typing::parts::PartAt	enum	luminus_typing	0		
+luminus_rules	PartRests	luminus_typing::parts::PartRests	struct	luminus_typing	0		
+luminus_rules	PartWaits	luminus_typing::parts::PartWaits	struct	luminus_typing	0		
+luminus_rules	Ran	luminus_count::action::Ran	enum	luminus_count	0		
+luminus_rules	Rank	luminus_writer::rule_stands::Rank	type_alias	luminus_writer	0		
+luminus_rules	Reached	luminus_conversion::judgment::Bound	enum	luminus_conversion	0		
+luminus_rules	Read	luminus_work::certificate::Read	struct	luminus_work	0		
+luminus_rules	ReadingType	luminus_typing::forms::ReadingType	struct	luminus_typing	0		
+luminus_rules	Related	luminus_conversion::reading::Related	struct	luminus_conversion	0		
+luminus_rules	Rest	luminus_typing::matching::Rest	struct	luminus_typing	0		
+luminus_rules	RestsOn	luminus_conversion::convert::RestsOn	struct	luminus_conversion	0		
+luminus_rules	Rigid	luminus_values::value::Rigid	struct	luminus_values	0		
+luminus_rules	SequenceEnds	luminus_typing::forms::SequenceEnds	struct	luminus_typing	0		
+luminus_rules	SequenceMark	luminus_typing::forms::SequenceMark	struct	luminus_typing	0		
+luminus_rules	SequenceReader	luminus_typing::shape::SequenceReader	struct	luminus_typing	0		
+luminus_rules	Shaped	luminus_typing::shape::Shaped	type_alias	luminus_typing	0		
+luminus_rules	Shortcuts	luminus_work::run::Shortcuts	struct	luminus_work	0		luminus_cli
+luminus_rules	Showing	luminus_typing::entries::Showing	struct	luminus_typing	0		
+luminus_rules	Stacks	luminus_structures::stack::Stacks	struct	luminus_structures	0		luminus_cli
+luminus_rules	StatedWaits	luminus_typing::matching::StatedWaits	struct	luminus_typing	0		
+luminus_rules	StatementShape	luminus_typing::shape::StatementShape	enum	luminus_typing	0		
+luminus_rules	Statements	luminus_typing::forms::Statements	struct	luminus_typing	0		
+luminus_rules	Status	luminus_work::rules_in_force::Status	enum	luminus_work	0		
+luminus_rules	Suspended	luminus_values::value::Suspended	struct	luminus_values	0		
+luminus_rules	Symbol	luminus_work::rules_in_force::Symbol	struct	luminus_work	0		
+luminus_rules	Tag	luminus_typing::tags::Tag	struct	luminus_typing	0		
+luminus_rules	Taking	luminus_typing::matching::Taking	struct	luminus_typing	0		
+luminus_rules	Tuning	luminus_work::run::Tuning	struct	luminus_work	0		luminus_checker,luminus_cli
+luminus_rules	Tuple	luminus_values::value::Tuple	struct	luminus_values	0		
+luminus_rules	TupleTypeStep	luminus_typing::binders::TupleTypeStep	type_alias	luminus_typing	0		
+luminus_rules	Unmet	luminus_typing::owed::Unmet	struct	luminus_typing	0		
+luminus_rules	Valued	luminus_typing::forms::Valued	struct	luminus_typing	0		
+luminus_rules	ValuesOf	luminus_conversion::values_of::ValuesOf	enum	luminus_conversion	0		
+luminus_rules	Writing	luminus_writer::layer::Writing	struct	luminus_writer	0		
+luminus_rules	goes_down	luminus_typing::termination::goes_down	function	luminus_typing	0		
+luminus_rules	quote	luminus_typing::quote::quote	function	luminus_typing	0		
+luminus_rules	quote_settled	luminus_typing::quote::quote_settled	function	luminus_typing	0		
+luminus_rules	terms::Binders	luminus_terms::form::Binders	struct	luminus_terms	0		luminus_checker
+luminus_rules	terms::Case	luminus_terms::form::Case	struct	luminus_terms	0		
+luminus_rules	terms::Checkable	luminus_terms::inferable::Checkable	trait	luminus_terms	0		
+luminus_rules	terms::Polarities	luminus_terms::form::Polarities	struct	luminus_terms	0		
+luminus_terms	Name	luminus_structures::names::Name	type_alias	luminus_structures	5	luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	
+luminus_typing	cells::FieldAt	luminus_values::value::FieldAt	struct	luminus_values	1	luminus_rules	
+luminus_typing	holds::Below	luminus_values::holds::Below	enum	luminus_values	1	luminus_rules	
+luminus_typing	holds::Candidates	luminus_values::holds::Candidates	type_alias	luminus_values	1	luminus_rules	
+luminus_values	evaluate::Arm	luminus_terms::form::Arm	enum	luminus_terms	2	luminus_rules,luminus_typing	
+luminus_work	run::Budget	luminus_values::limits::Budget	enum	luminus_values	4	luminus_conversion,luminus_rules,luminus_typing,luminus_writer	
