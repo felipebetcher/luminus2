@@ -1,5 +1,5 @@
 //! The two moves of a view as the search writes them
-//! (`language/memory.md`, Views; `luminus_rules`, `cell_views.rs`): an
+//! (`language/memory.md`, Views; `luminus_typing`, `views.rs`): an
 //! access to a cell of a some-type taken at a view of its address, and
 //! back. Each is a statement in front of the one in work, as a cut is
 //! (`pieces.rs`): the rule takes the token and gives the access

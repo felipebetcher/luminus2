@@ -19,7 +19,7 @@
 //! mend: "The erased fields a mend leaves open are found from what the
 //! statement asks of the record"). The rule reads the content the mend
 //! states, so whichever is read is the one the rule takes
-//! (`luminus_rules`, `cells.rs`, `mend_stands`).
+//! (`luminus_typing`, `cut_and_mend.rs`, `mend_stands`).
 //!
 //! Time: O(the pieces of the cut) at each level of shells mended, each
 //! piece found at its own address as a request is; the levels are the

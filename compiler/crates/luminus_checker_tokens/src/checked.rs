@@ -596,7 +596,7 @@ pub(crate) fn viewed(
     // the address is also a `Pointer` of the full type at the values `v`
     // packs (`language/syntax.md`, Some value of a type): each value is
     // fitted to the one `v` packs at its place, which the move of a full
-    // cell to its view asks (`luminus_rules`, `cell_views.rs`). A value
+    // cell to its view asks (`luminus_typing`, `views.rs`). A value
     // the type asked left open is solved so; one it fixed otherwise is
     // refused, and the view stands at it, where no access is.
     let address = check.value(&walked)?;

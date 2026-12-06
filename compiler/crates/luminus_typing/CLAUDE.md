@@ -4,7 +4,8 @@ The fourth layer of the rules (`compiler/architecture.md`, Who runs the
 rules): every rule of a form, each written once, and what crosses
 between a rule and its driver. A rule of typing owns the order of its
 steps and its checks, and is given each part by whoever drives it: the
-driver of a finished term here (`forms.rs`, `infer` and `check`), or a
+driver of a finished term here (`finished/walk.rs`, `infer` and
+`check`), or a
 checker.
 
 It depends on `luminus_count` (the layer beneath, where the rules log
@@ -12,6 +13,13 @@ what they know), `luminus_conversion`, `luminus_work`, `luminus_values`,
 `luminus_levels`, `luminus_terms` and `luminus_structures`. It knows
 nothing of the writer above it, of the end of a statement or of a
 block, or of admission: those are `luminus_rules`'.
+
+Its code stands in four folders by concept, each read by those after
+it: `kernel/` (what every rule reads and makes), `cells/` (the rules of
+memory cells), `forms/` (every other rule of a form) and `finished/`
+(the driver of a finished term). `for_rules.rs` is the door of the
+whole layer, and the crate root re-exports each module other crates
+name by its old path.
 
 **The seal.** A part a rule typed is a `Typed`, a type a rule asks a
 part at an `Expected`, and each rule that is a value has its steps.

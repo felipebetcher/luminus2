@@ -51,7 +51,7 @@
 //! depth: a call inside an argument nests as the term nests, through
 //! `Check::nested` where the driver walks the argument, and each step
 //! returns to the driver's loop. The driver of a finished term is
-//! `infer_application` and `check_tuple` (`forms.rs`), the
+//! `infer_application` and `check_tuple` (`walk.rs`), the
 //! checker's `call::driven` (`luminus_checker`).
 //!
 //! **The pattern, for every rule that is a value.** What the call shows

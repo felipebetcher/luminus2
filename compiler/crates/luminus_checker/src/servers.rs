@@ -30,7 +30,7 @@
 //! where it gives, at a binder of an `Effects`, `progressed` applied to
 //! the trace that binder has at the head of the turn, and the join point
 //! carries `Obligations(_, .Nil)` (`luminus_rules`, `join.rs`,
-//! `termination.rs`, `Passed::Progressed`). The type of `progressed`, which
+//! `arguments.rs`, `Passed::Progressed`). The type of `progressed`, which
 //! the checker checks where the role is declared, says the rest: the token
 //! it takes has `did` in front of `done`, and the turn made progress.
 //!

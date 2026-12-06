@@ -5,7 +5,7 @@
 //! by what its answer read: the hypotheses a certificate names, the facts
 //! a judgment's walk asks, the proof a `match` on a quotient owes. A rule
 //! asks its driver for each part it reads, by its place, and the driver
-//! of a finished term (`forms.rs`) hands it through one `Asked` for the
+//! of a finished term (`walk.rs`) hands it through one `Asked` for the
 //! form; when the rule ends, a part the term holds and the rule never
 //! asked for is one its answer did not read, and the term is refused
 //! (`Wrong::Unread`). So a term says no more than was checked, and the

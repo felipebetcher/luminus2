@@ -22,7 +22,7 @@ its count. The tidy reads this table against the manifests.
 | `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
 | `luminus_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | work, values, levels, terms, structures |
 | `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
-| `luminus_typing` | rules | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, terms, structures |
+| `luminus_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | count, conversion, work, values, terms, structures |
 | `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | base | errors as data, and how one is written | structures |
@@ -259,7 +259,7 @@ apart). Its first step says what it asks next; the
 driver walks that part its own way and answers the step with it; the
 rule checks the part and answers its next step, and the last answers
 the whole typed. Every rule of typing is such a value (`binders.rs`: a
-function type, a tuple type and a function; `forms.rs`, `join.rs`:
+function type, a tuple type and a function; `sequence.rs`, `join.rs`:
 the statements of a sequence, the join point and the label;
 `declarations.rs`: a declared type and the body of a definition; `typed.rs`:
 a part found where a type is asked). Each value is taken by the method that advances it,
@@ -475,7 +475,7 @@ type, through `Reinterpretable` of `bytes.lus`
 (`luminus_checker_tokens`, `reinterpreted.rs`): to the bytes, a range of them cut, and from
 them to the cell asked, the value `Valid` reads off the bytes proved
 where the move is written.
-A view is cut and mended by the two moves of a view, one rule (`cell_views.rs`), since no declaration states them for every
+A view is cut and mended by the two moves of a view, one rule (`views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
 one at the cell takes the access at a view of it back
 (`luminus_checker_tokens`, `viewed.rs`). A unit that adds a kind of step adds its variant of `AddressStep`, its
@@ -525,7 +525,7 @@ is given as an argument. Its statement states the binders its calls go
 down by, or that it is `unbounded`. A call that does not go down is a
 turn that waits where it gives, at the `Obligations` the loop carries, a
 wait the library makes of it and of an observation, which the call
-spends (`luminus_typing`, `termination.rs`, `Passed::Waited`); an
+spends (`luminus_typing`, `arguments.rs`, `Passed::Waited`); an
 observation stands only after the one instruction of an atomic region
 (`replay/region.rs`). The checker gives the wait where an observation of
 a signal the loop names is in hand (`luminus_checker`, `waits.rs`). A
@@ -533,7 +533,7 @@ call that does not go down is a turn of a server loop where it gives, at
 an `Effects` the loop carries, what `progressed` gives of the trace that
 binder has at the head of the turn, read through the casts of the head,
 and the join point carries `Obligations(_, .Nil)` (`luminus_typing`,
-`termination.rs`, `Passed::Progressed`); the type of `progressed`, which
+`arguments.rs`, `Passed::Progressed`); the type of `progressed`, which
 the checker checks at its role, says the turn did an event `Observable`
 holds of. The checker gives it where the trace at the head taken off the
 trace at the call holds such an event (`luminus_checker`, `servers.rs`).

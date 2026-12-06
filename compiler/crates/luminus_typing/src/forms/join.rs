@@ -42,7 +42,7 @@
 //! that each call of it inside its function goes down by, in
 //! lexicographic order, or that it is `unbounded`. A call that does not
 //! go down is a turn that waits where it gives, at a binder, a wait made
-//! of that binder itself (`termination.rs`, `Passed::Waited`): the call
+//! of that binder itself (`arguments.rs`, `Passed::Waited`): the call
 //! spends an observation against the `Obligations` the loop carries,
 //! which is a token, so the count sees it spent, and its signals read no
 //! binder, so the loop named them at its entry (`language/concurrency.md`,
@@ -53,7 +53,7 @@
 //! or tracked code makes one, and none of it turns without end. A call
 //! that does not go down is a turn of a server loop where it gives, at a
 //! binder of an `Effects`, what `progressed` gives of the trace that
-//! binder has at the head of the turn (`termination.rs`,
+//! binder has at the head of the turn (`arguments.rs`,
 //! `Passed::Progressed`): the type of `progressed` says the turn did an
 //! event `Observable` holds of, so its measure is the events left before
 //! any N-th one, which no core term holds either; and the join point
@@ -377,7 +377,7 @@ impl InAttempt<JoinFunction> {
         }
         // Each call goes down by the list, is a turn that waits, as it
         // gives, at a binder, a wait made of that binder itself
-        // (`termination.rs`, `Passed::Waited`; `language/concurrency.md`,
+        // (`arguments.rs`, `Passed::Waited`; `language/concurrency.md`,
         // A turn that waits), or is a turn of a server loop, whose thread
         // owes nothing at each call (`Passed::Progressed`;
         // `language/values.md`, How it ends, 4).

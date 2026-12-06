@@ -2,7 +2,7 @@
 //! its driver advances: `cast` and `ap` (`equality.rs`), `decided`
 //! (`decided.rs`), the address of a field, the cut, the mend, a list,
 //! an array and a list of cells seen as an array (`cells.rs`), and the
-//! address of a view and a move of one (`cell_views.rs`). It is the
+//! address of a view and a move of one (`views.rs`). It is the
 //! pattern of `call.rs` (the top says it) for a rule whose every premise
 //! is a part: what it asks is one step, `PartStep`, the same for each
 //! rule, and what differs is the rule's state, which says which part it

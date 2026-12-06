@@ -202,7 +202,8 @@ enumeration! {
 
 enumeration! {
     /// `Option` of the prelude: none, of no field, and some value, of
-    /// one, as the `kept` of a shell names a constructor (`cells.rs`).
+    /// one, as the `kept` of a shell names a constructor (`luminus_typing`,
+    /// `access.rs`).
     OptionForm {
         0 None,
         1 Some,

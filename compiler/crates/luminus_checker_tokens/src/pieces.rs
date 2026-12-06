@@ -15,7 +15,7 @@
 //! access to the cell of each field in the program, each `tracked` field
 //! of the content and the shell; the mend takes the shell and those
 //! pieces and gives the access back. What each gives is the rules'
-//! (`luminus_rules`, `cells.rs`, `cut_pieces`): the type the form states
+//! (`luminus_typing`, `cut_and_mend.rs`, `cut_pieces`): the type the form states
 //! is written from it here, through the rules, and the rule
 //! derives it again and compares.
 //!
@@ -134,7 +134,7 @@ pub(crate) fn field_address(
 
 /// The address of the cell of a some-type `some` at `at` viewed at
 /// `values`, as a value, written through the rule where nothing
-/// is counted (`luminus_rules`, `cell_views.rs`).
+/// is counted (`luminus_typing`, `views.rs`).
 pub(crate) fn view_address(
     check: &mut Tokens<'_>,
     at: Value,
@@ -1009,7 +1009,7 @@ fn record_of_cell(
 /// The cell type of a field of the record of the frame of the cell type
 /// `of`: its type where it mentions nothing, and otherwise the some-type
 /// of what it mentions, each erased, then the field, written through the
-/// rule of a tuple type (`luminus_rules`, `cells.rs`).
+/// rule of a tuple type (`luminus_typing`, `fields.rs`).
 pub fn cell_type(
     check: &mut Tokens<'_>,
     of: Value,

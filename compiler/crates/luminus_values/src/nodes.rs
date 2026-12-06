@@ -589,7 +589,7 @@ pub enum Head {
     /// it and a call of it wait for ever.
     Member(Rigid),
     /// A term nothing opens, the closure its term in its environment: a
-    /// cut or a mend of an access (`cells.rs`), a move of tokens, and an
+    /// cut or a mend of an access (`luminus_typing`, `cut_and_mend.rs`), a move of tokens, and an
     /// array where code runs that repeats an item a count that is no
     /// closed number, which a copy closes (`machine.rs`, `array_at`).
     Unopened(Closure),

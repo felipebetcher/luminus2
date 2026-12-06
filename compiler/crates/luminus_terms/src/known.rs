@@ -46,14 +46,14 @@ pub enum Known {
     /// `type` of one parameter, a family of tokens over a cell's type, its
     /// address and a part. The cut through an instance gives the token
     /// at each field of the record in the program, at the same part, and
-    /// the mend takes them all back (`luminus_rules`, `cells.rs`).
+    /// the mend takes them all back (`luminus_typing`, `cut_and_mend.rs`).
     Divisible,
     /// `Shelled(Token)` of `memory.lus`, the trait of what is cut by field
     /// with a shell (`language/tokens.md`, Cutting and mending): a `type`
     /// of one parameter, a family of tokens over a cell's type, its
     /// address, its content and a part. The cut through an instance is
     /// that of an access, its pieces and its shell of the family
-    /// (`luminus_rules`, `cells.rs`).
+    /// (`luminus_typing`, `cut_and_mend.rs`).
     Shelled,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
@@ -128,7 +128,7 @@ pub enum Known {
     /// alignment 1, `Unaligned(T)` of the former `unaligned`, or back.
     /// Each undoes the other by computation, and the frame of a cell of
     /// `Unaligned` of a record reads its fields through them
-    /// (`luminus_rules`, `cells.rs`).
+    /// (`luminus_typing`, `frame.rs`).
     Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function of
     /// a precision and an unsigned word to the tuple of a float and a
@@ -402,7 +402,7 @@ impl Table {
 }
 
 /// What a declared former of `memory.lus` is to the rules of a record in
-/// a cell (`luminus_rules`, `cells.rs`).
+/// a cell (`luminus_typing`, `cells.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Memory {
     /// `Pointer(T)`, an address.

@@ -2,7 +2,7 @@
 //!
 //! `infer` gives the term of an expression and its type; `check_against`
 //! gives its term where its type is expected. Neither holds a rule: each
-//! form asks the rule for it (`luminus_rules`, `forms.rs`)
+//! form asks the rule for it (`luminus_typing`, `forms.rs`)
 //! and gives the rule the type of each part by walking that part here,
 //! writing its term on the way. What a rule refuses is blamed on the node
 //! of the form that asked it.

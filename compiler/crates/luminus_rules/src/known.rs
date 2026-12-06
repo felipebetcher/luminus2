@@ -254,7 +254,8 @@ impl<'s> Check<'s> {
 
     /// Whether a member is `Divisible(Token)`: a `type` of one parameter,
     /// a family of tokens over a type, a `Pointer` of it and the known
-    /// `Part`, which the cut through an instance reads (`cells.rs`). O(1).
+    /// `Part`, which the cut through an instance reads (`luminus_typing`,
+    /// `cut_and_mend.rs`). O(1).
     fn is_divisible(&mut self, global: Global) -> Rule<bool> {
         let Some((type_, 1)) = self.former_type(global)? else {
             return Ok(false);
@@ -2094,7 +2095,7 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a declared former has the shape its role in a record in a
-    /// cell reads (`cells.rs`): `Pointer` of one type; `Access` of a type,
+    /// cell reads (`luminus_typing`, `cells.rs`): `Pointer` of one type; `Access` of a type,
     /// an address of it, a content of it and a part, to the `tracked`
     /// sort; `Shell` of those, two more and the family it was cut from
     /// (`is_family_type`). O(the binders).

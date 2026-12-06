@@ -24,7 +24,7 @@
 //!
 //! This is rustc's `Rvalue::Discriminant` of a place, a read of the
 //! enum's tag alone; a field of a variant is a field step at its
-//! constructor (`cells.rs`, `FieldAt`), rustc's `Downcast` then `Field`.
+//! constructor (`fields.rs`, `FieldAt`), rustc's `Downcast` then `Field`.
 //!
 //! Time: O(1) beside the comparisons of its parts, and, for a shell,
 //! the layout of `T`.

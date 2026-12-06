@@ -310,7 +310,7 @@ impl<'s> Converting<'s> {
     /// `r.f` (`part_binder`), and its premises at the arguments but the
     /// part (`premises_at`). So `Splits` holds of the token where they
     /// hold (`judgment.rs`, `waiting`), and the cut below part 1 scales
-    /// it (`luminus_typing`, `cells.rs`, `part_position`), as of a
+    /// it (`luminus_typing`, `cut_and_mend.rs`, `part_position`), as of a
     /// declared former by its instance (`instance_premises`). None where
     /// no field is one. O(the fields of `r`), each read past its binders.
     ///

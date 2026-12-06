@@ -618,7 +618,7 @@ pub struct Resuming {
 /// `Check::resumed` once it can. Where it stood is every state the rules
 /// log by: the positions around it, erased and tracked functions and
 /// those the checker runs, the bodies and the entries of labels in work
-/// (`termination.rs`, `Stood`), the refinement in force, and the lambdas
+/// (`bodies.rs`, `Stood`), the refinement in force, and the lambdas
 /// open and the type position around; the walk taken up stands there
 /// again, whatever stands where it is taken up. It is not `Copy`, and
 /// `Check::resumed` takes it: a walk is taken up once. It is `Clone` for

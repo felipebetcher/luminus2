@@ -61,7 +61,7 @@ pub enum Wrong {
     /// - under other binders than those it was written under: an unknown
     ///   filled (`Check::fill_unknown`), a type given a function
     ///   (`Check::function_of`), a statement written in front
-    ///   (`forms.rs`, `statement_term`), a statement reserved in front
+    ///   (`scope.rs`, `statement_term`), a statement reserved in front
     ///   settled (`Check::settle_reserved`);
     /// - with the events of a walk apart not placed, to fill an unknown
     ///   (`Check::fill_unknown`);
@@ -188,19 +188,20 @@ pub enum Wrong {
     /// a field (`language/memory.md`, The record of a field).
     NotAFieldAddress,
     /// The type an address of a field states is not the cell of the
-    /// field (`cells.rs`).
+    /// field (`luminus_typing`, `fields.rs`).
     CellType,
     /// A view of an address of no some-type, at values not of its
     /// binders or at a type stated that is not the value's at them, or a
     /// move of a view whose two accesses are not one cell at the view
-    /// (`cell_views.rs`).
+    /// (`luminus_typing`, `views.rs`).
     View,
     /// A cut whose pieces are not what the cut of its access gives, or
-    /// of a content that is no constructor of `Content` (`cells.rs`).
+    /// of a content that is no constructor of `Content` (`luminus_typing`,
+    /// `cut_and_mend.rs`).
     Cut,
     /// A mend whose pieces are not what the cut of its content gives, a
     /// token not the one the shell names, or a content changed below the
-    /// whole (`cells.rs`).
+    /// whole (`luminus_typing`, `cut_and_mend.rs`).
     Mend,
     /// A tag read through a token that is no access or shell at a cell
     /// holding the value read, or through a shell whose tag a field may

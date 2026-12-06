@@ -665,7 +665,7 @@ impl<'s> Writing<'s> {
     /// A type written back as `written_typed` does, read as the declared
     /// type of the member in work: where it is a function type, its
     /// binders are the parameters the calls in it are read against
-    /// (`termination.rs`, `AwaitedSignature`).
+    /// (`bodies.rs`, `AwaitedSignature`).
     ///
     /// # Errors
     ///

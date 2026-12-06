@@ -9,14 +9,14 @@
 //! an `external`, since only `memory.lus` writes the constructor. The rule
 //! reads of the family where the cell type, the address and the part
 //! stand among the arguments of `R` (`places`), as the role of `Access`
-//! names them for an access (`cells.rs`, `access_parts`), and checks that
+//! names them for an access (`access.rs`, `access_parts`), and checks that
 //! the token is `F` at what stands there: so it reads the type, the
 //! address and the part off the token and off each piece, and builds
 //! nothing. Each piece is `F` at the cell type of a field, the address of
 //! that field (`Check::address_step`) and the part of the whole.
 //!
 //! **One rule of a field step.** The cut of an access with its shell
-//! (`cells.rs`, `cut`, `mend`) and this cut read the one frame of the
+//! (`cut_and_mend.rs`, `cut`, `mend`) and this cut read the one frame of the
 //! record (`Check::frame`). They differ by what a piece is: an access
 //! holding the field of the content, with the shell that keeps the rest,
 //! or the token of the family at the field, with nothing kept, since a
@@ -29,7 +29,7 @@
 //! **A family with a shell.** A token that holds the content of its cell
 //! is cut as an access is, with a shell, through its former's instance of
 //! `Shelled(F)`, `F = function (T, at, content, part) { R(...) }`: the
-//! rules of `cells.rs` read the four off the token and each piece at the
+//! rules of `cut_and_mend.rs` read the four off the token and each piece at the
 //! places `F` gives them (`Shelled`, `family_whole`), an access by the
 //! family of `Access` with no instance (`of_access`). So one reading of a
 //! family serves both traits: what it is of, and where each binder

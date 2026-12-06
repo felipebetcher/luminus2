@@ -1,7 +1,7 @@
 //! What the rules of typing keep beside the values: what may not end the
 //! value of each binding holds (`holds.rs`), the members a provisional
 //! binding leans on until the end of the block decides them
-//! (`forms.rs`, `writer/writes.rs`), and the binders the type of a
+//! (`sequence.rs`, `writer/writes.rs`), and the binders the type of a
 //! function calls through (`verdict.rs`).
 //!
 //! What a binding holds and what it leans on are kept by its local in

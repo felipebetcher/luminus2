@@ -141,7 +141,7 @@ impl<'s> Typing<'s> {
 
     /// `infer` of the declared type `signature` awaits, a function type
     /// as written: its rule is given the signature
-    /// (`termination.rs`, `AwaitedSignature`). A type of another form is
+    /// (`bodies.rs`, `AwaitedSignature`). A type of another form is
     /// no signature, and is walked as `infer` walks it.
     ///
     /// # Errors
@@ -1485,7 +1485,7 @@ impl<'s> Typing<'s> {
     }
 
     /// `check` of the function that is the body `body` awaits: its rule
-    /// is given the body (`termination.rs`, `AwaitedBody`).
+    /// is given the body (`bodies.rs`, `AwaitedBody`).
     ///
     /// # Errors
     ///

@@ -635,7 +635,7 @@ impl<'s> Typing<'s> {
     /// erased callee, and a default on a field is judged by the class of
     /// the type it builds, an erased callee where that is `ghost`.
     /// `signature` is given where the type is the declared type of the
-    /// member in work (`termination.rs`, `AwaitedSignature`): its binders
+    /// member in work (`bodies.rs`, `AwaitedSignature`): its binders
     /// are then the parameters the calls in it are read against.
     ///
     /// # Errors
@@ -1142,7 +1142,7 @@ impl<'s> Typing<'s> {
     /// The rule of a function (the top of this module): its first step.
     /// The type expected is a function type of its kind, `stated` where
     /// it states one, and of `count` binders. `body` is given where the
-    /// function is the body in work (`termination.rs`, `AwaitedBody`):
+    /// function is the body in work (`bodies.rs`, `AwaitedBody`):
     /// its binders are then the parameters its calls are read against.
     ///
     /// # Errors

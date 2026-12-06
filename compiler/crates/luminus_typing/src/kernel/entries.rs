@@ -552,7 +552,7 @@ impl<'s> Typing<'s> {
 
     /// Reads a term written back by the driver of a finished term, where nothing is
     /// counted, as `read` says. A function in it is no body in work, since
-    /// no rule of it is given the body awaited (`termination.rs`,
+    /// no rule of it is given the body awaited (`bodies.rs`,
     /// `AwaitedBody`), and a function type in it is no signature unless
     /// it is the term, read as one. It is no position of the
     /// program: a call there of a member not decided yet leans on nothing

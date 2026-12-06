@@ -486,7 +486,7 @@ pub enum AddressStep {
     /// The `count` cells of the array from the cell `from`.
     Range { from: Value, count: Value },
     /// The cell of a some-type viewed at the values of the binders it
-    /// leaves out (`cell_views.rs`), the address of the same cell.
+    /// leaves out (`luminus_typing`, `views.rs`), the address of the same cell.
     View { values: crate::value::Arguments },
     /// The first bytes of the cell seen as a cell of `to`, no larger
     /// (`retype`): the bytes of a cell, a cell over bytes, a narrower
