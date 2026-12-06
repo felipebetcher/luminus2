@@ -1,0 +1,10 @@
+[package]
+name = "structure_driver"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+[workspace]
