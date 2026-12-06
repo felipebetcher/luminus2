@@ -74,14 +74,10 @@ fn integer_constants(code: &str) -> Vec<(String, usize)> {
     for line in code.split_inclusive('\n') {
         let at = start;
         start += line.len();
-        let line = line.trim_start();
-        let line = line
-            .strip_prefix("pub(crate) ")
-            .or_else(|| line.strip_prefix("pub "))
-            .unwrap_or(line);
-        let Some(rest) = line.strip_prefix("const ") else {
+        let Some(("const", keyword)) = text::item_keyword(line) else {
             continue;
         };
+        let rest = &line[keyword + "const".len()..];
         let Some((name, rest)) = rest.split_once(':') else {
             continue;
         };
