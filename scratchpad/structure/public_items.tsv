@@ -17,7 +17,11 @@ luminus_checker	luminus_checker::expression::entry	function	pub(crate)	0	module	
 luminus_checker	luminus_checker::expression::tuple_written	function	pub(crate)	0	module	private	1	0					crates/luminus_checker/src/expression.rs:2384:14
 luminus_checker	luminus_checker::expression::unapplied	function	pub(crate)	0	module	private	1	0					crates/luminus_checker/src/expression.rs:900:14
 luminus_checker	luminus_checker::functions::Declare	type_alias	pub(crate)	0	module	private	1	0					crates/luminus_checker/src/functions.rs:52:16
+luminus_checker	luminus_checker::layer::Logs::keep	method	pub	0	module	private	1	0					crates/luminus_checker_state/src/logs.rs:184:19@crates/luminus_checker/src/layer.rs:84:0
+luminus_checker	luminus_checker::layer::Logs::mark	method	pub	0	module	private	1	0					crates/luminus_checker_state/src/logs.rs:178:19@crates/luminus_checker/src/layer.rs:84:0
+luminus_checker	luminus_checker::layer::Logs::truncate	method	pub	0	module	private	1	0					crates/luminus_checker_state/src/logs.rs:188:19@crates/luminus_checker/src/layer.rs:84:0
 luminus_checker	luminus_checker::layer::Mark	struct	pub(crate)	0	module	private	7	0					crates/luminus_checker/src/layer.rs:333:18
+luminus_checker	luminus_checker::layer::WholeStatementWalk::0	field	pub	0	module	private	2	0					crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:282:0
 luminus_checker	luminus_checker::literals::float	function	pub(crate)	0	module	private	1	0					crates/luminus_checker/src/literals.rs:307:14
 luminus_checker	luminus_checker::literals::string	function	pub(crate)	0	module	private	1	0					crates/luminus_checker/src/literals.rs:640:14
 luminus_checker	luminus_checker::local::Closed::constant	field	pub(crate)	0	module	private	2	0					crates/luminus_checker/src/local.rs:87:15
@@ -70,6 +74,9 @@ luminus_checker_asking	luminus_checker_asking::heads::same_head	function	pub(cra
 luminus_checker_asking	luminus_checker_asking::instances::Applied	type_alias	pub(crate)	0	module	private	1	0					crates/luminus_checker_asking/src/instances.rs:245:16
 luminus_checker_asking	luminus_checker_asking::instances::applied	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_asking/src/instances.rs:253:14
 luminus_checker_asking	luminus_checker_asking::instances::instance_written	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_asking/src/instances.rs:392:14
+luminus_checker_asking	luminus_checker_asking::layer::Logs::keep	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:184:19@crates/luminus_checker_asking/src/layer.rs:86:0
+luminus_checker_asking	luminus_checker_asking::layer::Logs::mark	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:178:19@crates/luminus_checker_asking/src/layer.rs:86:0
+luminus_checker_asking	luminus_checker_asking::layer::Logs::truncate	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:188:19@crates/luminus_checker_asking/src/layer.rs:86:0
 luminus_checker_asking	luminus_checker_asking::log_entries::Placed	type_alias	pub(crate)	0	module	private	1	0					crates/luminus_checker_asking/src/log_entries.rs:310:16
 luminus_checker_asking	luminus_checker_asking::log_entries::as_join	function	pub(crate)	0	module	private	2	0					crates/luminus_checker_asking/src/log_entries.rs:315:14
 luminus_checker_asking	luminus_checker_asking::shapes::Called	type_alias	pub(crate)	0	module	private	1	0					crates/luminus_checker_asking/src/shapes.rs:59:16
@@ -135,6 +142,9 @@ luminus_checker_search	luminus_checker_search::equality::ReadAtoms	type_alias	pu
 luminus_checker_search	luminus_checker_search::equality::Stated	type_alias	pub(crate)	0	module	private	1	0					crates/luminus_checker_search/src/equality.rs:573:16
 luminus_checker_search	luminus_checker_search::equality::computed	function	pub(crate)	0	module	private	2	0					crates/luminus_checker_search/src/equality.rs:2524:14
 luminus_checker_search	luminus_checker_search::held::products_broken	function	pub(crate)	0	module	private	2	0					crates/luminus_checker_search/src/held.rs:446:14
+luminus_checker_search	luminus_checker_search::layer::Logs::keep	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:184:19@crates/luminus_checker_search/src/layer.rs:59:0
+luminus_checker_search	luminus_checker_search::layer::Logs::mark	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:178:19@crates/luminus_checker_search/src/layer.rs:59:0
+luminus_checker_search	luminus_checker_search::layer::Logs::truncate	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:188:19@crates/luminus_checker_search/src/layer.rs:59:0
 luminus_checker_state	luminus_checker_state::checker::BinderRecord::parent	field	pub(crate)	0	module	private	2	0					crates/luminus_checker_state/src/checker.rs:695:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'s>::here	method	pub(crate)	0	module	private	1	0					crates/luminus_checker_state/src/checker.rs:1235:18
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'s>::move_to	method	pub(crate)	0	module	private	3	0					crates/luminus_checker_state/src/checker.rs:1251:18
@@ -178,6 +188,9 @@ luminus_checker_tokens	luminus_checker_tokens::in_front::Reached::reserved	field
 luminus_checker_tokens	luminus_checker_tokens::in_front::Writing::serial	field	pub(crate)	0	module	private	3	0					crates/luminus_checker_tokens/src/in_front.rs:695:15
 luminus_checker_tokens	luminus_checker_tokens::in_front::reserved_here	function	pub(crate)	0	module	private	2	0					crates/luminus_checker_tokens/src/in_front.rs:570:14
 luminus_checker_tokens	luminus_checker_tokens::in_front::written_name	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/in_front.rs:656:14
+luminus_checker_tokens	luminus_checker_tokens::layer::Logs::keep	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:184:19@crates/luminus_checker_tokens/src/layer.rs:95:0
+luminus_checker_tokens	luminus_checker_tokens::layer::Logs::mark	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:178:19@crates/luminus_checker_tokens/src/layer.rs:95:0
+luminus_checker_tokens	luminus_checker_tokens::layer::Logs::truncate	method	pub	1	module	private	1	0					crates/luminus_checker_state/src/logs.rs:188:19@crates/luminus_checker_tokens/src/layer.rs:95:0
 luminus_checker_tokens	luminus_checker_tokens::mend::Named	enum	pub(crate)	0	module	private	2	0					crates/luminus_checker_tokens/src/mend.rs:503:16
 luminus_checker_tokens	luminus_checker_tokens::mend::emptied	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/mend.rs:441:14
 luminus_checker_tokens	luminus_checker_tokens::mend::named_tokens	function	pub(crate)	0	module	private	1	0					crates/luminus_checker_tokens/src/mend.rs:512:14
@@ -298,16 +311,24 @@ luminus_conversion	luminus_conversion::telescope::Record::parameters	field	pub	1
 luminus_conversion	luminus_conversion::unify::<impl layer::Converting<'s>>::telescope_again	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/unify.rs:376:18
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::each_part	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/walk.rs:458:18
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::occurs_within	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/walk.rs:1164:18
+luminus_conversion	luminus_conversion::walk::Comparing	struct	pub(crate)	0	module	private	3	0					crates/luminus_conversion/src/walk.rs:237:15
+luminus_conversion	luminus_conversion::walk::Comparing::0	field	pub	0	module	private	2	0					crates/luminus_structures/src/setting.rs:113:48@crates/luminus_conversion/src/walk.rs:234:0
 luminus_conversion	luminus_conversion::walk::FieldPlace	type_alias	pub	1	module	private	2	0					crates/luminus_conversion/src/walk.rs:139:9
 luminus_conversion	luminus_conversion::walk::Inside	enum	pub	1	module	private	5	0					crates/luminus_conversion/src/walk.rs:187:9
+luminus_conversion	luminus_conversion::walk::Leaned	struct	pub(crate)	0	module	private	3	0					crates/luminus_conversion/src/walk.rs:223:15
+luminus_conversion	luminus_conversion::walk::Leaned::0	field	pub	0	module	private	2	0					crates/luminus_structures/src/setting.rs:113:48@crates/luminus_conversion/src/walk.rs:220:0
+luminus_conversion	luminus_conversion::walk::Owed	struct	pub(crate)	0	module	private	3	0					crates/luminus_conversion/src/walk.rs:244:15
+luminus_conversion	luminus_conversion::walk::Owed::0	field	pub	0	module	private	2	0					crates/luminus_structures/src/setting.rs:113:48@crates/luminus_conversion/src/walk.rs:241:0
 luminus_conversion	luminus_conversion::walk::Part::place	field	pub	1	module	private	3	0					crates/luminus_conversion/src/walk.rs:153:8
 luminus_conversion	luminus_conversion::walk::Walking::chosen	field	pub	1	module	private	5	0					crates/luminus_conversion/src/walk.rs:201:8
 luminus_conversion	luminus_conversion::walk::Walking::inside	field	pub	1	module	private	4	0					crates/luminus_conversion/src/walk.rs:197:8
+luminus_conversion	luminus_conversion::walk::Walking::leaned	field	pub	1	module	private	6	0					crates/luminus_conversion/src/walk.rs:208:8
 luminus_count	luminus_count::constant	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:12:8
 luminus_count	luminus_count::entries	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:13:8
 luminus_count	luminus_count::frames	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:15:8
 luminus_count	luminus_count::here::<impl log::Computes>::at_the_top_level	method	pub	1	module	private	1	0					crates/luminus_count/src/here.rs:631:11
 luminus_count	luminus_count::here::Here::computes	method	pub	1	module	private	3	0					crates/luminus_count/src/here.rs:240:11
+luminus_count	luminus_count::layer::CountPlace::0	field	pub	0	module	private	2	0					crates/luminus_structures/src/setting.rs:113:48@crates/luminus_count/src/layer.rs:42:0
 luminus_count	luminus_count::log::<impl layer::Counting<'s>>::count_standing	method	pub(crate)	0	module	private	1	0					crates/luminus_count/src/log.rs:1905:18
 luminus_count	luminus_count::log::<impl layer::Counting<'s>>::enclosing	method	pub(crate)	0	module	private	1	0					crates/luminus_count/src/log.rs:2703:18
 luminus_count	luminus_count::log::<impl layer::Counting<'s>>::kind_waits	method	pub	1	module	private	1	0					crates/luminus_count/src/log.rs:4239:11
@@ -522,7 +543,9 @@ luminus_values	luminus_values::numbers::Call::operands	field	pub(crate)	0	module
 luminus_values	luminus_values::value::FrameNode::outside	field	pub(crate)	0	module	private	3	0					crates/luminus_values/src/value.rs:2004:15
 luminus_values	luminus_values::value::LocalNode::level	field	pub(crate)	0	module	private	4	0					crates/luminus_values/src/value.rs:1287:15
 luminus_values	luminus_values::value::NeutralNode::while_refined	field	pub(crate)	0	module	private	5	0					crates/luminus_values/src/value.rs:1900:15
+luminus_values	luminus_values::value::Over::0	field	pub(crate)	0	module	private	2	0					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:629:0
 luminus_values	luminus_values::value::ReadsOf	type_alias	pub	1	module	private	1	0					crates/luminus_values/src/value.rs:2080:9
+luminus_values	luminus_values::value::Refinement::0	field	pub(crate)	0	module	private	12	0					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:645:0
 luminus_values	luminus_values::value::RefinementNode	struct	pub	1	module	private	19	0					crates/luminus_values/src/value.rs:2031:11
 luminus_values	luminus_values::value::Region::allocated	method	pub(crate)	0	module	private	1	0					crates/luminus_values/src/value.rs:3728:18
 luminus_values	luminus_values::value::Region::binding	method	pub(crate)	0	module	private	1	0					crates/luminus_values/src/value.rs:3740:18
@@ -583,23 +606,44 @@ luminus_cache	luminus_cache::store::Store::open	method	pub	1	crate	pub(crate)	0	
 luminus_cache	luminus_cache::store::Store::read	method	pub	1	crate	pub(crate)	0	10					crates/luminus_cache/src/store.rs:250:11
 luminus_cache	luminus_cache::store::Store::write	method	pub	1	crate	pub(crate)	0	14					crates/luminus_cache/src/store.rs:295:11
 luminus_cache	luminus_cache::store::Written	enum	pub	1	crate	pub(crate)	1	16					crates/luminus_cache/src/store.rs:146:9
+luminus_checker	luminus_checker::layer::Body::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:277:0
+luminus_checker	luminus_checker::layer::Logs	struct	pub	0	crate	pub(crate)	12	20			yes		crates/luminus_checker/src/layer.rs:85:4
 luminus_checker	luminus_checker::layer::LogsMark	struct	pub	0	crate	pub(crate)	7	20					crates/luminus_checker/src/layer.rs:85:10
+luminus_checker	luminus_checker::layer::MainBody::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:257:0
+luminus_checker	luminus_checker::layer::ResultParameters::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:246:0
+luminus_checker	luminus_checker::layer::SelfClosed::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:267:0
+luminus_checker	luminus_checker::layer::SelfFunction::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:252:0
+luminus_checker	luminus_checker::layer::SelfLabel::0	field	pub	0	crate	pub(crate)	1	2			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:262:0
+luminus_checker	luminus_checker::layer::SelfValueClosed::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker/src/layer.rs:272:0
 luminus_checker	luminus_checker::layer::WalkFrame	enum	pub	0	crate	pub(crate)	20	32			yes		crates/luminus_checker/src/layer.rs:76:33
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::given_last_standing	method	pub	1	crate	pub(crate)	0	2					crates/luminus_checker_asking/src/layer.rs:181:11
+luminus_checker_asking	luminus_checker_asking::layer::Logs	struct	pub	1	crate	pub(crate)	13	15			yes		crates/luminus_checker_asking/src/layer.rs:87:4
+luminus_checker_asking	luminus_checker_asking::layer::LogsMark	struct	pub	1	crate	pub(crate)	10	15					crates/luminus_checker_asking/src/layer.rs:87:10
 luminus_checker_asking	luminus_checker_asking::log_entries::associated	function	pub	1	crate	pub(crate)	1	1					crates/luminus_checker_asking/src/log_entries.rs:295:7
 luminus_checker_report	luminus_checker_report::printer::Says	trait	pub	1	crate	pub(crate)	5	13					crates/luminus_checker_report/src/printer.rs:67:10
 luminus_checker_report	luminus_checker_report::printer::printed_solution	function	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_report/src/printer.rs:1615:7
 luminus_checker_search	luminus_checker_search::deciders::Asked	struct	pub	1	crate	pub(crate)	4	2					crates/luminus_checker_search/src/deciders.rs:1385:11
+luminus_checker_search	luminus_checker_search::layer::BudgetOfTheQuestion::0	field	pub	0	crate	pub(crate)	1	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_search/src/layer.rs:76:0
+luminus_checker_search	luminus_checker_search::layer::Closing::0	field	pub	0	crate	pub(crate)	1	2			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_search/src/layer.rs:69:0
+luminus_checker_search	luminus_checker_search::layer::Logs	struct	pub	1	crate	pub(crate)	12	3			yes		crates/luminus_checker_search/src/layer.rs:60:4
+luminus_checker_search	luminus_checker_search::layer::LogsMark	struct	pub	1	crate	pub(crate)	9	3					crates/luminus_checker_search/src/layer.rs:60:10
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'s>::failed_at	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/checker.rs:1781:11
 luminus_checker_state	luminus_checker_state::checker::NeverWaits	trait	pub	1	crate	pub(crate)	1	1					crates/luminus_checker_state/src/checker.rs:584:10
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::retain	method	pub	1	crate	pub(crate)	0	2					crates/luminus_checker_state/src/logs.rs:115:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::split_off	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/logs.rs:110:11
+luminus_checker_state	luminus_checker_state::logs::Logs	struct	pub	1	crate	pub(crate)	4	23					crates/luminus_checker_state/src/logs.rs:196:4
+luminus_checker_state	luminus_checker_state::logs::Logs::keep	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/logs.rs:184:19@crates/luminus_checker_state/src/logs.rs:195:0
+luminus_checker_state	luminus_checker_state::logs::Logs::mark	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/logs.rs:178:19@crates/luminus_checker_state/src/logs.rs:195:0
+luminus_checker_state	luminus_checker_state::logs::Logs::truncate	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/logs.rs:188:19@crates/luminus_checker_state/src/logs.rs:195:0
+luminus_checker_state	luminus_checker_state::logs::Mark	struct	pub	1	crate	pub(crate)	3	21					crates/luminus_checker_state/src/logs.rs:196:10
 luminus_checker_state	luminus_checker_state::path_index::Point	struct	pub	1	crate	pub(crate)	4	4					crates/luminus_checker_state/src/path_index.rs:873:11
 luminus_checker_state	luminus_checker_state::path_index::here	function	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_state/src/path_index.rs:879:7
 luminus_checker_state	luminus_checker_state::resolve::mentioned	function	pub	1	crate	pub(crate)	1	1					crates/luminus_checker_state/src/resolve.rs:140:7
 luminus_checker_tokens	luminus_checker_tokens::called::call_written_under	function	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_tokens/src/called.rs:130:7
 luminus_checker_tokens	luminus_checker_tokens::checked::field_written_under	function	pub	1	crate	pub(crate)	1	1					crates/luminus_checker_tokens/src/checked.rs:181:7
 luminus_checker_tokens	luminus_checker_tokens::facts	module	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_tokens/src/lib.rs:198:8
+luminus_checker_tokens	luminus_checker_tokens::layer::Logs	struct	pub	1	crate	pub(crate)	17	8			yes		crates/luminus_checker_tokens/src/layer.rs:96:4
+luminus_checker_tokens	luminus_checker_tokens::layer::LogsMark	struct	pub	1	crate	pub(crate)	14	8					crates/luminus_checker_tokens/src/layer.rs:96:10
 luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep::waits_still	method	pub	1	crate	pub(crate)	0	1					crates/luminus_checker_tokens/src/waiting.rs:861:11
 luminus_cli	luminus_cli::arguments::Check	struct	pub	0	crate	pub(crate)	3	4					crates/luminus_cli/src/arguments.rs:54:11
 luminus_cli	luminus_cli::arguments::Check::deny_warnings	field	pub	0	crate	pub(crate)	1	1					crates/luminus_cli/src/arguments.rs:56:8
@@ -715,8 +759,13 @@ luminus_conversion	luminus_conversion::walk::Part::type_	field	pub	1	crate	pub(c
 luminus_conversion	luminus_conversion::walk::Part::variable	field	pub	1	crate	pub(crate)	3	1					crates/luminus_conversion/src/walk.rs:152:8
 luminus_conversion	luminus_conversion::walk::Property	trait	pub	1	crate	pub(crate)	15	5					crates/luminus_conversion/src/walk.rs:269:10
 luminus_conversion	luminus_conversion::walk::Shape	enum	pub	1	crate	pub(crate)	13	9					crates/luminus_conversion/src/walk.rs:111:9
+luminus_conversion	luminus_conversion::walk::Unwhole::0	field	pub	0	crate	pub(crate)	2	1			yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_conversion/src/walk.rs:227:0
+luminus_conversion	luminus_conversion::walk::Walking	struct	pub	1	crate	pub(crate)	21	17					crates/luminus_conversion/src/walk.rs:194:11
+luminus_conversion	luminus_conversion::walk::Walking::comparing	field	pub	1	crate	pub(crate)	4	1					crates/luminus_conversion/src/walk.rs:214:8
 luminus_conversion	luminus_conversion::walk::Walking::made	field	pub	1	crate	pub(crate)	5	4					crates/luminus_conversion/src/walk.rs:204:8
 luminus_conversion	luminus_conversion::walk::Walking::new	method	pub	1	crate	pub(crate)	1	1					crates/luminus_conversion/src/walk.rs:255:11
+luminus_conversion	luminus_conversion::walk::Walking::owed	field	pub	1	crate	pub(crate)	4	1					crates/luminus_conversion/src/walk.rs:217:8
+luminus_conversion	luminus_conversion::walk::Walking::unwhole	field	pub	1	crate	pub(crate)	6	5					crates/luminus_conversion/src/walk.rs:211:8
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::application	method	pub	1	crate	pub(crate)	0	1					crates/luminus_conversion/src/weak_head.rs:373:11
 luminus_count	luminus_count::here::Here::compiled	method	pub	1	crate	pub(crate)	1	2					crates/luminus_count/src/here.rs:201:11
 luminus_count	luminus_count::here::Here::compiled_code	method	pub	1	crate	pub(crate)	0	4					crates/luminus_count/src/here.rs:210:11
@@ -730,6 +779,7 @@ luminus_count	luminus_count::log::Capture::path	field	pub	1	crate	pub(crate)	3	1
 luminus_count	luminus_count::log::Capture::place	field	pub	1	crate	pub(crate)	2	1					crates/luminus_count/src/log.rs:1294:8
 luminus_count	luminus_count::log::Capture::refinement	field	pub	1	crate	pub(crate)	2	1					crates/luminus_count/src/log.rs:1296:8
 luminus_count	luminus_count::log::Capture::result	field	pub	1	crate	pub(crate)	2	1					crates/luminus_count/src/log.rs:1298:8
+luminus_count	luminus_count::log::Count	struct	pub	1	crate	pub(crate)	118	59					crates/luminus_count/src/log.rs:1103:11
 luminus_count	luminus_count::log::Count::back	method	pub	1	crate	pub(crate)	0	1					crates/luminus_count/src/log.rs:1690:11
 luminus_count	luminus_count::log::Count::before	field	pub	1	crate	pub(crate)	5	1					crates/luminus_count/src/log.rs:1192:8
 luminus_count	luminus_count::log::Count::begun	field	pub	1	crate	pub(crate)	7	1					crates/luminus_count/src/log.rs:1248:8
@@ -755,6 +805,7 @@ luminus_count	luminus_count::log::Count::next	field	pub	1	crate	pub(crate)	5	1		
 luminus_count	luminus_count::log::Count::owed	field	pub	1	crate	pub(crate)	7	1					crates/luminus_count/src/log.rs:1186:8
 luminus_count	luminus_count::log::Count::owner	field	pub	1	crate	pub(crate)	6	1					crates/luminus_count/src/log.rs:1193:8
 luminus_count	luminus_count::log::Count::part_dropped	method	pub	1	crate	pub(crate)	0	1					crates/luminus_count/src/log.rs:1442:11
+luminus_count	luminus_count::log::Count::place	field	pub	1	crate	pub(crate)	28	14					crates/luminus_count/src/log.rs:1114:8
 luminus_count	luminus_count::log::Count::place_early	method	pub	1	crate	pub(crate)	0	1					crates/luminus_count/src/log.rs:1515:11
 luminus_count	luminus_count::log::Count::placed_at	method	pub	1	crate	pub(crate)	0	2					crates/luminus_count/src/log.rs:1456:11
 luminus_count	luminus_count::log::Count::push	method	pub	1	crate	pub(crate)	12	3					crates/luminus_count/src/log.rs:1469:11
@@ -837,7 +888,7 @@ luminus_terms	luminus_terms::form::Written::declared	field	pub	1	crate	pub(crate
 luminus_terms	luminus_terms::inferable::sealed::Sealed	trait	pub	0	crate	pub(crate)	1	2					crates/luminus_terms/src/inferable.rs:96:14
 luminus_terms	luminus_terms::inferable::sealed::Token	struct	pub	0	crate	pub(crate)	4	1			yes		crates/luminus_terms/src/inferable.rs:90:15
 luminus_terms	luminus_terms::scope::Depth::variable_of	method	pub	1	crate	pub(crate)	0	1					crates/luminus_terms/src/scope.rs:120:11
-luminus_terms	luminus_terms::store::Node	struct	pub	0	crate	pub(crate)	15	81					crates/luminus_terms/src/store.rs:97:11
+luminus_terms	luminus_terms::store::Node	struct	pub	0	crate	pub(crate)	17	81					crates/luminus_terms/src/store.rs:97:11
 luminus_typing	luminus_typing::asked	module	pub	1	crate	pub(crate)	0	2					crates/luminus_typing/src/lib.rs:13:8
 luminus_typing	luminus_typing::asked::Asked	struct	pub	1	crate	pub(crate)	4	4					crates/luminus_typing/src/asked.rs:26:11
 luminus_typing	luminus_typing::asked::Asked::ask	method	pub	1	crate	pub(crate)	0	2					crates/luminus_typing/src/asked.rs:43:11
@@ -926,6 +977,7 @@ luminus_values	luminus_values::collect::Collecting	struct	pub	1	crate	pub(crate)
 luminus_values	luminus_values::collect::Visitor	trait	pub	1	crate	pub(crate)	19	4					crates/luminus_values/src/collect.rs:126:10
 luminus_values	luminus_values::collect::Written	enum	pub	1	crate	pub(crate)	5	8					crates/luminus_values/src/collect.rs:118:9
 luminus_values	luminus_values::collect::Young	struct	pub	1	crate	pub(crate)	6	9					crates/luminus_values/src/collect.rs:80:11
+luminus_values	luminus_values::enumerations::NaturalForm::of_number	method	pub	1	crate	pub(crate)	0	1					crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:190:0
 luminus_values	luminus_values::evaluate::ConstructorShape::number	method	pub	1	crate	pub(crate)	0	1					crates/luminus_values/src/evaluate.rs:219:11
 luminus_values	luminus_values::levels::LevelNode	struct	pub	1	crate	pub(crate)	8	5					crates/luminus_values/src/levels.rs:37:11
 luminus_values	luminus_values::limits::Wrong::malformed	method	pub	1	crate	pub(crate)	1	49					crates/luminus_values/src/limits.rs:28:11
@@ -1173,6 +1225,7 @@ luminus_checker_state	luminus_checker_state::checker::Attempts::<'s, M>::len	met
 luminus_checker_state	luminus_checker_state::checker::Refused::is_mismatch	method	pub	1	nobody	unused	0	0					crates/luminus_checker_state/src/checker.rs:473:11
 luminus_checker_state	luminus_checker_state::operations::Domain::gives_tuple	method	pub	1	nobody	unused	0	0					crates/luminus_checker_state/src/operations.rs:47:11
 luminus_cli	luminus_cli::check::Base::admitted	method	pub	1	nobody	unused	0	0					crates/luminus_cli/src/check.rs:434:11
+luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::number	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/layout_node.rs:69:19@crates/luminus_conversion/src/layout_node.rs:96:0
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::constructor_applied	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:367:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::literal	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:342:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::over	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:348:11
@@ -1220,6 +1273,24 @@ luminus_terms	luminus_terms::scope::Opened::<T>::count	method	pub	1	nobody	unuse
 luminus_typing	luminus_typing::declarations::Forming::former	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/declarations.rs:688:11
 luminus_typing	luminus_typing::shape::EliminationShape::address	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/shape.rs:303:11
 luminus_typing	luminus_typing::waiting::Waiting::<S>::comparison	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/waiting.rs:48:11
+luminus_values	luminus_values::enumerations::Bool::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:122:0
+luminus_values	luminus_values::enumerations::Bool::of_number	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:122:0
+luminus_values	luminus_values::enumerations::BoundForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:180:0
+luminus_values	luminus_values::enumerations::ContentForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:171:0
+luminus_values	luminus_values::enumerations::DecisionForm::of_number	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:209:0
+luminus_values	luminus_values::enumerations::IntegerForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:143:0
+luminus_values	luminus_values::enumerations::InvariantKind::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:219:0
+luminus_values	luminus_values::enumerations::KeptForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:231:0
+luminus_values	luminus_values::enumerations::KeptForm::of_number	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:231:0
+luminus_values	luminus_values::enumerations::ListForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:162:0
+luminus_values	luminus_values::enumerations::NaturalForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:190:0
+luminus_values	luminus_values::enumerations::OptionForm::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:200:0
+luminus_values	luminus_values::enumerations::Precision::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:102:0
+luminus_values	luminus_values::enumerations::Precision::number	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:102:0
+luminus_values	luminus_values::enumerations::ResultSide::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:153:0
+luminus_values	luminus_values::enumerations::ResultSide::of_number	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:153:0
+luminus_values	luminus_values::enumerations::Sign::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:70:0
+luminus_values	luminus_values::enumerations::Width::ALL	assoc_constant	pub	1	nobody	unused	0	0					crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:78:0
 luminus_values	luminus_values::value::Arguments::last	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/value.rs:984:11
 luminus_values	luminus_values::value::LiteralNode::natural	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/value.rs:1645:11
 luminus_work	luminus_work::layer::Work::<'s>::stack	method	pub	1	nobody	unused	0	0					crates/luminus_work/src/layer.rs:359:11
@@ -1371,18 +1442,13 @@ luminus_checker	luminus_checker::labels::label_bound	function	pub(crate)	0	crate
 luminus_checker	luminus_checker::labels::label_ended	function	pub(crate)	0	crate		1	1					crates/luminus_checker/src/labels.rs:55:14
 luminus_checker	luminus_checker::labels::label_join	function	pub(crate)	0	crate		0	1					crates/luminus_checker/src/labels.rs:297:14
 luminus_checker	luminus_checker::layer::Body	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:279:4
-luminus_checker	luminus_checker::layer::Logs	struct	pub	0	several crates		12	20	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens				crates/luminus_checker/src/layer.rs:85:4
-luminus_checker	luminus_checker::layer::Logs::keep	method	pub	0	several crates		1	0	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:184:19
-luminus_checker	luminus_checker::layer::Logs::mark	method	pub	0	several crates		1	0	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:178:19
-luminus_checker	luminus_checker::layer::Logs::truncate	method	pub	0	several crates		1	0	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:188:19
 luminus_checker	luminus_checker::layer::MainBody	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:259:4
-luminus_checker	luminus_checker::layer::ResultParameters	struct	pub(crate)	0	several crates		3	14	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count				crates/luminus_checker/src/layer.rs:249:4
-luminus_checker	luminus_checker::layer::ResultParameters::0	field	pub	0	several crates		2	14	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count		yes		crates/luminus_structures/src/setting.rs:113:48
+luminus_checker	luminus_checker::layer::ResultParameters	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:249:4
 luminus_checker	luminus_checker::layer::SelfClosed	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:269:4
 luminus_checker	luminus_checker::layer::SelfFunction	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:254:4
 luminus_checker	luminus_checker::layer::SelfLabel	struct	pub(crate)	0	crate		2	2					crates/luminus_checker/src/layer.rs:264:4
 luminus_checker	luminus_checker::layer::SelfValueClosed	struct	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:274:4
-luminus_checker	luminus_checker::layer::StatementWalk	struct	pub(crate)	0	crate		26	33					crates/luminus_checker/src/layer.rs:131:18
+luminus_checker	luminus_checker::layer::StatementWalk	struct	pub(crate)	0	crate		40	33					crates/luminus_checker/src/layer.rs:131:18
 luminus_checker	luminus_checker::layer::StatementWalk::<'s>::body	method	pub(crate)	0	crate		0	3					crates/luminus_checker/src/layer.rs:210:18
 luminus_checker	luminus_checker::layer::StatementWalk::<'s>::main_body	method	pub(crate)	0	crate		0	1					crates/luminus_checker/src/layer.rs:194:18
 luminus_checker	luminus_checker::layer::StatementWalk::<'s>::name_definition	method	pub(crate)	0	crate		0	1					crates/luminus_checker/src/layer.rs:218:18
@@ -1402,7 +1468,7 @@ luminus_checker	luminus_checker::layer::Walked	struct	pub(crate)	0	crate		1	2			
 luminus_checker	luminus_checker::layer::Walked::fields	field	pub(crate)	0	crate		1	2					crates/luminus_checker/src/layer.rs:123:15
 luminus_checker	luminus_checker::layer::Walked::logs	field	pub(crate)	0	crate		1	2					crates/luminus_checker/src/layer.rs:122:15
 luminus_checker	luminus_checker::layer::Walked::shapes	field	pub(crate)	0	crate		1	1					crates/luminus_checker/src/layer.rs:121:15
-luminus_checker	luminus_checker::layer::Walking	struct	pub(crate)	0	several crates		33	707	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker/src/layer.rs:35:18
+luminus_checker	luminus_checker::layer::Walking	struct	pub(crate)	0	crate		47	706					crates/luminus_checker/src/layer.rs:35:18
 luminus_checker	luminus_checker::layer::Walking::<'s>::closed_at	method	pub(crate)	0	crate		0	2					crates/luminus_checker/src/layer.rs:407:18
 luminus_checker	luminus_checker::layer::Walking::<'s>::into_parts	method	pub(crate)	0	crate		0	1					crates/luminus_checker/src/layer.rs:371:18
 luminus_checker	luminus_checker::layer::Walking::<'s>::keep_walk	method	pub(crate)	0	crate		0	1					crates/luminus_checker/src/layer.rs:390:18
@@ -1418,7 +1484,7 @@ luminus_checker	luminus_checker::layer::Walking::logs	field	pub(crate)	0	crate		
 luminus_checker	luminus_checker::layer::Walking::meetings	field	pub(crate)	0	crate		6	28					crates/luminus_checker/src/layer.rs:56:15
 luminus_checker	luminus_checker::layer::Walking::reading_role	field	pub(crate)	0	crate		3	3					crates/luminus_checker/src/layer.rs:59:15
 luminus_checker	luminus_checker::layer::Walking::shapes	field	pub(crate)	0	crate		5	1					crates/luminus_checker/src/layer.rs:49:15
-luminus_checker	luminus_checker::layer::Walking::statement_walk	field	pub(crate)	0	crate		11	33					crates/luminus_checker/src/layer.rs:63:15
+luminus_checker	luminus_checker::layer::Walking::statement_walk	field	pub(crate)	0	crate		25	33					crates/luminus_checker/src/layer.rs:63:15
 luminus_checker	luminus_checker::layer::Walking::statements_made	field	pub(crate)	0	crate		2	1					crates/luminus_checker/src/layer.rs:41:15
 luminus_checker	luminus_checker::layer::WholeStatementWalk	struct	pub(crate)	0	crate		3	1			yes		crates/luminus_checker/src/layer.rs:285:15
 luminus_checker	luminus_checker::layer::framed	function	pub(crate)	0	crate		0	3					crates/luminus_checker/src/layer.rs:293:14
@@ -1729,7 +1795,7 @@ luminus_checker_asking	luminus_checker_asking::heads::Answered::carried	field	pu
 luminus_checker_asking	luminus_checker_asking::heads::Answered::casts	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:230:8
 luminus_checker_asking	luminus_checker_asking::heads::Answered::held	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:229:8
 luminus_checker_asking	luminus_checker_asking::heads::Answered::turned	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:231:8
-luminus_checker_asking	luminus_checker_asking::heads::Change	enum	pub	1	one other crate		18	7	luminus_checker				crates/luminus_checker_asking/src/heads.rs:146:9
+luminus_checker_asking	luminus_checker_asking::heads::Change	enum	pub	1	one other crate		18	8	luminus_checker				crates/luminus_checker_asking/src/heads.rs:146:9
 luminus_checker_asking	luminus_checker_asking::heads::Choice	enum	pub	1	one other crate		14	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:250:9
 luminus_checker_asking	luminus_checker_asking::heads::Follows	type_alias	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:172:9
 luminus_checker_asking	luminus_checker_asking::heads::Handed	struct	pub	1	one other crate		5	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:1149:11
@@ -1737,7 +1803,7 @@ luminus_checker_asking	luminus_checker_asking::heads::Handed::cell	field	pub	1	o
 luminus_checker_asking	luminus_checker_asking::heads::Handed::name	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:1151:8
 luminus_checker_asking	luminus_checker_asking::heads::Handed::origin	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:1150:8
 luminus_checker_asking	luminus_checker_asking::heads::Handed::token	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:1154:8
-luminus_checker_asking	luminus_checker_asking::heads::Head	struct	pub	1	one other crate		19	7	luminus_checker				crates/luminus_checker_asking/src/heads.rs:122:11
+luminus_checker_asking	luminus_checker_asking::heads::Head	struct	pub	1	one other crate		19	8	luminus_checker				crates/luminus_checker_asking/src/heads.rs:122:11
 luminus_checker_asking	luminus_checker_asking::heads::Head::<'s>::new	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:261:11
 luminus_checker_asking	luminus_checker_asking::heads::Head::carried	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:128:8
 luminus_checker_asking	luminus_checker_asking::heads::Head::decided	field	pub	1	one other crate		8	0	luminus_checker				crates/luminus_checker_asking/src/heads.rs:135:8
@@ -1802,7 +1868,7 @@ luminus_checker_asking	luminus_checker_asking::instances::key_of	function	pub	1	
 luminus_checker_asking	luminus_checker_asking::instances::role_key	function	pub	1	several crates		1	0	luminus_checker,luminus_checker_search				crates/luminus_checker_asking/src/instances.rs:417:7
 luminus_checker_asking	luminus_checker_asking::instances::slot_of	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_asking/src/instances.rs:80:7
 luminus_checker_asking	luminus_checker_asking::layer	module	pub	1	several crates		0	25	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/lib.rs:19:8
-luminus_checker_asking	luminus_checker_asking::layer::Asking	struct	pub	1	several crates		20	229	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:22:11
+luminus_checker_asking	luminus_checker_asking::layer::Asking	struct	pub	1	several crates		36	229	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:22:11
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::change_head	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/layer.rs:131:11
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::compared_late	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:153:11
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::decided_late	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:141:11
@@ -1812,15 +1878,13 @@ luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::is_late	meth
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::new	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/layer.rs:109:11
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::push_head	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_asking/src/layer.rs:125:11
 luminus_checker_asking	luminus_checker_asking::layer::Asking::<'s>::stands_for	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:159:11
-luminus_checker_asking	luminus_checker_asking::layer::Asking::below	field	pub(crate)	0	one other crate		2	2	luminus_checker				crates/luminus_checker_asking/src/layer.rs:25:15
-luminus_checker_asking	luminus_checker_asking::layer::Asking::heads	field	pub(crate)	0	one other crate		7	15	luminus_checker				crates/luminus_checker_asking/src/layer.rs:27:15
-luminus_checker_asking	luminus_checker_asking::layer::Asking::logs	field	pub(crate)	0	one other crate		7	15	luminus_checker				crates/luminus_checker_asking/src/layer.rs:33:15
-luminus_checker_asking	luminus_checker_asking::layer::Asking::premises	field	pub(crate)	0	one other crate		4	1	luminus_checker				crates/luminus_checker_asking/src/layer.rs:31:15
-luminus_checker_asking	luminus_checker_asking::layer::AskingFrame	enum	pub	1	one other crate		14	2	luminus_checker				crates/luminus_checker_asking/src/layer.rs:41:33
-luminus_checker_asking	luminus_checker_asking::layer::GivenLast	struct	pub(crate)	0	one other crate		6	2	luminus_checker		yes		crates/luminus_checker_asking/src/layer.rs:51:18
-luminus_checker_asking	luminus_checker_asking::layer::Logs	struct	pub	1	one other crate		9	15	luminus_checker		yes		crates/luminus_checker_asking/src/layer.rs:87:4
-luminus_checker_asking	luminus_checker_asking::layer::LogsMark	struct	pub	1	one other crate		7	15	luminus_checker				crates/luminus_checker_asking/src/layer.rs:87:10
-luminus_checker_asking	luminus_checker_asking::layer::Mark	struct	pub	1	several crates		4	0	luminus_checker,luminus_checker_tokens		yes		crates/luminus_checker_asking/src/layer.rs:101:11
+luminus_checker_asking	luminus_checker_asking::layer::Asking::below	field	pub(crate)	0	crate		16	2					crates/luminus_checker_asking/src/layer.rs:25:15
+luminus_checker_asking	luminus_checker_asking::layer::Asking::heads	field	pub(crate)	0	crate		8	15					crates/luminus_checker_asking/src/layer.rs:27:15
+luminus_checker_asking	luminus_checker_asking::layer::Asking::logs	field	pub(crate)	0	crate		8	15					crates/luminus_checker_asking/src/layer.rs:33:15
+luminus_checker_asking	luminus_checker_asking::layer::Asking::premises	field	pub(crate)	0	crate		5	1					crates/luminus_checker_asking/src/layer.rs:31:15
+luminus_checker_asking	luminus_checker_asking::layer::AskingFrame	enum	pub	1	several crates		22	2	luminus_checker,luminus_checker_search,luminus_checker_tokens		yes		crates/luminus_checker_asking/src/layer.rs:41:33
+luminus_checker_asking	luminus_checker_asking::layer::GivenLast	struct	pub(crate)	0	crate		10	2			yes		crates/luminus_checker_asking/src/layer.rs:51:18
+luminus_checker_asking	luminus_checker_asking::layer::Mark	struct	pub	1	several crates		7	0	luminus_checker,luminus_checker_search,luminus_checker_tokens		yes		crates/luminus_checker_asking/src/layer.rs:101:11
 luminus_checker_asking	luminus_checker_asking::layer::ReachesAsking	trait	pub	1	several crates		2	12	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/layer.rs:76:10
 luminus_checker_asking	luminus_checker_asking::library	module	pub	1	several crates		3	5	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/lib.rs:20:8
 luminus_checker_asking	luminus_checker_asking::library::ArrayType	struct	pub	1	several crates		2	0	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/library.rs:116:11
@@ -1903,7 +1967,7 @@ luminus_checker_asking	luminus_checker_asking::token_requests::token_head	functi
 luminus_checker_asking	luminus_checker_asking::unify	module	pub	1	several crates		4	30	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/lib.rs:26:8
 luminus_checker_asking	luminus_checker_asking::unify::AtLast	enum	pub	1	one other crate		2	1	luminus_checker_tokens				crates/luminus_checker_asking/src/unify.rs:2221:9
 luminus_checker_asking	luminus_checker_asking::unify::Fact	type_alias	pub	1	one other crate		1	0	luminus_checker_search				crates/luminus_checker_asking/src/unify.rs:2173:9
-luminus_checker_asking	luminus_checker_asking::unify::Hypotheses	struct	pub(crate)	0	one other crate		22	2	luminus_checker				crates/luminus_checker_asking/src/unify.rs:1098:18
+luminus_checker_asking	luminus_checker_asking::unify::Hypotheses	struct	pub(crate)	0	crate		22	5					crates/luminus_checker_asking/src/unify.rs:1098:18
 luminus_checker_asking	luminus_checker_asking::unify::Own	struct	pub	1	several crates		7	0	luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/unify.rs:2298:11
 luminus_checker_asking	luminus_checker_asking::unify::Own::unknown	method	pub	1	several crates		0	0	luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_asking/src/unify.rs:2304:11
 luminus_checker_asking	luminus_checker_asking::unify::Since	struct	pub	1	several crates		3	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_asking/src/unify.rs:1052:11
@@ -2008,7 +2072,7 @@ luminus_checker_search	luminus_checker_search::cases::waited	function	pub	1	one 
 luminus_checker_search	luminus_checker_search::conditional::Matching	struct	pub(crate)	0	crate		7	6					crates/luminus_checker_search/src/conditional.rs:191:18
 luminus_checker_search	luminus_checker_search::conditional::Matching::facts	field	pub(crate)	0	crate		0	3					crates/luminus_checker_search/src/conditional.rs:204:15
 luminus_checker_search	luminus_checker_search::conditional::Matching::steps	field	pub(crate)	0	crate		3	5					crates/luminus_checker_search/src/conditional.rs:201:15
-luminus_checker_search	luminus_checker_search::conditional::Scope	struct	pub(crate)	0	one other crate		4	4	luminus_checker				crates/luminus_checker_search/src/conditional.rs:624:18
+luminus_checker_search	luminus_checker_search::conditional::Scope	struct	pub(crate)	0	crate		4	5					crates/luminus_checker_search/src/conditional.rs:624:18
 luminus_checker_search	luminus_checker_search::conditional::Stepping	struct	pub(crate)	0	crate		6	8					crates/luminus_checker_search/src/conditional.rs:263:18
 luminus_checker_search	luminus_checker_search::conditional::Stepping::instances_given	method	pub(crate)	0	crate		0	1					crates/luminus_checker_search/src/conditional.rs:294:18
 luminus_checker_search	luminus_checker_search::conditional::Stepping::parts	method	pub(crate)	0	crate		1	1					crates/luminus_checker_search/src/conditional.rs:282:18
@@ -2050,7 +2114,7 @@ luminus_checker_search	luminus_checker_search::deciders::Answer::unproved	method
 luminus_checker_search	luminus_checker_search::deciders::Asked::answer	field	pub(crate)	0	crate		4	2					crates/luminus_checker_search/src/deciders.rs:1386:15
 luminus_checker_search	luminus_checker_search::deciders::DECIDED	constant	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_search/src/deciders.rs:1618:10
 luminus_checker_search	luminus_checker_search::deciders::Decision	enum	pub	1	one other crate		1	0	luminus_checker_tokens				crates/luminus_checker_search/src/deciders.rs:1045:9
-luminus_checker_search	luminus_checker_search::deciders::Failing	enum	pub	1	several crates		2	3	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/deciders.rs:2184:9
+luminus_checker_search	luminus_checker_search::deciders::Failing	enum	pub	1	several crates		2	6	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/deciders.rs:2184:9
 luminus_checker_search	luminus_checker_search::deciders::Failure	enum	pub(crate)	0	crate		20	23					crates/luminus_checker_search/src/deciders.rs:238:16
 luminus_checker_search	luminus_checker_search::deciders::Failure::refuted	method	pub(crate)	0	crate		0	4					crates/luminus_checker_search/src/deciders.rs:504:18
 luminus_checker_search	luminus_checker_search::deciders::Failure::refuted_by	method	pub(crate)	0	crate		1	4					crates/luminus_checker_search/src/deciders.rs:516:18
@@ -2070,7 +2134,7 @@ luminus_checker_search	luminus_checker_search::deciders::Goal::<'_>::part_bounde
 luminus_checker_search	luminus_checker_search::deciders::Goal::<'_>::part_of_procedures	method	pub(crate)	0	crate		1	1					crates/luminus_checker_search/src/deciders.rs:716:18
 luminus_checker_search	luminus_checker_search::deciders::Goal::<'_>::type_	method	pub(crate)	0	crate		3	22					crates/luminus_checker_search/src/deciders.rs:844:18
 luminus_checker_search	luminus_checker_search::deciders::Goal::<'_>::within	method	pub(crate)	0	crate		5	2					crates/luminus_checker_search/src/deciders.rs:860:18
-luminus_checker_search	luminus_checker_search::deciders::Kept	struct	pub(crate)	0	one other crate		2	3	luminus_checker				crates/luminus_checker_search/src/deciders.rs:2062:18
+luminus_checker_search	luminus_checker_search::deciders::Kept	struct	pub(crate)	0	crate		2	6					crates/luminus_checker_search/src/deciders.rs:2062:18
 luminus_checker_search	luminus_checker_search::deciders::Proof	struct	pub(crate)	0	crate		16	34					crates/luminus_checker_search/src/deciders.rs:128:18
 luminus_checker_search	luminus_checker_search::deciders::Proof::decided	method	pub(crate)	0	crate		0	2					crates/luminus_checker_search/src/deciders.rs:145:18
 luminus_checker_search	luminus_checker_search::deciders::Proof::placed	method	pub(crate)	0	crate		1	7					crates/luminus_checker_search/src/deciders.rs:165:18
@@ -2170,24 +2234,22 @@ luminus_checker_search	luminus_checker_search::judgment::Judged	struct	pub(crate
 luminus_checker_search	luminus_checker_search::judgment::Judged::message	method	pub(crate)	0	crate		0	1					crates/luminus_checker_search/src/judgment.rs:196:18
 luminus_checker_search	luminus_checker_search::judgment::judged	function	pub(crate)	0	crate		0	1					crates/luminus_checker_search/src/judgment.rs:57:14
 luminus_checker_search	luminus_checker_search::layer	module	pub	1	several crates		0	16	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/lib.rs:22:8
-luminus_checker_search	luminus_checker_search::layer::BudgetOfTheQuestion	struct	pub(crate)	0	one other crate		1	1	luminus_checker				crates/luminus_checker_search/src/layer.rs:81:15
-luminus_checker_search	luminus_checker_search::layer::Closing	struct	pub(crate)	0	one other crate		1	2	luminus_checker				crates/luminus_checker_search/src/layer.rs:72:15
-luminus_checker_search	luminus_checker_search::layer::Logs	struct	pub	1	one other crate		8	3	luminus_checker		yes		crates/luminus_checker_search/src/layer.rs:60:4
-luminus_checker_search	luminus_checker_search::layer::LogsMark	struct	pub	1	one other crate		6	3	luminus_checker				crates/luminus_checker_search/src/layer.rs:60:10
-luminus_checker_search	luminus_checker_search::layer::Mark	struct	pub	1	several crates		4	0	luminus_checker,luminus_checker_tokens		yes		crates/luminus_checker_search/src/layer.rs:106:11
-luminus_checker_search	luminus_checker_search::layer::QuestionBudget	struct	pub(crate)	0	one other crate		8	11	luminus_checker				crates/luminus_checker_search/src/layer.rs:90:18
+luminus_checker_search	luminus_checker_search::layer::BudgetOfTheQuestion	struct	pub(crate)	0	crate		2	1					crates/luminus_checker_search/src/layer.rs:81:15
+luminus_checker_search	luminus_checker_search::layer::Closing	struct	pub(crate)	0	crate		2	2					crates/luminus_checker_search/src/layer.rs:72:15
+luminus_checker_search	luminus_checker_search::layer::Mark	struct	pub	1	several crates		7	0	luminus_checker,luminus_checker_tokens		yes		crates/luminus_checker_search/src/layer.rs:106:11
+luminus_checker_search	luminus_checker_search::layer::QuestionBudget	struct	pub(crate)	0	crate		11	11					crates/luminus_checker_search/src/layer.rs:90:18
 luminus_checker_search	luminus_checker_search::layer::QuestionBudget::operations	field	pub(crate)	0	crate		0	6					crates/luminus_checker_search/src/layer.rs:92:15
 luminus_checker_search	luminus_checker_search::layer::QuestionBudget::split	method	pub(crate)	0	crate		0	2					crates/luminus_checker_search/src/layer.rs:97:18
 luminus_checker_search	luminus_checker_search::layer::QuestionBudget::splits	field	pub(crate)	0	crate		1	1					crates/luminus_checker_search/src/layer.rs:91:15
-luminus_checker_search	luminus_checker_search::layer::ReachesSearching	trait	pub	1	several crates		1	1	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/layer.rs:47:10
-luminus_checker_search	luminus_checker_search::layer::Searching	struct	pub	1	several crates		12	295	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/layer.rs:22:11
+luminus_checker_search	luminus_checker_search::layer::ReachesSearching	trait	pub	1	one other crate		3	1	luminus_checker_tokens				crates/luminus_checker_search/src/layer.rs:47:10
+luminus_checker_search	luminus_checker_search::layer::Searching	struct	pub	1	several crates		33	295	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/layer.rs:22:11
 luminus_checker_search	luminus_checker_search::layer::Searching::<'s>::fails_saying	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_tokens				crates/luminus_checker_search/src/layer.rs:132:11
 luminus_checker_search	luminus_checker_search::layer::Searching::<'s>::is_closing	method	pub(crate)	0	crate		0	4					crates/luminus_checker_search/src/layer.rs:116:18
 luminus_checker_search	luminus_checker_search::layer::Searching::<'s>::new	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_search/src/layer.rs:120:11
-luminus_checker_search	luminus_checker_search::layer::Searching::below	field	pub(crate)	0	one other crate		2	2	luminus_checker				crates/luminus_checker_search/src/layer.rs:25:15
-luminus_checker_search	luminus_checker_search::layer::Searching::conditions_asked	field	pub(crate)	0	one other crate		3	4	luminus_checker				crates/luminus_checker_search/src/layer.rs:38:15
-luminus_checker_search	luminus_checker_search::layer::Searching::logs	field	pub(crate)	0	one other crate		6	3	luminus_checker				crates/luminus_checker_search/src/layer.rs:40:15
-luminus_checker_search	luminus_checker_search::layer::Searching::question_budget	field	pub(crate)	0	one other crate		3	4	luminus_checker				crates/luminus_checker_search/src/layer.rs:33:15
+luminus_checker_search	luminus_checker_search::layer::Searching::below	field	pub(crate)	0	crate		17	2					crates/luminus_checker_search/src/layer.rs:25:15
+luminus_checker_search	luminus_checker_search::layer::Searching::conditions_asked	field	pub(crate)	0	crate		4	4					crates/luminus_checker_search/src/layer.rs:38:15
+luminus_checker_search	luminus_checker_search::layer::Searching::logs	field	pub(crate)	0	crate		7	3					crates/luminus_checker_search/src/layer.rs:40:15
+luminus_checker_search	luminus_checker_search::layer::Searching::question_budget	field	pub(crate)	0	crate		5	4					crates/luminus_checker_search/src/layer.rs:33:15
 luminus_checker_search	luminus_checker_search::token_facts::Facts	struct	pub(crate)	0	crate		9	7					crates/luminus_checker_search/src/token_facts.rs:82:18
 luminus_checker_search	luminus_checker_search::token_facts::Facts::tried	method	pub(crate)	0	crate		0	1					crates/luminus_checker_search/src/token_facts.rs:94:18
 luminus_checker_search	luminus_checker_search::token_facts::instances	function	pub(crate)	0	crate		0	1					crates/luminus_checker_search/src/token_facts.rs:103:14
@@ -2211,7 +2273,7 @@ luminus_checker_state	luminus_checker_state::attributes::Attributes::role	field	
 luminus_checker_state	luminus_checker_state::attributes::Attributes::tag	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/attributes.rs:347:8
 luminus_checker_state	luminus_checker_state::attributes::Target	enum	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_state/src/attributes.rs:256:9
 luminus_checker_state	luminus_checker_state::attributes::Target::definition	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/attributes.rs:268:11
-luminus_checker_state	luminus_checker_state::checker	module	pub	1	several crates		1	23	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:13:8
+luminus_checker_state	luminus_checker_state::checker	module	pub	1	several crates		1	25	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:13:8
 luminus_checker_state	luminus_checker_state::checker::Answered	trait	pub	1	several crates		1	5	luminus_checker,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:607:10
 luminus_checker_state	luminus_checker_state::checker::Attempts	struct	pub	1	one other crate		6	0	luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:2269:11
 luminus_checker_state	luminus_checker_state::checker::Attempts::<'s, M>::begin	method	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:2275:11
@@ -2221,12 +2283,13 @@ luminus_checker_state	luminus_checker_state::checker::BinderRecord::level	field	
 luminus_checker_state	luminus_checker_state::checker::BinderRecord::local	field	pub	1	one other crate		2	0	luminus_checker_asking				crates/luminus_checker_state/src/checker.rs:696:8
 luminus_checker_state	luminus_checker_state::checker::BinderRecord::mark	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:693:8
 luminus_checker_state	luminus_checker_state::checker::BinderRecord::name	field	pub	1	one other crate		4	0	luminus_checker_report				crates/luminus_checker_state/src/checker.rs:689:8
-luminus_checker_state	luminus_checker_state::checker::CheckAsked	struct	pub	1	several crates		1	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:1654:8
-luminus_checker_state	luminus_checker_state::checker::Checker	struct	pub	1	several crates		33	81	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:109:11
+luminus_checker_state	luminus_checker_state::checker::CheckAsked	struct	pub	1	several crates		2	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:1654:8
+luminus_checker_state	luminus_checker_state::checker::CheckAsked::0	field	pub	1	several crates		1	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens		yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_state/src/checker.rs:1643:0
+luminus_checker_state	luminus_checker_state::checker::Checker	struct	pub	1	several crates		37	85	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:109:11
 luminus_checker_state	luminus_checker_state::checker::Checker::<'s, C>::state_and_rules	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:138:11
 luminus_checker_state	luminus_checker_state::checker::Checker::rules	field	pub	1	several crates		10	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:110:8
-luminus_checker_state	luminus_checker_state::checker::Checker::state	field	pub	1	several crates		19	29	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:111:8
-luminus_checker_state	luminus_checker_state::checker::CheckerState	struct	pub	1	several crates		123	53	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:791:11
+luminus_checker_state	luminus_checker_state::checker::Checker::state	field	pub	1	several crates		23	31	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:111:8
+luminus_checker_state	luminus_checker_state::checker::CheckerState	struct	pub	1	several crates		127	55	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:791:11
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'_>::check_asked_at	method	pub	1	several crates		0	1	luminus_checker_asking,luminus_checker_report,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:1637:11
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'_>::is_finishing	method	pub	1	one other crate		0	0	luminus_checker_report				crates/luminus_checker_state/src/checker.rs:1631:11
 luminus_checker_state	luminus_checker_state::checker::CheckerState::<'s>::add_reasons	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:1840:11
@@ -2317,7 +2380,7 @@ luminus_checker_state	luminus_checker_state::checker::CheckerState::<'s>::writte
 luminus_checker_state	luminus_checker_state::checker::CheckerState::admissions	field	pub(crate)	0	crate		4	2					crates/luminus_checker_state/src/checker.rs:834:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::cycles	field	pub(crate)	0	crate		9	7					crates/luminus_checker_state/src/checker.rs:865:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::dependents	field	pub(crate)	0	crate		3	2					crates/luminus_checker_state/src/checker.rs:873:15
-luminus_checker_state	luminus_checker_state::checker::CheckerState::index	field	pub(crate)	0	one other crate		3	2	luminus_checker				crates/luminus_checker_state/src/checker.rs:870:15
+luminus_checker_state	luminus_checker_state::checker::CheckerState::index	field	pub(crate)	0	crate		3	4					crates/luminus_checker_state/src/checker.rs:870:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::instances_failed	field	pub(crate)	0	crate		5	1					crates/luminus_checker_state/src/checker.rs:818:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::instances_in_work	field	pub(crate)	0	crate		6	1					crates/luminus_checker_state/src/checker.rs:816:15
 luminus_checker_state	luminus_checker_state::checker::CheckerState::names	field	pub(crate)	0	crate		6	10					crates/luminus_checker_state/src/checker.rs:801:15
@@ -2343,14 +2406,15 @@ luminus_checker_state	luminus_checker_state::checker::Ended::roles	field	pub	1	o
 luminus_checker_state	luminus_checker_state::checker::Ended::roles_read	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:2044:8
 luminus_checker_state	luminus_checker_state::checker::Ended::symbols	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:2052:8
 luminus_checker_state	luminus_checker_state::checker::Failed	struct	pub	1	one other crate		1	1	luminus_checker				crates/luminus_checker_state/src/checker.rs:2172:11
-luminus_checker_state	luminus_checker_state::checker::FailedPart	struct	pub(crate)	0	one other crate		5	2	luminus_checker				crates/luminus_checker_state/src/checker.rs:2177:18
-luminus_checker_state	luminus_checker_state::checker::Finishing	struct	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:1625:8
+luminus_checker_state	luminus_checker_state::checker::FailedPart	struct	pub(crate)	0	crate		5	5					crates/luminus_checker_state/src/checker.rs:2177:18
+luminus_checker_state	luminus_checker_state::checker::Finishing	struct	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:1625:8
+luminus_checker_state	luminus_checker_state::checker::Finishing::0	field	pub	1	one other crate		1	0	luminus_checker		yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_state/src/checker.rs:1619:0
 luminus_checker_state	luminus_checker_state::checker::InStatement	struct	pub(crate)	0	crate		3	1					crates/luminus_checker_state/src/checker.rs:305:18
-luminus_checker_state	luminus_checker_state::checker::LateComparison	struct	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:709:11
+luminus_checker_state	luminus_checker_state::checker::LateComparison	struct	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:709:11
 luminus_checker_state	luminus_checker_state::checker::LateComparison::owed	field	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:710:8
 luminus_checker_state	luminus_checker_state::checker::LateComparison::place	field	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:711:8
 luminus_checker_state	luminus_checker_state::checker::Leaves	trait	pub	1	several crates		9	0	luminus_checker,luminus_checker_asking,luminus_checker_search				crates/luminus_checker_state/src/checker.rs:2074:10
-luminus_checker_state	luminus_checker_state::checker::Mark	struct	pub	1	several crates		7	0	luminus_checker,luminus_checker_tokens		yes		crates/luminus_checker_state/src/checker.rs:748:11
+luminus_checker_state	luminus_checker_state::checker::Mark	struct	pub	1	several crates		7	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens		yes		crates/luminus_checker_state/src/checker.rs:748:11
 luminus_checker_state	luminus_checker_state::checker::NamesOfBlock	struct	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:1571:11
 luminus_checker_state	luminus_checker_state::checker::Own	struct	pub	1	several crates		8	2	luminus_checker,luminus_checker_asking,luminus_checker_report				crates/luminus_checker_state/src/checker.rs:766:11
 luminus_checker_state	luminus_checker_state::checker::Own::ahead	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/checker.rs:774:8
@@ -2404,11 +2468,11 @@ luminus_checker_state	luminus_checker_state::checker::position_of	function	pub	1
 luminus_checker_state	luminus_checker_state::checker::standing_of	function	pub	1	one other crate		1	0	luminus_checker_asking				crates/luminus_checker_state/src/checker.rs:260:7
 luminus_checker_state	luminus_checker_state::checker::standing_place	function	pub	1	several crates		1	1	luminus_checker,luminus_checker_asking				crates/luminus_checker_state/src/checker.rs:236:7
 luminus_checker_state	luminus_checker_state::checker::step	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:243:7
-luminus_checker_state	luminus_checker_state::checker::unknowns	function	pub	1	several crates		4	5	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:198:7
+luminus_checker_state	luminus_checker_state::checker::unknowns	function	pub	1	several crates		4	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:198:7
 luminus_checker_state	luminus_checker_state::checker::waits	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/checker.rs:622:7
 luminus_checker_state	luminus_checker_state::checker::where_entry_stands	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking				crates/luminus_checker_state/src/checker.rs:407:7
 luminus_checker_state	luminus_checker_state::context	module	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:14:8
-luminus_checker_state	luminus_checker_state::context::Context	struct	pub	1	several crates		16	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/context.rs:131:11
+luminus_checker_state	luminus_checker_state::context::Context	struct	pub	1	several crates		16	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/context.rs:131:11
 luminus_checker_state	luminus_checker_state::context::Context::<'s, F>::any	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/context.rs:302:11
 luminus_checker_state	luminus_checker_state::context::Context::<'s, F>::back	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/context.rs:277:11
 luminus_checker_state	luminus_checker_state::context::Context::<'s, F>::change	method	pub	1	several crates		1	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/context.rs:235:11
@@ -2440,20 +2504,18 @@ luminus_checker_state	luminus_checker_state::kept::Stamp::read_refined	method	pu
 luminus_checker_state	luminus_checker_state::kept::Stamp::read_since	method	pub	1	one other crate		0	0	luminus_checker_asking				crates/luminus_checker_state/src/kept.rs:50:11
 luminus_checker_state	luminus_checker_state::kept::reads_kept	function	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_search				crates/luminus_checker_state/src/kept.rs:73:7
 luminus_checker_state	luminus_checker_state::layer	module	pub	1	several crates		0	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:17:8
-luminus_checker_state	luminus_checker_state::layer::CheckerLayer	trait	pub	1	several crates		2	22	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/layer.rs:49:10
+luminus_checker_state	luminus_checker_state::layer::CheckerLayer	trait	pub	1	several crates		2	30	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/layer.rs:49:10
 luminus_checker_state	luminus_checker_state::layer::OwnFields	trait	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/layer.rs:141:10
 luminus_checker_state	luminus_checker_state::layer::Reaches	trait	pub	1	several crates		1	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/layer.rs:35:10
-luminus_checker_state	luminus_checker_state::logs	module	pub	1	several crates		1	2	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:18:8
-luminus_checker_state	luminus_checker_state::logs::Appended	struct	pub	1	several crates		17	13	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:51:11
+luminus_checker_state	luminus_checker_state::logs	module	pub	1	several crates		4	2	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:18:8
+luminus_checker_state	luminus_checker_state::logs::Appended	struct	pub	1	several crates		20	13	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:51:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::clear	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:120:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::extend	method	pub(crate)	0	crate		0	3					crates/luminus_checker_state/src/logs.rs:78:18
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::into_vec	method	pub	1	one other crate		0	1	luminus_checker				crates/luminus_checker_state/src/logs.rs:98:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::push	method	pub	1	several crates		0	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:74:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::take	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking				crates/luminus_checker_state/src/logs.rs:104:11
 luminus_checker_state	luminus_checker_state::logs::Appended::<T>::take_since_mark	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/logs.rs:92:11
-luminus_checker_state	luminus_checker_state::logs::Log	trait	pub	1	several crates		2	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:34:10
-luminus_checker_state	luminus_checker_state::logs::Logs	struct	pub	1	one other crate		1	23	luminus_checker				crates/luminus_checker_state/src/logs.rs:196:4
-luminus_checker_state	luminus_checker_state::logs::Mark	struct	pub	1	one other crate		0	21	luminus_checker				crates/luminus_checker_state/src/logs.rs:196:10
+luminus_checker_state	luminus_checker_state::logs::Log	trait	pub	1	several crates		5	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/logs.rs:34:10
 luminus_checker_state	luminus_checker_state::main_of_build	module	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/lib.rs:19:8
 luminus_checker_state	luminus_checker_state::main_of_build::<impl checker::CheckerState<'_>>::is_main_of_build	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/main_of_build.rs:47:11
 luminus_checker_state	luminus_checker_state::main_of_build::<impl checker::CheckerState<'_>>::main_of_build	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_state/src/main_of_build.rs:54:11
@@ -2469,9 +2531,10 @@ luminus_checker_state	luminus_checker_state::operations::Spelling	enum	pub	1	sev
 luminus_checker_state	luminus_checker_state::operations::Spelling::<'_>::form	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking				crates/luminus_checker_state/src/operations.rs:109:11
 luminus_checker_state	luminus_checker_state::operations::form	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_state/src/operations.rs:81:7
 luminus_checker_state	luminus_checker_state::path_index	module	pub	1	several crates		0	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/lib.rs:21:8
-luminus_checker_state	luminus_checker_state::path_index::Index	struct	pub(crate)	0	one other crate		21	3	luminus_checker				crates/luminus_checker_state/src/path_index.rs:124:18
+luminus_checker_state	luminus_checker_state::path_index::Index	struct	pub(crate)	0	crate		23	3					crates/luminus_checker_state/src/path_index.rs:124:18
 luminus_checker_state	luminus_checker_state::path_index::OnThePath	trait	pub	1	one other crate		1	2	luminus_checker_report				crates/luminus_checker_state/src/path_index.rs:889:10
-luminus_checker_state	luminus_checker_state::path_index::StandingAt	struct	pub	1	several crates		1	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/path_index.rs:937:8
+luminus_checker_state	luminus_checker_state::path_index::StandingAt	struct	pub	1	several crates		2	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/path_index.rs:937:8
+luminus_checker_state	luminus_checker_state::path_index::StandingAt::0	field	pub	1	several crates		1	0	luminus_checker,luminus_checker_tokens		yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_state/src/path_index.rs:932:0
 luminus_checker_state	luminus_checker_state::path_index::later	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/path_index.rs:920:7
 luminus_checker_state	luminus_checker_state::path_index::opened_into_names	function	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/path_index.rs:855:7
 luminus_checker_state	luminus_checker_state::path_index::spent	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/path_index.rs:813:7
@@ -2516,7 +2579,8 @@ luminus_checker_state	luminus_checker_state::unknowns::PlaceOfMoves	struct	pub	1
 luminus_checker_state	luminus_checker_state::unknowns::PlaceOfMoves::stands_at	field	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:147:8
 luminus_checker_state	luminus_checker_state::unknowns::PlaceOfMoves::token	field	pub	1	one other crate		0	0	luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:146:8
 luminus_checker_state	luminus_checker_state::unknowns::Purpose	enum	pub	1	several crates		1	2	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:77:9
-luminus_checker_state	luminus_checker_state::unknowns::StatementEnding	struct	pub	1	several crates		1	0	luminus_checker,luminus_checker_asking				crates/luminus_checker_state/src/unknowns.rs:781:8
+luminus_checker_state	luminus_checker_state::unknowns::StatementEnding	struct	pub	1	one other crate		2	0	luminus_checker_asking				crates/luminus_checker_state/src/unknowns.rs:781:8
+luminus_checker_state	luminus_checker_state::unknowns::StatementEnding::0	field	pub	1	one other crate		1	0	luminus_checker_asking		yes		crates/luminus_structures/src/setting.rs:113:48@crates/luminus_checker_state/src/unknowns.rs:776:0
 luminus_checker_state	luminus_checker_state::unknowns::TakenUpBy	enum	pub	1	several crates		4	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:193:9
 luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry	struct	pub	1	several crates		8	3	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:151:11
 luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry::computed	field	pub	1	several crates		0	1	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:160:8
@@ -2525,7 +2589,7 @@ luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry::place	field
 luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry::refined	field	pub	1	one other crate		0	1	luminus_checker_asking				crates/luminus_checker_state/src/unknowns.rs:163:8
 luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry::role	field	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:153:8
 luminus_checker_state	luminus_checker_state::unknowns::UnknownEntry::unknown	field	pub	1	several crates		2	1	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:152:8
-luminus_checker_state	luminus_checker_state::unknowns::Unknowns	struct	pub	1	several crates		41	14	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:281:11
+luminus_checker_state	luminus_checker_state::unknowns::Unknowns	struct	pub	1	several crates		43	14	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:281:11
 luminus_checker_state	luminus_checker_state::unknowns::Unknowns::at	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:337:11
 luminus_checker_state	luminus_checker_state::unknowns::Unknowns::comparisons_waiting	method	pub	1	one other crate		0	0	luminus_checker_asking				crates/luminus_checker_state/src/unknowns.rs:381:11
 luminus_checker_state	luminus_checker_state::unknowns::Unknowns::entry	method	pub	1	several crates		1	2	luminus_checker_asking,luminus_checker_search,luminus_checker_tokens				crates/luminus_checker_state/src/unknowns.rs:333:11
@@ -2639,7 +2703,7 @@ luminus_checker_tokens	luminus_checker_tokens::errors::several_facts	function	pu
 luminus_checker_tokens	luminus_checker_tokens::facts::fact	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/facts.rs:141:14
 luminus_checker_tokens	luminus_checker_tokens::facts::fact_found	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/facts.rs:106:14
 luminus_checker_tokens	luminus_checker_tokens::facts::facts_answering	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/facts.rs:27:14
-luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed	struct	pub	1	one other crate		1	5	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:18:11
+luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed	struct	pub	1	one other crate		1	8	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:18:11
 luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed::address	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:19:8
 luminus_checker_tokens	luminus_checker_tokens::frozen::Thawed::former	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/frozen.rs:21:8
 luminus_checker_tokens	luminus_checker_tokens::frozen::thawed	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/frozen.rs:31:14
@@ -2655,7 +2719,7 @@ luminus_checker_tokens	luminus_checker_tokens::fuel::Callee	enum	pub	1	one other
 luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate	struct	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:24:11
 luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate::text	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:25:8
 luminus_checker_tokens	luminus_checker_tokens::fuel::Candidate::value	field	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:27:8
-luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel	struct	pub	1	one other crate		3	4	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:101:11
+luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel	struct	pub	1	one other crate		3	8	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:101:11
 luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel::current	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:103:8
 luminus_checker_tokens	luminus_checker_tokens::fuel::Fuel::members	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:102:8
 luminus_checker_tokens	luminus_checker_tokens::fuel::Made	struct	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/fuel.rs:108:11
@@ -2680,18 +2744,18 @@ luminus_checker_tokens	luminus_checker_tokens::fuel::type_argument	function	pub	
 luminus_checker_tokens	luminus_checker_tokens::given_last	function	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:340:7
 luminus_checker_tokens	luminus_checker_tokens::goes_last	function	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:405:7
 luminus_checker_tokens	luminus_checker_tokens::in_front	module	pub	1	one other crate		1	32	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:202:8
-luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork	struct	pub	1	one other crate		3	2	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:892:11
+luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork	struct	pub	1	one other crate		3	6	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:892:11
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::binder	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:894:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::closed	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:898:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::first	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:897:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::kept	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:895:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::lambdas	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:896:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::EnvironmentInWork::node	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:893:8
-luminus_checker_tokens	luminus_checker_tokens::in_front::Front	enum	pub	1	one other crate		6	2	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:914:9
+luminus_checker_tokens	luminus_checker_tokens::in_front::Front	enum	pub	1	one other crate		6	6	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:914:9
 luminus_checker_tokens	luminus_checker_tokens::in_front::InFront	enum	pub	1	one other crate		3	2	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:107:9
-luminus_checker_tokens	luminus_checker_tokens::in_front::OpenStatement	struct	pub	1	one other crate		0	4	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:936:11
+luminus_checker_tokens	luminus_checker_tokens::in_front::OpenStatement	struct	pub	1	one other crate		0	8	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:936:11
 luminus_checker_tokens	luminus_checker_tokens::in_front::OpenStatement::0	field	pub	1	one other crate		0	2	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:936:25
-luminus_checker_tokens	luminus_checker_tokens::in_front::Reached	struct	pub	1	one other crate		2	3	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:905:11
+luminus_checker_tokens	luminus_checker_tokens::in_front::Reached	struct	pub	1	one other crate		2	6	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:905:11
 luminus_checker_tokens	luminus_checker_tokens::in_front::Reached::kept	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:906:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::Reached::local	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:907:8
 luminus_checker_tokens	luminus_checker_tokens::in_front::Reached::path	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:908:8
@@ -2734,12 +2798,10 @@ luminus_checker_tokens	luminus_checker_tokens::in_front::through	function	pub	1	
 luminus_checker_tokens	luminus_checker_tokens::in_front::with_sequence	function	pub	1	one other crate		1	0	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:93:7
 luminus_checker_tokens	luminus_checker_tokens::in_front::write_in_front	function	pub	1	one other crate		5	12	luminus_checker				crates/luminus_checker_tokens/src/in_front.rs:65:7
 luminus_checker_tokens	luminus_checker_tokens::layer	module	pub	1	one other crate		0	53	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:203:8
-luminus_checker_tokens	luminus_checker_tokens::layer::Logs	struct	pub	1	one other crate		13	8	luminus_checker		yes		crates/luminus_checker_tokens/src/layer.rs:96:4
-luminus_checker_tokens	luminus_checker_tokens::layer::LogsMark	struct	pub	1	one other crate		11	8	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:96:10
-luminus_checker_tokens	luminus_checker_tokens::layer::Mark	struct	pub	1	one other crate		4	1	luminus_checker		yes		crates/luminus_checker_tokens/src/layer.rs:122:11
+luminus_checker_tokens	luminus_checker_tokens::layer::Mark	struct	pub	1	one other crate		7	1	luminus_checker		yes		crates/luminus_checker_tokens/src/layer.rs:122:11
 luminus_checker_tokens	luminus_checker_tokens::layer::ReachesTokens	trait	pub	1	one other crate		2	30	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:83:10
-luminus_checker_tokens	luminus_checker_tokens::layer::TokenFrame	enum	pub	1	one other crate		16	21	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:57:33
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens	struct	pub	1	one other crate		32	453	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:25:11
+luminus_checker_tokens	luminus_checker_tokens::layer::TokenFrame	enum	pub	1	one other crate		24	21	luminus_checker		yes		crates/luminus_checker_tokens/src/layer.rs:57:33
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens	struct	pub	1	one other crate		49	453	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:25:11
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::change_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:226:11
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::change_last_frame	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:236:11
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::claim	method	pub(crate)	0	crate		0	3					crates/luminus_checker_tokens/src/layer.rs:244:18
@@ -2762,11 +2824,11 @@ luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::take_step	me
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::thawed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:153:11
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::token_frames	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:205:11
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::<'s>::waits_still	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:261:11
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::below	field	pub(crate)	0	one other crate		2	1	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:28:15
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::frames	field	pub(crate)	0	one other crate		13	21	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:52:15
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::logs	field	pub(crate)	0	one other crate		11	8	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:43:15
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::reservations_open	field	pub(crate)	0	one other crate		5	2	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:36:15
-luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::sequences_ended	field	pub(crate)	0	one other crate		3	2	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:32:15
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::below	field	pub(crate)	0	crate		17	1					crates/luminus_checker_tokens/src/layer.rs:28:15
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::frames	field	pub(crate)	0	crate		14	21					crates/luminus_checker_tokens/src/layer.rs:52:15
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::logs	field	pub(crate)	0	crate		12	8					crates/luminus_checker_tokens/src/layer.rs:43:15
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::reservations_open	field	pub(crate)	0	crate		6	2					crates/luminus_checker_tokens/src/layer.rs:36:15
+luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::sequences_ended	field	pub(crate)	0	crate		4	2					crates/luminus_checker_tokens/src/layer.rs:32:15
 luminus_checker_tokens	luminus_checker_tokens::layer::Tokens::unreached	field	pub(crate)	0	crate		6	1					crates/luminus_checker_tokens/src/layer.rs:41:15
 luminus_checker_tokens	luminus_checker_tokens::layer::framed	function	pub	1	one other crate		0	3	luminus_checker				crates/luminus_checker_tokens/src/layer.rs:70:7
 luminus_checker_tokens	luminus_checker_tokens::mend::asked_content	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/mend.rs:493:14
@@ -2889,18 +2951,18 @@ luminus_checker_tokens	luminus_checker_tokens::stages::value_open::ValueOpen::<'
 luminus_checker_tokens	luminus_checker_tokens::viewed::into_view	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/viewed.rs:30:14
 luminus_checker_tokens	luminus_checker_tokens::viewed::viewed_back	function	pub(crate)	0	crate		0	2					crates/luminus_checker_tokens/src/viewed.rs:69:14
 luminus_checker_tokens	luminus_checker_tokens::waiting	module	pub	1	one other crate		0	9	luminus_checker				crates/luminus_checker_tokens/src/lib.rs:215:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::Claim	struct	pub(crate)	0	one other crate		11	8	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:1161:18
+luminus_checker_tokens	luminus_checker_tokens::waiting::Claim	struct	pub(crate)	0	crate		11	9					crates/luminus_checker_tokens/src/waiting.rs:1161:18
 luminus_checker_tokens	luminus_checker_tokens::waiting::Place	struct	pub	1	one other crate		7	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:904:11
 luminus_checker_tokens	luminus_checker_tokens::waiting::Place::reservation	field	pub	1	one other crate		2	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:905:8
 luminus_checker_tokens	luminus_checker_tokens::waiting::Place::written_as	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:914:11
-luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed	struct	pub	1	one other crate		7	9	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:879:11
+luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed	struct	pub	1	one other crate		7	10	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:879:11
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::<S>::map	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:889:11
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::later	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:882:8
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::place	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:884:8
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::placeholder	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:881:8
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::statement	field	pub	1	one other crate		3	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:883:8
 luminus_checker_tokens	luminus_checker_tokens::waiting::Postponed::step	field	pub	1	one other crate		3	1	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:880:8
-luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep	enum	pub	1	one other crate		7	11	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:808:9
+luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep	enum	pub	1	one other crate		7	12	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:808:9
 luminus_checker_tokens	luminus_checker_tokens::waiting::TokensStep::go_on	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_checker_tokens/src/waiting.rs:835:11
 luminus_checker_tokens	luminus_checker_tokens::waiting::blocking	function	pub(crate)	0	crate		1	1					crates/luminus_checker_tokens/src/waiting.rs:674:14
 luminus_checker_tokens	luminus_checker_tokens::waiting::claim_waits_on	function	pub(crate)	0	crate		0	1					crates/luminus_checker_tokens/src/waiting.rs:646:14
@@ -3213,7 +3275,7 @@ luminus_conversion	luminus_conversion::known::Premise	enum	pub	1	one other crate
 luminus_conversion	luminus_conversion::known::TokenHead	enum	pub	1	one other crate		2	2	luminus_typing				crates/luminus_conversion/src/known.rs:702:9
 luminus_conversion	luminus_conversion::layer	module	pub	1	several crates		0	36	luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_conversion/src/lib.rs:31:8
 luminus_conversion	luminus_conversion::layer::Aside	trait	pub	1	several crates		2	35	luminus_count,luminus_rules,luminus_typing				crates/luminus_conversion/src/layer.rs:312:10
-luminus_conversion	luminus_conversion::layer::Converting	struct	pub	1	several crates		34	745	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_conversion/src/layer.rs:25:11
+luminus_conversion	luminus_conversion::layer::Converting	struct	pub	1	several crates		34	753	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_conversion/src/layer.rs:25:11
 luminus_conversion	luminus_conversion::layer::Converting::<'s>::call_shape_number	method	pub(crate)	0	crate		0	1					crates/luminus_conversion/src/layer.rs:206:18
 luminus_conversion	luminus_conversion::layer::Converting::<'s>::close_sorts	method	pub(crate)	0	crate		0	1					crates/luminus_conversion/src/layer.rs:99:18
 luminus_conversion	luminus_conversion::layer::Converting::<'s>::comparing_at_last	method	pub(crate)	0	crate		0	1					crates/luminus_conversion/src/layer.rs:185:18
@@ -3234,8 +3296,8 @@ luminus_conversion	luminus_conversion::layer::Converting::comparing	field	pub(cr
 luminus_conversion	luminus_conversion::layer::Converting::comparisons	field	pub(crate)	0	crate		6	16					crates/luminus_conversion/src/layer.rs:31:15
 luminus_conversion	luminus_conversion::layer::Converting::conversion_memos	field	pub(crate)	0	crate		11	13					crates/luminus_conversion/src/layer.rs:29:15
 luminus_conversion	luminus_conversion::layer::Converting::levels_refused	field	pub(crate)	0	crate		3	3					crates/luminus_conversion/src/layer.rs:50:15
-luminus_conversion	luminus_conversion::layer::Converting::walking	field	pub(crate)	0	one other crate		5	19	luminus_checker				crates/luminus_conversion/src/layer.rs:36:15
-luminus_conversion	luminus_conversion::layer::ConvertingLayer	trait	pub	1	several crates		8	4	luminus_checker,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_conversion/src/layer.rs:297:10
+luminus_conversion	luminus_conversion::layer::Converting::walking	field	pub(crate)	0	crate		5	27					crates/luminus_conversion/src/layer.rs:36:15
+luminus_conversion	luminus_conversion::layer::ConvertingLayer	trait	pub	1	several crates		8	12	luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_conversion/src/layer.rs:297:10
 luminus_conversion	luminus_conversion::layer::ConvertingMark	struct	pub	1	one other crate		4	0	luminus_count				crates/luminus_conversion/src/layer.rs:54:11
 luminus_conversion	luminus_conversion::layer::Gives	enum	pub	1	several crates		2	10	luminus_count,luminus_rules				crates/luminus_conversion/src/layer.rs:419:9
 luminus_conversion	luminus_conversion::layer::Refined	enum	pub	1	one other crate		4	4	luminus_count				crates/luminus_conversion/src/layer.rs:258:9
@@ -3274,12 +3336,14 @@ luminus_conversion	luminus_conversion::layout_node::<impl layer::Converting<'s>>
 luminus_conversion	luminus_conversion::layout_node::<impl layer::Converting<'s>>::scalar_kind	method	pub	1	one other crate		0	1	luminus_checker_search				crates/luminus_conversion/src/layout_node.rs:156:11
 luminus_conversion	luminus_conversion::layout_node::<impl layer::Converting<'s>>::scalar_kind_value	method	pub(crate)	0	crate		0	1					crates/luminus_conversion/src/layout_node.rs:175:18
 luminus_conversion	luminus_conversion::layout_node::LayoutField	enum	pub	1	one other crate		1	2	luminus_rules				crates/luminus_conversion/src/layout_node.rs:23:9
-luminus_conversion	luminus_conversion::layout_node::LayoutNode	enum	pub	1	several crates		8	15	luminus_checker_search,luminus_names,luminus_rules				crates/luminus_conversion/src/layout_node.rs:98:4
-luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_conversion/src/layout_node.rs:65:22
-luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::SHAPES	assoc_constant	pub	1	one other crate		0	1	luminus_rules				crates/luminus_conversion/src/layout_node.rs:58:22
-luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::number	method	pub	1	one other crate		0	0	luminus_rules				crates/luminus_conversion/src/layout_node.rs:69:19
+luminus_conversion	luminus_conversion::layout_node::LayoutNode	enum	pub	1	several crates		6	15	luminus_checker_search,luminus_names,luminus_rules				crates/luminus_conversion/src/layout_node.rs:98:4
+luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_conversion/src/layout_node.rs:65:22@crates/luminus_conversion/src/layout_node.rs:96:0
+luminus_conversion	luminus_conversion::layout_node::LayoutNode::<V>::SHAPES	assoc_constant	pub	1	one other crate		0	1	luminus_rules				crates/luminus_conversion/src/layout_node.rs:58:22@crates/luminus_conversion/src/layout_node.rs:96:0
 luminus_conversion	luminus_conversion::layout_node::ScalarField	enum	pub	1	one other crate		1	2	luminus_rules				crates/luminus_conversion/src/layout_node.rs:37:9
 luminus_conversion	luminus_conversion::layout_node::ScalarKind	enum	pub	1	several crates		6	7	luminus_checker_search,luminus_names,luminus_rules				crates/luminus_conversion/src/layout_node.rs:124:4
+luminus_conversion	luminus_conversion::layout_node::ScalarKind::<V>::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_conversion/src/layout_node.rs:65:22@crates/luminus_conversion/src/layout_node.rs:121:0
+luminus_conversion	luminus_conversion::layout_node::ScalarKind::<V>::SHAPES	assoc_constant	pub	1	one other crate		0	1	luminus_rules				crates/luminus_conversion/src/layout_node.rs:58:22@crates/luminus_conversion/src/layout_node.rs:121:0
+luminus_conversion	luminus_conversion::layout_node::ScalarKind::<V>::number	method	pub	1	one other crate		0	0	luminus_rules				crates/luminus_conversion/src/layout_node.rs:69:19@crates/luminus_conversion/src/layout_node.rs:121:0
 luminus_conversion	luminus_conversion::level	module	pub	1	one other crate		2	0	luminus_typing				crates/luminus_conversion/src/lib.rs:34:8
 luminus_conversion	luminus_conversion::level::<impl layer::Converting<'s>>::fields_at_most	method	pub(crate)	0	crate		0	1					crates/luminus_conversion/src/level.rs:427:18
 luminus_conversion	luminus_conversion::level::<impl layer::Converting<'s>>::level_sites	method	pub(crate)	0	crate		5	1					crates/luminus_conversion/src/level.rs:56:18
@@ -3455,20 +3519,12 @@ luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::names
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::shape_of	method	pub(crate)	0	crate		1	1					crates/luminus_conversion/src/walk.rs:408:18
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::walk	method	pub(crate)	0	crate		3	11					crates/luminus_conversion/src/walk.rs:606:18
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::walk_former	method	pub(crate)	0	crate		1	1					crates/luminus_conversion/src/walk.rs:722:18
-luminus_conversion	luminus_conversion::walk::Comparing	struct	pub(crate)	0	one other crate		2	0	luminus_checker		yes		crates/luminus_conversion/src/walk.rs:237:15
 luminus_conversion	luminus_conversion::walk::Holds	struct	pub	1	one other crate		9	0	luminus_count				crates/luminus_conversion/src/walk.rs:1265:11
 luminus_conversion	luminus_conversion::walk::Holds::0	field	pub	1	one other crate		2	0	luminus_count		yes		crates/luminus_conversion/src/walk.rs:1265:17
 luminus_conversion	luminus_conversion::walk::HoldsChosen	struct	pub	1	one other crate		9	0	luminus_count				crates/luminus_conversion/src/walk.rs:1336:11
 luminus_conversion	luminus_conversion::walk::HoldsCode	struct	pub	1	one other crate		9	0	luminus_count				crates/luminus_conversion/src/walk.rs:1199:11
-luminus_conversion	luminus_conversion::walk::Leaned	struct	pub(crate)	0	one other crate		2	0	luminus_checker		yes		crates/luminus_conversion/src/walk.rs:223:15
-luminus_conversion	luminus_conversion::walk::Owed	struct	pub(crate)	0	one other crate		2	0	luminus_checker		yes		crates/luminus_conversion/src/walk.rs:244:15
 luminus_conversion	luminus_conversion::walk::Sought	enum	pub	1	one other crate		4	0	luminus_count				crates/luminus_conversion/src/walk.rs:1254:9
-luminus_conversion	luminus_conversion::walk::Unwhole	struct	pub(crate)	0	one other crate		2	1	luminus_checker				crates/luminus_conversion/src/walk.rs:230:15
-luminus_conversion	luminus_conversion::walk::Walking	struct	pub	1	one other crate		13	17	luminus_checker				crates/luminus_conversion/src/walk.rs:194:11
-luminus_conversion	luminus_conversion::walk::Walking::comparing	field	pub	1	one other crate		2	1	luminus_checker				crates/luminus_conversion/src/walk.rs:214:8
-luminus_conversion	luminus_conversion::walk::Walking::leaned	field	pub	1	one other crate		4	0	luminus_checker				crates/luminus_conversion/src/walk.rs:208:8
-luminus_conversion	luminus_conversion::walk::Walking::owed	field	pub	1	one other crate		2	1	luminus_checker				crates/luminus_conversion/src/walk.rs:217:8
-luminus_conversion	luminus_conversion::walk::Walking::unwhole	field	pub	1	one other crate		4	5	luminus_checker				crates/luminus_conversion/src/walk.rs:211:8
+luminus_conversion	luminus_conversion::walk::Unwhole	struct	pub(crate)	0	crate		3	1					crates/luminus_conversion/src/walk.rs:230:15
 luminus_conversion	luminus_conversion::weak_head	module	pub	1	one other crate		0	1	luminus_typing				crates/luminus_conversion/src/lib.rs:48:8
 luminus_conversion	luminus_conversion::weak_head::<impl layer::Converting<'s>>::settled_forced	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_search,luminus_typing				crates/luminus_conversion/src/weak_head.rs:162:11
 luminus_conversion	luminus_conversion::weak_head::<impl layer::Converting<'s>>::settled_head	method	pub	1	several crates		0	30	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_conversion/src/weak_head.rs:147:11
@@ -3563,7 +3619,7 @@ luminus_count	luminus_count::here::SetAside	enum	pub(crate)	0	crate		2	4					cra
 luminus_count	luminus_count::here::Standing	enum	pub	1	several crates		22	21	luminus_checker,luminus_rules				crates/luminus_count/src/here.rs:83:9
 luminus_count	luminus_count::here::Stood	struct	pub(crate)	0	crate		2	4					crates/luminus_count/src/here.rs:324:18
 luminus_count	luminus_count::layer	module	pub	1	several crates		0	17	luminus_rules,luminus_typing,luminus_writer				crates/luminus_count/src/lib.rs:17:8
-luminus_count	luminus_count::layer::Counting	struct	pub	1	several crates		35	431	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_count/src/layer.rs:18:11
+luminus_count	luminus_count::layer::Counting	struct	pub	1	several crates		37	431	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_count/src/layer.rs:18:11
 luminus_count	luminus_count::layer::Counting::<'s>::call_through	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:245:18
 luminus_count	luminus_count::layer::Counting::<'s>::count_place	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:75:18
 luminus_count	luminus_count::layer::Counting::<'s>::declares	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:87:18
@@ -3589,7 +3645,7 @@ luminus_count	luminus_count::layer::Counting::<'s>::reading_back	method	pub(crat
 luminus_count	luminus_count::layer::Counting::<'s>::sequence_holds	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:99:18
 luminus_count	luminus_count::layer::Counting::<'s>::take_demanded	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:115:18
 luminus_count	luminus_count::layer::Counting::<'s>::take_leans	method	pub(crate)	0	crate		0	1					crates/luminus_count/src/layer.rs:69:18
-luminus_count	luminus_count::layer::Counting::count	field	pub(crate)	0	one other crate		22	134	luminus_checker				crates/luminus_count/src/layer.rs:21:15
+luminus_count	luminus_count::layer::Counting::count	field	pub(crate)	0	crate		24	134					crates/luminus_count/src/layer.rs:21:15
 luminus_count	luminus_count::layer::Counting::count_memos	field	pub(crate)	0	crate		7	3					crates/luminus_count/src/layer.rs:23:15
 luminus_count	luminus_count::layer::Counting::replaced	field	pub(crate)	0	crate		3	2					crates/luminus_count/src/layer.rs:31:15
 luminus_count	luminus_count::layer::CountingMark	struct	pub	1	one other crate		4	0	luminus_typing				crates/luminus_count/src/layer.rs:35:11
@@ -3735,8 +3791,6 @@ luminus_count	luminus_count::log::Began::entry	method	pub	1	one other crate		0	0
 luminus_count	luminus_count::log::Began::raised	method	pub(crate)	0	crate		2	1					crates/luminus_count/src/log.rs:269:18
 luminus_count	luminus_count::log::Capture	struct	pub	1	one other crate		11	6	luminus_typing				crates/luminus_count/src/log.rs:1288:11
 luminus_count	luminus_count::log::Computes	enum	pub	1	several crates		5	20	luminus_rules,luminus_typing				crates/luminus_count/src/log.rs:784:9
-luminus_count	luminus_count::log::Count	struct	pub	1	one other crate		118	57	luminus_checker				crates/luminus_count/src/log.rs:1103:11
-luminus_count	luminus_count::log::Count::place	field	pub	1	one other crate		28	12	luminus_checker				crates/luminus_count/src/log.rs:1114:8
 luminus_count	luminus_count::log::Count::positions	field	pub(crate)	0	crate		44	6					crates/luminus_count/src/log.rs:1112:15
 luminus_count	luminus_count::log::CountResumed	struct	pub	1	one other crate		2	3	luminus_typing				crates/luminus_count/src/log.rs:1877:11
 luminus_count	luminus_count::log::CountStood	struct	pub	1	one other crate		13	5	luminus_typing				crates/luminus_count/src/log.rs:1859:11
@@ -3929,7 +3983,7 @@ luminus_decide	luminus_decide::simplex::Tableau::mark	method	pub(crate)	0	crate	
 luminus_decide	luminus_decide::simplex::Tableau::new	method	pub(crate)	0	crate		0	2					crates/luminus_decide/src/simplex.rs:180:18
 luminus_decide	luminus_decide::simplex::Tableau::operations	field	pub(crate)	0	crate		4	3					crates/luminus_decide/src/simplex.rs:173:15
 luminus_decide	luminus_decide::simplex::Tableau::value	method	pub(crate)	0	crate		0	2					crates/luminus_decide/src/simplex.rs:229:18
-luminus_diagnostics	luminus_diagnostics::code::Code	enum	pub	1	several crates		12	9	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli,luminus_syntax	luminus_checker/test:checker,luminus_cli/test:coverage,luminus_cli/test:depth,luminus_cli/test:programs,luminus_cli/test:structure,luminus_diagnostics/test:diagnostics			crates/luminus_diagnostics/src/code.rs:49:17
+luminus_diagnostics	luminus_diagnostics::code::Code	enum	pub	1	several crates		12	9	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli,luminus_syntax	luminus_checker/test:checker,luminus_cli/test:coverage,luminus_cli/test:depth,luminus_cli/test:programs,luminus_cli/test:structure,luminus_diagnostics/test:diagnostics			crates/luminus_diagnostics/src/code.rs:49:17@crates/luminus_diagnostics/src/code.rs:65:0
 luminus_diagnostics	luminus_diagnostics::code::Code::all	method	pub	1	one other crate		0	0	luminus_cli	luminus_cli/test:coverage,luminus_cli/test:structure,luminus_diagnostics/test:diagnostics			crates/luminus_diagnostics/src/code.rs:171:11
 luminus_diagnostics	luminus_diagnostics::code::Code::rules	method	pub	1	several crates		0	2	luminus_checker_search,luminus_cli	luminus_cli/test:coverage,luminus_cli/test:structure,luminus_diagnostics/test:diagnostics			crates/luminus_diagnostics/src/code.rs:212:11
 luminus_diagnostics	luminus_diagnostics::code::Code::severity	method	pub	1	several crates		0	2	luminus_checker,luminus_checker_state,luminus_cli	luminus_cli/test:coverage,luminus_cli/test:programs,luminus_diagnostics/test:diagnostics			crates/luminus_diagnostics/src/code.rs:199:11
@@ -4026,10 +4080,10 @@ luminus_levels	luminus_levels::variance::places	function	pub(crate)	0	crate		0	2
 luminus_levels	luminus_levels::variance::relation	function	pub(crate)	0	crate		0	5					crates/luminus_levels/src/variance.rs:29:14
 luminus_levels	luminus_levels::variance::variance	function	pub(crate)	0	crate		0	5					crates/luminus_levels/src/variance.rs:80:14
 luminus_names	luminus_names::attribute_names	module	pub	1	one other crate		0	3	luminus_checker_state				crates/luminus_names/src/lib.rs:10:8
-luminus_names	luminus_names::attribute_names::AttributeName	enum	pub	1	one other crate		6	2	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:21:17
-luminus_names	luminus_names::attribute_names::AttributeName::ALL	assoc_constant	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:27:22
+luminus_names	luminus_names::attribute_names::AttributeName	enum	pub	1	one other crate		6	2	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:21:17@crates/luminus_names/src/attribute_names.rs:40:0
+luminus_names	luminus_names::attribute_names::AttributeName::ALL	assoc_constant	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:27:22@crates/luminus_names/src/attribute_names.rs:40:0
 luminus_names	luminus_names::attribute_names::AttributeName::named	method	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:58:11
-luminus_names	luminus_names::attribute_names::AttributeName::written	method	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:31:25
+luminus_names	luminus_names::attribute_names::AttributeName::written	method	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_names/src/attribute_names.rs:31:25@crates/luminus_names/src/attribute_names.rs:40:0
 luminus_names	luminus_names::blocks	module	pub	1	several crates		0	1	luminus_checker,luminus_cli	luminus_checker/test:checker			crates/luminus_names/src/lib.rs:11:8
 luminus_names	luminus_names::blocks::Addressing	struct	pub	1	one other crate		3	0	luminus_checker				crates/luminus_names/src/blocks.rs:238:11
 luminus_names	luminus_names::blocks::Addressing::fields	field	pub	1	one other crate		1	0	luminus_checker				crates/luminus_names/src/blocks.rs:239:8
@@ -4202,16 +4256,16 @@ luminus_names	luminus_names::role_table::ConstructorsRead	enum	pub	1	one other c
 luminus_names	luminus_names::role_table::Expected	struct	pub	1	several crates		1	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:746:11
 luminus_names	luminus_names::role_table::Expected::constructors	field	pub	1	several crates		1	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:748:8
 luminus_names	luminus_names::role_table::Expected::type_	field	pub	1	several crates		1	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:747:8
-luminus_names	luminus_names::role_table::Role	enum	pub	1	several crates		18	21	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli	luminus_checker/test:checker,luminus_cli/test:programs			crates/luminus_names/src/role_table.rs:115:17
-luminus_names	luminus_names::role_table::Role::ALL	assoc_constant	pub	1	one other crate		2	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:121:22
+luminus_names	luminus_names::role_table::Role	enum	pub	1	several crates		18	21	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli	luminus_checker/test:checker,luminus_cli/test:programs			crates/luminus_names/src/role_table.rs:115:17@crates/luminus_names/src/role_table.rs:198:0
+luminus_names	luminus_names::role_table::Role::ALL	assoc_constant	pub	1	one other crate		2	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:121:22@crates/luminus_names/src/role_table.rs:198:0
 luminus_names	luminus_names::role_table::Role::answering	method	pub	1	one other crate		0	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:785:11
-luminus_names	luminus_names::role_table::Role::constructors_read	method	pub	1	one other crate		0	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:167:19
-luminus_names	luminus_names::role_table::Role::expected	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:143:19
+luminus_names	luminus_names::role_table::Role::constructors_read	method	pub	1	one other crate		0	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:167:19@crates/luminus_names/src/role_table.rs:198:0
+luminus_names	luminus_names::role_table::Role::expected	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:143:19@crates/luminus_names/src/role_table.rs:198:0
 luminus_names	luminus_names::role_table::Role::instancing	method	pub	1	one other crate		0	0	luminus_checker_state				crates/luminus_names/src/role_table.rs:811:11
-luminus_names	luminus_names::role_table::Role::known	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_names/src/role_table.rs:155:19
-luminus_names	luminus_names::role_table::Role::name	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_state				crates/luminus_names/src/role_table.rs:125:19
+luminus_names	luminus_names::role_table::Role::known	method	pub	1	one other crate		1	0	luminus_checker				crates/luminus_names/src/role_table.rs:155:19@crates/luminus_names/src/role_table.rs:198:0
+luminus_names	luminus_names::role_table::Role::name	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_state				crates/luminus_names/src/role_table.rs:125:19@crates/luminus_names/src/role_table.rs:198:0
 luminus_names	luminus_names::role_table::Role::of_judgment	method	pub	1	several crates		1	0	luminus_checker_asking,luminus_checker_search				crates/luminus_names/src/role_table.rs:828:11
-luminus_names	luminus_names::role_table::Role::of_name	method	pub	1	several crates		1	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:133:19
+luminus_names	luminus_names::role_table::Role::of_name	method	pub	1	several crates		1	0	luminus_checker,luminus_checker_state				crates/luminus_names/src/role_table.rs:133:19@crates/luminus_names/src/role_table.rs:198:0
 luminus_names	luminus_names::role_table::Role::operator	method	pub	1	one other crate		0	0	luminus_checker_report				crates/luminus_names/src/role_table.rs:799:11
 luminus_names	luminus_names::role_table::Roles	struct	pub	1	several crates		6	7	luminus_checker_state,luminus_cli	luminus_checker/test:checker			crates/luminus_names/src/role_table.rs:654:11
 luminus_names	luminus_names::role_table::Roles::declaration	method	pub	1	several crates		0	2	luminus_checker_state,luminus_cli				crates/luminus_names/src/role_table.rs:695:11
@@ -4429,7 +4483,7 @@ luminus_rules	luminus_rules::admitted::Shown::blamed	field	pub	1	one other crate
 luminus_rules	luminus_rules::admitted::Shown::block	field	pub	1	one other crate		3	2	luminus_checker				crates/luminus_rules/src/admitted.rs:172:8
 luminus_rules	luminus_rules::admitted::Shown::no_rule	field	pub	1	one other crate		3	2	luminus_checker				crates/luminus_rules/src/admitted.rs:182:8
 luminus_rules	luminus_rules::admitted::Shown::rules	field	pub	1	one other crate		3	2	luminus_checker				crates/luminus_rules/src/admitted.rs:179:8
-luminus_rules	luminus_rules::check::Check	struct	pub	1	several crates		12	168	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_rules/src/check.rs:24:11
+luminus_rules	luminus_rules::check::Check	struct	pub	1	several crates		12	183	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_rules/src/check.rs:24:11
 luminus_rules	luminus_rules::check::Check::<'s>::errors_said	method	pub	1	one other crate		0	0	luminus_checker	luminus_rules/test:rules			crates/luminus_rules/src/check.rs:75:11
 luminus_rules	luminus_rules::check::Check::<'s>::finish	method	pub(crate)	0	crate		0	1					crates/luminus_rules/src/check.rs:63:18
 luminus_rules	luminus_rules::check::Check::<'s>::new	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_rules/src/check.rs:39:11
@@ -4473,7 +4527,7 @@ luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::state_known	met
 luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::state_log	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_rules/src/declaring.rs:277:11
 luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::state_only_when_closed	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_rules/src/declaring.rs:270:11
 luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::statement_starts	method	pub	1	one other crate		0	0	luminus_checker_state				crates/luminus_rules/src/declaring.rs:67:11
-luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::writer	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_rules/src/declaring.rs:37:11
+luminus_rules	luminus_rules::declaring::<impl check::Check<'s>>::writer	method	pub	1	several crates		0	2	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	luminus_rules/test:rules			crates/luminus_rules/src/declaring.rs:37:11
 luminus_rules	luminus_rules::declaring::ExternalStated	struct	pub	1	several crates		2	1	luminus_checker,luminus_checker_state				crates/luminus_rules/src/declaring.rs:402:11
 luminus_rules	luminus_rules::declaring::ExternalWritten	struct	pub	1	one other crate		1	1	luminus_checker_state				crates/luminus_rules/src/declaring.rs:392:11
 luminus_rules	luminus_rules::declaring::ExternalWritten::depth	field	pub	1	one other crate		1	0	luminus_checker_state				crates/luminus_rules/src/declaring.rs:394:8
@@ -4675,10 +4729,10 @@ luminus_structures	luminus_structures::persistent::PersistentMap::<K, V>::is_emp
 luminus_structures	luminus_structures::persistent::PersistentMap::<K, V>::same	method	pub	1	one other crate		1	0	luminus_names				crates/luminus_structures/src/persistent.rs:111:11
 luminus_structures	luminus_structures::persistent::PersistentMap::<K, V>::with	method	pub	1	several crates		1	0	luminus_checker_state,luminus_names,luminus_work				crates/luminus_structures/src/persistent.rs:94:11
 luminus_structures	luminus_structures::setting	module	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_work				crates/luminus_structures/src/lib.rs:15:8
-luminus_structures	luminus_structures::setting::Bracket	struct	pub	1	several crates		7	0	luminus_checker,luminus_checker_state,luminus_conversion,luminus_work				crates/luminus_structures/src/setting.rs:39:11
-luminus_structures	luminus_structures::setting::Setting	trait	pub	1	several crates		6	0	luminus_checker,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_work				crates/luminus_structures/src/setting.rs:44:10
+luminus_structures	luminus_structures::setting::Bracket	struct	pub	1	several crates		11	0	luminus_checker,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_work				crates/luminus_structures/src/setting.rs:39:11
+luminus_structures	luminus_structures::setting::Setting	trait	pub	1	several crates		10	0	luminus_checker,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_work				crates/luminus_structures/src/setting.rs:44:10
 luminus_structures	luminus_structures::setting::with	function	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_work				crates/luminus_structures/src/setting.rs:55:7
-luminus_structures	luminus_structures::stack::GrowingStack	struct	pub	1	several crates		9	1	luminus_checker,luminus_checker_state,luminus_conversion,luminus_count,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_levels/test:keeping,luminus_structures/test:stack			crates/luminus_structures/src/stack.rs:129:11
+luminus_structures	luminus_structures::stack::GrowingStack	struct	pub	1	several crates		9	1	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_levels/test:keeping,luminus_structures/test:stack			crates/luminus_structures/src/stack.rs:129:11
 luminus_structures	luminus_structures::stack::GrowingStack::limit	method	pub	1	one other crate		0	0	luminus_values				crates/luminus_structures/src/stack.rs:169:11
 luminus_structures	luminus_structures::stack::GrowingStack::new	method	pub	1	several crates		0	0	luminus_rules,luminus_values,luminus_writer	luminus_levels/test:keeping,luminus_structures/test:stack			crates/luminus_structures/src/stack.rs:156:11
 luminus_structures	luminus_structures::stack::Stacks	struct	pub	1	several crates		4	1	luminus_rules,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_cli/test:coverage,luminus_cli/test:depth,luminus_cli/test:programs,luminus_levels/test:keeping,luminus_structures/test:stack,luminus_values/test:values			crates/luminus_structures/src/stack.rs:99:11
@@ -4689,7 +4743,7 @@ luminus_structures	luminus_structures::trailed::Trail::<U>::commit	method	pub	1	
 luminus_structures	luminus_structures::trailed::Trail::<U>::mark	method	pub	1	several crates		2	0	luminus_checker,luminus_checker_state				crates/luminus_structures/src/trailed.rs:64:11
 luminus_structures	luminus_structures::trailed::Trail::<U>::new	method	pub	1	several crates		3	0	luminus_checker,luminus_checker_state				crates/luminus_structures/src/trailed.rs:42:17
 luminus_structures	luminus_structures::trailed::Trail::<U>::record	method	pub	1	several crates		6	0	luminus_checker,luminus_checker_state				crates/luminus_structures/src/trailed.rs:56:11
-luminus_structures	luminus_structures::trailed::TrailMark	struct	pub	1	several crates		9	1	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_typing	luminus_structures/test:trailed			crates/luminus_structures/src/trailed.rs:32:11
+luminus_structures	luminus_structures::trailed::TrailMark	struct	pub	1	several crates		9	1	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_typing	luminus_structures/test:trailed			crates/luminus_structures/src/trailed.rs:32:11
 luminus_structures	luminus_structures::trailed::TrailedMap	struct	pub	1	several crates		15	1	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_typing	luminus_structures/test:trailed			crates/luminus_structures/src/trailed.rs:103:11
 luminus_structures	luminus_structures::trailed::TrailedMap::<K, V>::back	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_asking,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_typing	luminus_structures/test:trailed			crates/luminus_structures/src/trailed.rs:209:11
 luminus_structures	luminus_structures::trailed::TrailedMap::<K, V>::clear	method	pub	1	several crates		0	0	luminus_checker,luminus_checker_search				crates/luminus_structures/src/trailed.rs:194:11
@@ -4903,7 +4957,7 @@ luminus_terms	luminus_terms::builder::RestBound::fields	field	pub	1	one other cr
 luminus_terms	luminus_terms::builder::RestBound::hypotheses	field	pub	1	one other crate		3	0	luminus_typing				crates/luminus_terms/src/builder.rs:185:8
 luminus_terms	luminus_terms::builder::TakeBound	struct	pub	1	one other crate		6	1	luminus_typing				crates/luminus_terms/src/builder.rs:137:11
 luminus_terms	luminus_terms::builder::TakeBound::new	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_terms/src/builder.rs:152:11
-luminus_terms	luminus_terms::builder::TermBuilder	struct	pub	1	several crates		102	10	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/builder.rs:204:11
+luminus_terms	luminus_terms::builder::TermBuilder	struct	pub	1	several crates		102	9	luminus_checker_state,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/builder.rs:204:11
 luminus_terms	luminus_terms::builder::TermBuilder::<'s>::abandon	method	pub	1	several crates		0	0	luminus_typing,luminus_work,luminus_writer	luminus_terms/test:terms			crates/luminus_terms/src/builder.rs:780:11
 luminus_terms	luminus_terms::builder::TermBuilder::<'s>::ap	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_terms/src/builder.rs:1252:11
 luminus_terms	luminus_terms::builder::TermBuilder::<'s>::application	method	pub	1	several crates		0	0	luminus_typing,luminus_writer	luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/builder.rs:1039:11
@@ -5005,10 +5059,10 @@ luminus_terms	luminus_terms::form::Binders::<'_>::get	method	pub	1	several crate
 luminus_terms	luminus_terms::form::Binders::<'_>::len	method	pub	1	several crates		1	0	luminus_checker_report,luminus_levels,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3723:11
 luminus_terms	luminus_terms::form::Binders::offsets	field	pub(crate)	0	crate		1	1					crates/luminus_terms/src/form.rs:3718:15
 luminus_terms	luminus_terms::form::Binders::words	field	pub(crate)	0	crate		3	1					crates/luminus_terms/src/form.rs:3716:15
-luminus_terms	luminus_terms::form::Branch	struct	pub	1	several crates		27	15	luminus_checker_report,luminus_checker_state,luminus_conversion,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules			crates/luminus_terms/src/form.rs:21:11
+luminus_terms	luminus_terms::form::Branch	struct	pub	1	several crates		27	16	luminus_checker_report,luminus_checker_state,luminus_conversion,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules			crates/luminus_terms/src/form.rs:21:11
 luminus_terms	luminus_terms::form::Branch::0	field	pub(crate)	0	crate		1	6					crates/luminus_terms/src/form.rs:21:18
 luminus_terms	luminus_terms::form::Branch::1	field	pub(crate)	0	crate		1	2					crates/luminus_terms/src/form.rs:21:39
-luminus_terms	luminus_terms::form::BranchForm	struct	pub	1	several crates		8	5	luminus_checker_report,luminus_checker_state,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:2877:11
+luminus_terms	luminus_terms::form::BranchForm	struct	pub	1	several crates		8	6	luminus_checker_report,luminus_checker_state,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:2877:11
 luminus_terms	luminus_terms::form::BranchForm::<'t>::fields	method	pub	1	several crates		1	0	luminus_typing,luminus_values				crates/luminus_terms/src/form.rs:2891:11
 luminus_terms	luminus_terms::form::BranchForm::<'t>::parts	method	pub	1	one other crate		2	0	luminus_levels	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:2897:11
 luminus_terms	luminus_terms::form::BranchForm::body	field	pub	1	several crates		1	1	luminus_checker_report,luminus_levels,luminus_rules,luminus_typing,luminus_values				crates/luminus_terms/src/form.rs:2884:8
@@ -5045,7 +5099,7 @@ luminus_terms	luminus_terms::form::ConstructorNumber::natural	method	pub	1	one o
 luminus_terms	luminus_terms::form::ConstructorNumber::of_natural	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_terms/src/form.rs:1735:11
 luminus_terms	luminus_terms::form::ConstructorNumber::of_raw	method	pub	1	several crates		0	0	luminus_conversion,luminus_names,luminus_values	luminus_decide/test:closure			crates/luminus_terms/src/form.rs:1718:17
 luminus_terms	luminus_terms::form::ConstructorNumber::raw	method	pub	1	several crates		0	0	luminus_conversion,luminus_values				crates/luminus_terms/src/form.rs:1726:17
-luminus_terms	luminus_terms::form::Declaration	enum	pub	1	several crates		11	24	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:1791:9
+luminus_terms	luminus_terms::form::Declaration	enum	pub	1	several crates		11	25	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:1791:9
 luminus_terms	luminus_terms::form::Declaration::constructor	method	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_values	luminus_rules/test:rules			crates/luminus_terms/src/form.rs:1969:11
 luminus_terms	luminus_terms::form::Declaration::declared	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_state,luminus_rules				crates/luminus_terms/src/form.rs:1876:11
 luminus_terms	luminus_terms::form::Declaration::definition	method	pub	1	several crates		0	4	luminus_checker_asking,luminus_conversion,luminus_count,luminus_levels,luminus_rules,luminus_values,luminus_work	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:1889:11
@@ -5079,7 +5133,7 @@ luminus_terms	luminus_terms::form::Giving	enum	pub	1	several crates		1	1	luminus
 luminus_terms	luminus_terms::form::Holds	struct	pub	1	several crates		5	6	luminus_checker,luminus_checker_state,luminus_rules,luminus_typing,luminus_values,luminus_work	luminus_rules/test:rules			crates/luminus_terms/src/form.rs:438:11
 luminus_terms	luminus_terms::form::Holds::at	field	pub	1	several crates		1	2	luminus_checker_state,luminus_typing,luminus_values				crates/luminus_terms/src/form.rs:441:8
 luminus_terms	luminus_terms::form::Holds::through	field	pub	1	several crates		1	2	luminus_checker_state,luminus_typing,luminus_values				crates/luminus_terms/src/form.rs:447:8
-luminus_terms	luminus_terms::form::Import	struct	pub	1	several crates		7	31	luminus_checker_report,luminus_conversion,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work	luminus_terms/test:terms			crates/luminus_terms/src/form.rs:106:11
+luminus_terms	luminus_terms::form::Import	struct	pub	1	several crates		7	32	luminus_checker_report,luminus_conversion,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work	luminus_terms/test:terms			crates/luminus_terms/src/form.rs:106:11
 luminus_terms	luminus_terms::form::Import::0	field	pub(crate)	0	crate		1	9					crates/luminus_terms/src/form.rs:106:18
 luminus_terms	luminus_terms::form::Import::index	method	pub	1	one other crate		0	4	luminus_values				crates/luminus_terms/src/form.rs:110:11
 luminus_terms	luminus_terms::form::Imports	trait	pub	1	several crates		1	1	luminus_conversion,luminus_typing,luminus_values,luminus_work				crates/luminus_terms/src/form.rs:3978:10
@@ -5103,15 +5157,15 @@ luminus_terms	luminus_terms::form::Log	struct	pub	1	several crates		2	7	luminus_
 luminus_terms	luminus_terms::form::Log::binder	field	pub	1	several crates		1	2	luminus_checker,luminus_checker_asking				crates/luminus_terms/src/form.rs:390:8
 luminus_terms	luminus_terms::form::Log::monoid	field	pub	1	several crates		1	2	luminus_checker,luminus_checker_asking				crates/luminus_terms/src/form.rs:391:8
 luminus_terms	luminus_terms::form::Measure	enum	pub	1	several crates		3	6	luminus_checker_state,luminus_rules,luminus_typing,luminus_values,luminus_work	luminus_checker/test:checker,luminus_rules/test:rules			crates/luminus_terms/src/form.rs:310:9
-luminus_terms	luminus_terms::form::Member	struct	pub	1	several crates		31	80	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:95:11
+luminus_terms	luminus_terms::form::Member	struct	pub	1	several crates		31	84	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_cli,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:95:11
 luminus_terms	luminus_terms::form::Member::0	field	pub(crate)	0	crate		1	15					crates/luminus_terms/src/form.rs:95:18
 luminus_terms	luminus_terms::form::Member::index	method	pub	1	several crates		0	17	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules,luminus_typing,luminus_work				crates/luminus_terms/src/form.rs:99:11
 luminus_terms	luminus_terms::form::Memory	enum	pub	1	several crates		2	4	luminus_checker,luminus_checker_asking,luminus_names,luminus_rules,luminus_typing				crates/luminus_terms/src/form.rs:867:9
 luminus_terms	luminus_terms::form::Never	enum	pub	1	several crates		0	4	luminus_checker_report,luminus_levels,luminus_rules,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:137:9
 luminus_terms	luminus_terms::form::NumberOf	enum	pub	1	several crates		5	4	luminus_conversion,luminus_names,luminus_rules,luminus_values				crates/luminus_terms/src/form.rs:1646:9
-luminus_terms	luminus_terms::form::OfSite	struct	pub	1	several crates		2	3	luminus_conversion,luminus_levels,luminus_values,luminus_work	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3775:11
-luminus_terms	luminus_terms::form::OfSite::mentioned	field	pub	1	several crates		0	2	luminus_conversion,luminus_levels,luminus_values	luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3781:8
-luminus_terms	luminus_terms::form::OfSite::path	field	pub	1	several crates		0	2	luminus_levels,luminus_values	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3778:8
+luminus_terms	luminus_terms::form::OfSite	struct	pub	1	several crates		2	4	luminus_conversion,luminus_levels,luminus_values,luminus_work	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3775:11
+luminus_terms	luminus_terms::form::OfSite::mentioned	field	pub	1	several crates		0	3	luminus_conversion,luminus_levels,luminus_values	luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3781:8
+luminus_terms	luminus_terms::form::OfSite::path	field	pub	1	several crates		0	3	luminus_levels,luminus_values	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3778:8
 luminus_terms	luminus_terms::form::Offsets	struct	pub(crate)	0	crate		19	10					crates/luminus_terms/src/form.rs:28:18
 luminus_terms	luminus_terms::form::Offsets::<'t>::NONE	assoc_constant	pub(crate)	0	crate		1	4					crates/luminus_terms/src/form.rs:37:21
 luminus_terms	luminus_terms::form::Offsets::<'t>::from	method	pub(crate)	0	crate		3	4					crates/luminus_terms/src/form.rs:52:18
@@ -5141,10 +5195,10 @@ luminus_terms	luminus_terms::form::SequenceStatement::<'t>::case	method	pub	1	se
 luminus_terms	luminus_terms::form::SequenceStatement::<'t>::parts	method	pub	1	one other crate		1	0	luminus_values				crates/luminus_terms/src/form.rs:3418:11
 luminus_terms	luminus_terms::form::SequenceStatement::<'t>::slots	method	pub	1	several crates		1	1	luminus_checker_report,luminus_values				crates/luminus_terms/src/form.rs:3469:11
 luminus_terms	luminus_terms::form::SequenceStatement::<'t>::stated	method	pub	1	one other crate		1	0	luminus_levels	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:3449:11
-luminus_terms	luminus_terms::form::Site	struct	pub	1	several crates		11	41	luminus_checker,luminus_checker_report,luminus_conversion,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:83:11
+luminus_terms	luminus_terms::form::Site	struct	pub	1	several crates		11	42	luminus_checker,luminus_checker_report,luminus_conversion,luminus_levels,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_levels/test:keeping,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:83:11
 luminus_terms	luminus_terms::form::Site::0	field	pub(crate)	0	crate		1	9					crates/luminus_terms/src/form.rs:83:16
 luminus_terms	luminus_terms::form::Site::index	method	pub	1	several crates		0	3	luminus_checker,luminus_levels,luminus_values	luminus_levels/test:keeping,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:88:11
-luminus_terms	luminus_terms::form::Stated	struct	pub	1	several crates		10	21	luminus_checker_asking,luminus_work				crates/luminus_terms/src/form.rs:375:11
+luminus_terms	luminus_terms::form::Stated	struct	pub	1	several crates		10	22	luminus_checker_asking,luminus_work				crates/luminus_terms/src/form.rs:375:11
 luminus_terms	luminus_terms::form::Stated::logs	field	pub	1	one other crate		1	5	luminus_checker_asking				crates/luminus_terms/src/form.rs:382:8
 luminus_terms	luminus_terms::form::StatementCursor	struct	pub	1	several crates		10	3	luminus_checker_report,luminus_levels,luminus_rules,luminus_typing,luminus_values	luminus_checker/test:checker,luminus_terms/test:terms			crates/luminus_terms/src/form.rs:3484:11
 luminus_terms	luminus_terms::form::StatementCursor::0	field	pub(crate)	0	crate		6	1					crates/luminus_terms/src/form.rs:3484:27
@@ -5173,8 +5227,8 @@ luminus_terms	luminus_terms::form::Take::rest	field	pub	1	several crates		5	0	lu
 luminus_terms	luminus_terms::form::Take::scrutinee	field	pub	1	several crates		3	0	luminus_checker_report,luminus_rules,luminus_typing,luminus_values	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:3264:8
 luminus_terms	luminus_terms::form::Taker	enum	pub	1	several crates		4	1	luminus_typing,luminus_values				crates/luminus_terms/src/form.rs:3149:9
 luminus_terms	luminus_terms::form::Target	enum	pub	1	several crates		19	22	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:118:9
-luminus_terms	luminus_terms::form::Term	struct	pub	1	several crates		59	98	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:15:11
-luminus_terms	luminus_terms::form::Term::0	field	pub(crate)	0	crate		2	34					crates/luminus_terms/src/form.rs:15:16
+luminus_terms	luminus_terms::form::Term	struct	pub	1	several crates		59	100	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_levels,luminus_names,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_checker/test:checker,luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:15:11
+luminus_terms	luminus_terms::form::Term::0	field	pub(crate)	0	crate		2	36					crates/luminus_terms/src/form.rs:15:16
 luminus_terms	luminus_terms::form::Term::1	field	pub(crate)	0	crate		2	23					crates/luminus_terms/src/form.rs:15:37
 luminus_terms	luminus_terms::form::Termination	struct	pub	1	several crates		6	11	luminus_checker_state,luminus_rules,luminus_typing,luminus_values	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:323:11
 luminus_terms	luminus_terms::form::Termination::closed	field	pub	1	several crates		1	5	luminus_rules,luminus_typing,luminus_values	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:328:8
@@ -5190,7 +5244,7 @@ luminus_terms	luminus_terms::form::Terms::words	field	pub(crate)	0	crate		6	3			
 luminus_terms	luminus_terms::form::Unknown	struct	pub	1	several crates		2	34	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_rules/test:rules,luminus_terms/test:terms,luminus_values/test:values			crates/luminus_terms/src/form.rs:125:11
 luminus_terms	luminus_terms::form::Unknown::0	field	pub(crate)	0	crate		1	8					crates/luminus_terms/src/form.rs:125:19
 luminus_terms	luminus_terms::form::Unknown::index	method	pub	1	several crates		0	12	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_count,luminus_rules,luminus_work				crates/luminus_terms/src/form.rs:130:11
-luminus_terms	luminus_terms::form::Written	struct	pub	1	several crates		2	11	luminus_rules,luminus_values,luminus_work	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:467:11
+luminus_terms	luminus_terms::form::Written	struct	pub	1	several crates		2	12	luminus_rules,luminus_values,luminus_work	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:467:11
 luminus_terms	luminus_terms::form::Written::defined	field	pub	1	one other crate		0	5	luminus_rules	luminus_checker/test:checker			crates/luminus_terms/src/form.rs:469:8
 luminus_terms	luminus_terms::form::WrittenPrimitive	type_alias	pub	1	one other crate		0	3	luminus_typing	luminus_terms/test:terms			crates/luminus_terms/src/form.rs:1442:9
 luminus_terms	luminus_terms::inferable::Checkable	trait	pub	1	several crates		1	4	luminus_rules,luminus_typing,luminus_work				crates/luminus_terms/src/inferable.rs:79:10
@@ -5241,8 +5295,8 @@ luminus_terms	luminus_terms::scope::BinderLevel	struct	pub	1	several crates		12	
 luminus_terms	luminus_terms::scope::BinderLevel::0	field	pub(crate)	0	crate		6	3					crates/luminus_terms/src/scope.rs:40:23
 luminus_terms	luminus_terms::scope::BinderLevel::outside	method	pub	1	one other crate		0	0	luminus_writer				crates/luminus_terms/src/scope.rs:150:11
 luminus_terms	luminus_terms::scope::BinderLevel::position_in	method	pub	1	several crates		0	0	luminus_checker_state,luminus_values				crates/luminus_terms/src/scope.rs:142:11
-luminus_terms	luminus_terms::scope::Depth	struct	pub	1	several crates		20	19	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_terms/test:terms			crates/luminus_terms/src/scope.rs:35:11
-luminus_terms	luminus_terms::scope::Depth::0	field	pub(crate)	0	crate		16	9					crates/luminus_terms/src/scope.rs:35:17
+luminus_terms	luminus_terms::scope::Depth	struct	pub	1	several crates		20	20	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	luminus_terms/test:terms			crates/luminus_terms/src/scope.rs:35:11
+luminus_terms	luminus_terms::scope::Depth::0	field	pub(crate)	0	crate		16	10					crates/luminus_terms/src/scope.rs:35:17
 luminus_terms	luminus_terms::scope::Depth::OUTERMOST	assoc_constant	pub	1	several crates		0	1	luminus_checker,luminus_checker_report,luminus_checker_state,luminus_rules,luminus_typing,luminus_values	luminus_terms/test:terms			crates/luminus_terms/src/scope.rs:76:14
 luminus_terms	luminus_terms::scope::Depth::binder_of	method	pub	1	one other crate		1	0	luminus_checker_report				crates/luminus_terms/src/scope.rs:113:11
 luminus_terms	luminus_terms::scope::Depth::binders	method	pub	1	several crates		0	0	luminus_checker_report,luminus_checker_state,luminus_conversion,luminus_typing				crates/luminus_terms/src/scope.rs:125:11
@@ -5278,39 +5332,39 @@ luminus_terms	luminus_terms::share::children	function	pub(crate)	0	crate		1	1			
 luminus_terms	luminus_terms::share::share	function	pub(crate)	0	crate		0	1					crates/luminus_terms/src/share.rs:92:14
 luminus_terms	luminus_terms::store::BIND	constant	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:175:17
 luminus_terms	luminus_terms::store::CASE	constant	pub(crate)	0	crate		1	2					crates/luminus_terms/src/store.rs:177:17
-luminus_terms	luminus_terms::store::Entry	struct	pub(crate)	0	crate		4	37					crates/luminus_terms/src/store.rs:246:18
-luminus_terms	luminus_terms::store::Entry::constructors	field	pub(crate)	0	crate		0	6					crates/luminus_terms/src/store.rs:248:15
-luminus_terms	luminus_terms::store::Entry::declaration	field	pub(crate)	0	crate		0	10					crates/luminus_terms/src/store.rs:247:15
+luminus_terms	luminus_terms::store::Entry	struct	pub(crate)	0	crate		8	37					crates/luminus_terms/src/store.rs:246:18
+luminus_terms	luminus_terms::store::Entry::constructors	field	pub(crate)	0	crate		1	6					crates/luminus_terms/src/store.rs:248:15
+luminus_terms	luminus_terms::store::Entry::declaration	field	pub(crate)	0	crate		1	10					crates/luminus_terms/src/store.rs:247:15
 luminus_terms	luminus_terms::store::Entry::height	field	pub(crate)	0	crate		1	4					crates/luminus_terms/src/store.rs:249:15
-luminus_terms	luminus_terms::store::Entry::stated	field	pub(crate)	0	crate		0	14					crates/luminus_terms/src/store.rs:251:15
-luminus_terms	luminus_terms::store::Entry::written	field	pub(crate)	0	crate		0	7					crates/luminus_terms/src/store.rs:250:15
+luminus_terms	luminus_terms::store::Entry::stated	field	pub(crate)	0	crate		1	14					crates/luminus_terms/src/store.rs:251:15
+luminus_terms	luminus_terms::store::Entry::written	field	pub(crate)	0	crate		1	7					crates/luminus_terms/src/store.rs:250:15
 luminus_terms	luminus_terms::store::JOIN	constant	pub(crate)	0	crate		0	1					crates/luminus_terms/src/store.rs:178:17
 luminus_terms	luminus_terms::store::LABEL	constant	pub(crate)	0	crate		1	3					crates/luminus_terms/src/store.rs:184:17
 luminus_terms	luminus_terms::store::Node::field	method	pub(crate)	0	crate		2	2					crates/luminus_terms/src/store.rs:239:18
 luminus_terms	luminus_terms::store::Node::head	field	pub(crate)	0	crate		3	6					crates/luminus_terms/src/store.rs:98:15
 luminus_terms	luminus_terms::store::Node::new	method	pub(crate)	0	crate		0	2					crates/luminus_terms/src/store.rs:225:18
 luminus_terms	luminus_terms::store::Node::payload	field	pub(crate)	0	crate		5	12					crates/luminus_terms/src/store.rs:99:15
-luminus_terms	luminus_terms::store::Node::tag	method	pub(crate)	0	crate		3	10					crates/luminus_terms/src/store.rs:235:18
+luminus_terms	luminus_terms::store::Node::tag	method	pub(crate)	0	crate		4	10					crates/luminus_terms/src/store.rs:235:18
 luminus_terms	luminus_terms::store::OPEN	constant	pub(crate)	0	crate		1	2					crates/luminus_terms/src/store.rs:176:17
 luminus_terms	luminus_terms::store::ORDERED	constant	pub(crate)	0	crate		0	1					crates/luminus_terms/src/store.rs:182:17
 luminus_terms	luminus_terms::store::StatementKind	enum	pub(crate)	0	crate		1	8					crates/luminus_terms/src/store.rs:198:16
-luminus_terms	luminus_terms::store::Store	struct	pub(crate)	0	crate		14	100					crates/luminus_terms/src/store.rs:254:18
-luminus_terms	luminus_terms::store::Store::branch	method	pub(crate)	0	crate		0	1					crates/luminus_terms/src/store.rs:767:18
-luminus_terms	luminus_terms::store::Store::entry	method	pub(crate)	0	crate		1	4					crates/luminus_terms/src/store.rs:860:18
+luminus_terms	luminus_terms::store::Store	struct	pub(crate)	0	crate		23	100					crates/luminus_terms/src/store.rs:254:18
+luminus_terms	luminus_terms::store::Store::branch	method	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:767:18
+luminus_terms	luminus_terms::store::Store::entry	method	pub(crate)	0	crate		5	4					crates/luminus_terms/src/store.rs:860:18
 luminus_terms	luminus_terms::store::Store::extra	field	pub(crate)	0	crate		4	23					crates/luminus_terms/src/store.rs:256:15
 luminus_terms	luminus_terms::store::Store::form	method	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:627:18
-luminus_terms	luminus_terms::store::Store::free_range	method	pub(crate)	0	crate		0	17					crates/luminus_terms/src/store.rs:785:18
+luminus_terms	luminus_terms::store::Store::free_range	method	pub(crate)	0	crate		1	17					crates/luminus_terms/src/store.rs:785:18
 luminus_terms	luminus_terms::store::Store::imports	field	pub(crate)	0	crate		1	10					crates/luminus_terms/src/store.rs:260:15
 luminus_terms	luminus_terms::store::Store::members	field	pub(crate)	0	crate		2	27					crates/luminus_terms/src/store.rs:262:15
 luminus_terms	luminus_terms::store::Store::mention_at	method	pub(crate)	0	crate		0	4					crates/luminus_terms/src/store.rs:852:18
 luminus_terms	luminus_terms::store::Store::mentioned	field	pub(crate)	0	crate		3	5					crates/luminus_terms/src/store.rs:270:15
-luminus_terms	luminus_terms::store::Store::mentioned_at	method	pub(crate)	0	crate		0	1					crates/luminus_terms/src/store.rs:844:18
-luminus_terms	luminus_terms::store::Store::names	field	pub(crate)	0	crate		1	9					crates/luminus_terms/src/store.rs:261:15
+luminus_terms	luminus_terms::store::Store::mentioned_at	method	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:844:18
+luminus_terms	luminus_terms::store::Store::names	field	pub(crate)	0	crate		2	9					crates/luminus_terms/src/store.rs:261:15
 luminus_terms	luminus_terms::store::Store::new	method	pub(crate)	0	crate		0	4					crates/luminus_terms/src/store.rs:584:18
-luminus_terms	luminus_terms::store::Store::nodes	field	pub(crate)	0	crate		4	16					crates/luminus_terms/src/store.rs:255:15
+luminus_terms	luminus_terms::store::Store::nodes	field	pub(crate)	0	crate		5	16					crates/luminus_terms/src/store.rs:255:15
 luminus_terms	luminus_terms::store::Store::offset_starts	field	pub(crate)	0	crate		2	5					crates/luminus_terms/src/store.rs:287:15
 luminus_terms	luminus_terms::store::Store::offsets	field	pub(crate)	0	crate		2	5					crates/luminus_terms/src/store.rs:284:15
-luminus_terms	luminus_terms::store::Store::path	method	pub(crate)	0	crate		0	1					crates/luminus_terms/src/store.rs:835:18
+luminus_terms	luminus_terms::store::Store::path	method	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:835:18
 luminus_terms	luminus_terms::store::Store::paths	field	pub(crate)	0	crate		2	8					crates/luminus_terms/src/store.rs:267:15
 luminus_terms	luminus_terms::store::Store::rules	field	pub(crate)	0	crate		1	6					crates/luminus_terms/src/store.rs:273:15
 luminus_terms	luminus_terms::store::Store::shared	field	pub(crate)	0	crate		2	2					crates/luminus_terms/src/store.rs:279:15
@@ -5318,7 +5372,7 @@ luminus_terms	luminus_terms::store::Store::site_words	field	pub(crate)	0	crate		
 luminus_terms	luminus_terms::store::Store::sites	field	pub(crate)	0	crate		1	9					crates/luminus_terms/src/store.rs:263:15
 luminus_terms	luminus_terms::store::Store::unknowns	field	pub(crate)	0	crate		2	5					crates/luminus_terms/src/store.rs:276:15
 luminus_terms	luminus_terms::store::Store::words	method	pub(crate)	0	crate		0	6					crates/luminus_terms/src/store.rs:812:18
-luminus_terms	luminus_terms::store::Tag	enum	pub	1	one other crate		7	41	luminus_work				crates/luminus_terms/src/store.rs:108:9
+luminus_terms	luminus_terms::store::Tag	enum	pub	1	one other crate		8	41	luminus_work				crates/luminus_terms/src/store.rs:108:9
 luminus_terms	luminus_terms::store::Tag::ALL	assoc_constant	pub(crate)	0	crate		1	1					crates/luminus_terms/src/store.rs:133:21
 luminus_terms	luminus_terms::store::TooLarge	struct	pub(crate)	0	crate		4	6					crates/luminus_terms/src/store.rs:221:18
 luminus_terms	luminus_terms::store::UNBOUNDED	constant	pub(crate)	0	crate		0	2					crates/luminus_terms/src/store.rs:183:17
@@ -6177,26 +6231,59 @@ luminus_values	luminus_values::collect::Young::of	method	pub(crate)	0	crate		0	1
 luminus_values	luminus_values::collect::Young::values	field	pub(crate)	0	crate		3	1					crates/luminus_values/src/collect.rs:94:15
 luminus_values	luminus_values::enumerations	module	pub	1	several crates		0	2	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_names,luminus_rules,luminus_typing,luminus_work,luminus_writer	luminus_rules/test:rules			crates/luminus_values/src/lib.rs:6:8
 luminus_values	luminus_values::enumerations::Bool	enum	pub	1	several crates		5	0	luminus_conversion,luminus_names				crates/luminus_values/src/enumerations.rs:125:4
+luminus_values	luminus_values::enumerations::Bool::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:122:0
+luminus_values	luminus_values::enumerations::Bool::number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:122:0
 luminus_values	luminus_values::enumerations::Bool::of	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:135:11
 luminus_values	luminus_values::enumerations::BoundForm	enum	pub	1	several crates		4	0	luminus_checker,luminus_conversion,luminus_names,luminus_rules,luminus_typing				crates/luminus_values/src/enumerations.rs:184:4
+luminus_values	luminus_values::enumerations::BoundForm::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_conversion,luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:180:0
+luminus_values	luminus_values::enumerations::BoundForm::number	method	pub	1	several crates		0	0	luminus_checker,luminus_conversion,luminus_rules,luminus_typing				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:180:0
+luminus_values	luminus_values::enumerations::BoundForm::of_number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:180:0
 luminus_values	luminus_values::enumerations::ContentForm	enum	pub	1	several crates		4	1	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names,luminus_rules,luminus_typing				crates/luminus_values/src/enumerations.rs:174:4
+luminus_values	luminus_values::enumerations::ContentForm::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_checker,luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:171:0
+luminus_values	luminus_values::enumerations::ContentForm::number	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_rules				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:171:0
+luminus_values	luminus_values::enumerations::ContentForm::of_number	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:171:0
 luminus_values	luminus_values::enumerations::DecisionForm	enum	pub	1	several crates		4	0	luminus_checker_search,luminus_names				crates/luminus_values/src/enumerations.rs:213:4
+luminus_values	luminus_values::enumerations::DecisionForm::ALL	assoc_constant	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_values/src/enumerations.rs:46:22@crates/luminus_values/src/enumerations.rs:209:0
+luminus_values	luminus_values::enumerations::DecisionForm::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:209:0
+luminus_values	luminus_values::enumerations::DecisionForm::number	method	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:209:0
 luminus_values	luminus_values::enumerations::IntegerForm	enum	pub	1	several crates		4	5	luminus_checker,luminus_conversion,luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:147:4
+luminus_values	luminus_values::enumerations::IntegerForm::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:143:0
+luminus_values	luminus_values::enumerations::IntegerForm::number	method	pub	1	several crates		0	1	luminus_checker,luminus_conversion,luminus_rules				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:143:0
+luminus_values	luminus_values::enumerations::IntegerForm::of_number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:143:0
 luminus_values	luminus_values::enumerations::InvariantKind	enum	pub	1	several crates		4	0	luminus_count,luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:224:4
+luminus_values	luminus_values::enumerations::InvariantKind::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:219:0
+luminus_values	luminus_values::enumerations::InvariantKind::number	method	pub	1	one other crate		0	0	luminus_rules				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:219:0
+luminus_values	luminus_values::enumerations::InvariantKind::of_number	method	pub	1	one other crate		0	0	luminus_count				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:219:0
 luminus_values	luminus_values::enumerations::KeptForm	enum	pub	1	several crates		4	0	luminus_checker_search,luminus_names				crates/luminus_values/src/enumerations.rs:234:4
+luminus_values	luminus_values::enumerations::KeptForm::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:231:0
+luminus_values	luminus_values::enumerations::KeptForm::number	method	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:231:0
 luminus_values	luminus_values::enumerations::ListForm	enum	pub	1	several crates		4	2	luminus_checker,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_names,luminus_rules,luminus_typing,luminus_work,luminus_writer				crates/luminus_values/src/enumerations.rs:165:4
+luminus_values	luminus_values::enumerations::ListForm::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_names,luminus_rules,luminus_work				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:162:0
+luminus_values	luminus_values::enumerations::ListForm::number	method	pub	1	several crates		0	1	luminus_checker,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_work,luminus_writer				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:162:0
+luminus_values	luminus_values::enumerations::ListForm::of_number	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:162:0
 luminus_values	luminus_values::enumerations::NaturalForm	enum	pub	1	several crates		4	4	luminus_conversion,luminus_names,luminus_rules,luminus_work	luminus_rules/test:rules			crates/luminus_values/src/enumerations.rs:194:4
+luminus_values	luminus_values::enumerations::NaturalForm::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_names,luminus_rules,luminus_work				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:190:0
+luminus_values	luminus_values::enumerations::NaturalForm::number	method	pub	1	several crates		0	1	luminus_conversion,luminus_rules,luminus_work	luminus_rules/test:rules			crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:190:0
 luminus_values	luminus_values::enumerations::OptionForm	enum	pub	1	several crates		4	0	luminus_checker_tokens,luminus_conversion,luminus_names,luminus_rules,luminus_typing				crates/luminus_values/src/enumerations.rs:203:4
+luminus_values	luminus_values::enumerations::OptionForm::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:200:0
+luminus_values	luminus_values::enumerations::OptionForm::number	method	pub	1	several crates		0	0	luminus_checker_tokens,luminus_conversion,luminus_rules				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:200:0
+luminus_values	luminus_values::enumerations::OptionForm::of_number	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:200:0
 luminus_values	luminus_values::enumerations::Precision	enum	pub	1	several crates		5	0	luminus_conversion,luminus_names				crates/luminus_values/src/enumerations.rs:104:4
+luminus_values	luminus_values::enumerations::Precision::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:102:0
 luminus_values	luminus_values::enumerations::Precision::bytes	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:114:11
+luminus_values	luminus_values::enumerations::Precision::of_number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:102:0
 luminus_values	luminus_values::enumerations::ResultSide	enum	pub	1	several crates		4	0	luminus_conversion,luminus_names				crates/luminus_values/src/enumerations.rs:156:4
-luminus_values	luminus_values::enumerations::Sign	enum	pub	1	several crates		4	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_names,luminus_rules,luminus_typing,luminus_work,luminus_writer	luminus_rules/test:rules			crates/luminus_values/src/enumerations.rs:72:4
-luminus_values	luminus_values::enumerations::Sign::ALL	assoc_constant	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_values/src/enumerations.rs:46:22
-luminus_values	luminus_values::enumerations::Sign::NAMES	assoc_constant	pub	1	several crates		0	0	luminus_checker,luminus_conversion,luminus_names,luminus_rules,luminus_work				crates/luminus_values/src/enumerations.rs:43:22
-luminus_values	luminus_values::enumerations::Sign::number	method	pub	1	several crates		0	3	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_work,luminus_writer	luminus_rules/test:rules			crates/luminus_values/src/enumerations.rs:61:19
-luminus_values	luminus_values::enumerations::Sign::of_number	method	pub	1	several crates		0	1	luminus_conversion,luminus_count,luminus_typing				crates/luminus_values/src/enumerations.rs:51:19
+luminus_values	luminus_values::enumerations::ResultSide::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:153:0
+luminus_values	luminus_values::enumerations::ResultSide::number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:153:0
+luminus_values	luminus_values::enumerations::Sign	enum	pub	1	several crates		4	0	luminus_checker,luminus_conversion,luminus_names,luminus_rules				crates/luminus_values/src/enumerations.rs:72:4
+luminus_values	luminus_values::enumerations::Sign::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:70:0
+luminus_values	luminus_values::enumerations::Sign::number	method	pub	1	several crates		0	0	luminus_checker,luminus_rules				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:70:0
+luminus_values	luminus_values::enumerations::Sign::of_number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:70:0
 luminus_values	luminus_values::enumerations::Width	enum	pub	1	several crates		5	0	luminus_checker,luminus_conversion,luminus_names				crates/luminus_values/src/enumerations.rs:80:4
+luminus_values	luminus_values::enumerations::Width::NAMES	assoc_constant	pub	1	one other crate		0	0	luminus_names				crates/luminus_values/src/enumerations.rs:43:22@crates/luminus_values/src/enumerations.rs:78:0
 luminus_values	luminus_values::enumerations::Width::bits	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:92:11
+luminus_values	luminus_values::enumerations::Width::number	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_values/src/enumerations.rs:61:19@crates/luminus_values/src/enumerations.rs:78:0
+luminus_values	luminus_values::enumerations::Width::of_number	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/enumerations.rs:51:19@crates/luminus_values/src/enumerations.rs:78:0
 luminus_values	luminus_values::evaluate	module	pub	1	several crates		0	10	luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_work	luminus_values/test:values			crates/luminus_values/src/lib.rs:7:8
 luminus_values	luminus_values::evaluate::CaseArms	struct	pub	1	several crates		1	0	luminus_conversion,luminus_rules				crates/luminus_values/src/evaluate.rs:384:11
 luminus_values	luminus_values::evaluate::CaseArms::default	field	pub	1	several crates		1	0	luminus_conversion,luminus_rules				crates/luminus_values/src/evaluate.rs:387:8
@@ -6423,6 +6510,7 @@ luminus_values	luminus_values::value::<impl evaluate::State<'s>>::mention_of	met
 luminus_values	luminus_values::value::<impl evaluate::State<'s>>::unsited	method	pub	1	one other crate		1	0	luminus_conversion				crates/luminus_values/src/value.rs:863:11
 luminus_values	luminus_values::value::Addressed	enum	pub	1	several crates		2	2	luminus_checker_search,luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1862:9
 luminus_values	luminus_values::value::Ap	struct	pub	1	several crates		4	8	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:636:4
+luminus_values	luminus_values::value::Ap::0	field	pub(crate)	0	crate		2	4					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:634:0
 luminus_values	luminus_values::value::ApNode	struct	pub	1	several crates		13	12	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1780:11
 luminus_values	luminus_values::value::ApNode::family	method	pub	1	several crates		0	0	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1790:11
 luminus_values	luminus_values::value::ApNode::family	field	pub(crate)	0	crate		1	2					crates/luminus_values/src/value.rs:1781:15
@@ -6459,6 +6547,7 @@ luminus_values	luminus_values::value::AsItStands::unknown	method	pub	1	several c
 luminus_values	luminus_values::value::AsItStands::value	method	pub	1	several crates		0	0	luminus_conversion,luminus_rules				crates/luminus_values/src/value.rs:233:11
 luminus_values	luminus_values::value::Blocking	enum	pub	1	several crates		1	3	luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules				crates/luminus_values/src/value.rs:147:9
 luminus_values	luminus_values::value::Cast	struct	pub	1	several crates		5	9	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:626:4
+luminus_values	luminus_values::value::Cast::0	field	pub(crate)	0	crate		2	5					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:624:0
 luminus_values	luminus_values::value::CastNode	struct	pub	1	several crates		16	14	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1569:11
 luminus_values	luminus_values::value::CastNode::from	method	pub	1	several crates		0	0	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1601:11
 luminus_values	luminus_values::value::CastNode::from	field	pub(crate)	0	crate		3	3					crates/luminus_values/src/value.rs:1570:15
@@ -6471,8 +6560,8 @@ luminus_values	luminus_values::value::CastNode::to	method	pub	1	several crates		
 luminus_values	luminus_values::value::CastNode::to	field	pub(crate)	0	crate		3	3					crates/luminus_values/src/value.rs:1571:15
 luminus_values	luminus_values::value::CastNode::value	method	pub	1	several crates		0	0	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1625:11
 luminus_values	luminus_values::value::CastNode::value	field	pub(crate)	0	crate		3	4					crates/luminus_values/src/value.rs:1572:15
-luminus_values	luminus_values::value::Closure	struct	pub	1	several crates		62	104	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:586:4
-luminus_values	luminus_values::value::Closure::0	field	pub(crate)	0	crate		50	97					crates/luminus_values/src/value.rs:580:25
+luminus_values	luminus_values::value::Closure	struct	pub	1	several crates		14	26	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:586:4
+luminus_values	luminus_values::value::Closure::0	field	pub(crate)	0	crate		2	15					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:584:0
 luminus_values	luminus_values::value::ClosureNode	struct	pub	1	several crates		17	57	luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1000:11
 luminus_values	luminus_values::value::ClosureNode::environment	method	pub	1	several crates		0	0	luminus_conversion,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1030:11
 luminus_values	luminus_values::value::ClosureNode::environment	field	pub(crate)	0	crate		3	20					crates/luminus_values/src/value.rs:1003:15
@@ -6483,6 +6572,7 @@ luminus_values	luminus_values::value::ClosureNode::new	method	pub	1	several crat
 luminus_values	luminus_values::value::ClosureNode::term	method	pub	1	several crates		0	0	luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1042:11
 luminus_values	luminus_values::value::ClosureNode::term	field	pub(crate)	0	crate		3	26					crates/luminus_values/src/value.rs:1002:15
 luminus_values	luminus_values::value::Constructed	struct	pub	1	one other crate		6	11	luminus_conversion				crates/luminus_values/src/value.rs:601:4
+luminus_values	luminus_values::value::Constructed::0	field	pub(crate)	0	crate		4	9					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:599:0
 luminus_values	luminus_values::value::ConstructedNode	struct	pub	1	several crates		19	20	luminus_checker_asking,luminus_checker_search,luminus_conversion,luminus_count,luminus_typing	luminus_values/test:values			crates/luminus_values/src/value.rs:1114:11
 luminus_values	luminus_values::value::ConstructedNode::arguments	method	pub	1	several crates		0	1	luminus_checker_search,luminus_conversion	luminus_values/test:values			crates/luminus_values/src/value.rs:1185:11
 luminus_values	luminus_values::value::ConstructedNode::arguments	field	pub(crate)	0	crate		5	2					crates/luminus_values/src/value.rs:1119:15
@@ -6512,6 +6602,7 @@ luminus_values	luminus_values::value::FieldAt::field	method	pub	1	several crates
 luminus_values	luminus_values::value::FieldAt::field	field	pub(crate)	0	crate		2	1					crates/luminus_values/src/value.rs:1819:15
 luminus_values	luminus_values::value::FieldAt::new	method	pub	1	several crates		0	0	luminus_checker,luminus_typing				crates/luminus_values/src/value.rs:1826:11
 luminus_values	luminus_values::value::Flexible	struct	pub	1	several crates		10	27	luminus_checker,luminus_conversion,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:621:4
+luminus_values	luminus_values::value::Flexible::0	field	pub(crate)	0	crate		3	16					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:619:0
 luminus_values	luminus_values::value::FlexibleNode	struct	pub	1	several crates		12	22	luminus_conversion,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1960:11
 luminus_values	luminus_values::value::FlexibleNode::environment	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/value.rs:1971:11
 luminus_values	luminus_values::value::FlexibleNode::environment	field	pub(crate)	0	crate		1	3					crates/luminus_values/src/value.rs:1963:15
@@ -6520,6 +6611,7 @@ luminus_values	luminus_values::value::FlexibleNode::unknown	method	pub	1	several
 luminus_values	luminus_values::value::FlexibleNode::unknown	field	pub(crate)	0	crate		1	6					crates/luminus_values/src/value.rs:1961:15
 luminus_values	luminus_values::value::Follows	trait	pub	1	one other crate		12	0	luminus_conversion	luminus_values/test:values			crates/luminus_values/src/value.rs:2316:10
 luminus_values	luminus_values::value::Frame	struct	pub	1	several crates		16	29	luminus_conversion,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:644:8
+luminus_values	luminus_values::value::Frame::0	field	pub(crate)	0	crate		7	11					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:644:0
 luminus_values	luminus_values::value::FrameNode	struct	pub	1	one other crate		15	17	luminus_conversion				crates/luminus_values/src/value.rs:1997:11
 luminus_values	luminus_values::value::FrameNode::parent	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/value.rs:2010:11
 luminus_values	luminus_values::value::FrameNode::parent	field	pub(crate)	0	crate		3	8					crates/luminus_values/src/value.rs:1998:15
@@ -6537,16 +6629,19 @@ luminus_values	luminus_values::value::Head::member	method	pub	1	several crates		
 luminus_values	luminus_values::value::Head::unopened	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/value.rs:1492:11
 luminus_values	luminus_values::value::Holding	enum	pub	1	several crates		1	0	luminus_conversion,luminus_count				crates/luminus_values/src/value.rs:1354:9
 luminus_values	luminus_values::value::Instance	struct	pub	1	several crates		20	73	luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_work,luminus_writer	luminus_values/test:values			crates/luminus_values/src/value.rs:652:4
+luminus_values	luminus_values::value::Instance::0	field	pub(crate)	0	crate		2	10					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:650:0
 luminus_values	luminus_values::value::InstanceNode	struct	pub	1	one other crate		10	13	luminus_typing				crates/luminus_values/src/value.rs:2016:11
 luminus_values	luminus_values::value::InstanceNode::source	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_values/src/value.rs:2025:11
 luminus_values	luminus_values::value::InstanceNode::source	field	pub(crate)	0	crate		2	8					crates/luminus_values/src/value.rs:2017:15
 luminus_values	luminus_values::value::InstanceNode::under	field	pub(crate)	0	crate		0	4					crates/luminus_values/src/value.rs:2019:15
 luminus_values	luminus_values::value::ListItems	enum	pub	1	several crates		2	11	luminus_conversion,luminus_count,luminus_typing				crates/luminus_values/src/value.rs:1270:9
 luminus_values	luminus_values::value::Literal	struct	pub	1	several crates		5	17	luminus_checker_asking,luminus_checker_search,luminus_conversion,luminus_count,luminus_typing				crates/luminus_values/src/value.rs:641:4
+luminus_values	luminus_values::value::Literal::0	field	pub(crate)	0	crate		2	13					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:639:0
 luminus_values	luminus_values::value::LiteralNode	enum	pub	1	several crates		14	28	luminus_conversion,luminus_count,luminus_typing				crates/luminus_values/src/value.rs:1241:9
 luminus_values	luminus_values::value::LiteralNode::list	method	pub	1	one other crate		0	0	luminus_count				crates/luminus_values/src/value.rs:1676:11
 luminus_values	luminus_values::value::LiteralNode::word	method	pub	1	one other crate		0	1	luminus_conversion				crates/luminus_values/src/value.rs:1663:11
 luminus_values	luminus_values::value::Local	struct	pub	1	several crates		36	22	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:606:4
+luminus_values	luminus_values::value::Local::0	field	pub(crate)	0	crate		12	9					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:604:0
 luminus_values	luminus_values::value::Local::after	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/value.rs:752:11
 luminus_values	luminus_values::value::Local::made	method	pub	1	one other crate		0	0	luminus_conversion				crates/luminus_values/src/value.rs:760:11
 luminus_values	luminus_values::value::Local::made_since	method	pub	1	several crates		0	0	luminus_conversion,luminus_count				crates/luminus_values/src/value.rs:745:11
@@ -6570,6 +6665,7 @@ luminus_values	luminus_values::value::Mention::key	method	pub(crate)	0	crate		0	
 luminus_values	luminus_values::value::Mention::reading	method	pub	1	several crates		0	5	luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:811:11
 luminus_values	luminus_values::value::MetMark	struct	pub	1	several crates		4	0	luminus_checker_state,luminus_conversion,luminus_rules				crates/luminus_values/src/value.rs:2332:11
 luminus_values	luminus_values::value::Neutral	struct	pub	1	several crates		37	58	luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer	luminus_rules/test:rules			crates/luminus_values/src/value.rs:611:4
+luminus_values	luminus_values::value::Neutral::0	field	pub(crate)	0	crate		11	30					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:609:0
 luminus_values	luminus_values::value::NeutralNode	struct	pub	1	several crates		24	35	luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer				crates/luminus_values/src/value.rs:1873:11
 luminus_values	luminus_values::value::NeutralNode::compared	field	pub(crate)	0	crate		3	2					crates/luminus_values/src/value.rs:1890:15
 luminus_values	luminus_values::value::NeutralNode::eliminated	method	pub	1	several crates		0	0	luminus_conversion,luminus_typing				crates/luminus_values/src/value.rs:1940:11
@@ -6679,6 +6775,7 @@ luminus_values	luminus_values::value::Region::written	field	pub(crate)	0	crate		
 luminus_values	luminus_values::value::Region::young	field	pub(crate)	0	crate		6	4					crates/luminus_values/src/value.rs:2210:15
 luminus_values	luminus_values::value::RegionMark	struct	pub	1	one other crate		6	0	luminus_conversion	luminus_values/test:values			crates/luminus_values/src/value.rs:2337:11
 luminus_values	luminus_values::value::Rigid	struct	pub	1	several crates		15	49	luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:591:4
+luminus_values	luminus_values::value::Rigid::0	field	pub(crate)	0	crate		5	20					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:589:0
 luminus_values	luminus_values::value::RigidNode	struct	pub	1	several crates		22	34	luminus_checker_asking,luminus_conversion,luminus_count,luminus_rules,luminus_typing,luminus_writer	luminus_values/test:values			crates/luminus_values/src/value.rs:1055:11
 luminus_values	luminus_values::value::RigidNode::arguments	method	pub	1	several crates		0	0	luminus_checker_asking,luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1079:11
 luminus_values	luminus_values::value::RigidNode::arguments	field	pub(crate)	0	crate		5	10					crates/luminus_values/src/value.rs:1058:15
@@ -6700,11 +6797,13 @@ luminus_values	luminus_values::value::Source::0	field	pub(crate)	0	crate		2	18		
 luminus_values	luminus_values::value::Source::is_work	method	pub	1	one other crate		0	0	luminus_rules				crates/luminus_values/src/value.rs:710:11
 luminus_values	luminus_values::value::StuckOn	enum	pub	1	several crates		2	1	luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules				crates/luminus_values/src/value.rs:163:9
 luminus_values	luminus_values::value::Suspended	struct	pub	1	several crates		12	28	luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:616:4
+luminus_values	luminus_values::value::Suspended::0	field	pub(crate)	0	crate		4	18					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:614:0
 luminus_values	luminus_values::value::SuspensionNode	struct	pub	1	one other crate		12	24	luminus_typing				crates/luminus_values/src/value.rs:1983:11
 luminus_values	luminus_values::value::SuspensionNode::closure	method	pub	1	one other crate		0	0	luminus_typing				crates/luminus_values/src/value.rs:1991:11
 luminus_values	luminus_values::value::SuspensionNode::closure	field	pub(crate)	0	crate		1	4					crates/luminus_values/src/value.rs:1984:15
 luminus_values	luminus_values::value::SuspensionNode::forced	field	pub(crate)	0	crate		2	12					crates/luminus_values/src/value.rs:1985:15
 luminus_values	luminus_values::value::Tuple	struct	pub	1	several crates		5	7	luminus_checker_search,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:596:4
+luminus_values	luminus_values::value::Tuple::0	field	pub(crate)	0	crate		2	6					crates/luminus_values/src/value.rs:580:25@crates/luminus_values/src/value.rs:594:0
 luminus_values	luminus_values::value::TupleNode	struct	pub	1	several crates		10	13	luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1202:11
 luminus_values	luminus_values::value::TupleNode::fields	method	pub	1	several crates		0	0	luminus_conversion,luminus_count,luminus_rules,luminus_typing				crates/luminus_values/src/value.rs:1209:11
 luminus_values	luminus_values::value::TupleNode::fields	field	pub(crate)	0	crate		2	3					crates/luminus_values/src/value.rs:1203:15
@@ -7087,7 +7186,7 @@ luminus_writer	luminus_writer::writes::ClosedGoal	struct	pub	1	several crates		6
 luminus_writer	luminus_writer::writes::ClosedGoal::applied	method	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_writer/src/writes.rs:98:11
 luminus_writer	luminus_writer::writes::ClosedGoal::goal	method	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_writer/src/writes.rs:93:11
 luminus_writer	luminus_writer::writes::ClosedGoal::locals	method	pub	1	one other crate		0	0	luminus_checker_search				crates/luminus_writer/src/writes.rs:108:11
-luminus_writer	luminus_writer::writes::Late	struct	pub	1	several crates		4	0	luminus_checker,luminus_checker_asking,luminus_checker_tokens,luminus_rules				crates/luminus_writer/src/writes.rs:1087:11
+luminus_writer	luminus_writer::writes::Late	struct	pub	1	several crates		4	0	luminus_checker_asking,luminus_checker_tokens,luminus_rules				crates/luminus_writer/src/writes.rs:1087:11
 luminus_writer	luminus_writer::writes::Late::unknown	method	pub	1	several crates		0	0	luminus_checker_asking,luminus_checker_tokens				crates/luminus_writer/src/writes.rs:1098:11
 luminus_writer	luminus_writer::writes::Reserved	struct	pub	1	several crates		5	0	luminus_checker,luminus_checker_tokens,luminus_rules				crates/luminus_writer/src/writes.rs:1108:11
 luminus_writer	luminus_writer::writes::Reserved::local	method	pub	1	one other crate		0	0	luminus_checker				crates/luminus_writer/src/writes.rs:1126:11

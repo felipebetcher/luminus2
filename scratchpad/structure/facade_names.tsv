@@ -31,6 +31,7 @@ luminus_rules	Local	luminus_values::value::Local	struct	luminus_values	5	luminus
 luminus_rules	Numeric	luminus_conversion::numbers::Numeric	enum	luminus_conversion	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Typed	luminus_typing::typed::Typed	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Typing	luminus_typing::layer::Typing	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	Work	luminus_work::layer::Work	struct	luminus_work	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	enumerations	luminus_values::enumerations	module	luminus_values	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
 luminus_rules	terms::Known	luminus_terms::form::Known	enum	luminus_terms	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
 luminus_rules	Callee	luminus_writer::applied::Callee	enum	luminus_writer	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
@@ -108,7 +109,6 @@ luminus_rules	StatedRow	luminus_work::stated::StatedRow	enum	luminus_work	2	lumi
 luminus_rules	StatementDepth	luminus_count::log::StatementDepth	struct	luminus_count	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	StuckOn	luminus_values::value::StuckOn	enum	luminus_values	2	luminus_checker_search,luminus_checker_tokens	
 luminus_rules	Subject	luminus_count::log::Subject	struct	luminus_count	2	luminus_checker,luminus_checker_tokens	
-luminus_rules	Work	luminus_work::layer::Work	struct	luminus_work	2	luminus_checker,luminus_checker_state	
 luminus_rules	Writer	luminus_work::builder::Writer	struct	luminus_work	2	luminus_checker_report,luminus_checker_state	
 luminus_rules	terms::Acts	luminus_terms::form::Acts	enum	luminus_terms	2	luminus_checker,luminus_checker_asking	luminus_checker
 luminus_rules	terms::Form	luminus_terms::form::Form	enum	luminus_terms	2	luminus_checker_report,luminus_checker_state	luminus_checker
@@ -138,7 +138,6 @@ luminus_rules	Closing	luminus_typing::binders::Closing	trait	luminus_typing	1	lu
 luminus_rules	Comparison	luminus_conversion::undecided::Comparison	struct	luminus_conversion	1	luminus_checker_state	
 luminus_rules	ConstructorAt	luminus_writer::applied::ConstructorAt	struct	luminus_writer	1	luminus_checker_asking	
 luminus_rules	CopyStopped	luminus_work::run::CopyStopped	enum	luminus_work	1	luminus_checker_report	
-luminus_rules	Counting	luminus_count::layer::Counting	struct	luminus_count	1	luminus_checker	
 luminus_rules	CutPart	luminus_typing::cells::CutPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	CutThroughPart	luminus_typing::cells::CutThroughPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	CycleMention	luminus_typing::termination::CycleMention	struct	luminus_typing	1	luminus_checker_state	
@@ -295,6 +294,7 @@ luminus_rules	Collection	luminus_work::run::Collection	struct	luminus_work	0		lu
 luminus_rules	Computes	luminus_count::log::Computes	enum	luminus_count	0		
 luminus_rules	Converting	luminus_conversion::layer::Converting	struct	luminus_conversion	0		
 luminus_rules	Copy	luminus_count::replay::compiled::Copy	struct	luminus_count	0		
+luminus_rules	Counting	luminus_count::layer::Counting	struct	luminus_count	0		
 luminus_rules	Decided	luminus_typing::decided::Decided	struct	luminus_typing	0		
 luminus_rules	DeclaringBinding	luminus_typing::forms::DeclaringBinding	struct	luminus_typing	0		
 luminus_rules	DeclaringJoin	luminus_typing::join::DeclaringJoin	struct	luminus_typing	0		
