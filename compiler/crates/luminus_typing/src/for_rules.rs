@@ -97,7 +97,7 @@ pub trait TypingForRules<'s> {
     // brackets.rs
 
     // cells.rs
-    fn frame(&mut self, of: Value) -> Rule<Option<crate::cells::Frame>> {
+    fn frame(&mut self, of: Value) -> Rule<Option<crate::cells::frame::Frame>> {
         TypingForRules::typing_for_rules_mut(self).frame(of)
     }
 

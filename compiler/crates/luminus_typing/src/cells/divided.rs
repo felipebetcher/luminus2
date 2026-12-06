@@ -39,7 +39,9 @@
 //! conversion of the family at its arguments; reading a family is
 //! O(the arguments of its former).
 
-use crate::cells::{FieldAt, FieldCell};
+use crate::cells::fields::FieldAt;
+
+use crate::cells::fields::FieldCell;
 use crate::kernel::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::addresses::AddressStep;

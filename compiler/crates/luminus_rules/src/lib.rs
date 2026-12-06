@@ -81,10 +81,11 @@ pub use luminus_typing::brackets::Driver;
 pub use luminus_typing::brackets::Later;
 pub use luminus_typing::call::{Ahead, Asking, CallStep, Parameter};
 pub use luminus_typing::cell_views::{ViewPart, ViewedPart};
-pub use luminus_typing::cells::{
-    Alone, CutPart, CutThroughPart, FieldAt, FieldCell, MendPart, MendThroughPart, Piece,
-    SizedPart, Through,
+pub use luminus_typing::cells::cut_and_mend::{
+    Alone, CutPart, CutThroughPart, MendPart, MendThroughPart, Piece, Through,
 };
+pub use luminus_typing::cells::fields::{FieldAt, FieldCell};
+pub use luminus_typing::cells::lists_and_arrays::SizedPart;
 pub use luminus_typing::declarations::{Declared, Defined};
 pub use luminus_typing::divided::DividedPieces;
 pub use luminus_typing::entries::Showing;

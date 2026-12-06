@@ -20,8 +20,11 @@
 //! tidy(tests_variant Form): the driver of a finished term, which reads a form by a pattern that
 //! names every part (`the_driver_names_every_part_of_a_form`)
 
+use crate::cells::cut_and_mend::{
+    Alone, CutPart, CutThroughPart, MendPart, MendThroughPart, Through,
+};
+use crate::cells::lists_and_arrays::SizedPart;
 use crate::cells::views::{ViewPart, ViewedPart};
-use crate::cells::{Alone, CutPart, CutThroughPart, MendPart, MendThroughPart, SizedPart, Through};
 use crate::evaluate::Arm;
 use crate::forms::binders::BinderPart;
 use crate::forms::binders::DefaultPart;
@@ -622,7 +625,7 @@ impl<'s> Typing<'s> {
             return Err(Wrong::malformed().into());
         };
         let at = self.infer_written(address.term(), environment)?;
-        let field = crate::cells::FieldAt::new(constructor, field);
+        let field = crate::cells::fields::FieldAt::new(constructor, field);
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer_written(type_, environment))
     }
