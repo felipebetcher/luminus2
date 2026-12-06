@@ -129,11 +129,12 @@ use luminus_structures::{GrowingStack, deeper};
 use crate::collect::Visitor;
 use crate::limits::{Bounds, Shortcut, Wrong};
 use crate::value::{
-    Arguments, Blocking, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, ListItems, LiteralNode, Mention, Neutral, ReadingStart,
-    Region, Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
+    Arguments, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame, Global, Head,
+    Instance, InstanceNode, ListItems, LiteralNode, Mention, Neutral, ReadingStart, Region, Rigid,
+    RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
+use luminus_terms::Member;
 use luminus_terms::TermBuilder;
 
 struct SourceNode<'s> {
@@ -205,35 +206,6 @@ impl Standing {
     const AFTER_ALL: Self = Self { forming: None };
 }
 
-/// What the declaration of a constructor says its applications hold: its
-/// number, the parameters of its type and its fields. Only
-/// `State::constructor_shape` makes one, so a node of a constructor
-/// applied is made from what its declaration says
-/// (`ConstructedNode::new`).
-#[derive(Clone, Copy, Debug)]
-pub struct ConstructorShape {
-    number: ConstructorNumber,
-    parameters: u32,
-    fields: u32,
-}
-
-impl ConstructorShape {
-    #[must_use]
-    pub fn number(self) -> ConstructorNumber {
-        self.number
-    }
-
-    #[must_use]
-    pub fn parameters(self) -> u32 {
-        self.parameters
-    }
-
-    #[must_use]
-    pub fn fields(self) -> u32 {
-        self.fields
-    }
-}
-
 /// What is known of the kind of a function type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kinding {
@@ -247,6 +219,8 @@ pub enum Kinding {
 }
 
 pub use luminus_terms::Arm;
+
+pub use crate::nodes::ConstructorShape;
 
 /// What the machine does next.
 #[derive(Clone, Copy)]
@@ -418,16 +392,6 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
         | Form::Offset { .. }
         | Form::List { .. }
         | Form::Unknown { .. } => false,
-    }
-}
-
-/// Whether a value is the weak head of whatever opens to it under every
-/// refinement: no neutral, no variable and no unknown, which may go on
-/// once a variable is defined or an unknown solved.
-pub(crate) fn is_whole(value: Value) -> bool {
-    match value.blocking() {
-        Blocking::Whole => true,
-        Blocking::OnAVariable(_) | Blocking::OnAnUnknown | Blocking::Suspended => false,
     }
 }
 
@@ -3986,5 +3950,130 @@ impl<'s> State<'s> {
             | Value::Over(_)
             | Value::Literal(_) => None,
         }
+    }
+}
+
+impl<'s> crate::evaluate::State<'s> {
+    /// The mention a term writes: the member its target names in the
+    /// block of `at`, read under the mention at `site`. O(1) amortized,
+    /// and for a site that is a path one lookup for each level of it.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the site names another block.
+    pub fn mention_of(
+        &mut self,
+        work: &TermBuilder<'s>,
+        at: Instance,
+        target: luminus_terms::Target,
+        site: Option<Site>,
+    ) -> Result<Mention, crate::limits::Wrong> {
+        let global = self.resolve(work, at, target);
+        let reading = self.instance_of(work, global, at, site)?;
+        Ok(Mention { global, reading })
+    }
+
+    /// A member mentioned by a rule, at no site: read where the block in
+    /// work reads its block with no level raised (`unsited`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reading found is of another block.
+    #[inline]
+    pub fn by_rule(&mut self, global: Global) -> Result<Mention, crate::limits::Wrong> {
+        let root = self.root;
+        self.unsited(global, root)
+    }
+
+    /// A member mentioned by a rule at no site under the reading `at`:
+    /// that reading for a member of its block, and the reading of the
+    /// member's block under `at` with no site otherwise. The reading is
+    /// found from the member's own block. O(1) amortized.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reading found is of another block.
+    pub fn unsited(
+        &mut self,
+        global: Global,
+        at: Instance,
+    ) -> Result<Mention, crate::limits::Wrong> {
+        let reading = if self.same_block(global.source, self.region.instances[at.0].source) {
+            at
+        } else {
+            self.instance_under(at, None, global.source)?
+        };
+        Ok(Mention { global, reading })
+    }
+
+    /// The constructors of the former a mention names, each read where
+    /// the former is. O(the constructors).
+    // tidy(decides global): the constructors a former's declaration names, at its reading
+    pub fn constructor_mentions(&self, work: &TermBuilder<'s>, former: Mention) -> Vec<Mention> {
+        let sibling = |member: &Member| Mention {
+            global: Global {
+                source: former.global.source,
+                member: *member,
+            },
+            reading: former.reading,
+        };
+        match self.block_of(former.global) {
+            None => work
+                .constructors(former.global.member)
+                .iter()
+                .map(sibling)
+                .collect(),
+            Some(block) => block
+                .constructors(former.global.member)
+                .iter()
+                .map(sibling)
+                .collect(),
+        }
+    }
+
+    /// The constructor of that number of the former a mention names,
+    /// read where the former is. O(1).
+    // tidy(decides global): the constructor a former's declaration names, at its reading
+    pub fn constructor_mention(
+        &self,
+        work: &TermBuilder<'s>,
+        former: Mention,
+        number: ConstructorNumber,
+    ) -> Option<Mention> {
+        let member = match self.block_of(former.global) {
+            None => number
+                .item(work.constructors(former.global.member))
+                .copied(),
+            Some(block) => number
+                .item(block.constructors(former.global.member))
+                .copied(),
+        }?;
+        Some(Mention {
+            global: Global {
+                source: former.global.source,
+                member,
+            },
+            reading: former.reading,
+        })
+    }
+
+    /// The former of the constructor a mention names, read where the
+    /// constructor is; none for a member that is no constructor. O(1).
+    // tidy(decides global): the former a constructor's declaration names, at its reading
+    pub(crate) fn former_mention(
+        &mut self,
+        work: &TermBuilder<'s>,
+        constructor: Mention,
+    ) -> Option<Mention> {
+        let (_, former, _, _) = self
+            .declaration(work, constructor.global)
+            .and_then(luminus_terms::Declaration::constructor)?;
+        Some(Mention {
+            global: Global {
+                source: constructor.global.source,
+                member: former,
+            },
+            reading: constructor.reading,
+        })
     }
 }

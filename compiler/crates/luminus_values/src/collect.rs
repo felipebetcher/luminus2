@@ -492,7 +492,7 @@ impl Marker<'_> {
                     self.way.push(at);
                     at = next;
                 }
-                weak if crate::evaluate::is_whole(weak) => break Some(weak),
+                weak if crate::nodes::is_whole(weak) => break Some(weak),
                 Value::Sort(..)
                 | Value::FunctionType(_)
                 | Value::Function(_)
