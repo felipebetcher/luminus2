@@ -26,7 +26,9 @@ What it does, in under a minute at four jobs:
 4. Loads both into the fact base, `compiler/target/structure/facts.sqlite`
    (`facts.py`), with the raw files beside it.
 5. Writes the measures into `scratchpad/structure/` (`measures.py`), each
-   table headed by the commit measured and how exact its numbers are.
+   table headed by the commit measured, the last that changed
+   `compiler/` (`+changes` where the tree differs from it), and how exact
+   its numbers are.
 
 `--measures` skips steps 1 to 4 and measures the fact base as it is.
 """
@@ -111,8 +113,11 @@ def main():
     database = os.path.join(WORK, "facts.sqlite")
     if "--measures" not in sys.argv[1:]:
         metadata = json.loads(output(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=COMPILER))
-        commit = output(["git", "rev-parse", "--short=9", "HEAD"], cwd=REPOSITORY).strip()
-        changed = output(["git", "status", "--porcelain", "--", "compiler/crates"], cwd=REPOSITORY).strip()
+        # The code measured is named by the last commit that changed it,
+        # which a commit elsewhere in the repository does not move.
+        commit = output(["git", "log", "-1", "--format=%h", "--abbrev=9", "--", "compiler"],
+                        cwd=REPOSITORY).strip()
+        changed = output(["git", "status", "--porcelain", "--", "compiler"], cwd=REPOSITORY).strip()
         meta = {
             "commit": commit + ("+changes" if changed else ""),
             "measured": datetime.date.today().isoformat(),
