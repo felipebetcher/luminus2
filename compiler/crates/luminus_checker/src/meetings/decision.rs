@@ -1,0 +1,533 @@
+//! The meeting decided once every end is walked (`decide`): which tokens
+//! cross, the parts that are opened, shared or read back, the result
+//! solved, the value alone where nothing crosses and nothing is written,
+//! else the tuple of the written names, the value, the opened parts,
+//! erased, and the tokens (`result_type`); and what each end gives once
+//! it is (`give`).
+//!
+//! Time: O(the opened parts squared times the ends) to share them, and
+//! O(the crossings) for what each end gives.
+
+use crate::meetings::crossing::inside;
+use crate::meetings::meeting::{
+    Change, Decided, End, EndValue, Given, Inner, Opened, Opening, Reached,
+};
+use crate::meetings::opened::{opened_at, opened_type, openings, written_open};
+use crate::meetings::read_back::read_back;
+use crate::walk::layer::Walking;
+use luminus_checker_asking::heads::{arguments, differing};
+use luminus_checker_asking::token_requests::Held;
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_reduced::Node;
+use luminus_rules::terms::Unknown;
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
+
+/// Decides the meeting once every end is walked: which tokens cross, the
+/// parts that are one, and the result, which each end then gives. The
+/// answer says whether the result is a tuple, to open in front.
+// tidy(decides converts_with_parts_open): the opened parts of a meeting that are one field
+// tidy(waits escape_waits): where the solution of a part cannot be written, the two are compared,
+// which waits where it must
+pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<bool> {
+    if let Some(decided) = check.meetings[meeting].decided.as_ref() {
+        return Ok(decided.tuple);
+    }
+    let (count, ends) = {
+        let meeting = &check.meetings[meeting];
+        (
+            meeting.crossing.as_ref().map_or(0, Vec::len),
+            meeting.ends.len(),
+        )
+    };
+    // What opens is read again now that every end is walked, the ends in
+    // the order walked: a part that names a local of the meeting, then
+    // each part an end's answer differs at. What the walk opened so far
+    // served its requests only: a part of a loop's head that an end held
+    // named the body's binders then, and is decided only once the body
+    // is (`luminus_checker_asking`, `heads.rs`).
+    let depth = check.meetings[meeting].depth;
+    for at in 0..count {
+        let type_ = check.meetings[meeting].crossing.as_ref().unwrap()[at].type_;
+        let mut opened = Vec::new();
+        if let Some(arguments) = arguments(check, type_)? {
+            for (position, argument) in arguments.into_iter().enumerate() {
+                inside(check, argument, depth, vec![position as u32], &mut opened)?;
+            }
+        }
+        for end in 0..ends {
+            let Some(answer) = check.meetings[meeting].ends[end]
+                .answers()
+                .map(|answers| answers[at].type_)
+            else {
+                continue;
+            };
+            let differ = differing(check, type_, &opened, answer)?;
+            opened.extend(differ);
+        }
+        if check.meetings[meeting].crossing.is_some() {
+            check.meetings.change(meeting, |meeting| {
+                let crossing = &mut meeting.crossing.as_mut().unwrap()[at];
+                let before = std::mem::replace(&mut crossing.opened, opened);
+                ((), Change::Opened { at, before })
+            });
+        }
+    }
+    // An outside token every end left as it was does not cross.
+    let mut crosses = Vec::with_capacity(count);
+    for at in 0..count {
+        let crossing = &check.meetings[meeting].crossing.as_ref().unwrap()[at];
+        let stays = crossing.outside.as_ref().is_some_and(|(local, path)| {
+            check.meetings[meeting]
+                .ends
+                .iter()
+                .filter_map(End::answers)
+                .all(|answers| answers[at].local == *local && answers[at].path == *path)
+        });
+        if !stays {
+            crosses.push(at);
+        }
+    }
+    // Opened parts that hold one value at every end are one.
+    let mut shared: Vec<Opened> = Vec::new();
+    for &at in &crosses {
+        let opened = openings(check, meeting, at)?;
+        for path in opened {
+            let mut joined = None;
+            'groups: for (group, members) in shared.iter().enumerate() {
+                let (other, other_path) = members[0].clone();
+                for end in 0..ends {
+                    if check.meetings[meeting].ends[end].answers().is_none() {
+                        continue;
+                    }
+                    let mine = opened_at(check, meeting, end, (at, &path))?;
+                    let theirs = opened_at(check, meeting, end, (other, &other_path))?;
+                    if !check.converts_with_parts_open(mine, theirs)? {
+                        continue 'groups;
+                    }
+                }
+                joined = Some(group);
+                break;
+            }
+            match joined {
+                Some(group) => shared[group].push((at, path)),
+                None => shared.push(vec![(at, path)]),
+            }
+        }
+    }
+    // A part a `match` on a variable leaves different is the `match` of
+    // the variable over what each end leaves.
+    let mut read = Vec::new();
+    let mut erased = Vec::with_capacity(shared.len());
+    for members in shared {
+        match read_back(check, (node, meeting), &members[0])? {
+            Some(value) => read.push((members, value)),
+            None => erased.push(members),
+        }
+    }
+    let shared = erased;
+    // A meeting no end of which a value reaches is reached by no value:
+    // what follows it holds the `Empty` its ends give, where that is new,
+    // an end refuted by the contradiction, and its start was not known so
+    // already. An end the rules read as ended says so itself.
+    let ended = &check.meetings[meeting].ends;
+    let unreached = !check.meetings[meeting].begun_unreached
+        && !check.meetings[meeting].read_early
+        && ended.iter().any(|end| matches!(end, End::Refuted))
+        && ended.iter().all(|end| end.answers().is_none());
+    let tuple = !crosses.is_empty()
+        || unreached
+        || !check.meetings[meeting].written.is_empty()
+        || !check.meetings[meeting].handed.is_empty();
+    let decided = Decided {
+        crosses,
+        shared,
+        read,
+        tuple,
+        unreached,
+    };
+    check.meetings.change(meeting, |at| {
+        ((), Change::Decided(at.decided.replace(decided)))
+    });
+    let result = check.meetings[meeting].result;
+    let decided = match tuple {
+        true => {
+            let typed = result_type(check, meeting)?;
+            check.value(&typed)?
+        }
+        false => check.meetings[meeting].value.type_(),
+    };
+    // The result of each join point is that type read under its binders.
+    let inner = check.meetings.change(meeting, |at| {
+        let inner = std::mem::take(&mut at.inner);
+        (inner.clone(), Change::Inner(inner))
+    });
+    for one in inner {
+        luminus_checker_state::checker::where_entry_stands(
+            check,
+            (one.unknown, luminus_checker_state::checker::Parts::Kept),
+            |check| {
+                let typed = one.rebinding.written(check, decided, one.level, one.open)?;
+                let fitted = check.fill_unknown(one.unknown, typed)?;
+                luminus_checker_asking::unify::fitted_at(check, fitted, at_node(node))
+            },
+        )??;
+    }
+    // The result is that type, not one it fits: it is solved to it.
+    match check.waits_on(result.type_())? {
+        Some(unknown) => match check.solve_to(unknown, decided, None)? {
+            Ok(()) => {}
+            // Where the solution cannot be written, the two are compared,
+            // which waits where it must.
+            Err(luminus_rules::Escape::Waits(_))
+            | Err(
+                luminus_rules::Escape::OutOfScope
+                | luminus_rules::Escape::Occurs
+                | luminus_rules::Escape::OtherType,
+            ) => {
+                luminus_checker_asking::woken::fits(check, decided, result.type_(), at_node(node))?;
+            }
+            Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
+        },
+        None => luminus_checker_asking::woken::fits(check, decided, result.type_(), at_node(node))?,
+    }
+    crate::walk::steps::drain(check)?;
+    Ok(tuple)
+}
+
+/// The tuple type of the result: the written names at their types, the
+/// value, the opened parts, erased, then the tokens that cross at their
+/// types over those parts.
+fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
+    let (written, handed, value, shared, crosses, read, unreached) = {
+        let meeting = &check.meetings[meeting];
+        let decided = meeting.decided.as_ref().unwrap();
+        (
+            meeting.written.clone(),
+            meeting.handed.clone(),
+            meeting.value.type_(),
+            decided.shared.clone(),
+            decided.crosses.clone(),
+            decided.read.clone(),
+            decided.unreached,
+        )
+    };
+    let mut fields: Vec<(Option<&str>, Value, Option<luminus_rules::terms::Class>)> = Vec::new();
+    for name in &written {
+        fields.push((
+            Some(*name),
+            crate::writes::type_of(check, name)?,
+            crate::writes::mark_of(check, name),
+        ));
+    }
+    fields.push((Some("value"), value, None));
+    for &one in &handed {
+        let local = luminus_checker_asking::heads::standing(check, one)?;
+        let mark = check.state.mark_of_local(local);
+        fields.push((one.name, check.local_type(local), mark));
+    }
+    for members in &shared {
+        let (at, part) = &members[0];
+        let Some(type_) = opened_type(check, meeting, (*at, part))? else {
+            return Err(luminus_rules::Wrong::malformed().into());
+        };
+        fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
+    }
+    if unreached {
+        let empty = luminus_checker_asking::library::library_value(
+            check,
+            luminus_names::role_table::Role::Empty,
+            &[],
+        )?
+        .ok_or(luminus_rules::Wrong::malformed())?;
+        fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
+    }
+    let first = fields.len();
+    let depth = check.state.scope().len();
+    // The fields are named by their levels in the writer
+    // (`writes::WriterLevel`).
+    let level = luminus_checker_asking::heads::WriterLevel::now(check);
+    let rebinding = luminus_checker_asking::heads::Rebinding::of(check, &written, true, &handed)?;
+    // The opened parts are binders of the tuple type, entered in the scope
+    // after the written names, the value and what is handed.
+    let opened_from = depth + written.len() + 1 + handed.len();
+    luminus_checker_asking::function_drivers::tuple_type_driven(
+        check,
+        first + crosses.len(),
+        |check, position, _| {
+            let (name, type_, mark) = match position.checked_sub(first) {
+                Some(index) => {
+                    let at = crosses[index];
+                    let crossing_type =
+                        check.meetings[meeting].crossing.as_ref().unwrap()[at].type_;
+                    let mut replacing: Vec<(&Opening, Value)> = Vec::new();
+                    for (group, members) in shared.iter().enumerate() {
+                        for (of, part) in members {
+                            if *of == at {
+                                let value = check.state.scope()[opened_from + group].local.into();
+                                replacing.push((part, value));
+                            }
+                        }
+                    }
+                    for (members, value) in &read {
+                        for (of, part) in members {
+                            if *of == at {
+                                replacing.push((part, *value));
+                            }
+                        }
+                    }
+                    let type_ = written_open(check, (meeting, at), crossing_type, &replacing)?;
+                    let mark = check.meetings[meeting]
+                        .ends
+                        .iter()
+                        .filter_map(End::answers)
+                        .next()
+                        .and_then(|answers| {
+                            let held = &answers[at];
+                            held.path
+                                .is_empty()
+                                .then(|| check.state.mark_of_local(held.local))?
+                        });
+                    (None, type_, mark)
+                }
+                None => fields[position],
+            };
+            let type_ = rebinding.written(check, type_, level, position)?;
+            let name = name.map(|name| check.rules.name(name));
+            Ok::<_, Stop>(BinderPart {
+                name,
+                mark,
+                constant: false,
+                type_,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, local| check.state.enter(None, local),
+    )
+}
+
+/// What an end gives once its meeting is decided, where it stood: its
+/// value alone, or the tuple of the current values of the names written,
+/// its value, the opened parts as they are on its path, and the tokens
+/// that cross.
+pub(crate) fn give<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    given: Given,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let Given {
+        meeting,
+        end,
+        value,
+    } = given;
+    let (written, handed, shared, read, crosses, tuple) = {
+        let meeting = &check.meetings[meeting];
+        let decided = meeting
+            .decided
+            .as_ref()
+            .ok_or(luminus_rules::Wrong::malformed())?;
+        (
+            meeting.written.clone(),
+            meeting.handed.clone(),
+            decided.shared.clone(),
+            decided.read.clone(),
+            decided.crosses.clone(),
+            decided.tuple,
+        )
+    };
+    // An end no value reaches gives what a body with no value gives where
+    // the path has ended: the refutation of what can never be built, at
+    // the type of the tuple (`language/syntax.md`, `match`, A branch that
+    // contradicts).
+    match check.meetings[meeting].ends[end] {
+        // One whose hypotheses contradict gave it where it stood (`met`).
+        End::Refuted => return Err(luminus_rules::Wrong::malformed().into()),
+        // Its value was walked as a part where no tuple was asked of an
+        // end no value reaches: the refutation stands in its place.
+        End::Ended if tuple => {
+            if let EndValue::Part(part) = value {
+                check.given_up(part);
+            }
+            return refuted(check, node, expected);
+        }
+        End::Ended | End::Reached(_) => {}
+    }
+    let value = match value {
+        EndValue::Named(local) => local,
+        EndValue::Part(part) if !tuple => {
+            return luminus_checker_tokens::checked::checked(check, node, part, expected);
+        }
+        EndValue::Part(_) => return Err(luminus_rules::Wrong::malformed().into()),
+    };
+    if !tuple {
+        let typed = check.variable(Fresh::NEW, value)?;
+        return luminus_checker_tokens::checked::checked(check, node, typed, expected);
+    }
+    let mut opened = Vec::with_capacity(shared.len());
+    for members in &shared {
+        let (at, path) = &members[0];
+        opened.push(opened_at(check, meeting, end, (*at, path))?);
+    }
+    // The opened parts read back are given nothing, but a token whose log
+    // they hold is cast to them all the same.
+    let opened_parts: Vec<(usize, Opening)> = shared
+        .iter()
+        .flatten()
+        .chain(read.iter().flat_map(|(members, _)| members))
+        .cloned()
+        .collect();
+    for (at, part) in &opened_parts {
+        if matches!(part, Opening::Entries(_)) {
+            opened_at(check, meeting, end, (*at, part))?;
+        }
+    }
+    let tokens: Vec<(Held, Vec<luminus_checker_asking::heads::Along>)> =
+        match &check.meetings[meeting].ends[end] {
+            End::Reached(reached) => crosses
+                .iter()
+                .map(|&at| {
+                    (
+                        reached.answers[at].clone(),
+                        entries_cast(reached, &opened_parts, at),
+                    )
+                })
+                .collect(),
+            End::Ended | End::Refuted => Vec::new(),
+        };
+    let count = written.len() + 1 + handed.len() + opened.len() + tokens.len();
+    luminus_checker_tokens::checked::tupled(check, expected, count, |check, parameter| {
+        let position = parameter.position;
+        let after = position.saturating_sub(written.len() + 1);
+        let part = if position < written.len() {
+            crate::writes::current(check, written[position])?
+        } else if position == written.len() {
+            check.variable(Fresh::NEW, value)?
+        } else if let Some(&one) = handed.get(after) {
+            crate::loops::handed::current_standing(check, one.origin)?
+        } else if let Some(&part) = opened.get(after - handed.len()) {
+            luminus_checker_asking::unify::written_back(check, part, parameter.expected)?
+        } else {
+            let (held, steps) = &tokens[after - handed.len() - opened.len()];
+            let token = luminus_checker_tokens::moves::written(check, held)?;
+            luminus_checker_tokens::proof_casts::cast_along(check, node, token, steps)?
+        };
+        luminus_checker_tokens::checked::checked(check, node, part, parameter.expected)
+            .map(luminus_checker_tokens::checked::Answer::from)
+    })
+}
+
+/// The casts that show the index of the token an end leaves for the
+/// crossing `at` is, at each of its logs opened as entries, the start
+/// joined with what the end added (`log_entries::taken_off`). Where every
+/// step converts there are none.
+fn entries_cast(
+    reached: &Reached,
+    opened: &[(usize, Opening)],
+    at: usize,
+) -> Vec<luminus_checker_asking::heads::Along> {
+    let mut steps = Vec::new();
+    for (of, part) in opened {
+        if let (true, Opening::Entries(log)) = (*of == at, part)
+            && let Some(taken) = &reached.entries[at][*log]
+        {
+            steps.extend(taken.steps.iter().cloned());
+        }
+    }
+    steps
+}
+
+/// The refutation an end no value reaches gives at the type expected,
+/// as a body with no value gives it there: a `match` with no branch,
+/// after which the path ends (`statements.rs`, `refuted_body`).
+pub(crate) fn refuted(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
+    match luminus_checker_tokens::called::refuted_body(check, node, expected, true)? {
+        Some(typed) => luminus_checker_tokens::checked::checked(check, node, typed, expected),
+        None => Err(luminus_checker_tokens::called::no_value(check, node)),
+    }
+}
+
+/// What the tuple of a decided meeting opens into in front, after the
+/// written names and the value: none for each opened part, and for each
+/// token that crosses, the local it stands for where it is an outside
+/// token read by a name.
+pub(crate) fn opened_fields<'s>(
+    check: &Walking<'s>,
+    meeting: usize,
+) -> Vec<Option<luminus_checker_asking::heads::Handed<'s>>> {
+    let run = &check.below.state;
+    let meeting = &check.meetings[meeting];
+    let Some(decided) = meeting.decided.as_ref() else {
+        return Vec::new();
+    };
+    let mut fields: Vec<Option<luminus_checker_asking::heads::Handed<'s>>> =
+        meeting.handed.iter().copied().map(Some).collect();
+    fields.extend(vec![
+        None;
+        decided.shared.len() + usize::from(decided.unreached)
+    ]);
+    for &at in &decided.crosses {
+        let crossing = &meeting.crossing.as_ref().unwrap()[at];
+        let outside = match &crossing.outside {
+            Some((local, path)) if path.is_empty() => Some(*local),
+            _ => crossing.origin,
+        };
+        fields.push(match outside {
+            Some(local) => {
+                let local = &local;
+                let origin = run.origin_of(*local);
+                let name = run
+                    .locals()
+                    .get(local)
+                    .map(|&binder| run.binders()[binder as usize].level as usize)
+                    .and_then(|level| {
+                        let name = run.scope().get(level)?.name?;
+                        (run.find_depth(name) == Some(level)).then_some(name)
+                    });
+                Some(luminus_checker_asking::heads::Handed {
+                    origin,
+                    name,
+                    token: true,
+                    cell: false,
+                })
+            }
+            _ => None,
+        });
+    }
+    fields
+}
+
+/// Whether a decided meeting gives the tuple; a meeting not decided yet
+/// is taken to.
+pub(crate) fn gives_tuple(check: &Walking<'_>, meeting: usize) -> bool {
+    check.meetings[meeting]
+        .decided
+        .as_ref()
+        .is_none_or(|decided| decided.tuple)
+}
+
+/// Whether a meeting is decided.
+pub(crate) fn is_decided(check: &Walking<'_>, meeting: usize) -> bool {
+    check.meetings[meeting].decided.is_some()
+}
+
+/// The result of a loop's join point whose result is the meeting's: an
+/// unknown under its binders, solved once the meeting is decided to what
+/// it decides, written over the binders in place of the locals they
+/// stand for (`writes.rs`, `Rebinding`).
+pub(crate) fn read_under(
+    check: &mut Walking<'_>,
+    meeting: usize,
+    (unknown, rebinding): (Unknown, luminus_checker_asking::heads::Rebinding),
+    (level, open): (luminus_checker_asking::heads::WriterLevel, usize),
+) {
+    let inner = Inner {
+        unknown,
+        rebinding,
+        level,
+        open,
+    };
+    check.meetings.change(meeting, |at| {
+        at.inner.push(inner);
+        ((), Change::InnerPushed)
+    });
+}

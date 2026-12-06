@@ -117,7 +117,7 @@ pub(crate) fn comes_back<'s>(
         crate::loops::loop_heads::decided_where_read(check, head)?;
     }
     if let Some(meeting) = meeting {
-        crate::meetings::meeting::decided_where_read(check, node, meeting)?;
+        crate::meetings::decided_early::decided_where_read(check, node, meeting)?;
     }
     let call = match head {
         Some(head) => {
@@ -126,11 +126,11 @@ pub(crate) fn comes_back<'s>(
         }
         None => call_loop(check, node, of, Some(entries))?,
     };
-    if !meeting.is_none_or(|meeting| crate::meetings::meeting::gives_tuple(check, meeting)) {
+    if !meeting.is_none_or(|meeting| crate::meetings::decision::gives_tuple(check, meeting)) {
         return Ok(Some(call));
     }
     let after = match meeting {
-        Some(meeting) => crate::meetings::meeting::opened_fields(check, meeting),
+        Some(meeting) => crate::meetings::decision::opened_fields(check, meeting),
         None => Vec::new(),
     };
     opened(check, node, &subject, call, &written, &after).map(Some)

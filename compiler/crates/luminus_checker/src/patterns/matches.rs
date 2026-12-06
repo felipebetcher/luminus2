@@ -163,7 +163,7 @@ pub(crate) fn match_on<'s>(
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
         let ends = crate::writes::ends_at(check, node);
-        crate::meetings::meeting::decided_before(check, node, ends)?;
+        crate::meetings::decided_early::decided_before(check, node, ends)?;
         let step = Step::Match {
             node,
             scrutinee,
@@ -236,7 +236,7 @@ pub(crate) fn case_on<'s>(
     };
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
-        crate::meetings::meeting::decided_before(check, node, ends)?;
+        crate::meetings::decided_early::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
     if rest.is_none()

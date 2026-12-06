@@ -165,7 +165,7 @@ pub(crate) fn loop_<'s>(
     let walked = walked.and_then(|join| {
         // What its exits give is decided before the entry calls it.
         let tuple = match own {
-            Some((_, meeting)) => crate::meetings::meeting::decide(check, node, meeting)?,
+            Some((_, meeting)) => crate::meetings::decision::decide(check, node, meeting)?,
             None => false,
         };
         let found = entry.as_ref().map_or(&[][..], |entry| &entry.found[..]);
@@ -186,7 +186,7 @@ pub(crate) fn loop_<'s>(
     if !tuple {
         return luminus_checker_tokens::checked::checked(check, node, call, value);
     }
-    let after = crate::meetings::meeting::opened_fields(check, meeting);
+    let after = crate::meetings::decision::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
@@ -253,7 +253,7 @@ fn join_in<'s>(
         .frames
         .get::<Ends>(ends)
         .meeting
-        .filter(|&meeting| !crate::meetings::meeting::is_decided(check, meeting));
+        .filter(|&meeting| !crate::meetings::decision::is_decided(check, meeting));
     writing.reserve(check, 1);
     let interned = check.rules.name(name);
     // A join point is code of the function around it, and of its kind
@@ -283,7 +283,7 @@ fn join_in<'s>(
     // token: nothing crosses its exits.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting {
         let join = binding.expected().type_();
-        crate::meetings::meeting::decided_unless_carried(check, node, meeting, join)?;
+        crate::meetings::decided_early::decided_unless_carried(check, node, meeting, join)?;
     }
     // Where what it carries has parts, its head decides them once the
     // body is walked (`luminus_checker_asking`, `heads.rs`).

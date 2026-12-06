@@ -656,7 +656,7 @@ pub(crate) fn exit<'s>(
     stand_at(check, at_node(node));
     // A meeting decided to give the value alone gives it so.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting
-        && !crate::meetings::meeting::gives_tuple(check, meeting)
+        && !crate::meetings::decision::gives_tuple(check, meeting)
     {
         return match value {
             Some(local) => {
@@ -941,11 +941,11 @@ pub(crate) fn writing_part<'s, B>(
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
-            if !crate::meetings::meeting::decide(check, node, meeting)? {
+            if !crate::meetings::decision::decide(check, node, meeting)? {
                 return luminus_checker_tokens::checked::checked(check, node, walked, value)
                     .map(Some);
             }
-            crate::meetings::meeting::opened_fields(check, meeting)
+            crate::meetings::decision::opened_fields(check, meeting)
         }
         None => Vec::new(),
     };

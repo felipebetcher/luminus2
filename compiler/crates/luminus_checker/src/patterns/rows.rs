@@ -348,7 +348,7 @@ pub(crate) fn written<'s>(
     if let Some(variable) = value.as_it_stands().local()
         && check.local_value(variable).is_none()
     {
-        crate::meetings::meeting::over(check, node, variable);
+        crate::meetings::read_back::over(check, node, variable);
     }
     let mut rows = Rows {
         places: vec![Place {
@@ -510,7 +510,7 @@ impl Rows {
         // meeting of the ends gives once decided (`meetings.rs`).
         if writing.ends.is_some() && check.reads_motive(value.type_())? {
             let node = check.state.statement().root();
-            crate::meetings::meeting::decided_before(check, node, writing.ends)?;
+            crate::meetings::decided_early::decided_before(check, node, writing.ends)?;
         }
         let bindings = check.open_statement(&mut writing.sequence, value, subject, &interned)?;
         Ok(bindings
@@ -1203,7 +1203,7 @@ impl Rows {
         let abstracted = abstracts(check, value, type_)?;
         if abstracted {
             let ends = self.ends(check);
-            crate::meetings::meeting::decided_if_read(check, (self.node, ends), value)?;
+            crate::meetings::decided_early::decided_if_read(check, (self.node, ends), value)?;
         }
         Ok(abstracted)
     }
@@ -1611,7 +1611,7 @@ impl Rows {
         let ends = self.ends(check);
         let meeting = ends
             .and_then(|ends| check.frames.get::<crate::writes::Ends>(ends).meeting())
-            .filter(|&meeting| !crate::meetings::meeting::is_decided(check, meeting));
+            .filter(|&meeting| !crate::meetings::decision::is_decided(check, meeting));
         for (body, reached) in shared {
             // The body ends what the `match` ends, walked once in its join
             // point.
@@ -1740,7 +1740,7 @@ impl Rows {
         // nothing crosses the ends of the `match`.
         if let Some(meeting) = meeting {
             let join = binding.expected().type_();
-            crate::meetings::meeting::decided_unless_carried(check, body, meeting, join)?;
+            crate::meetings::decided_early::decided_unless_carried(check, body, meeting, join)?;
         }
         check.state.enter(None, binding.name());
         let level = luminus_checker_asking::heads::WriterLevel::now(check);
@@ -1918,7 +1918,7 @@ impl Rows {
                     let inner = check.waits_on(value)?.ok_or(Wrong::malformed())?;
                     let rebinding =
                         luminus_checker_asking::heads::Rebinding::standing_for(stands_for.clone());
-                    crate::meetings::meeting::read_under(
+                    crate::meetings::decision::read_under(
                         check,
                         meeting,
                         (inner, rebinding),
@@ -2139,7 +2139,7 @@ impl Rows {
         // The label gives the type of the block, which it reads before the
         // ends of the part the block ends are walked: their meeting is
         // decided first (`meetings.rs`).
-        crate::meetings::meeting::decided_before(check, node, writing.ends)?;
+        crate::meetings::decided_early::decided_before(check, node, writing.ends)?;
         let expected = check.sequence_type(&mut writing.sequence)?;
         let mut bound = Vec::with_capacity(all.len());
         // The entry takes the subject the statement entered, so the label

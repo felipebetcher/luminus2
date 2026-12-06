@@ -572,7 +572,7 @@ pub(super) fn signature<'s>(
                 let inner = check
                     .waits_on(value)?
                     .ok_or(luminus_rules::Wrong::malformed())?;
-                crate::meetings::meeting::read_under(
+                crate::meetings::decision::read_under(
                     check,
                     meeting,
                     (inner, rebinding.clone()),

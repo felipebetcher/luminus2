@@ -60,7 +60,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
             .find(|(index, _)| *index == carried)
             .and_then(|(_, held)| held.as_ref());
         let at = match held {
-            Some(held) => crate::meetings::meeting::part_at(check, held.type_, &[argument])?,
+            Some(held) => crate::meetings::opened::part_at(check, held.type_, &[argument])?,
             None => None,
         };
         types.push(at.map(|(_, type_)| type_));

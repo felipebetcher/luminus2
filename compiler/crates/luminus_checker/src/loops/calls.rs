@@ -158,7 +158,7 @@ pub(crate) fn at_the_turn(
         return Ok(None);
     };
     let type_ = check.local_type(entry.local);
-    Ok(crate::meetings::meeting::part_at(check, type_, &[argument])?.map(|(value, _)| value))
+    Ok(crate::meetings::opened::part_at(check, type_, &[argument])?.map(|(value, _)| value))
 }
 
 fn loop_depth(check: &Walking<'_>, join: luminus_rules::Local) -> Option<usize> {
