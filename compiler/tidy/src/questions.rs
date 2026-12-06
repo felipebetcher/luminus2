@@ -235,7 +235,7 @@ pub const QUESTIONS: &[Question] = &[
     // the block is read under it; the names of moves reserved on the path
     // have no type until the moves are written, so each such reading
     // presses the claims on its path first (unit 26c).
-    Question { rule: "decides", name: "meetings_pressed", texts: &["crate::meetings::pressed("], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "meetings_pressed", texts: &["crate::meetings::meeting::pressed("], scope: &[Group::Checker] },
     // Whether a request left to the search is the search's is read from
     // the class of its type under its mark, never from the role it was
     // made with: the role is fixed before the type is known, and a value
@@ -261,9 +261,9 @@ pub const QUESTIONS: &[Question] = &[
     Question { rule: "decides", name: "standing_stands_none", texts: &["Standing::Stands(None)"], scope: &Group::ALL },
     // A local function's signature is read once, where it is written, and
     // that one reading serves the function in the body and the member of
-    // its own alike (`functions.rs`, `Signature`), whatever its binder
+    // its own alike (`function.rs`, `Signature`), whatever its binder
     // types hold (unit 40).
-    Question { rule: "decides", name: "functions_signature", texts: &["functions::signature("], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "functions_signature", texts: &["function::signature("], scope: &[Group::Checker] },
     Question { rule: "decides", name: "type_chooses_at_compile_time", texts: &["type_chooses_at_compile_time("], scope: &[Group::Checker] },
     // A search that spent its budget knows nothing of its goal: taken as
     // no answer, the run says what the program lacks where it only ran

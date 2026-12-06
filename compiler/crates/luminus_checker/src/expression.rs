@@ -84,18 +84,18 @@ use luminus_rules::{
     AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Subject, Typed, Value,
 };
 
-use crate::call::{Callee, Entries, One, argument, hole, read_entries};
-use crate::casts::transport;
-use crate::constructors::{construct, construct_numbered, former_applied};
-use crate::ends::Settled;
-use crate::front::{self, named};
-use crate::functions::{Awaited, Before, function, lambda};
-use crate::layer::Walking;
-use crate::places::{Place, Root};
-use crate::statements::block;
-use crate::steps::Step;
-use crate::steps::postpone;
-use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
+use crate::blocks::block::block;
+use crate::calls::entries::{Callee, Entries, One, argument, hole, read_entries};
+use crate::construction::constructors::{construct, construct_numbered, former_applied};
+use crate::construction::tuples::{tuple, tuple_of_its_fields, tuple_type};
+use crate::front::bound_in_front::{self, named};
+use crate::functions::function::{Awaited, Before, function, lambda};
+use crate::patterns::casts::transport;
+use crate::places::place::{Place, Root};
+use crate::statement_end::ends::Settled;
+use crate::walk::layer::Walking;
+use crate::walk::steps::Step;
+use crate::walk::steps::postpone;
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_report::printer::{constructor_field_signs, field_signs};
 use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
@@ -149,7 +149,7 @@ fn infer_meeting<'s>(
         check.nested(|check| {
             let mark = luminus_checker_state::unknowns::woken_so_far(check);
             let typed = infer_form(check, node, result)?;
-            crate::steps::part_ends(check, mark)?;
+            crate::walk::steps::part_ends(check, mark)?;
             Ok(typed)
         })
     })
@@ -161,13 +161,18 @@ fn infer_meeting<'s>(
 pub(crate) fn infer_function<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    signature: crate::functions::Signature,
+    signature: crate::functions::function::Signature,
 ) -> Stopping<Typed> {
     stand_at(check, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            crate::functions::function_read(check, node, (Before::Nothing, None), signature)
-                .map(|written| written.typed)
+            crate::functions::function::function_read(
+                check,
+                node,
+                (Before::Nothing, None),
+                signature,
+            )
+            .map(|written| written.typed)
         })
     })
     .map_err(|stop| blame(check, stop, at_node(node)))
@@ -184,7 +189,7 @@ pub(crate) fn check_against<'s>(
         check.nested(|check| {
             let mark = luminus_checker_state::unknowns::woken_so_far(check);
             let typed = check_form(check, node, expected)?;
-            crate::steps::part_ends(check, mark)?;
+            crate::walk::steps::part_ends(check, mark)?;
             Ok(typed)
         })
     })
@@ -202,7 +207,7 @@ pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Type
     }
     // A `type` that leaves a value parameter out is the type of some
     // value of it.
-    if let Some(some) = crate::some::formed(check, node)? {
+    if let Some(some) = crate::construction::some::formed(check, node)? {
         return Ok(some);
     }
     type_form(check, node)
@@ -226,12 +231,12 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
             stand_at(check, at_node(node));
             check
                 .nested(|check| {
-                    crate::operators::operation(
+                    crate::operators::operation::operation(
                         check,
                         node,
                         operands,
                         None,
-                        crate::operators::Read::Type,
+                        crate::operators::operation::Read::Type,
                     )
                 })
                 .map_err(|stop| blame(check, stop, at_node(node)))
@@ -287,7 +292,7 @@ fn infer_form<'s>(
             node,
             primary,
             postfixes,
-            (crate::operators::Read::Value, result),
+            (crate::operators::operation::Read::Value, result),
         ),
         Expression::Name(name) => mention(check, node, name),
         Expression::Sort => sort(check, None, false),
@@ -303,7 +308,7 @@ fn infer_form<'s>(
         }
         Expression::SelfType if check.statement_walk.self_closed().is_some() => {
             let subject = check.subject();
-            crate::local::self_called(check, node, None, subject)
+            crate::definitions::local::self_called(check, node, None, subject)
         }
         Expression::SelfType if check.state.self_type().is_some() => {
             let former = check
@@ -312,21 +317,22 @@ fn infer_form<'s>(
                 .ok_or(luminus_rules::Wrong::malformed())?;
             own(check, former)
         }
-        Expression::SelfValue if crate::loops::self_join(check).is_some() => {
-            let join = crate::loops::self_join(check).ok_or(luminus_rules::Wrong::malformed())?;
+        Expression::SelfValue if crate::loops::join_point::self_join(check).is_some() => {
+            let join = crate::loops::join_point::self_join(check)
+                .ok_or(luminus_rules::Wrong::malformed())?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
         Expression::SelfValue if check.statement_walk.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
-            crate::local::member_at(check, node, (member, &closed), None, subject)
+            crate::definitions::local::member_at(check, node, (member, &closed), None, subject)
         }
         Expression::SelfValue if check.state.self_value().is_some() => {
             let member = check
                 .state
                 .self_value()
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            crate::root_module::named_inside(check, member, at_node(node));
+            crate::definitions::root_module::named_inside(check, member, at_node(node));
             own(check, member)
         }
         Expression::Literal { .. }
@@ -398,7 +404,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Constant(operand) => computed(check, node, operand, None),
             // A `type` that nothing binds, marked with its class.
             Marking::Type(class, operand) => {
-                crate::local::unbound_type(check, Some(class), operand)
+                crate::definitions::local::unbound_type(check, Some(class), operand)
             }
             // A mark that changes nothing is the type it stands on, read
             // as any type written.
@@ -420,7 +426,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
         Expression::Hole => hole(check, node, None),
-        Expression::Type { .. } => crate::local::unbound_type(check, None, node),
+        Expression::Type { .. } => crate::definitions::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
         Expression::SelfType => Err(check.state.error_found_by(
             Code::UnknownName,
@@ -470,12 +476,18 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Literal { kind, literal } => {
-            crate::literals::literal(check, node, (kind, literal), None)
+            crate::operators::literals::literal(check, node, (kind, literal), None)
         }
-        Expression::Operation { operands, .. } => {
-            crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
+        Expression::Operation { operands, .. } => crate::operators::operation::operation(
+            check,
+            node,
+            operands,
+            None,
+            crate::operators::operation::Read::Value,
+        ),
+        Expression::Array { item, count } => {
+            crate::operators::literals::repeated(check, node, item, count)
         }
-        Expression::Array { item, count } => crate::literals::repeated(check, node, item, count),
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
@@ -499,7 +511,9 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             invariants,
             unbounded,
             body,
-        } => crate::loops::loop_(check, node, (name, invariants, unbounded, body), None),
+        } => {
+            crate::loops::join_point::loop_(check, node, (name, invariants, unbounded, body), None)
+        }
         Expression::Constructor { .. } => Err(check.state.error(
             Code::ConstructorWithoutType,
             at_node(node),
@@ -641,7 +655,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
     // A lambda whose binder is of a type not known yet waits for what its
     // statement fixes, and is walked at its end whatever is left open
     // (`functions.rs`, The environment of a lambda).
-    if lambda && let Some(on) = crate::functions::open_binder(check, expected)? {
+    if lambda && let Some(on) = crate::functions::function::open_binder(check, expected)? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
@@ -660,7 +674,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         luminus_checker_asking::shapes::Stands::AsItStands,
         expected.type_(),
     )? == luminus_checker_asking::shapes::Kind::Sort
-        && let Some(some) = crate::some::formed(check, node)?
+        && let Some(some) = crate::construction::some::formed(check, node)?
     {
         stand_at(check, at_node(node));
         return checked(check, node, some, expected);
@@ -741,7 +755,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
             invariants,
             unbounded,
             body,
-        } => crate::loops::loop_(
+        } => crate::loops::join_point::loop_(
             check,
             node,
             (name, invariants, unbounded, body),
@@ -758,34 +772,37 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
             ))
         }
         Expression::Literal { kind, literal } if kind.takes_the_type_expected() => {
-            crate::literals::literal(check, node, (kind, literal), Some(expected))
+            crate::operators::literals::literal(check, node, (kind, literal), Some(expected))
         }
         Expression::List { items } => {
-            let listed = crate::literals::VectorItems::Listed(items.collect());
-            if let Some(vector) = crate::literals::vector(check, node, listed, expected)? {
+            let listed = crate::operators::literals::VectorItems::Listed(items.collect());
+            if let Some(vector) = crate::operators::literals::vector(check, node, listed, expected)?
+            {
                 return Ok(vector);
             }
-            match crate::arrays::list(check, node, items, expected)? {
+            match crate::places::arrays::list(check, node, items, expected)? {
                 Some(array) => Ok(array),
-                None => crate::literals::list(check, items, expected),
+                None => crate::operators::literals::list(check, items, expected),
             }
         }
         Expression::Array { item, count } => {
-            let repeated = crate::literals::VectorItems::Repeated { item, count };
-            if let Some(vector) = crate::literals::vector(check, node, repeated, expected)? {
+            let repeated = crate::operators::literals::VectorItems::Repeated { item, count };
+            if let Some(vector) =
+                crate::operators::literals::vector(check, node, repeated, expected)?
+            {
                 return Ok(vector);
             }
-            match crate::arrays::repeated(check, node, item, count, expected)? {
+            match crate::places::arrays::repeated(check, node, item, count, expected)? {
                 Some(array) => Ok(array),
                 None => check_inferred(check, node, expected),
             }
         }
-        Expression::Operation { operands, .. } => crate::operators::operation(
+        Expression::Operation { operands, .. } => crate::operators::operation::operation(
             check,
             node,
             operands,
             Some(expected),
-            crate::operators::Read::Value,
+            crate::operators::operation::Read::Value,
         ),
         Expression::Marked { .. } if matches!(marking(statement, node), Marking::Constant(_)) => {
             computed(
@@ -931,7 +948,7 @@ pub(crate) fn unapplied<'s>(
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
-        if let Some(found) = crate::operators::at_number(check, operation, first)? {
+        if let Some(found) = crate::operators::operation::at_number(check, operation, first)? {
             callee = found;
             redirected = true;
         }
@@ -1039,7 +1056,7 @@ pub(crate) fn computed(
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
     };
-    let runs = crate::front::constant_in_front(check);
+    let runs = crate::front::bound_in_front::constant_in_front(check);
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -1055,9 +1072,9 @@ pub(crate) fn computed(
     // walked in the place kept for it in front of its statement
     // (`luminus_checker_tokens`, `waiting.rs`, `place_written`), where the
     // constant is bound as anywhere else.
-    match front::constant(check, node, began, typed)?.answer() {
+    match bound_in_front::constant(check, node, began, typed)?.answer() {
         Some(name) => Ok(name),
-        None => Err(front::no_statement_takes(
+        None => Err(bound_in_front::no_statement_takes(
             check,
             node,
             "a `constant`",
@@ -1101,12 +1118,12 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
-        if crate::some::packs(check, walked.type_(), wanted)? {
+        if crate::construction::some::packs(check, walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
-            return crate::some::packed(check, node, walked, expected);
+            return crate::construction::some::packed(check, node, walked, expected);
         }
-        match crate::operators::read_as_number(check, node, walked, expected)? {
+        match crate::operators::operation::read_as_number(check, node, walked, expected)? {
             // An integer of a fixed type where a number is expected.
             Ok(read) => return Ok(read),
             Err(walked) => walked,
@@ -1170,7 +1187,7 @@ pub(crate) fn read_at(
     let depth = check.state.scope().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    crate::places::known_read(check, node, (began, depth, made), read)
+    crate::places::place::known_read(check, node, (began, depth, made), read)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`
@@ -1243,8 +1260,8 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     // A value of the full type is packed where the content is of some
     // value of it.
     construct_numbered(check, node, expected, initialized, move |check, asked| {
-        if crate::some::packs(check, part.type_(), asked.type_())? {
-            return crate::some::packed(check, node, part, asked);
+        if crate::construction::some::packs(check, part.type_(), asked.type_())? {
+            return crate::construction::some::packed(check, node, part, asked);
         }
         checked(check, node, part, asked)
     })
@@ -1330,7 +1347,7 @@ pub(crate) fn lifted_member<'s>(
         AwaitedSignature,
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
-    let member = crate::definition::reserve(check, at_node(node));
+    let member = crate::definitions::definition::reserve(check, at_node(node));
     let unnamed = luminus_checker_state::checker::SelfValue(None);
     let walked = luminus_structures::setting::with(check, unnamed, |check| {
         luminus_rules::Typing::member_inside(check, member, walk)
@@ -1353,8 +1370,8 @@ pub(crate) fn lifted_member<'s>(
                     return Err(refusal.into());
                 }
             };
-            crate::definition::member_written(check, defined)?;
-            crate::definition::decide_by_type(check, member, type_);
+            crate::definitions::definition::member_written(check, defined)?;
+            crate::definitions::definition::decide_by_type(check, member, type_);
             Ok(member)
         }
         Err(stop) => {
@@ -1461,12 +1478,12 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Type
     let written = check.state.statement().text(name);
     // A name of the expected type of a role is a role (`luminus_checker_state`, `roles.rs`).
     if check.reading_role.is_some() && check.state.find(written).is_none() {
-        return crate::expected_types::mention_in_text(check, written);
+        return crate::definitions::expected_types::mention_in_text(check, written);
     }
-    if crate::loops::loop_named(check, written).is_some() {
-        return Err(crate::loops::misplaced_name(check, node, &[]));
+    if crate::loops::join_point::loop_named(check, written).is_some() {
+        return Err(crate::loops::join_point::misplaced_name(check, node, &[]));
     }
-    if let Some(join) = crate::labels::label_join(check, written) {
+    if let Some(join) = crate::paths::labels::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
     // The label of the function of the definition in work names the
@@ -1475,43 +1492,55 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Type
         && label == written
         && check.state.find(written).is_none()
     {
-        crate::root_module::named_inside(check, member, at_name(name));
+        crate::definitions::root_module::named_inside(check, member, at_name(name));
         if check.statement_walk.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
-            return crate::local::member_at(check, node, (member, &closed), None, subject);
+            return crate::definitions::local::member_at(
+                check,
+                node,
+                (member, &closed),
+                None,
+                subject,
+            );
         }
         return own(check, member);
     }
     // The label of a `type` being written names it, as `Self` does.
-    if let Some(label) = crate::local::label(check, written) {
+    if let Some(label) = crate::definitions::local::label(check, written) {
         let subject = check.subject();
         let closed = label.closed.unwrap_or_default();
-        return crate::local::member_at(check, node, (label.former, &closed), None, subject);
+        return crate::definitions::local::member_at(
+            check,
+            node,
+            (label.former, &closed),
+            None,
+            subject,
+        );
     }
-    match crate::local::find(check, written).map(|local| local.former) {
+    match crate::definitions::local::find(check, written).map(|local| local.former) {
         Some(true) => {
             let subject = check.subject();
-            return crate::local::called(check, node, written, None, subject);
+            return crate::definitions::local::called(check, node, written, None, subject);
         }
-        Some(false) => return Err(crate::local::not_called(check, name)),
+        Some(false) => return Err(crate::definitions::local::not_called(check, name)),
         None => {}
     }
-    crate::root_module::mentioned(check, name);
+    crate::definitions::root_module::mentioned(check, name);
     let run = &mut check.below.state;
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
             // A token of the scope around a lambda is read through its
             // environment (`environment.rs`).
-            if let Some(typed) = crate::environment::named(check, local)? {
+            if let Some(typed) = crate::functions::environment::named(check, local)? {
                 return Ok(typed);
             }
             // A local with an address is read through its cell.
-            if let Some(cell) = crate::cells::cell_of(check, local) {
-                return crate::cells::read(check, node, local, cell);
+            if let Some(cell) = crate::places::cells::cell_of(check, local) {
+                return crate::places::cells::read(check, node, local, cell);
             }
             // A record whose fields were written, used whole.
-            return crate::records::used_whole(check, node, written, local);
+            return crate::places::records::used_whole(check, node, written, local);
         }
         Resolved::Own(Some(member)) => return own(check, member),
         Resolved::Own(None) => return Err(untyped(run, written, None)),
@@ -1568,7 +1597,7 @@ pub(crate) fn operand<'s>(
     node: Node,
     primary: Node,
     postfixes: Children<'s>,
-    (read, result): (crate::operators::Read, Option<Expected>),
+    (read, result): (crate::operators::operation::Read, Option<Expected>),
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
     if statement.expression(primary).constructor().is_some() {
@@ -1584,12 +1613,14 @@ pub(crate) fn operand<'s>(
     // The name of a loop in work stands only as a jump, at an end of
     // the loop (`paths.rs`, `leave`).
     if let Some(head) = primary_name
-        && crate::loops::loop_named(check, statement.text(head)).is_some()
+        && crate::loops::join_point::loop_named(check, statement.text(head)).is_some()
     {
         let name = statement.text(head);
-        return match crate::loops::comes_back(check, node, name, &postfixes)? {
+        return match crate::loops::join_point::comes_back(check, node, name, &postfixes)? {
             Some(called) => Ok(called),
-            None => Err(crate::loops::misplaced_name(check, node, &postfixes)),
+            None => Err(crate::loops::join_point::misplaced_name(
+                check, node, &postfixes,
+            )),
         };
     }
     // A name that is a root or a module is the head of a path: the
@@ -1634,7 +1665,7 @@ pub(crate) fn operand<'s>(
     // nothing follows it.
     let read = match subjects.len() {
         1 => read,
-        _ => crate::operators::Read::Value,
+        _ => crate::operators::operation::Read::Value,
     };
     // `decide(P)` where no `decide` is in scope (`decide.rs`).
     if let (None, Some(name), [only]) = (
@@ -1653,7 +1684,7 @@ pub(crate) fn operand<'s>(
         if let [entry] = entries[..]
             && statement.entry(entry).name.is_none()
         {
-            return crate::decide::decided(check, node, statement.entry(entry).value);
+            return crate::operators::decide::decided(check, node, statement.entry(entry).value);
         }
     }
     // A call of `alloca` where code runs is the cell of a local with an
@@ -1661,20 +1692,21 @@ pub(crate) fn operand<'s>(
     // the path it heads (`cells.rs`, `frame_array`).
     let frame_array = match (callee, postfixes.peek().and_then(|next| next.call())) {
         (Some((block, member)), Some(entries))
-            if crate::cells::is_frame_array(check, block, member) =>
+            if crate::places::cells::is_frame_array(check, block, member) =>
         {
             postfixes.next();
             let subject = subjects.pop().expect("one subject for each postfix");
-            let walk = crate::cells::frame_array_call(block, member, entries, node, Some(subject));
-            Some(crate::cells::frame_array(check, node, None, walk)?)
+            let walk =
+                crate::places::cells::frame_array_call(block, member, entries, node, Some(subject));
+            Some(crate::places::cells::frame_array(check, node, None, walk)?)
         }
         _ => None,
     };
     let operation = match (callee, postfixes.peek().and_then(|next| next.call())) {
         _ if frame_array.is_some() => None,
-        (Some((block, member)), Some(entries)) => {
-            crate::operators::operation_called(check, node, block, member, entries, read)?
-        }
+        (Some((block, member)), Some(entries)) => crate::operators::operation::operation_called(
+            check, node, block, member, entries, read,
+        )?,
         _ => None,
     };
     // A member a block bound by name stands only as a callee.
@@ -1702,7 +1734,7 @@ pub(crate) fn operand<'s>(
         {
             Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
         }
-        Some(Naming::Name(name)) => crate::local::label(check, statement.text(name))
+        Some(Naming::Name(name)) => crate::definitions::local::label(check, statement.text(name))
             .and_then(|label| label.closed.zip(Some(label.former))),
         None => None,
     };
@@ -1711,8 +1743,13 @@ pub(crate) fn operand<'s>(
     {
         postfixes.next();
         let subject = subjects.pop().expect("one subject for each postfix");
-        let typed =
-            crate::local::member_at(check, node, (former, &closed), Some(entries), subject)?;
+        let typed = crate::definitions::local::member_at(
+            check,
+            node,
+            (former, &closed),
+            Some(entries),
+            subject,
+        )?;
         if postfixes.peek().is_none() {
             return Ok(typed);
         }
@@ -1725,7 +1762,7 @@ pub(crate) fn operand<'s>(
     }
     let local = primary_name.and_then(|name| {
         let written = statement.text(name);
-        crate::local::find(check, written).map(|_| (name, written))
+        crate::definitions::local::find(check, written).map(|_| (name, written))
     });
     // A constant that a step or `.pointer` follows is the root of a place
     // in read-only static data (`language/values.md`, The address of a
@@ -1796,15 +1833,17 @@ pub(crate) fn operand<'s>(
                 Some(entries) => {
                     postfixes.next();
                     let subject = subjects.pop().expect("one subject for each postfix");
-                    crate::local::called(check, node, written, Some(entries), subject)?
+                    crate::definitions::local::called(check, node, written, Some(entries), subject)?
                 }
                 // A `type` stands alone for the type at the locals it closes
                 // over.
-                _ if crate::local::find(check, written).is_some_and(|local| local.former) => {
+                _ if crate::definitions::local::find(check, written)
+                    .is_some_and(|local| local.former) =>
+                {
                     let subject = check.subject();
-                    crate::local::called(check, node, written, None, subject)?
+                    crate::definitions::local::called(check, node, written, None, subject)?
                 }
-                _ => return Err(crate::local::not_called(check, name)),
+                _ => return Err(crate::definitions::local::not_called(check, name)),
             })
         }
         (None, None, None, None) => Root::Value(infer(check, primary)?),
@@ -1824,13 +1863,13 @@ pub(crate) fn operand<'s>(
         let typed = match postfix {
             Postfix::Pointer => {
                 let read = |check: &mut Walking<'s>, place| {
-                    crate::places::address_or_named(check, node, place)
+                    crate::places::place::address_or_named(check, node, place)
                 };
                 before_the_postfix(check, (node, primary), place, None, read)?.0
             }
             Postfix::Call(entries) => {
                 let read = |check: &mut Walking<'s>, place| {
-                    crate::places::read_or_named(check, node, place)
+                    crate::places::place::read_or_named(check, node, place)
                 };
                 match before_the_postfix(check, (node, primary), place, Some(entries), read)? {
                     // The call was the entries of a constructor.
@@ -1848,7 +1887,7 @@ pub(crate) fn operand<'s>(
             // entries are the call after it.
             Postfix::Constructor => {
                 let read = |check: &mut Walking<'s>, place| {
-                    crate::places::read_or_named(check, node, place)
+                    crate::places::place::read_or_named(check, node, place)
                 };
                 let (typed, _) = before_the_postfix(check, (node, primary), place, None, read)?;
                 let typed = named(check, node, subject.began(), typed)?;
@@ -1884,7 +1923,8 @@ pub(crate) fn operand<'s>(
         };
         root = Root::Value(typed);
     }
-    let read = |check: &mut Walking<'s>, place| crate::places::read_or_named(check, node, place);
+    let read =
+        |check: &mut Walking<'s>, place| crate::places::place::read_or_named(check, node, place);
     Ok(before_the_postfix(check, (node, primary), Place { root, steps }, None, read)?.0)
 }
 
@@ -1900,12 +1940,12 @@ fn before_the_postfix<'s>(
     (node, primary): (Node, Node),
     mut place: Place,
     mut call: Option<Children<'s>>,
-    read: impl Fn(&mut Walking<'s>, Place) -> Stopping<crate::places::Read>,
+    read: impl Fn(&mut Walking<'s>, Place) -> Stopping<crate::places::place::Read>,
 ) -> Stopping<(Typed, bool)> {
     loop {
         let named = match read(check, place)? {
-            crate::places::Read::Typed(typed) => return Ok((typed, false)),
-            crate::places::Read::Named(named) => named,
+            crate::places::place::Read::Typed(typed) => return Ok((typed, false)),
+            crate::places::place::Read::Named(named) => named,
         };
         let entries = match named.rest.is_empty() {
             true => call.take(),
@@ -2220,8 +2260,8 @@ fn met_in_one_binder(
             let Some(entry) = filled[position] else {
                 continue;
             };
-            if crate::operators::takes_its_type(check, entry) {
-                below_zero |= crate::operators::below_zero(check, entry);
+            if crate::operators::operation::takes_its_type(check, entry) {
+                below_zero |= crate::operators::operation::below_zero(check, entry);
                 continue;
             }
             let part = luminus_rules::Typing::part_apart(check, |check| infer(check, entry))?;
@@ -2265,7 +2305,7 @@ fn met_in_one_binder(
             continue;
         }
         let form = "arguments that meet in one binder";
-        let meet = crate::operators::number_meet(kinds, below_zero);
+        let meet = crate::operators::operation::number_meet(kinds, below_zero);
         let system = match meet {
             luminus_checker_state::operations::Domain::Integer => Role::Integer,
             luminus_checker_state::operations::Domain::Natural
@@ -2282,7 +2322,7 @@ fn met_in_one_binder(
         for (position, entry, part) in walked {
             let operand = Operand::Walked { node: entry, part };
             let Operand::Walked { part, .. } =
-                crate::operators::met(check, entry, form, operand, meet, of)?
+                crate::operators::operation::met(check, entry, form, operand, meet, of)?
             else {
                 return Err(Stop::from(luminus_rules::Wrong::malformed()));
             };
@@ -2580,10 +2620,10 @@ pub(crate) fn scrutinee_walked<'s>(
 ) -> Stopping<Settled<Scrutinee>> {
     let path = refined_path(check, scrutinee)?;
     let began = check.began();
-    let walked = crate::ends::settled(check, |check| {
+    let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
             (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
-            (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
+            (None, Some(pattern)) => crate::blocks::block::taken_apart(check, scrutinee, pattern),
             (None, None) => infer(check, scrutinee),
         })
     })?;
@@ -2621,7 +2661,7 @@ fn refined_path<'s>(
     else {
         return Ok(None);
     };
-    if check.local_value(at).is_some() || crate::cells::cell_of(check, at).is_some() {
+    if check.local_value(at).is_some() || crate::places::cells::cell_of(check, at).is_some() {
         return Ok(None);
     }
     for step in steps {
@@ -2661,17 +2701,18 @@ pub(crate) fn match_on<'s>(
 ) -> Stopping<Typed> {
     let (typed, scrutinee_value) = walked.get();
     let (scrutinee_type, scrutinee_value) = (typed.type_(), *scrutinee_value);
-    let rows = crate::rows::branches(check.state.statement(), branches);
+    let rows = crate::patterns::rows::branches(check.state.statement(), branches);
     // A split reads the type of the scrutinee, and one that takes it
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
     // read neither, and wait on nothing.
-    let waits = crate::rows::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
+    let waits =
+        crate::patterns::rows::split_waits(check, scrutinee_type, scrutinee_value, &rows, None)?;
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
         let ends = crate::writes::ends_at(check, node);
-        crate::meetings::decided_before(check, node, ends)?;
+        crate::meetings::meeting::decided_before(check, node, ends)?;
         let step = Step::Match {
             node,
             scrutinee,
@@ -2710,14 +2751,14 @@ pub(crate) fn case_on<'s>(
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
     let statement = check.state.statement();
-    if !crate::rows::splits(statement, rows, rest) {
+    if !crate::patterns::rows::splits(statement, rows, rest) {
         // Rows that only name the scrutinee read nothing of it.
         let section = match rest {
             Some(_) => "syntax.md#blocks",
             None => "syntax.md#match",
         };
         let at = (node, scrutinee, section);
-        return crate::rows::written(check, at, rows, rest, walked, None, expected);
+        return crate::patterns::rows::written(check, at, rows, rest, walked, None, expected);
     }
     // The rows read the type of the scrutinee here, where its statement
     // ended, whose head waits no longer (`luminus_checker_tokens`,
@@ -2727,7 +2768,7 @@ pub(crate) fn case_on<'s>(
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let mut address = None;
-    let walked = match crate::tags::in_cell(check, scrutinee, &walked.get().0)? {
+    let walked = match crate::patterns::tags::in_cell(check, scrutinee, &walked.get().0)? {
         Some(read) => {
             let (walked, read_at) = walked.read_in_cell(check, read)?;
             address = Some(read_at);
@@ -2739,12 +2780,12 @@ pub(crate) fn case_on<'s>(
     // The ends of a binding are those of its block, whose value a branch
     // after `else` gives.
     let ends = match rest {
-        Some(_) => crate::rows::in_block(check, |_, writing| Ok(writing.ends))?,
+        Some(_) => crate::patterns::rows::in_block(check, |_, writing| Ok(writing.ends))?,
         None => crate::writes::ends_at(check, node),
     };
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
-        crate::meetings::decided_before(check, node, ends)?;
+        crate::meetings::meeting::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
     if rest.is_none()
@@ -2762,7 +2803,7 @@ pub(crate) fn case_on<'s>(
         Some(_) => {
             let of_proof = check.is_proposition(scrutinee_type).refused_as_none()? == Some(true);
             if !rows.is_empty() || of_proof {
-                crate::rows::in_block(check, |check, writing| {
+                crate::patterns::rows::in_block(check, |check, writing| {
                     Ok(check.sequence_type(&mut writing.sequence).map(|_| ())?)
                 })?;
             }
@@ -2770,7 +2811,7 @@ pub(crate) fn case_on<'s>(
         }
         None => "syntax.md#match",
     };
-    crate::rows::written(
+    crate::patterns::rows::written(
         check,
         (node, scrutinee, section),
         rows,

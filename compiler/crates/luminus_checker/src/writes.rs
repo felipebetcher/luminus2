@@ -65,10 +65,10 @@ use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 
 use crate::expression::call_with;
-use crate::front;
-use crate::labels::{jumps_out, label};
-use crate::layer::Walking;
-use crate::loops::{InWork, current_standing, handed_type, of_a_cell, used_once};
+use crate::front::bound_in_front;
+use crate::loops::join_point::{InWork, current_standing, handed_type, of_a_cell, used_once};
+use crate::paths::labels::{jumps_out, label};
+use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::heads::standing;
 use luminus_checker_asking::operands::Operand;
@@ -380,7 +380,7 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
         let Some((local, depth)) = local_of(check, written.name) else {
             continue;
         };
-        let kept = crate::cells::cell_of(check, local).is_none()
+        let kept = crate::places::cells::cell_of(check, local).is_none()
             && (written.whole || {
                 let type_ = check.local_type(local);
                 !luminus_checker_asking::addresses::is_address_type(check, type_)?
@@ -418,7 +418,7 @@ pub(crate) fn current_local<'s>(
     };
     // A record whose fields were written is the record of them now.
     let node = check.state.statement().root();
-    Ok(crate::records::whole(check, node, name, local)?.unwrap_or(local))
+    Ok(crate::places::records::whole(check, node, name, local)?.unwrap_or(local))
 }
 
 /// A binding of the source of `name` to `binding`: where a loop in work
@@ -639,14 +639,16 @@ pub(crate) fn exit<'s>(
     check: &mut Walking<'s>,
     node: Node,
     ends: usize,
-    closed: crate::paths::Closed,
+    closed: crate::paths::path_end::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
     exit_tried(check, node, ends)?;
     let value = match closed.given() {
-        crate::paths::Given::Named(local) => Some(local),
-        crate::paths::Given::Nothing => None,
-        crate::paths::Given::Part(_) => return Err(luminus_rules::Wrong::malformed().into()),
+        crate::paths::path_end::Given::Named(local) => Some(local),
+        crate::paths::path_end::Given::Nothing => None,
+        crate::paths::path_end::Given::Part(_) => {
+            return Err(luminus_rules::Wrong::malformed().into());
+        }
     };
     let (written, carried) = {
         let ends = &check.frames.get::<Ends>(ends);
@@ -657,14 +659,14 @@ pub(crate) fn exit<'s>(
     stand_at(check, at_node(node));
     // A meeting decided to give the value alone gives it so.
     if let Some(meeting) = check.frames.get::<Ends>(ends).meeting
-        && !crate::meetings::gives_tuple(check, meeting)
+        && !crate::meetings::meeting::gives_tuple(check, meeting)
     {
         return match value {
             Some(local) => {
                 let typed = check.variable(Fresh::NEW, local)?;
                 luminus_checker_tokens::checked::checked(check, node, typed, expected)
             }
-            None => crate::statements::block_value(check, node, None, Some(expected)),
+            None => crate::blocks::block::block_value(check, node, None, Some(expected)),
         };
     }
     if let Some((label, _)) = check.frames.get::<Ends>(ends).label {
@@ -686,7 +688,7 @@ pub(crate) fn exit<'s>(
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
                 luminus_rules::Typing::part_apart(check, |check| {
-                    crate::statements::block_value(check, node, None, Some(asked))
+                    crate::blocks::block::block_value(check, node, None, Some(asked))
                 })?
             }
         };
@@ -714,14 +716,14 @@ pub(crate) fn exit<'s>(
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         if left_out[position] {
-            return crate::call::argument(check, node, None, parameter, &signs[position]);
+            return crate::calls::entries::argument(check, node, None, parameter, &signs[position]);
         }
         let part = if position < written.len() {
             current(check, written[position])?
         } else if position == written.len() {
             let Some(local) = value else {
                 let asked = parameter.expected;
-                return crate::statements::block_value(check, node, None, Some(asked))
+                return crate::blocks::block::block_value(check, node, None, Some(asked))
                     .map(luminus_checker_tokens::checked::Answer::from);
             };
             check.variable(Fresh::NEW, local)?
@@ -777,7 +779,7 @@ pub(crate) fn opened<'s>(
     // its fields are those of the name's slot, held as the tuple is.
     let Some(local) = luminus_checker_tokens::in_front::bound_local(check, node, began, result)?
     else {
-        return Err(crate::front::no_statement_takes(
+        return Err(crate::front::bound_in_front::no_statement_takes(
             check,
             node,
             "a part that writes a local where no statement stands in front",
@@ -832,7 +834,7 @@ pub(crate) fn opened<'s>(
             outcome.map(|()| value)
         });
     let luminus_checker_tokens::in_front::InFront::Written(value) = in_front else {
-        return Err(crate::front::no_statement_takes(
+        return Err(crate::front::bound_in_front::no_statement_takes(
             check,
             node,
             "a part that writes a local where no statement stands in front",
@@ -895,7 +897,7 @@ pub(crate) fn writing_part<'s, B>(
     let (asked, meeting) = match meets {
         true => {
             let (meeting, result) =
-                crate::meetings::begin(check, node, (written.clone(), Vec::new()), value)?;
+                crate::meetings::meeting::begin(check, node, (written.clone(), Vec::new()), value)?;
             (result, Some(meeting))
         }
         false => {
@@ -942,11 +944,11 @@ pub(crate) fn writing_part<'s, B>(
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
-            if !crate::meetings::decide(check, node, meeting)? {
+            if !crate::meetings::meeting::decide(check, node, meeting)? {
                 return luminus_checker_tokens::checked::checked(check, node, walked, value)
                     .map(Some);
             }
-            crate::meetings::opened_fields(check, meeting)
+            crate::meetings::meeting::opened_fields(check, meeting)
         }
         None => Vec::new(),
     };
@@ -957,7 +959,7 @@ pub(crate) fn writing_part<'s, B>(
         };
         let began = check.began();
         let part = luminus_rules::Typing::met(check, |check| check.variable(Fresh::NEW, local))?;
-        front::bound_constant(check, (node, name), began, part)?;
+        bound_in_front::bound_constant(check, (node, name), began, part)?;
     }
     luminus_checker_tokens::checked::checked(check, node, opened, value).map(Some)
 }
@@ -996,13 +998,13 @@ pub(crate) fn write<'s>(
     // never written.
     if !steps.is_empty() {
         let (root, taken) = match local_of(check, text) {
-            Some((local, _)) => (crate::places::Root::Local(local), 0),
+            Some((local, _)) => (crate::places::place::Root::Local(local), 0),
             _ => match address_named(check, name, &steps)? {
-                Some((address, taken)) => (crate::places::Root::Value(address), taken),
+                Some((address, taken)) => (crate::places::place::Root::Value(address), taken),
                 None => return Err(no_local(check, name)),
             },
         };
-        let mut place = crate::places::Place {
+        let mut place = crate::places::place::Place {
             root,
             steps: Vec::with_capacity(steps.len()),
         };
@@ -1016,14 +1018,14 @@ pub(crate) fn write<'s>(
             let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
             place.steps.push((step, subject));
         }
-        return crate::places::write(check, item, place, value);
+        return crate::places::place::write(check, item, place, value);
     }
     let Some((local, _)) = local_of(check, text) else {
         return Err(no_local(check, name));
     };
     // A local with an address is written through its cell.
-    if crate::cells::cell_of(check, local).is_some() {
-        return crate::cells::written(check, item, local, value);
+    if crate::places::cells::cell_of(check, local).is_some() {
+        return crate::places::cells::written(check, item, local, value);
     }
     // A write to a constant is a constant (`language/values.md`,
     // Constants that change).
@@ -1031,7 +1033,7 @@ pub(crate) fn write<'s>(
     let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
     let origin = check.state.origin_of(local);
-    let written = crate::statements::bind_written(check, name, (type_, constant), value)?;
+    let written = crate::blocks::block::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
     check.state.stands_for(written, origin);
@@ -1127,7 +1129,7 @@ fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
         | luminus_checker_state::resolve::Resolved::Own(_)
         | luminus_checker_state::resolve::Resolved::Stands(_) => true,
     };
-    if !named && crate::local::find(check, text).is_none() {
+    if !named && crate::definitions::local::find(check, text).is_none() {
         return crate::expression::unknown_name(&mut check.state, name);
     }
     check.state.error(

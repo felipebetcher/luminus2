@@ -1,0 +1,321 @@
+//! A declaration that plays a role checked against the role's expected
+//! type (`luminus_checker_state`, `roles.rs`, where the account is): the text read where the
+//! attribute stands, compared with the declared type, binder by binder
+//! for a constructor (`fits_expected`, `part_fits`, `compared`).
+//!
+//! Time: the walk of the text and one conversion for each part.
+//!
+//! tidy(mentions_role): a role read where another's expected type is read, a part the rule of the
+//! type takes
+
+use crate::walk::layer::Walking;
+use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::names::Place;
+use luminus_names::role_table::Role;
+use luminus_reduced::Node;
+use luminus_rules::terms::{Member, Read, Term};
+use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
+
+/// Checks a member that plays a role against the role's expected type
+/// (Agda's `BUILTIN`, `Agda.TypeChecking.Rules.Builtin`, checked against
+/// the type its table writes): the walk reads the text by role, the
+/// rules convert it with the declared type, which fills its holes,
+/// and the binders of both agree in mark and in whether a call writes
+/// them, which is how a call places its entries. Their names are not
+/// compared: a call the checker writes names the binders of the text,
+/// read at the place they have in it (`binder_names`, `expression.rs`,
+/// `call_written`), so a declaration names its binders as it likes. A
+/// `type` is checked so at its former and at each
+/// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
+/// attribute, and a role the text reads that the run does not play is
+/// LUS1004 there. A text that is not checked otherwise, as one whose
+/// holes leave the kind of its function open, is a fault of this table,
+/// LUS9003, so it fails every program that loads the library, never
+/// passing for a declaration that does not fit. The constructors of a
+/// type the rules read by their place are its names in its order
+/// (`names_fit`). Nothing the walk did stays.
+///
+/// Time: the walk of the text and one conversion, O(the nodes of the two
+/// types), for each part.
+pub(crate) fn fits_expected(
+    check: &mut Walking<'_>,
+    role: Role,
+    member: Member,
+    attribute: Place,
+) -> Stopping<()> {
+    names_fit(check, role, member, attribute)?;
+    type_fits(check, role, member, attribute)?;
+    constructors_fit(check, role, member, attribute)
+}
+
+/// What a role reads of the type of the declaration that plays it, which
+/// a forward declaration has: its type against the role's expected type.
+pub(crate) fn type_fits(
+    check: &mut Walking<'_>,
+    role: Role,
+    member: Member,
+    attribute: Place,
+) -> Stopping<()> {
+    let Some(expected) = role.expected() else {
+        return Ok(());
+    };
+    part_checked(
+        check,
+        (role, member, attribute),
+        None,
+        (expected.type_, member),
+    )
+}
+
+/// What a role reads of the constructors of the `type` that plays it,
+/// which only its definition gives: their names in their order, and the
+/// type of each the role's expected type lists.
+pub(crate) fn constructors_fit(
+    check: &mut Walking<'_>,
+    role: Role,
+    member: Member,
+    attribute: Place,
+) -> Stopping<()> {
+    let Some(expected) = role.expected() else {
+        return Ok(());
+    };
+    for &(number, text) in expected.constructors {
+        let constructor = check
+            .state
+            .constructors(None, member)
+            .and_then(|constructors| number.item(constructors))
+            .map(|constructor| constructor.member);
+        let Some(constructor) = constructor else {
+            return Err(differs(check, role, attribute, text));
+        };
+        part_checked(
+            check,
+            (role, member, attribute),
+            Some(number),
+            (text, constructor),
+        )?;
+    }
+    Ok(())
+}
+
+/// One part of the expected type of a role against the member `of`.
+fn part_checked(
+    check: &mut Walking<'_>,
+    (role, member, attribute): (Role, Member, Place),
+    part: Option<luminus_rules::terms::ConstructorNumber>,
+    (written, of): (&str, Member),
+) -> Stopping<()> {
+    let (fits, missing) = part_fits(check, (role, member, attribute), part, of)?;
+    if let Some(missing) = missing {
+        return Err(not_played(check, role, missing, attribute));
+    }
+    if !fits {
+        return Err(differs(check, role, attribute, written));
+    }
+    Ok(())
+}
+
+/// Whether the member `of` has the type of a part of the expected type
+/// of a role, and a role the text reads that the run does not play.
+// tidy(decides stop_refusal): the probe of a role's expected type: the bound is handed on first,
+// and any other refusal is no fit
+// tidy(waits stop_waits): the probe of a role's expected type answers whether the two fit: a wait
+// passes up once the statement it set aside is back
+pub(crate) fn part_fits(
+    check: &mut Walking<'_>,
+    (role, member, attribute): (Role, Member, Place),
+    part: Option<luminus_rules::terms::ConstructorNumber>,
+    of: Member,
+) -> Stopping<(bool, Option<Role>)> {
+    let declared = check
+        .writer()
+        .declaration(of)
+        .ok_or(Wrong::malformed())?
+        .type_();
+    let (statement, node) = text(role, part);
+    // What the comparison does is never kept: it only reads whether the
+    // two fit.
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        let apart = crate::walk::layer::statement_apart(statement);
+        let (fits, missing) = luminus_structures::setting::with(check, apart, |check| {
+            check.reading_role = Some(Reading {
+                role,
+                member,
+                missing: None,
+            });
+            let first = luminus_checker_state::checker::unknowns(check).made();
+            let fits = compared(check, node, declared, first, part.is_some());
+            let missing = check
+                .reading_role
+                .take()
+                .and_then(|reading| reading.missing);
+            (fits, missing)
+        });
+        // A text that is not checked, but for a role it reads that
+        // the run does not play, is a fault of the table, whatever the
+        // declaration is: none.
+        // A wait passes up once the statement set aside is back; a text
+        // that does not check, or reports, is no fit.
+        let fits = match fits {
+            Ok(Fit::TextUnread) if missing.is_none() => Ok(None),
+            Ok(fit) => Ok(Some(matches!(fit, Fit::Fits))),
+            Err(Stop::Waits(on)) => Err(Stop::Waits(on)),
+            Err(Stop::Refusal(refused)) if refused.is_bound() => Err(refused.into()),
+            Err(Stop::Reported | Stop::Refusal(_)) => Ok(Some(false)),
+        };
+        Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp((
+            fits?, missing,
+        )))
+    })?;
+    let (fits, missing) = match tried {
+        luminus_checker_state::checker::Tried::GivenUp(left) => left,
+        luminus_checker_state::checker::Tried::Kept(()) => (Some(false), None),
+    };
+    let Some(fits) = fits else {
+        let text = role.expected().map_or("", |expected| expected.type_);
+        return Err(check.state.error(
+            Code::CompilerFault,
+            attribute,
+            Message::new("the expected type of the role `{role}` is not checked: `{text}`")
+                .with("role", Named::Text(role.name().to_owned()))
+                .with("text", Named::Text(text.to_owned())),
+        ));
+    };
+    Ok((fits, missing))
+}
+
+/// How the type a text writes compares with a declared type.
+pub(crate) enum Fit {
+    Fits,
+    Differs,
+    /// The text itself is not checked.
+    TextUnread,
+}
+
+/// Whether the type a text writes at `node` is the declared type, holes
+/// filled, with binders that a call reads alike, or whether the text
+/// is not checked at all. A constructor is compared binder by binder
+/// and by its result (`by_binders`).
+// tidy(waits stop_waits): a text of a role's expected type that does not check is not read
+// (`Fit::TextUnread`), and one that waits waits
+// tidy(decides stop_refusal): a text of a role's expected type: the bound is handed on first, and
+// any other refusal leaves it unread
+pub(crate) fn compared(
+    check: &mut Walking<'_>,
+    node: Node,
+    declared: Term,
+    first: usize,
+    constructor: bool,
+) -> Stopping<Fit> {
+    // A text that does not check is not read; a wait passes up.
+    let typed = match crate::definitions::definition::declared_driven(check, |check| {
+        crate::expression::type_form(check, node)
+    }) {
+        Ok(typed) => typed,
+        Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),
+        Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+        Err(Stop::Reported | Stop::Refusal(_)) => return Ok(Fit::TextUnread),
+    };
+    let expected = check.value(&typed)?;
+    let declared = check.evaluate(declared, Environment::EMPTY)?;
+    let compare = |check: &mut Walking<'_>| -> Stopping<Conversion> {
+        if constructor {
+            by_binders(check, expected, declared)
+        } else {
+            Ok(luminus_checker_asking::unify::converted_at_last(
+                check, expected, declared,
+            )?)
+        }
+    };
+    let answer = compare(check)?;
+    if answer.differs() {
+        return Ok(Fit::Differs);
+    }
+    // What waited on a hole the comparison filled is taken up, and the
+    // two are compared again where the answer waited.
+    crate::statement_end::ends::finish(check, first)?;
+    if !matches!(answer, Conversion::Equal) && !matches!(compare(check)?, Conversion::Equal) {
+        return Ok(Fit::Differs);
+    }
+    Ok(match signatures_agree(check, expected, declared)? {
+        true => Fit::Fits,
+        false => Fit::Differs,
+    })
+}
+
+/// Two function types compared binder by binder, under one variable for
+/// each, and then by their results, their kinds aside: the type of a
+/// constructor has the kind its rule gives, which no `type` writes.
+pub(crate) fn by_binders(
+    check: &mut Walking<'_>,
+    expected: Value,
+    declared: Value,
+) -> Stopping<Conversion> {
+    let (Some(_), Some(_)) = (
+        check.settled_head(expected)?.function_type(),
+        check.settled_head(declared)?.function_type(),
+    ) else {
+        return Ok(luminus_checker_asking::unify::converted_at_last(
+            check, expected, declared,
+        )?);
+    };
+    let start = check.reading_starts();
+    let (expected_type, declared_type) = (expected, declared);
+    let mut expected = check.telescope(expected)?;
+    let mut declared = check.telescope(declared)?;
+    if expected.count() != declared.count() {
+        return Ok(check.different_since(start, expected_type, declared_type));
+    }
+    let mut answer = Conversion::Equal;
+    for _ in 0..expected.count() {
+        let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
+        match luminus_checker_asking::unify::converted_at_last(check, one, other)? {
+            different @ Conversion::Apart(_) => return Ok(different),
+            Conversion::Equal => {}
+            waits @ Conversion::Blocked(_) => answer = check.and(answer, waits),
+        }
+        let variable = check.bind(&mut declared)?;
+        luminus_checker_asking::unify::give_fitted(check, &mut expected, variable.into())?;
+    }
+    let (one, other) = (check.result(&expected)?, check.result(&declared)?);
+    let next = luminus_checker_asking::unify::converted_at_last(check, one, other)?;
+    Ok(check.and(answer, next))
+}
+
+/// The role whose expected type the walk reads, and the member that
+/// plays it, which its own name in the text stands for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reading {
+    pub(crate) role: Role,
+    pub(crate) member: Member,
+    /// A role the text reads that the run does not play.
+    pub(crate) missing: Option<Role>,
+}
+
+/// A name of the expected type of a role where no binder of the text
+/// binds it: the member that plays the role it names, which is the member
+/// checked for the role read.
+pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stopping<Typed> {
+    let reading = check.reading_role.expect("a text of a role is read");
+    let role = Role::of_name(written);
+    debug_assert!(
+        role.is_some(),
+        "the expected type of `{}` names `{written}`, which is no role",
+        reading.role.name()
+    );
+    let role = role.ok_or(Wrong::malformed())?;
+    if role == reading.role {
+        return luminus_checker_state::roles::own(check, reading.member);
+    }
+    match luminus_checker_state::roles::role_mention(check, role)? {
+        Some(mention) => Ok(mention),
+        None => {
+            if let Some(reading) = &mut check.reading_role {
+                reading.missing.get_or_insert(role);
+            }
+            Err(Wrong::malformed().into())
+        }
+    }
+}
