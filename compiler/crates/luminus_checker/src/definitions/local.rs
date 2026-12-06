@@ -315,7 +315,7 @@ pub(crate) fn function(
             ),
         ));
     }
-    let member = crate::definitions::definition::reserve(check, at_node(node));
+    let member = crate::definitions::statement::reserve(check, at_node(node));
     let written = over_locals(check, (Some(name), node, false), |check, prefix| {
         // `self` and its label name the member at the binders that stand
         // for what it closes over: a function that calls itself is a
@@ -373,7 +373,7 @@ fn function_member<'s>(
     let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
         check.rules.declare(member, signature)?;
         let type_ = check.value(signature)?;
-        crate::definitions::definition::decide_by_type(check, member, type_);
+        crate::definitions::statement::decide_by_type(check, member, type_);
         Ok(())
     };
     let written =
@@ -399,7 +399,7 @@ fn function_member<'s>(
     });
     match defined {
         Ok(defined) => {
-            crate::definitions::definition::member_written(check, defined)?;
+            crate::statement_end::members_owed::member_written(check, defined)?;
             Ok(member)
         }
         Err(stop) => {
@@ -481,7 +481,7 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
             member: refused.member.or(Some(former)),
             ..refused
         };
-        let said = crate::definitions::definition::admission_refused(
+        let said = crate::definitions::block::admission_refused(
             refused,
             shown.blamed,
             check.state.places(),
@@ -527,7 +527,7 @@ fn former_over_locals(
     over_locals(check, (name, node, true), |check, prefix| {
         let closed = crate::walk::layer::SelfClosed(Some(prefix.clone()));
         luminus_structures::setting::with(check, closed, |check| {
-            crate::definitions::definition::type_in_block(
+            crate::definitions::types::type_in_block(
                 check,
                 (at, class, node),
                 (&prefix, name.is_none()),

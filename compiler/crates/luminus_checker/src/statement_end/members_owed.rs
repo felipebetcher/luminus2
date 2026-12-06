@@ -1,0 +1,173 @@
+//! The end of a statement of a block: the rules end it
+//! (`Check::statement_ends`, or `statement_fails`), given the body of each
+//! definition it wrote: they write it, settle the count of uses, and give
+//! back what their logs hold for the searches here. A member written
+//! inside the value of a statement, owed its end, is asked again until
+//! the rules let it end (`members_end`).
+//!
+//! Time: one end of the rules for each statement, and one question for
+//! each member owed its end each time an attempt may let it end.
+
+use crate::definitions::roles::role_owed;
+use crate::definitions::statement::state_budget;
+use crate::walk::layer::Walking;
+use luminus_checker_report::blame::said;
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_rules::terms::Member;
+
+/// The end of a statement of the block: the rules end it with the bodies
+/// it wrote (`Check::statement_ends`), or as failed; what the count of
+/// uses refuses is said, the cycles the bodies close are closed, and the
+/// roles it owes are stated. An error said is what keeps the block from
+/// standing (`check_block`). Whether its walk stood.
+pub(crate) fn statement_ends(
+    check: &mut Walking<'_>,
+    outcome: Stopping<()>,
+    diagnostics: usize,
+    declared: usize,
+) -> bool {
+    // What the rows the statement asked rest on is its own.
+    luminus_checker_state::roles::rows_told(check);
+    // What rests on an error said before it in the statement goes.
+    check.state.withdraw_resting();
+    state_budget(check, declared);
+    let owed = check.logs.members_owed.take();
+    let own = check.logs.bodies.take();
+    let mut bodies = Vec::new();
+    let (walked, ended) = match outcome {
+        Ok(()) => {
+            crate::definitions::root_module::defined(check);
+            // A member owed its end ends before the statement where it
+            // can, so what the statement computes after it reads it whole.
+            let ended = owed
+                .into_iter()
+                .try_for_each(|owed| {
+                    if let Some(owed) = member_end(check, owed)? {
+                        bodies.push(owed.into_defined());
+                    }
+                    Ok::<_, Stop>(())
+                })
+                .and_then(|()| {
+                    bodies.extend(own);
+                    check.rules.statement_ends(&bodies).map_err(Stop::from)
+                });
+            (true, ended)
+        }
+        Err(stop) => (false, Err(stop)),
+    };
+    let ended = match ended {
+        Ok(ended) => ended,
+        Err(stop) => {
+            check.logs.known_owed.clear();
+            let root = check.state.statement().root();
+            // What the walk of the statement logged is said before what
+            // rests on it.
+            let stop = match check.rules.statement_fails() {
+                Ok(logged) => {
+                    luminus_checker_report::usage::said(check, Ok(logged), at_node(root));
+                    stop
+                }
+                Err(wrong) => Stop::from(wrong),
+            };
+            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+            // Or it rests on an error an earlier statement said, as the
+            // definition of a name whose declaration failed.
+            debug_assert!(
+                check.state.said().len() > diagnostics
+                    || check.state.statement_facts().mentions_untyped().is_some()
+                    || check.state.said().iter().any(|diagnostic| {
+                        diagnostic.code.severity() == luminus_diagnostics::Severity::Error
+                    }),
+                "a statement that fails says why"
+            );
+            return walked;
+        }
+    };
+    let root = check.state.statement().root();
+    luminus_checker_report::usage::said(check, ended.faults, at_node(root));
+    check.state.holds_found(ended.not_ending, ended.asked);
+    let mentions = match ended.mentions {
+        Ok(mentions) => mentions,
+        Err(wrong) => {
+            said(check, wrong, at_node(root));
+            Vec::new()
+        }
+    };
+    check.state.add_reasons(ended.reasons);
+    let written: Vec<Member> = bodies.iter().map(luminus_rules::Defined::member).collect();
+    // Each cycle of calls that is whole now is closed.
+    luminus_checker_state::termination::bodies_written(check, &written, mentions);
+    // A definition the rules know is checked by its body, which
+    // unfolds once its cycle is closed.
+    for (owed, member) in check.logs.known_owed.take() {
+        if let Err(stop) = role_owed(check, owed, member) {
+            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+        }
+    }
+    walked
+}
+
+/// A member the statement in work wrote inside its value, a function
+/// a block binds by name or one given as a field, whose body a rule
+/// took: it ends here where the rules let it (`Check::member_ends`),
+/// and is owed its end otherwise (`members_end`). O(what `member_end`
+/// costs).
+pub(crate) fn member_written(
+    check: &mut Walking<'_>,
+    defined: luminus_rules::Defined,
+) -> Stopping<()> {
+    let end = check.rules.member_ends(defined)?;
+    if let Some(owed) = ended(check, end) {
+        check.logs.members_owed.push(owed);
+    }
+    Ok(())
+}
+
+/// Asks again each member owed its end that an attempt open may let end,
+/// those written since the innermost opened: at the end of each statement
+/// of a block, before its count is replayed there, so the replay reads
+/// the bodies the replay of the whole member reads. A statement of a
+/// block that is a part of another statement ends inside the attempts of
+/// that statement's parts, and its members end there as at the top
+/// (`Check::member_ends`). O(1) for each member whose open entry is still
+/// open, else what `member_end` costs.
+pub(crate) fn members_end(check: &mut Walking<'_>) -> Stopping<()> {
+    if check.logs.members_owed.is_empty() {
+        return Ok(());
+    }
+    for owed in check.logs.members_owed.take_since_mark() {
+        if let Some(owed) = member_end(check, owed)? {
+            check.logs.members_owed.push(owed);
+        }
+    }
+    Ok(())
+}
+
+/// Asks again whether a member owed its end ends (`ended`): it is owed
+/// still where it does not.
+fn member_end(
+    check: &mut Walking<'_>,
+    owed: luminus_rules::MemberOwed,
+) -> Stopping<Option<luminus_rules::MemberOwed>> {
+    let end = check.rules.member_ends_owed(owed)?;
+    Ok(ended(check, end))
+}
+
+/// A member written inside the value of a statement that the rules let
+/// end (`Check::member_ends`): its body is written and its cycle closed,
+/// if whole, so it unfolds from the next statement on
+/// (`language/values.md`, What is chosen at compile time;
+/// `language/syntax.md`, When a definition unfolds). One they did not is
+/// given back, owed. O(the closing of its cycle).
+fn ended(
+    check: &mut Walking<'_>,
+    end: luminus_rules::MemberEnd,
+) -> Option<luminus_rules::MemberOwed> {
+    let ended = match end {
+        luminus_rules::MemberEnd::Owed(owed) => return Some(owed),
+        luminus_rules::MemberEnd::Ended(ended) => ended,
+    };
+    check.state.holds_found(ended.not_ending, ended.asked);
+    luminus_checker_state::termination::bodies_written(check, &[ended.member], ended.mentions);
+    None
+}

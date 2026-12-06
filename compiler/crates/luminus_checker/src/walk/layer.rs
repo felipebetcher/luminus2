@@ -11,12 +11,6 @@
 //! length, a value a part sets by what it was. O(the fields) to mark and
 //! O(what changed) to take back.
 
-use std::sync::Arc;
-
-use luminus_reduced::Node;
-use luminus_rules::terms::{Block, Member};
-use luminus_structures::{Trail, TrailMark, TrailedMap};
-
 use crate::definitions::local::{Closed, LocalMember};
 use crate::meetings::meeting::Meetings;
 use crate::walk::steps::Step;
@@ -28,6 +22,10 @@ use luminus_checker_state::logs::Appended;
 use luminus_checker_tokens::layer::Tokens;
 use luminus_checker_tokens::waiting::Postponed;
 use luminus_names::names::{At, NotChecked};
+use luminus_reduced::Node;
+use luminus_rules::terms::{Block, Member};
+use luminus_structures::{Trail, TrailMark, TrailedMap};
+use std::sync::Arc;
 
 /// The walk over the source at work over one block, which `check_block`
 /// (`definition.rs`) makes, walks the block with and takes apart to
@@ -104,7 +102,7 @@ luminus_checker_state::logs! {
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).
-    known_owed: Appended<(crate::definitions::definition::RoleOwed, Member)>,
+    known_owed: Appended<(crate::definitions::roles::RoleOwed, Member)>,
     /// Each `type` of the block, with the statement and the place of its
     /// name: where what its class reads was not final, the rules ask it
     /// again where the block ends, and say there what it refuses.

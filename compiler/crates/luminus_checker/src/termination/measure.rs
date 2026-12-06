@@ -1571,7 +1571,7 @@ fn again_part<'s>(
         Err(stop) => (Err(stop), None),
     };
     check.state.clear_renamed();
-    crate::definitions::definition::statement_ends(check, outcome, diagnostics, declared);
+    crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
@@ -1609,10 +1609,10 @@ fn walk_part<'s>(
         let names = binder_names(check, statement, function);
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
-        let fueled = crate::definitions::definition::reserve(check, At::Node(function));
+        let fueled = crate::definitions::statement::reserve(check, At::Node(function));
         check.rules.declare(fueled, &typed)?;
         let value = check.value(&typed)?;
-        crate::definitions::definition::decide_by_type(check, fueled, value);
+        crate::definitions::statement::decide_by_type(check, fueled, value);
         check.state.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
@@ -1889,7 +1889,7 @@ fn rewritten<'s>(
     // The rules write the new body where the statement ends.
     let outcome = body.map(|body| check.logs.bodies.push(body));
     let walked =
-        crate::definitions::definition::statement_ends(check, outcome, diagnostics, declared);
+        crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if !walked {
         match check.rules.failed(again.member) {

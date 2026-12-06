@@ -168,7 +168,7 @@ fn statements_and_value<'s>(
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`paths.rs`).
             .and_then(|()| crate::paths::path_end::close(check, item, first, Closing::Statement))
-            .and_then(|()| crate::definitions::definition::members_end(check))
+            .and_then(|()| crate::statement_end::members_owed::members_end(check))
             .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(item)));
         if walked.answer().is_none() {
             break;

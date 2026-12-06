@@ -28,7 +28,7 @@ pub(crate) mod termination;
 pub(crate) mod walk;
 pub(crate) mod writes;
 
-pub use definitions::definition::check_block;
+pub use definitions::block::check_block;
 pub use definitions::root_module::MAIN;
 pub use luminus_checker_report::printer::dump_core;
 pub use places::starts::is_start;

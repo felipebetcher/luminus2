@@ -60,7 +60,7 @@ pub(crate) fn lifted_member<'s>(
         AwaitedSignature,
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
-    let member = crate::definitions::definition::reserve(check, at_node(node));
+    let member = crate::definitions::statement::reserve(check, at_node(node));
     let unnamed = luminus_checker_state::checker::SelfValue(None);
     let walked = luminus_structures::setting::with(check, unnamed, |check| {
         luminus_rules::Typing::member_inside(check, member, walk)
@@ -83,8 +83,8 @@ pub(crate) fn lifted_member<'s>(
                     return Err(refusal.into());
                 }
             };
-            crate::definitions::definition::member_written(check, defined)?;
-            crate::definitions::definition::decide_by_type(check, member, type_);
+            crate::statement_end::members_owed::member_written(check, defined)?;
+            crate::definitions::statement::decide_by_type(check, member, type_);
             Ok(member)
         }
         Err(stop) => {
