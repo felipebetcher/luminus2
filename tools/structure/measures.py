@@ -857,10 +857,11 @@ def deeper_summary(base, deeper):
     if fixes_by_kind is None:
         lines += ["", "The column `fixes` is `-`: `history.md` is not here."]
     else:
-        lines += ["", "The fixes of `history.md` by kind of module (fix commits that changed code in "
-                  "the module, per thousand lines of its files):", ""]
+        lines += ["", "The fixes of `history.md` by kind of module: a fix commit counts once in each "
+                  "module where it changed code, so a fix of three modules counts three times, and the "
+                  "rate is per thousand lines of the modules' files:", ""]
         for name, modules, size, fixes in fixes_by_kind:
-            lines.append(f"- {name}: {modules} modules, {size} lines, {fixes} fixes, "
+            lines.append(f"- {name}: {modules} modules, {size} lines, {fixes} fixes by module, "
                          f"{round(1000 * fixes / size, 2) if size else 0} per thousand lines")
     lines += ["", "## 7. Who writes each field", "",
               "`field_writers.tsv`; the fields written from the most crates and modules:", ""]

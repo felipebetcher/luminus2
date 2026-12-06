@@ -147,12 +147,12 @@ Item components of 10 or more (`item_components.tsv`), and the shared edges that
 - module grain: 338 nodes, 7016 edges, propagation cost 38.7%. Core 39 (11.5%), next 36: multi-core. Core packages: luminus_checker:39.
 - item grain: 9989 nodes, 119824 edges, propagation cost 10.6%. Core 279 (2.8%), next 255: hierarchical. Core packages: luminus_checker:279.
 
-The fixes of `history.md` by kind of module (fix commits that changed code in the module, per thousand lines of its files):
+The fixes of `history.md` by kind of module: a fix commit counts once in each module where it changed code, so a fix of three modules counts three times, and the rate is per thousand lines of the modules' files:
 
-- core: 39 modules, 31633 lines, 125 fixes, 3.95 per thousand lines
-- shared: 262 modules, 179980 lines, 467 fixes, 2.59 per thousand lines
-- control: 6 modules, 2726 lines, 0 fixes, 0.0 per thousand lines
-- periphery: 31 modules, 3792 lines, 2 fixes, 0.53 per thousand lines
+- core: 39 modules, 31633 lines, 125 fixes by module, 3.95 per thousand lines
+- shared: 262 modules, 179980 lines, 467 fixes by module, 2.59 per thousand lines
+- control: 6 modules, 2726 lines, 0 fixes by module, 0.0 per thousand lines
+- periphery: 31 modules, 3792 lines, 2 fixes by module, 0.53 per thousand lines
 
 ## 7. Who writes each field
 
