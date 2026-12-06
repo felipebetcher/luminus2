@@ -4,6 +4,7 @@
 
 mod graph;
 mod hash;
+mod heads;
 mod id;
 pub mod integer;
 mod intern;
@@ -20,6 +21,7 @@ mod trailed;
 
 pub use graph::strongly_connected;
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
+pub use heads::{Heads, Settled, SettledMap};
 pub use id::{Id, Table};
 pub use integer::{Integer, Rational};
 pub use intern::InternTable;

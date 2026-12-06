@@ -122,6 +122,22 @@ impl Lasting for Waiting {
     const WAITING: bool = true;
 }
 
+/// The answers of a question that reads no assumption of a reading
+/// around it, kept by `Answers::keep`.
+pub trait Acyclic: Lasting {}
+
+impl Acyclic for Stable {}
+impl Acyclic for Waiting {}
+
+/// An answer of a reading that may meet itself again and answer by an
+/// assumption (`luminus_structures`, `heads.rs`), lasting as `L` says:
+/// kept only once it settled, by `Answers::keep_settled`.
+pub struct Cyclic<L>(PhantomData<L>);
+
+impl<L: Lasting> Lasting for Cyclic<L> {
+    const WAITING: bool = L::WAITING;
+}
+
 /// What a reading read that may change, from where it began to where the
 /// answer is kept. Only the region makes one (`Region::reads_since`).
 pub struct Reads {
@@ -217,6 +233,28 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Default for Answers<K, V, L> {
     }
 }
 
+impl<K: Copy + Eq + Hash, V: Copy, L: Acyclic> Answers<K, V, L> {
+    /// Keeps an answer with what it read (`keep_read`).
+    #[inline]
+    pub fn keep(&mut self, key: K, answer: V, reads: Option<Reads>) {
+        self.keep_read(key, answer, reads);
+    }
+}
+
+impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, Cyclic<L>> {
+    /// Keeps an answer that settled with what it read (`keep_read`).
+    #[inline]
+    pub fn keep_settled(
+        &mut self,
+        key: K,
+        answer: V,
+        reads: Option<Reads>,
+        _: luminus_structures::Settled,
+    ) {
+        self.keep_read(key, answer, reads);
+    }
+}
+
 impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     pub fn new() -> Self {
         Self {
@@ -263,9 +301,10 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// Keeps an answer with what it read, over any kept for its key: the
-    /// one way an answer is kept. One that read a refinement no longer in
+    /// one way an answer is kept, which `keep` and `keep_settled` ask by
+    /// the kind of the memo. One that read a refinement no longer in
     /// force is not, since it holds nowhere from here on.
-    pub fn keep(&mut self, key: K, answer: V, reads: Option<Reads>) {
+    fn keep_read(&mut self, key: K, answer: V, reads: Option<Reads>) {
         let Some(reads) = reads else {
             return;
         };

@@ -20,7 +20,7 @@
 
 use luminus_structures::Map;
 use luminus_terms::{Member, Term};
-use luminus_values::answers::{Answers, AnswersMark, Stable, Waiting};
+use luminus_values::answers::{Answers, AnswersMark, Cyclic, Stable, Waiting};
 use luminus_values::shape::{Shapes, ShapesMark};
 use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
 
@@ -53,7 +53,7 @@ pub struct ConversionMemos {
     /// is kept (`walk.rs`).
     // tidy(table): an answer read again, as `compared_heads`; and a walk that takes a premise to
     // hold keeps nothing and reads nothing kept (`Property::comparing`)
-    pub walked: Answers<(Asked, Value), Kept, Waiting>,
+    pub walked: Answers<(Asked, Value), Kept, Cyclic<Waiting>>,
     /// What a call of a declared member computed to, by the number of
     /// the shape of the call in `shapes` (`equation.rs`, `called_value`).
     // tidy(table): an answer read again, as `pairs`: what a call of a declared member computed to

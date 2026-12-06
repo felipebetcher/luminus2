@@ -203,10 +203,9 @@ pub struct Walking {
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
     pub made: Vec<(Local, Option<FieldPlace>)>,
-    /// The outermost of them an answer leaned on since it was last
-    /// raised: an answer found while leaning on one further out is not
-    /// kept.
-    pub leaned: usize,
+    /// The heads of `inside` an answer leaned on: one found while
+    /// leaning on a head further out is not kept (`Heads`).
+    pub heads: luminus_structures::Heads,
     /// Whether the answers of two arguments are being compared, to tell
     /// whether a type is met again: that comparison nests once, and a
     /// walk begun inside it compares no further.
@@ -214,10 +213,10 @@ pub struct Walking {
 }
 
 luminus_structures::field_setting!(
-    /// The outermost walk an answer leaned on, for the extent of a walk
+    /// The heads an answer leaned on, for the extent of a walk
     /// (`luminus_structures`, `setting.rs`).
-    pub(crate) Leaned(usize) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
-    |check| &mut check.converting().walking.leaned
+    pub(crate) Leaning(luminus_structures::Heads) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
+    |check| &mut check.converting().walking.heads
 );
 
 luminus_structures::field_setting!(
@@ -239,7 +238,7 @@ impl Walking {
             inside: Vec::new(),
             chosen: Vec::new(),
             made: Vec::new(),
-            leaned: usize::MAX,
+            heads: luminus_structures::Heads::new(),
             comparing: false,
         }
     }
@@ -680,14 +679,13 @@ impl<'s> Converting<'s> {
         }
         let depth = self.walking.inside.len();
         let answer = self.nested(|check| check.walk_shape(property, type_, shape))?;
-        if self.walking.leaned >= depth {
-            self.walking.leaned = usize::MAX;
-            if let Some(kept) = property.kept(answer) {
-                let reads = self.reads_since(start);
-                self.conversion_memos
-                    .walked
-                    .keep((asked, type_), kept, reads);
-            }
+        if let Some(settled) = self.walking.heads.leave(depth)
+            && let Some(kept) = property.kept(answer)
+        {
+            let reads = self.reads_since(start);
+            self.conversion_memos
+                .walked
+                .keep_settled((asked, type_), kept, reads, settled);
         }
         Ok(answer)
     }
@@ -738,7 +736,7 @@ impl<'s> Converting<'s> {
                 && self.state().same_global(global, node.global())
                 && self.walked_again(property, arguments, made, node)?
             {
-                self.walking.leaned = self.walking.leaned.min(at);
+                self.walking.heads.lean_on(at);
                 return Ok(property.cycle(self, node)?);
             }
         }
@@ -749,9 +747,8 @@ impl<'s> Converting<'s> {
             .push((asked, Inside::Former(node.global(), node.given(), made)));
         let fields = self.walk_parts(property, Shape::Former(node));
         self.walking.inside.truncate(depth);
-        if self.walking.leaned >= depth {
-            self.walking.leaned = usize::MAX;
-        }
+        // What leaned on this `type` alone is answered here.
+        let _ = self.walking.heads.leave(depth);
         property.of_former(self, node, fields?)
     }
 
@@ -1146,12 +1143,12 @@ impl<'s> Converting<'s> {
         // The argument's walk starts with nothing leaned on, and its answer
         // rests on what it leaned on and on what it read that is no final
         // answer, which this answers for.
-        let alone = (Leaned(usize::MAX), Comparing(true));
+        let alone = (Leaning(luminus_structures::Heads::new()), Comparing(true));
         let outside = property.comparing(true);
         let mark = self.state().region().finality_mark();
         let (found, leaned) = luminus_structures::setting::with(self, alone, |check| {
             let found = check.walk(property, argument);
-            (found, check.walking.leaned != usize::MAX)
+            (found, check.walking.heads.leaned())
         });
         let rests = self.state_mut().values().take_not_final(mark) || leaned;
         property.comparing(outside);

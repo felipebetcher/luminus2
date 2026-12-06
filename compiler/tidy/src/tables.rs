@@ -47,6 +47,7 @@ const TABLES: &[&str] = &[
     "Table",
     "TrailedRows",
     "Answers",
+    "SettledMap",
     "Shapes",
     "HashMap",
     "HashSet",

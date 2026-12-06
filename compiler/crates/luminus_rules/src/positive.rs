@@ -110,7 +110,7 @@ use crate::value::{
     Value,
 };
 use luminus_conversion::mentions::{Mentions, Met, Walk};
-use luminus_structures::Map;
+use luminus_structures::{Heads, Map, SettledMap};
 use luminus_terms::{Primitive, Term};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -163,13 +163,12 @@ struct Reading {
     /// positively, once found.
     // tidy(table): an answer read again: the parameters each `type` and definition uses only
     // positively, in one check of positivity; an answer found while it leaned on an assumption of
-    // an outer one is not kept (`leaned`)
-    positive: Map<Key, Vec<bool>>,
+    // an outer one is not kept (`SettledMap`)
+    positive: SettledMap<Key, Vec<bool>>,
     /// Those being found, outermost first, with what is assumed of each.
     assumed: Vec<(Key, Vec<bool>)>,
-    /// The outermost of them that an answer leaned on since it was last
-    /// raised: an answer found while leaning on an outer one is not kept.
-    leaned: usize,
+    /// The heads of `assumed` an answer leaned on (`Heads`).
+    heads: Heads,
     /// Whether the body of a definition, with each parameter a variable,
     /// holds what is looked for only strictly positively.
     // tidy(table): an answer read again: whether the body of a definition holds what is sought only
@@ -193,9 +192,9 @@ impl<'s> Check<'s> {
             sought: Sought::Block,
             opened: Vec::new(),
             matches: Vec::new(),
-            positive: Map::default(),
+            positive: SettledMap::new(),
             assumed: Vec::new(),
-            leaned: usize::MAX,
+            heads: Heads::new(),
             bodies: Map::default(),
         };
         let root = self.state().root();
@@ -813,7 +812,7 @@ impl<'s> Check<'s> {
             return Ok(known.clone());
         }
         if let Some(depth) = reading.assumed.iter().position(|(found, _)| *found == key) {
-            reading.leaned = reading.leaned.min(depth);
+            reading.heads.lean_on(depth);
             return Ok(reading.assumed[depth].1.clone());
         }
         // The constructors of the `type`, or the body of the definition,
@@ -885,9 +884,8 @@ impl<'s> Check<'s> {
         reading.matches = matches;
         let (_, found) = reading.assumed.pop().ok_or(Wrong::malformed())?;
         outcome?;
-        if reading.leaned >= depth {
-            reading.leaned = usize::MAX;
-            reading.positive.insert(key, found.clone());
+        if let Some(settled) = reading.heads.leave(depth) {
+            reading.positive.keep(key, found.clone(), settled);
         }
         Ok(found)
     }
