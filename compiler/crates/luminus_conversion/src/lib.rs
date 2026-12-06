@@ -24,7 +24,7 @@ pub mod sites;
 pub mod types;
 
 // The paths other crates name a module by.
-pub use arithmetic::{numbers, reading};
+pub use arithmetic::numbers;
 pub use comparison::{level, undecided, unify, values_of};
 pub use reduction::rules_of_computation as computation;
 pub use reduction::{addresses, checked, weak_head};

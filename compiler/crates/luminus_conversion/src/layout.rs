@@ -73,7 +73,8 @@ use luminus_terms::{Class, ConstructorNumber, Declaration, Kind, Known, Table};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::numbers::Numeric;
-use crate::arithmetic::reading::{Relation, StandsFor};
+use crate::arithmetic::propositions::Relation;
+use crate::arithmetic::reader::StandsFor;
 use crate::layer::{Aside, Converting};
 use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::types::class::Answer;

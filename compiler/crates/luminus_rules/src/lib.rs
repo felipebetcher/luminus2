@@ -45,6 +45,9 @@ pub use ends::{
 };
 pub use evaluate::Arm;
 pub use luminus_conversion::addresses::AddressStep;
+pub use luminus_conversion::arithmetic::held_reading::{HeldGoal, HeldReading};
+pub use luminus_conversion::arithmetic::propositions::Relation;
+pub use luminus_conversion::arithmetic::reader::{Reading, Source, StandsFor};
 pub use luminus_conversion::built::Built;
 pub use luminus_conversion::class::{Answer, Held, TypeClass};
 pub use luminus_conversion::comparison::questions::AsItStands;
@@ -60,9 +63,6 @@ pub use luminus_conversion::judgment::{FactRead, JudgedFacts, Judgment, Premises
 pub use luminus_conversion::layout::TagBytes;
 pub use luminus_conversion::layout_node::{LayoutNode, ScalarKind};
 pub use luminus_conversion::numbers::Numeric;
-pub use luminus_conversion::reading::{
-    HeldGoal, HeldReading, Reading, Relation, Source, StandsFor,
-};
 pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};
