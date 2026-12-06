@@ -540,13 +540,13 @@ pub struct Shortcuts {
     /// asked. What is shared rather than answered (the instance of a
     /// path, the level of a site) is not a shortcut.
     pub kept: bool,
-    /// A member mentioned under one reading is one value (`evaluate.rs`,
+    /// A member mentioned under one reading is one value (`luminus_values`, `eliminate.rs`,
     /// `member`). Off, each mention evaluated is a new neutral or rigid.
     pub mentions: bool,
     /// A term a rule asks in an environment is its one value, the
     /// suspension an argument of it is (`Region::suspended`), and the
     /// machine reads that suspension where a subject it reads at once
-    /// has one (`evaluate.rs`, One value of a term). Off, a rule's term
+    /// has one (`luminus_values`, `machine.rs`, One value of a term). Off, a rule's term
     /// is evaluated again where it is asked, and the machine enters each
     /// subject. A term read twice as an argument is one suspension either
     /// way: the reading of numbers rests on it (`luminus_conversion`, `reader.rs`).

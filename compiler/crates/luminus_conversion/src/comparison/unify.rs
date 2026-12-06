@@ -15,7 +15,7 @@
 //!   have one type, and the variable is mentioned neither by the other
 //!   side nor by the type of a variable of it bound after: the variable
 //!   is defined as the other side, in place, for the extent of the branch
-//!   (`value.rs`, Refinements). Of two variables the one bound later is
+//!   (`luminus_values`, `readings.rs`, Refinements). Of two variables the one bound later is
 //!   defined.
 //! - **Cycle.** The other side holds the variable under constructors
 //!   only, of types whose values are one by their constructors: no value

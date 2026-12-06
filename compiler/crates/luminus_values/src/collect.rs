@@ -7,7 +7,7 @@
 //! walk. What the run made is young, and is held only by what a
 //! collection is shown:
 //!
-//! - the control and the stack of the machine (`evaluate.rs`), which are
+//! - the control and the stack of the machine (`machine.rs`), which are
 //!   the only place a run holds a value between two of its turns;
 //! - the cells and the slots of older values that the run wrote
 //!   (`Region::written`), the store list of Appel, "Simple generational
@@ -32,7 +32,7 @@
 //! - a neutral whose steps end at a value that is no neutral, with
 //!   nothing read on the way that a refinement gave, has that value for
 //!   its cell (`NeutralNode::whole`), written where an opening ends
-//!   (`evaluate.rs`, `Pending::Opening`) and, for the neutrals that led
+//!   (`machine.rs`, `Pending::Opening`) and, for the neutrals that led
 //!   there, here. The steps between are a shortcut of conversion and
 //!   what a rule of computation reads of a value that still waits
 //!   (`rules_of_computation.rs`); neither reads them once the weak head is a

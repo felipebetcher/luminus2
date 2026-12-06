@@ -523,7 +523,7 @@ impl<'s> Check<'s> {
     /// run on that. The head opens wherever evaluation would open the
     /// call but for the guard of the measure, which keeps a call on a
     /// field of a variable shut so that computing it does not open the
-    /// next call without end (`evaluate.rs`, `measured`): a reading opens
+    /// next call without end (`luminus_values`, `opening.rs`, `measured`): a reading opens
     /// no call of a definition inside its own opening, so it needs no
     /// guard. A label, whose head opens only where it is called, is
     /// opened so.

@@ -156,7 +156,7 @@ pub(crate) fn repeated(
     })?;
     let Some(words) = check.closed_natural(length)? else {
         // A count not closed is the array at that count, which the rules
-        // hold as a value nothing opens (`luminus_rules`, `evaluate.rs`):
+        // hold as a value nothing opens (`luminus_values`, `machine.rs`):
         // a key gives one closed in each copy, and where code runs any
         // other leaves the array no layout, which the rules refuse of
         // what holds it (`luminus_count`, LUS6002).

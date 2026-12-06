@@ -72,7 +72,7 @@
 //! closed as it stands, is one node of `e` and `n` (`ListItems::Repeated`), never
 //! `n` items (with `n` a key it is a value evaluation does not open,
 //! which a copy closes and a rule that compares opens to `replicate`,
-//! `evaluate.rs`, `array_at`): it
+//! `machine.rs`, `array_at`): it
 //! is read as `.Prepend` of `e` and of the same list one fewer time, so
 //! a `match` unfolds one copy at a time, and two repeats of one count are
 //! equal where their items are (`luminus_conversion`, `literals.rs`). Where nothing runs it is
@@ -337,7 +337,7 @@ impl<'s> State<'s> {
     /// bytes of the check cannot hold the number alone, or the table of
     /// words cannot (`Budget::Space`). An operation makes a number of any
     /// size in one step, past what the bound asked at the turns of the
-    /// machine (`evaluate.rs`, `collect_at`) sees in time, so the number
+    /// machine (`machine.rs`, `collect_at`) sees in time, so the number
     /// is asked where it is made; what it is asked of is the number
     /// alone, so no answer depends on when a collection runs.
     #[inline]

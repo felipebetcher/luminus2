@@ -42,7 +42,7 @@ use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
 /// A member as a mention reads it: its block and the reading of that
-/// block (`value.rs`, `Mention`).
+/// block (`luminus_values`, `environment.rs`, `Mention`).
 #[derive(Clone, Copy, Debug)]
 pub struct Mentioned<'s> {
     /// The block of the member; none for the block in work.

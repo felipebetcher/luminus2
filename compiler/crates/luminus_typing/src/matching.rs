@@ -9,7 +9,7 @@
 //! and is never built (`language/theory.md`, Rules, rule 5), which is
 //! how a `match` with no branch refutes a value of a record that holds
 //! itself; the branch of one that fits is checked with the variables the unification defined
-//! in force (`value.rs`, Refinements), against the motive at the
+//! in force (`luminus_values`, `readings.rs`, Refinements), against the motive at the
 //! constructor. Where an equation of the indices is left, the
 //! constructor is not known to have the type of the scrutinee: the two
 //! are not compared, and the branch is checked against the motive at the

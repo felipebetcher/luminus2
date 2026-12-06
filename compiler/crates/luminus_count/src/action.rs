@@ -34,7 +34,7 @@
 //! down to the functions it holds.
 //!
 //! A call that is no term never reduces. A definition that is an action
-//! does not unfold (`evaluate.rs`), and every other such call is kept out
+//! does not unfold (`luminus_values`, `opening.rs`), and every other such call is kept out
 //! of what is evaluated by one rule: a part a rule looks at or gives to a
 //! binder holds no call that is no term (`Wrong::NewValueInsideExpression`),
 //! so what such a call gives is always the name of a statement.

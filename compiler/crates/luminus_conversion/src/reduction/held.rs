@@ -20,7 +20,7 @@ impl<'s> Converting<'s> {
     /// closed, to its weak head, kept in the cell of the call, or, where
     /// `anyway`, whatever its arguments, a step not kept. A call whose
     /// list waits on an unknown, which the machine keeps
-    /// (`evaluate.rs`, `waits_by_its_list`), opens so too, a step not
+    /// (`luminus_values`, `opening.rs`, `waits_by_its_list`), opens so too, a step not
     /// kept: a comparison reads the `match` the unknown decides, and no
     /// value keeps it. None where the bottom is no such call or its
     /// arguments are not closed.

@@ -67,7 +67,7 @@ impl<'s> Converting<'s> {
     }
 
     /// An array where code runs that repeats an item a count that was no
-    /// closed number as it stood (`evaluate.rs`, `array`): its count
+    /// closed number as it stood (`luminus_values`, `machine.rs`, `array_at`): its count
     /// computed, and the array again at it, the list where it is a closed
     /// number. In a copy the keys are closed, so `[e; n + 1]` is a list
     /// there. Where the count stays open it is the list of that many

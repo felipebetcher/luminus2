@@ -18,7 +18,7 @@ its count. The tidy reads this table against the manifests.
 | `luminus_structures` | base | the structures every crate uses | nothing |
 | `luminus_terms` | base | core terms, their constructors, the frozen block | structures |
 | `luminus_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
-| `luminus_values` | base | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
+| `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | levels, terms, structures |
 | `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
 | `luminus_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | work, values, levels, terms, structures |
 | `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
@@ -571,7 +571,7 @@ token it would be N nodes copied into each of up to N types, N² in all.
 ## Depth
 
 No walk is refused for the depth of the stack of a thread. Evaluation is
-a machine whose stack is in the heap (`luminus_values`, `evaluate.rs`):
+a machine whose stack is in the heap (`luminus_values`, `machine.rs`):
 a chain of definitions or of bindings that each wait on the one before,
 and a function that calls itself and reads the answer, cost an entry of
 a few bytes a link, and the steps of the check are their bound. Two
@@ -626,7 +626,7 @@ mentioned under one reading is one value, so the body of a definition is
 held once, and a term in an environment is one value, its suspension,
 which a part holds, a rule that asks the term again reads, and the
 machine reads where it meets the term at a subject (`luminus_values`,
-`evaluate.rs`, One value of a term). So a value found once is the value
+`machine.rs`, One value of a term). So a value found once is the value
 an answer kept of it is keyed by, wherever it is asked again.
 
 A check keeps answers to read again: the pairs conversion found one,

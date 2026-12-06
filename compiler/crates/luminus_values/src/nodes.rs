@@ -461,7 +461,7 @@ pub enum LiteralNode {
 /// closed number of times, read one copy at a time (`[e; n]` at an
 /// array, `language/values.md`, Lists and arrays). The type allows a
 /// count of zero; its two makers keep it above zero, each making an
-/// empty `Each` where none would be left (`evaluate.rs`, `array_at`;
+/// empty `Each` where none would be left (`machine.rs`, `array_at`;
 /// `numbers.rs`, `constructor_parts`).
 #[derive(Clone, Copy, Debug)]
 pub enum ListItems {
@@ -591,7 +591,7 @@ pub enum Head {
     /// A term nothing opens, the closure its term in its environment: a
     /// cut or a mend of an access (`cells.rs`), a move of tokens, and an
     /// array where code runs that repeats an item a count that is no
-    /// closed number, which a copy closes (`evaluate.rs`, `array`).
+    /// closed number, which a copy closes (`machine.rs`, `array_at`).
     Unopened(Closure),
     /// A join point (`join.rs`): the sequence that binds it, in the
     /// environment of the names bound before its statement, and the

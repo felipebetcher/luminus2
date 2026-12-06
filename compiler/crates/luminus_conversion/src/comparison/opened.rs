@@ -268,7 +268,7 @@ impl<'s> Converting<'s> {
     /// head of an application). A value that waits through a spine, a
     /// `match`, a field or a sequence over what waits, is opened to its
     /// weak head: its eliminations each run once on what the head comes
-    /// to (`evaluate.rs`, `towards_weak_head`). One step at a time would
+    /// to (`luminus_values`, `opening.rs`, `towards_weak_head`). One step at a time would
     /// build every level of the spine again at each step of its head,
     /// the square of its depth where the head goes on as deep; Lean and
     /// Rocq never step under a `match` either (`reduce_recursor` takes
@@ -315,7 +315,7 @@ impl<'s> Converting<'s> {
     /// Whether a value is a `match` that waits: a case stands in its
     /// spine, and its weak head holds that same case at the same place,
     /// waiting on no unknown. A case that waits is taken up where it
-    /// stopped (`evaluate.rs`, `sequence_taken_up`), so the weak head is
+    /// stopped (`luminus_values`, `sequences.rs`, `sequence_taken_up`), so the weak head is
     /// then the value with what the case was given opened, which says
     /// nothing the value as it stands does not: conversion compares it as
     /// it stands, by the value its case was given, as Lean's `whnfCore`

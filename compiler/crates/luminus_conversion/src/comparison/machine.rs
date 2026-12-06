@@ -43,7 +43,7 @@
 //! keep its pairs apart.
 //!
 //! **The machine.** Conversion is one loop over a stack of its own, in
-//! the heap (`Check::machine`, `Rest`), as evaluation is (`evaluate.rs`,
+//! the heap (`Check::machine`, `Rest`), as evaluation is (`luminus_values`, `machine.rs`,
 //! `Pending`): a pair asked is a turn pushed, and a rule that compares
 //! several pairs (the arguments of two calls, the binders of two function
 //! types, the fields under eta, what two cases read, the levels of
@@ -62,7 +62,7 @@
 //! recursion it replaces: a pair is answered only once every pair asked
 //! after it is. So everything a pair's comparison read lies between where
 //! its reading began and its answer, a span of what the region notes
-//! (`value.rs`, Readings), and the turn alone holds where its answer goes
+//! (`luminus_values`, `readings.rs`, Readings), and the turn alone holds where its answer goes
 //! (`Turn`, its first pair and its start). An order that took the pairs
 //! of two turns by turns would put what one read in the span of the
 //! other: an answer kept with more than it read, and a difference

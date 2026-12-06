@@ -88,21 +88,21 @@ pub struct Region {
     /// telescope has not given the value yet.
     pub(crate) values: Vec<Option<Value>>,
     /// For a neutral that eliminates an elimination, its elimination on
-    /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
+    /// the weak head of what it eliminates (`machine.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
     pub(crate) through: Answers<Neutral, Value, Stable>,
     /// The value of each member mentioned, by its mention: a member
     /// mentioned twice under one reading, at two sites or by a rule, is
     /// one value, a neutral for a definition, whose body is then opened
     /// once and held once, and a rigid for any other member, which every
-    /// answer kept of it serves (`evaluate.rs`, `member`). No answer: a
+    /// answer kept of it serves (`eliminate.rs`, `member`). No answer: a
     /// cell is taken back by the trail, and whether the member unfolds is
     /// read at each mention.
     pub(crate) mentions: Memo<(Instance, u32, Member), Value>,
     /// The one value of a term in an environment, by the instance, the
     /// term and the environment: a suspension, forced once. A term
     /// written twice in one environment, as `self(w1) + self(w1)`, is one
-    /// suspension (`evaluate.rs`, `argument`), and so is a term a rule
+    /// suspension (`machine.rs`, `argument`), and so is a term a rule
     /// asks twice (`State::evaluate`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
@@ -112,7 +112,7 @@ pub struct Region {
     /// says that no rule that compares opens it either, a cast, a `match`
     /// on a proof or a rule of computation (`luminus_conversion`, `opened.rs`); a
     /// neutral kept with no says only that evaluation does not open it
-    /// (`evaluate.rs`, `towards_weak_head`).
+    /// (`opening.rs`, `towards_weak_head`).
     pub(crate) stuck: Answers<Neutral, bool, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
@@ -146,12 +146,12 @@ pub struct Region {
     pub(crate) positional: std::sync::atomic::AtomicU64,
     /// How many times an opening read what may rest on a refinement: a
     /// variable a refinement defined, a cell a rule that compares
-    /// filled, an answer kept under a refinement (`evaluate.rs`,
+    /// filled, an answer kept under a refinement (`machine.rs`,
     /// `Pending::Opening`). Read only through `since` and `keeps`, by
     /// equality, so it is wide enough never to come back to a value.
     pub(crate) dependent: u64,
     /// How many times an opening went past a variable that has no value,
-    /// at a place of the list of a call (`evaluate.rs`, `Pending::Piece`):
+    /// at a place of the list of a call (`machine.rs`, `Pending::Piece`):
     /// the argument there was no piece, so the call unfolded, and a
     /// refinement that gives the variable a value may make it one, where
     /// the call does not unfold (`language/syntax.md`, When a definition

@@ -74,7 +74,7 @@ pub enum Bound {
         value: Inferable,
         names: Vec<(Variable, Option<Name>)>,
     },
-    /// A case whose rest is the rest of the sequence (`form.rs`,
+    /// A case whose rest is the rest of the sequence (`statements.rs`,
     /// `Take`): it binds the names of its rest. A case with no rest is a
     /// `match` (`TermBuilder::case`).
     Case(TakeBound),
@@ -111,7 +111,7 @@ impl Bound {
 }
 
 /// A `match` being written: its scrutinee, which the rules infer, its
-/// motive, and what takes each constructor (`form.rs`, `Case`).
+/// motive, and what takes each constructor (`statements.rs`, `Case`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CaseBound {
     pub scrutinee: Inferable,
@@ -119,7 +119,7 @@ pub struct CaseBound {
     pub arms: ArmsBound,
 }
 
-/// What takes each constructor of a `match` being written (`form.rs`,
+/// What takes each constructor of a `match` being written (`statements.rs`,
 /// `Arms`): a map holds one branch for each constructor.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ArmsBound {
@@ -132,7 +132,7 @@ pub enum ArmsBound {
     Quotient { class: Branch, respects: Branch },
 }
 
-/// A statement that takes a value apart being written (`form.rs`,
+/// A statement that takes a value apart being written (`statements.rs`,
 /// `Take`): its scrutinee, its motive, the branch of each constructor
 /// that has one, the default branch, and the rest. Only `TakeBound::new`
 /// makes one, so no branch stands for the rest's constructor.

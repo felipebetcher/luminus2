@@ -24,7 +24,7 @@
 //! expected at levels as low or lower (`fits`, `has_type_or_waits`).
 //!
 //! A sequence is typed in a loop over one frame, as it is evaluated
-//! (`evaluate.rs`): the two rules of a statement give each name a
+//! (`luminus_values`, `sequences.rs`): the two rules of a statement give each name a
 //! binding, a local with the type found and the value. Time and space
 //! O(1) for each name beside the typing of its value, and no nesting for
 //! their number (Lean's `infer_let`, `src/kernel/type_checker.cpp`, walks

@@ -162,7 +162,7 @@ impl<'s> Converting<'s> {
         // Nothing is tried as written against a value that does not
         // wait, so the one that waits is opened to its weak head at
         // once: a step at a time would run each level of its spine
-        // again at every step of the head (`evaluate.rs`,
+        // again at every step of the head (`luminus_values`, `opening.rs`,
         // `towards_weak_head`).
         let mut opened = self.weak_head(waiting)?;
         // A held definition opens against a value that does not wait,

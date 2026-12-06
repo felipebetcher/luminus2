@@ -742,7 +742,7 @@ impl<'s> Converting<'s> {
     /// refinement ends (`luminus_values`, `Region::keep_step`); the calls
     /// past it are on the way all the same.
     /// A neutral that was opened through the weak head of what it
-    /// eliminates (`evaluate.rs`, `towards_weak_head`) has no cell for
+    /// eliminates (`luminus_values`, `opening.rs`, `towards_weak_head`) has no cell for
     /// each step: the calls opened on the way of what it eliminates are
     /// asked, and what a rule reads there is read under the neutral's own
     /// elimination. One level of nesting for each such neutral of a

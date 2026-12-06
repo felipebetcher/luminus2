@@ -954,7 +954,7 @@ pub enum Event {
         subject: u32,
     },
     /// A variable a branch learns the value of: it is defined from here
-    /// to the end of the branch (`value.rs`, Refinements).
+    /// to the end of the branch (`luminus_values`, `readings.rs`, Refinements).
     Refine {
         local: Local,
         value: Value,

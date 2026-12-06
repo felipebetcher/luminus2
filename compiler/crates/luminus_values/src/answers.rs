@@ -5,7 +5,7 @@
 //! that waits, what an elimination gives through a spine, that a value
 //! waits, what the walk of a type found, what a call of a declared member
 //! computed to. Three things it read may change while the check goes on,
-//! and the region notes each where it is read, in one place (`value.rs`,
+//! and the region notes each where it is read, in one place (`readings.rs`,
 //! Readings):
 //!
 //! - **a refinement**: a variable a branch defined, which is no longer

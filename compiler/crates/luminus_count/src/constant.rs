@@ -83,7 +83,7 @@
 //! its arguments in the program, and the address of a field inside a
 //! value form is one, a symbol and a constant offset.
 //!
-//! **The budget.** The computation counts steps (`step`, `evaluate.rs`):
+//! **The budget.** The computation counts steps (`luminus_values`, `state.rs`, `step`):
 //! one for each term the machine enters, each head it opens, each
 //! operation on numbers it computes and each statement of a sequence it
 //! reaches. A part that passes `Limits::steps` is cut short, LUS9005
