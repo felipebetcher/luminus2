@@ -159,6 +159,7 @@ impl<'s> Analysis<'s> for Closed {
         Ok(())
     }
 
+    // tidy(decides origin_constant): a constant is judged once, where its value is computed
     fn bound(
         &mut self,
         check: &mut Counting<'s>,
@@ -389,6 +390,9 @@ impl<'s> Counting<'s> {
 /// program, so a part the checker computes may mention it wherever it
 /// was bound. None where it is closed where its value, or what it is a
 /// field of, is.
+// tidy(decides origin_constant): closed by the origin alone, a wider question than a constant; a
+// field and a name are followed by their events, and a constant not found closed is refused
+// (`Wrong::ConstantNotClosed`)
 fn closed_by_origin(origin: Origin) -> Option<bool> {
     match origin {
         Origin::Made

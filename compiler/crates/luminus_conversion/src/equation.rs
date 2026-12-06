@@ -97,6 +97,10 @@
 //! equation, once for each shape of a call while its answer holds; a call
 //! of a shape computed before, O(its arguments). Space: the values those
 //! make, and an answer for each shape.
+//!
+//! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
+//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::enumerations::OptionForm;
 use crate::layer::{Aside as _, Gives};
@@ -1196,6 +1200,7 @@ impl<'s> Converting<'s> {
     /// `pattern` reads a signed value. Each step the side opens to is
     /// looked at, so `pattern(r)` is read through its definition. None
     /// for a side that reads it neither way. O(the steps opened).
+    // tidy(decides opened_value): a side of an equation read as a number
     fn number_side(
         &mut self,
         side: Value,

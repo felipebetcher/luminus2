@@ -44,6 +44,7 @@ use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
 /// The member at the head of a field of an instance, at its binders as
 /// variables.
+// tidy(decides unfold): the value of an instance opened to its record: no goal
 pub(crate) fn field_member<'s>(
     check: &mut Searching<'s>,
     target: luminus_rules::terms::Target,
@@ -234,6 +235,8 @@ pub(crate) fn decides<'s>(
 /// block of the instance, is one of the instance's own definitions, a
 /// function it wrote as a member of its own, and is opened: the member
 /// the instance holds is the first outside it. A loop over the steps.
+// tidy(decides shape): the member a value is read to through the unfoldings of its own block
+// tidy(decides unfold): the member a value calls: no goal
 pub(crate) fn head_member<'s>(
     check: &mut Searching<'s>,
     value: Value,
@@ -590,6 +593,7 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
 
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
+// tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
     let (head, arguments) = match shape.member_applied() {
@@ -706,6 +710,7 @@ pub fn decision_value(
 /// What a decision is applied to: the arguments of the head read, and
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
+// tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {

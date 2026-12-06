@@ -540,6 +540,8 @@ pub(crate) fn function_read<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
+// tidy(drops_error): a comparison ahead of the rule of the function, taken back where it does not
+// fit: the rule compares the two again once the body is read, and refuses or waits there
 fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> Stopping<()> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -659,6 +661,9 @@ pub(crate) fn lambda<'s>(
 /// environment (`environment.rs`). A lambda waits on it until the end of
 /// its statement; a binder of any other type not known yet is left to the
 /// lambda's body and the entries after it.
+// tidy(as_it_stands): the type a function is walked against, where it is a function type: an
+// unknown expected is none, and the function's own type solves it, as the rule of a function does
+// not wait (`luminus_rules`, a function type holds its kind)
 pub(crate) fn open_binder(
     check: &mut Walking<'_>,
     expected: Expected,
@@ -680,6 +685,8 @@ pub(crate) fn open_binder(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
+// tidy(waits stop_waits): LUS2053 is said where no stage can answer a binder (`language/syntax.md`,
+// What is left out): where whether one can waits, nothing is said
 pub(crate) fn warn_defaults(
     check: &mut Walking<'_>,
     binders: &[Item],

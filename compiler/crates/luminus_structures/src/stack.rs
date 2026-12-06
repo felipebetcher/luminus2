@@ -53,12 +53,15 @@ use std::thread::{JoinHandle, Thread};
 
 /// What is kept free at the end of a stack: more than a level of any
 /// walk uses between two calls of `deeper`.
+// tidy(constant): tuning: what a stack keeps free, the size a stack grows to, and how long a side
+// spins before it parks; the bound is Limits::stack, the bytes all stacks sum to
 const RED_ZONE: usize = 256 << 10;
 /// The largest stack grown: those after it are of this size.
 const LARGEST: usize = 1 << 30;
 /// How many times a side looks for the other's answer before it parks.
 const SPINS: u32 = 1 << 10;
 
+// tidy(constant): the states of a stack handed over
 const IDLE: u8 = 0;
 const POSTED: u8 = 1;
 const DONE: u8 = 2;

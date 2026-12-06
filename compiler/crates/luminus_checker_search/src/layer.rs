@@ -17,6 +17,8 @@ use luminus_checker_state::checker::Checker;
 use luminus_checker_state::layer::Reaches;
 
 /// The search for proofs at work over one block.
+// tidy(layer): the layer of the search for proofs, which reaches `Asking`
+// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Searching<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
@@ -56,13 +58,17 @@ impl<'s, L: luminus_checker_asking::layer::ReachesAsking<'s> + Reaches<Searching
     }
 }
 
+// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each decided hole that waits, with the hypotheses of its scope it
     /// is decided again from (`deciders.rs`, `Kept`).
+    // tidy(table): no answer: the hypotheses of the scope a hole that waits is decided again from,
+    // kept when it waited
     kept_decisions: TrailedMap<Unknown, crate::deciders::Kept>,
     /// The holes a part left to the stages that say the part's own error
     /// where they fail (`deciders.rs`, `Failing`).
+    // tidy(table): no answer: what a hole a part left to the stages says where it fails
     hole_fails: TrailedMap<Unknown, crate::deciders::Failing>,
 }
 
@@ -73,6 +79,8 @@ luminus_structures::field_setting!(
     |check| &mut check.closing
 );
 
+// tidy(decides question_budget): the setting of the budget, which only searching puts
+// (BudgetOfTheQuestion)
 luminus_structures::field_setting!(
     /// The budget of the question in work, which the outermost goal
     /// makes for the extent of its asking (`luminus_structures`,
@@ -160,6 +168,8 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Searching<'s> {
         self.logs.keep(mark.logs);
     }
 
+    // tidy(decides question_budget): the budget as it stood where an attempt began, which an
+    // attempt given up comes back to
     fn back_own(&mut self, mark: Self::OwnMark) {
         self.closing = mark.closing;
         self.question_budget = mark.question_budget;

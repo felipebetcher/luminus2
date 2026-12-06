@@ -1,4 +1,6 @@
 //! The structures every crate of the compiler uses.
+//!
+//! tidy(costless): the modules of the crate
 
 mod graph;
 mod hash;

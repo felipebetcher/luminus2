@@ -133,6 +133,11 @@ pub fn of_the_table(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
 ///
 /// Time: three lookups, the binders of the instance, one comparison of
 /// its result type, and one for each ancestor of the goal.
+// tidy(waits stop_waits): the table answers a slot as it stands: one whose slot waits gives way to
+// the stages after it, a hypothesis that unifies among them (`language/syntax.md`, A proposition
+// left out)
+// tidy(decides unify_fit): a fit tried and given up: whether a premise asks the goal of an instance
+// above it on the chain of the table
 pub fn from_table(
     check: &mut Asking<'_>,
     _: &ByStages,
@@ -389,6 +394,7 @@ pub fn beyond_numbers(
     clippy::disallowed_methods,
     reason = "the words of a message: what waits is not named"
 )]
+// tidy(drops_error): the words of the fix of a message: an instance whose head waits is not named
 pub(crate) fn instance_written(
     check: &mut Asking<'_>,
     trait_: Role,

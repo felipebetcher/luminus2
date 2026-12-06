@@ -35,6 +35,10 @@
 //! what it read holds (`equation.rs`, One answer for each shape): a call
 //! opened again under each projection of a chain is computed once, and
 //! `layout(T)` with it. Space: a value for each link.
+//!
+//! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
+//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::enumerations::{ListForm, ResultSide};
 use luminus_terms::{ConstructorNumber, Known, RepWord, Stating, Table};

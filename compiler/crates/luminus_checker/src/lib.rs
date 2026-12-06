@@ -1,5 +1,7 @@
 //! The source into terms: each block of a file checked_block by running the
 //! rules with unknowns, and admitted by what that check kept.
+//!
+//! tidy(costless): the modules of the crate and what it exports
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

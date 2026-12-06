@@ -66,6 +66,8 @@
 //! the constructors at each of its bytes. The proof of `read` over an
 //! array of many cells is a tuple a cell deep, which the rules type
 //! nesting once a cell: its stack bounds it, and refuses past that bound.
+//!
+//! tidy(scope valid_roles): the deciders of `Valid`, `Kept` and `Bounded`
 
 use luminus_rules::Nesting;
 use luminus_rules::enumerations::{ContentForm, KeptForm, ListForm};
@@ -503,6 +505,8 @@ fn kept_of(
 
 /// `.Alone` at the values given first: `whole` a part, and `alone`
 /// where its sides convert; none otherwise.
+// tidy(drops_error): one way of the decider of `Kept` among two: a part not proved here, failing or
+// waiting, gives way to `.Exact`
 fn alone_proved(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -656,6 +660,8 @@ fn held_bounded(
 /// its constructors and its tuples, each with its type, once each. Each
 /// value is read once, so a value that shares a part is read in O(its
 /// distinct nodes), in a loop.
+// tidy(decides roles_called): the arguments of a call a value reads, for the locals in hand among
+// them: no goal
 fn in_hand_read(
     check: &mut Searching<'_>,
     value: Value,
@@ -906,6 +912,7 @@ fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Value> {
 /// The number a value is, where it is a closed `Natural`, `.Successor`
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
+// tidy(decides shape): a closed number, a literal or the constructors of the `Natural`
 fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
@@ -1110,6 +1117,8 @@ fn value_here(
 /// numbers there, by `numbers_at_read_as_integer`, and a `Byte`
 /// `number_at`, by `number_at_reads_as_byte`, each lemma's instance a
 /// hypothesis of the fields, its bound a part.
+// tidy(drops_error): a stretch whose parts are not proved is not read (`Unread`): the decider of
+// `Valid` says what it could not read
 fn stretch_scalar(
     check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
@@ -1287,6 +1296,9 @@ fn tag_number(
 /// The digit a number of the scope is, of those the constructors left
 /// have: the first `n == d` the driver proves; else the split on the
 /// first not decided on the path. None left: no constructor.
+// tidy(drops_error): one way of reading a digit among several: an equation not proved, failing or
+// waiting, gives way to the split on the tag
+// tidy(decides type_of_waiting): the type of a number of the scope a tag byte holds
 fn digit_of_scope(
     check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
@@ -1505,6 +1517,8 @@ fn integer(check: &mut Searching<'_>, held: Value, window: &Window) -> Stopping<
 /// hypothesis of the fields: `rep` gives the word only where a rule that
 /// compares opens it, so the closure meets the word, and the rules on it,
 /// through this equation.
+// tidy(drops_error): a word whose equation is not proved is not read (`Unread`): the decider of
+// `Valid` says what it could not read
 fn word_read(
     check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,

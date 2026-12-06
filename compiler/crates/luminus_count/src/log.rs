@@ -976,6 +976,7 @@ pub enum Event {
 }
 
 /// No event: the end of a record, or the start of one.
+// tidy(constant): a mark: no event, at the end or the start of a record of the log
 pub const NONE: u32 = u32::MAX;
 
 /// A run of events the replay reads in order (`Count::records`): its
@@ -2388,6 +2389,9 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// What reading the class of a type refuses.
+    // tidy(as_it_stands): a value the program has in hand, read by its form: one not written with a
+    // constructor is no value in hand
+    // tidy(decides type_of_waiting): the type of what a projection reads a field of
     pub fn in_hand_value(&mut self, value: Value, type_: Value) -> Result<bool, Refusal> {
         let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
@@ -2937,6 +2941,7 @@ impl<'s> Counting<'s> {
     /// answer every reader asks. O(the positions entered since the
     /// function around).
     #[must_use]
+    // tidy(decides positions_here): the one answer to what the position the walk stands at is
     pub fn position_here(&self) -> Here {
         self.count.positions.here()
     }
@@ -3156,6 +3161,7 @@ impl<'s> Counting<'s> {
     /// type is a sort or a family of types of a function that runs, or a
     /// constant of a sequence (`language/values.md`, Constants and
     /// keys). It is closed, and has the class of its type.
+    // tidy(decides origin_constant): the maker: a binder the checker computes
     pub(crate) fn bound_constant(&mut self, local: Local) {
         let place = self.count.place;
         let origin = if !self.count.positions.counted() {
@@ -3995,6 +4001,7 @@ impl<'s> Counting<'s> {
         })
     }
 
+    // tidy(decides left_out_where_it_runs): the rules' refusal of a binder that runs, found
     fn judge(&mut self, obligation: Obligation) -> Rule<Option<FaultKind>> {
         Ok(match obligation {
             Obligation::Found {

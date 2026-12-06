@@ -2,6 +2,10 @@
 //! opens (`compared_step`, rule 4).
 //!
 //! Time: O(the indices). Space: the values of the branch taken.
+//!
+//! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
+//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::layer::Converting;
 use crate::spine::Spine;
@@ -27,6 +31,7 @@ impl<'s> Converting<'s> {
     /// where no case of the neutral is such, or the indices do not
     /// convert. O(1) for a neutral that holds no case; else the type of
     /// the value, which is kept, and one comparison of two types.
+    // tidy(decides plain): a neutral that holds no case has no case to take by its indices
     pub(crate) fn case_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         if self.state().region()[spine.top()].plain() {
             return Ok(None);

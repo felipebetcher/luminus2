@@ -106,6 +106,8 @@ use luminus_structures::setting::{Bracket, Setting};
 /// what the judgments where the block ends refused and writes nothing of:
 /// a function that says a refusal reads the check through `Reads`, and
 /// so says it of either.
+// tidy(layer): the bottom layer of the checker, the rules' check and the checker's state over a
+// block, which reaches `Check`
 pub struct Checker<'s, C = Check<'s>> {
     pub rules: C,
     pub state: CheckerState<'s>,
@@ -316,7 +318,10 @@ pub(crate) struct InStatement {
 /// and a walk that waits comes back to it. A version shares its map of
 /// names with the one before.
 #[derive(Clone, Default)]
+// tidy(scope table): what the walk stands under, kept across its steps
 struct Surrounding<'s> {
+    // tidy(table): no answer: the names a block binds to a module, in a version of what the walk
+    // stands under, one for each change
     aliases: PersistentMap<&'s str, (&'s Stands, u32)>,
     self_value: Option<Member>,
     self_type: Option<Member>,
@@ -428,7 +433,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 /// (`luminus_checker_tokens`, `find_among`), and the one driver that
 /// presses what a step waits on at a boundary the text names
 /// (`luminus_checker_tokens`, `stages.rs`, `pressed`); each is listed in
-/// `luminus_cli/tests/structure.rs`, `WAITS`. A refusal that answers "no"
+/// `luminus_tidy`, `waits`. A refusal that answers "no"
 /// is read by `Reading::decided`, which passes a wait up. This is Lean 4's
 /// `Exception.postpone`, which `elabTermEnsuringType` catches only where
 /// `catchExPostpone` lets it make a synthetic metavariable and which
@@ -447,6 +452,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 /// Agda's `UnblockOnAll`, is needed.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
+// tidy(keeps_wait): the one representation of a wait of the checker
 pub enum Stop {
     /// The diagnostic is written, or the definition is listed as not
     /// checked.
@@ -478,6 +484,7 @@ impl Refused {
     }
 
     /// What is wrong, the two types of a mismatch dropped.
+    // tidy(waits refusal_stuck): a `Refused` is never a wait
     pub fn wrong(self) -> Wrong {
         match self.0 {
             Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
@@ -537,7 +544,7 @@ impl Stops for Escape {
 /// step is read by `Answered`. The methods of `Result` that drop an error
 /// whole do not pass `clippy` in the crates of the checker
 /// (`clippy.toml`), and the patterns that do are listed in
-/// `luminus_cli/tests/structure.rs`, `DROPPED_ERRORS`. Time: O(1) each.
+/// `luminus_tidy`, `drops_error`. Time: O(1) each.
 pub trait Reading<T>: Sized {
     /// The answer, or the refusal that is the answer "no".
     fn decided(self) -> Stopping<Result<T, Refused>>;
@@ -608,17 +615,20 @@ impl<T, E: NeverWaits> Answered<T> for Result<T, E> {
         clippy::disallowed_methods,
         reason = "the one reading of an error that is no stop of a step"
     )]
+    // tidy(drops_error): the one reading of an error that is no stop of a step (`Answered`)
     fn answer(self) -> Option<T> {
         self.ok()
     }
 }
 
 /// A step waits on this unknown, not solved yet (`Stop::Waits`).
+// tidy(waits stop_waits): the one maker of a wait of the checker
 pub fn waits(on: Unknown) -> Stop {
     Stop::Waits(on)
 }
 
 impl From<Refusal> for Stop {
+    // tidy(waits refusal_stuck): the one place the checker reads the rules' wait, as `Stop::Waits`
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Stuck(on) => Self::Waits(on),
@@ -783,6 +793,7 @@ pub struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The checker's own state over one block (the module's header, Lifetimes).
+// tidy(scope table): the checker's state over a block, kept across the steps of the walk
 pub struct CheckerState<'s> {
     /// The roles a decider of the search answers a goal of, which the
     /// askers read (`luminus_checker_asking`, `unify.rs`, `answers`): data the search
@@ -818,11 +829,15 @@ pub struct CheckerState<'s> {
     /// What the field of the instance at a former holds, once read
     /// (`luminus_checker_search`, `decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
+    // tidy(table): an answer read again, off with `Shortcuts::kept`: the member a field of an
+    // instance holds, read off the table of instances, which no refinement gives
     pub(crate) held:
         Map<(luminus_names::names::Key, luminus_names::operations::Held), Option<Held<'s>>>,
+    // tidy(table): no answer: the members the block binds by name
     pub(crate) own: TrailedMap<&'s str, Own>,
     /// Read anywhere; written through `declare_former` and
     /// `declare_constructor` alone.
+    // tidy(table): no answer: the constructors of each `type` of the block
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// The rules of the run, which admits the block of each shape as the
     /// `type` that is it is written (`luminus_checker`, `local.rs`, `unbound_type`).
@@ -833,10 +848,13 @@ pub struct CheckerState<'s> {
     errors_said: luminus_rules::ErrorsSaid,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
+    // tidy(table): no answer: the innermost entry of the scope of each name
     innermost: Map<&'s str, usize>,
     /// The innermost entry of each origin in scope.
+    // tidy(table): no answer: the innermost entry of the scope of each origin
     innermost_of: Map<Local, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
+    // tidy(table): no answer: the place of each local in scope
     pub(crate) locals: TrailedMap<Local, u32>,
     /// What undoes each change the state made in place to its own tables
     /// while an attempt is open (`Change`).
@@ -873,6 +891,7 @@ pub struct CheckerState<'s> {
 /// attributes it is written with and the name with no type it mentions.
 /// `start` makes it anew, so nothing of it outlives its statement.
 #[derive(Default)]
+// tidy(scope table): what the state reads of the statement in work
 pub struct StatementFacts<'s> {
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
@@ -2063,7 +2082,7 @@ pub enum Tried<T, L> {
 /// `Unknown` may leave: one the attempt made is given up, never released, so
 /// what reads it reads that it is gone. Implemented here for the types of
 /// the state and the rules, and beside each type of a layer above, each
-/// for a type that holds no value (`structure.rs`, `DECIDERS`), or one
+/// for a type that holds no value (`luminus_tidy`, `decides`), or one
 /// that drops what holds a value as it leaves (`left`): a refusal leaves
 /// bare.
 pub trait Leaves: Sized {
@@ -2074,40 +2093,59 @@ pub trait Leaves: Sized {
     }
 }
 
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for () {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for bool {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for usize {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for u32 {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for luminus_rules::terms::ConstructorNumber {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for String {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Unknown {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Message {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Code {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Budget {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for luminus_names::role_table::Role {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Member {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for &Arc<Block> {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for luminus_rules::No {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl<T: Leaves> Leaves for Option<T> {
     fn left(self) -> Self {
         self.map(Leaves::left)
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl<T: Leaves> Leaves for Vec<T> {
     fn left(self) -> Self {
         self.into_iter().map(Leaves::left).collect()
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl<A: Leaves, B: Leaves> Leaves for (A, B) {
     fn left(self) -> Self {
         (self.0.left(), self.1.left())
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl<A: Leaves, B: Leaves, C: Leaves> Leaves for (A, B, C) {
     fn left(self) -> Self {
         (self.0.left(), self.1.left(), self.2.left())
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Stop {
     fn left(self) -> Self {
         match self {
@@ -2117,17 +2155,21 @@ impl Leaves for Stop {
         }
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Refused {
     fn left(self) -> Self {
         Self(self.0.bare())
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Refusal {
     fn left(self) -> Self {
         self.bare()
     }
 }
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl Leaves for Wrong {}
+// tidy(decides leaves_for): what leaves an attempt given up of the state and of the rules
 impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
     fn left(self) -> Self {
         self.map(Leaves::left).map_err(Leaves::left)
@@ -2140,6 +2182,7 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// it up (`stopped`). The one way the checker tries something it may
 /// take back; a search that holds several open across a loop takes a
 /// stack of them (`attempts`).
+// tidy(decides begin_attempt): the one attempt, a closure
 pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
@@ -2184,6 +2227,11 @@ pub(crate) struct FailedPart {
 /// taken up from there; a stop that said no error, as a mention of a
 /// name with no type, passes up as `attempt` passes it (`stopped`). O(1)
 /// to begin, and what giving up takes back.
+// tidy(waits stop_waits): a wait out of a part that may fail is no failure: it passes up as it
+// came, with what the walk did kept, since what waits is kept where it stopped and taken up from
+// there (`language/errors.md`, What a run reports)
+// tidy(decides begin_attempt): a part that may fail, a closure: given up but what it said where it
+// failed
 pub fn failing<'s, Y: CheckerLayer<'s>, T>(
     check: &mut Y,
     walk: impl FnOnce(&mut Y) -> Stopping<T>,
@@ -2267,6 +2315,8 @@ pub struct Attempts<'s, M> {
 
 impl<'s, M> Attempts<'s, M> {
     /// Begins an attempt on top of those open.
+    // tidy(decides begin_attempt): an attempt on the stack `attempts` lends its body, which ends
+    // every one it holds
     pub fn begin<L: CheckerLayer<'s, Mark = M>>(&mut self, check: &mut L) {
         self.open.push(begin_attempt(check));
     }
@@ -2326,6 +2376,8 @@ fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
+// tidy(waits stop_waits): an attempt a wait ended is given up, and the wait handed on
+// tidy(decides stop_refusal): an attempt a refusal ended is given up, and the stop handed on
 fn stopped<'s, L: CheckerLayer<'s>>(
     check: &mut L,
     attempt: Attempt<'s, L::Mark>,
@@ -2387,6 +2439,8 @@ pub fn address(block: Option<&std::sync::Arc<luminus_rules::terms::Block>>) -> O
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
 }
 
+// tidy(waits escape_waits): an escape of a solution that waits is a wait
+// tidy(waits stop_waits): an escape of a solution that waits is a wait
 pub fn escaped(escape: Escape) -> Stop {
     match escape {
         Escape::Waits(unknown) => Stop::Waits(unknown),

@@ -88,7 +88,11 @@ type Node = u32;
 /// Whoever proposes a block hands one to the check that writes it
 /// (`Keeping::new`). It is asked as the facts come, reads them and
 /// writes none, and what it answers is checked when the walk ends
-/// (`LevelsKept::state`). It is sealed: `LeastRanks` is the one there
+/// (`LevelsKept::state`). It is code of whoever drives the rules that the
+/// rules run outside a bracket: its answer steers the walk where a rule
+/// asks whether two mentions are one, so it cannot be data given before
+/// the walk; it is handed the facts by a shared reference, holds nothing
+/// of whoever runs the rules, and is trusted for nothing. It is sealed: `LeastRanks` is the one there
 /// is, and it reads the facts through what only this crate sees. Each
 /// method is what the facts need of it:
 pub trait Ranks: sealed::Sealed {
@@ -197,6 +201,7 @@ impl<'s> Keeping<'s> {
     /// bounds the levels of other blocks the sort of a `type` may be
     /// read to, and `stack` the walk of a sort defined through another.
     #[must_use]
+    // tidy(handed_code): whoever finds the ranks, which `Ranks` says why the rules ask
     pub fn new(steps: u64, stack: GrowingStack, ranks: Box<dyn Ranks>) -> Self {
         Self {
             facts: Facts::new(steps, stack),

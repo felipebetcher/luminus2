@@ -11,6 +11,9 @@
 //!
 //! Time: O(the fields of the node), beside the weak head of the value.
 //! Space: the fields.
+//!
+//! tidy(raw_constructor_number): the table of the constructors of `Layout` and of the kind of a
+//! scalar
 
 use crate::layer::Converting;
 use crate::value::{Rigid, Value};

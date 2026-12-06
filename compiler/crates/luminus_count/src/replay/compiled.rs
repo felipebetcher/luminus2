@@ -115,6 +115,7 @@ impl Compiled {
 }
 
 impl<'s> Analysis<'s> for Compiled {
+    // tidy(decides origin_constant): a key has no cell in the frame, so no layout is asked of it
     fn bound(
         &mut self,
         check: &mut Counting<'s>,
@@ -279,6 +280,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
+    // tidy(as_it_stands): a declared type, read where the replay reads a finished statement
     pub(crate) fn demanded(
         &mut self,
         function: Value,
@@ -359,6 +361,7 @@ impl<'s> Counting<'s> {
     }
 
     /// The definition a function value names, with no argument given.
+    // tidy(as_it_stands): the callee as written, read where the replay reads a finished statement
     pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
@@ -431,6 +434,7 @@ impl<'s> Counting<'s> {
     /// its head is one (a call through a key, a `match` on one), or it is
     /// a call that does not unfold, a former or a tuple type, and names
     /// one. O(the value).
+    // tidy(decides spine_step): whether the head of a value a copy computes is a constant
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(match self.weak_head(value)? {
             Value::Local(local) => self.is_constant(local),

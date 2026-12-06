@@ -9,6 +9,11 @@
 //!
 //! Time: O(the layers read, each costing the words of its closed part).
 //! Space: the closed parts.
+//!
+//! tidy(as_it_stands): the layers of a number, read by the reader of numbers: a step of a
+//! comparison or of a decider's reading: an unknown it meets is noted (`Region::met`), and the one
+//! maker of "apart" or of a refutation answers blocked where its reading met one
+//! (`different_after`, `Failure::refuted`)
 
 use luminus_structures::natural;
 use luminus_terms::Known;

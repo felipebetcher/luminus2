@@ -23,6 +23,9 @@
 //!
 //! Time: O(1) to read a literal, beside the steps that open it. Space: the
 //! values of the call and of the projection.
+//!
+//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! computes
 
 use luminus_terms::{Known, TermBuilder};
 

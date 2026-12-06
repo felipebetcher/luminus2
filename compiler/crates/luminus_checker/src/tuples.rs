@@ -48,6 +48,7 @@ pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<
 
 /// The rule of a tuple over the entries of the source, against the tuple
 /// type expected.
+// tidy(decides shape): a tuple at an unknown type makes its own
 pub(crate) fn tuple<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -112,6 +113,8 @@ pub(crate) fn tuple<'s>(
 /// names that field. Where several fields hold the local, it names the
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
+// tidy(as_it_stands): the local a bare name in a field holds, forced: a value that is no local, an
+// unknown among them, holds none
 pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Walking<'s>,
     node: Node,

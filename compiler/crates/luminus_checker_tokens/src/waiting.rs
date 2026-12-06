@@ -411,6 +411,8 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
 /// name already or, where `apart` says so, the token a request's moves
 /// give, which stands wherever the tuple takes it. Time: the tuple of the
 /// tokens left, O(the scope the block binds).
+// tidy(as_it_stands): whether the term a step gave is a name already, as written: any other term,
+// an unknown among them, is bound by a name
 pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     (expected, node, text, apart): (Expected, Option<Node>, &str, bool),
@@ -671,6 +673,8 @@ pub(super) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Opt
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
 /// head yet may come to any former.
+// tidy(waits stop_waits): a claim blocks at an address not proved apart (`language/tokens.md`, A
+// request that waits): one whose decision waits is not
 pub(super) fn blocking(
     check: &mut Tokens<'_>,
     node: Node,
@@ -1083,6 +1087,8 @@ fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDe
 /// (`reserve_place`), the token asked first: its two names, the unknown
 /// the place's value is, and the event of the log the place stands at.
 /// O(1) beside the types written.
+// tidy(decides write_in_front): the mark of the moves of a request that waits, taken in front of
+// its statement, where they are written once it is answered
 fn keep_moves(
     check: &mut Tokens<'_>,
     (statement, first): (luminus_rules::StatementDepth, Option<Value>),

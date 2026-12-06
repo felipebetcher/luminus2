@@ -376,6 +376,12 @@ fn of_term(
 /// stands (`luminus_checker_asking`, `unify.rs`, `by_root`). It
 /// asks no relation of two addresses (`tokens::at_address`), which reads
 /// the arithmetic: through it, three programs of `tests/` broke.
+// tidy(as_it_stands): the root an address is kept by, as it stands, as the hypotheses of the scope
+// keep it (`luminus_checker_asking`, `addresses.rs`, `key`)
+// tidy(decides unify_tokens_at): the accesses a fact of tokens is stated of, at an address as it
+// stands: owed to read through `tokens::at_address`
+// tidy(decides addresses_root): the key of the accesses a fact of tokens is stated of: owed to read
+// through `tokens::at_address`
 fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
     let Some(root) = luminus_checker_asking::addresses::root(check, at)?
         .as_it_stands()
@@ -407,6 +413,7 @@ fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
 /// a proof of each of the `premises` binders after them, then `tokens`:
 /// none where a premise does not compute to a type of one value, or the
 /// call is refused.
+// tidy(decides type_of_waiting): the type of a fact a look gives, a field of the call it writes
 fn fact_of(
     check: &mut Searching<'_>,
     role: Role,

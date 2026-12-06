@@ -1,5 +1,7 @@
 //! The store against each way it could give what was not written, and
 //! the bounds of its cost that can be counted.
+//!
+//! tidy(costless): the tests of the store
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,6 +62,7 @@ fn found(store: &Store, key: &Key) -> Vec<Vec<u8>> {
     }
 }
 
+// tidy(constant): the sizes of a test of the store
 const MEGABYTE: u64 = 1 << 20;
 
 #[test]
@@ -410,6 +413,7 @@ fn shared(key: u64, writer: u64, round: u64) -> Vec<u8> {
     )
 }
 
+// tidy(constant): the sizes of a test of the store
 const WRITERS: u64 = 8;
 const ROUNDS: u64 = 20;
 

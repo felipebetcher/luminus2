@@ -10,6 +10,9 @@ use crate::Target;
 
 /// The rounds of `--fix` where the command sets none: a bound that only
 /// stops a compiler whose fixes bring each other back, as ruff's 100.
+// tidy(constant): a bound of the run, which only stops: the rounds of `--fix` where the command
+// sets none, `--budget rounds=N`. At it the run says it stopped, and the files hold the last round
+// that held
 const ROUNDS: u32 = 100;
 
 /// How the command is used. A command to come, as `build` or `run`, is one

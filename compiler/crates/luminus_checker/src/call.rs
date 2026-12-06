@@ -108,6 +108,8 @@ fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Name>
 }
 
 /// How many binders a scan for a name is taken over a map for.
+// tidy(constant): tuning: how many binders a name is looked for among before a map is made; either
+// way finds the same binder
 const SCANNED: usize = 8;
 
 /// The node of the entry of each binder, in the order of the binders;
@@ -381,6 +383,8 @@ pub(crate) fn argument(
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
+// tidy(waits stop_waits): a `_` whose class waits asks a value: it is a hole, which waits as any
+// other where its statement ends
 pub(crate) fn hole(
     check: &mut Walking<'_>,
     node: Node,

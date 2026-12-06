@@ -1,4 +1,6 @@
 //! What a rule answers, and the bounds a check runs within.
+//!
+//! tidy(costless): types: what a rule answers and the limits of a check
 
 use luminus_structures::Stacks;
 use luminus_terms::Unknown;

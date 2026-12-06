@@ -19,6 +19,8 @@ use luminus_checker_state::layer::{CheckerLayer, Reaches};
 use luminus_checker_state::logs::Appended;
 
 /// The readers and askers of the rules at work over one block.
+// tidy(layer): the layer of the readers and askers of the rules, which reaches `Checker`
+// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Asking<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
@@ -28,6 +30,9 @@ pub struct Asking<'s> {
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`instances.rs`, `from_table`).
+    // tidy(table): no answer: the chain of goals the table of instances gave, by the unknown of
+    // each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an
+    // attempt given up takes back what it entered
     pub(crate) premises: TrailedMap<Unknown, (Unknown, luminus_names::names::Slot, Value)>,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
@@ -83,6 +88,7 @@ impl<'s, L: CheckerLayer<'s> + Reaches<Asking<'s>>> ReachesAsking<'s> for L {
     }
 }
 
+// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// The bindings whose values wait for the end of the block, which

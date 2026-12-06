@@ -1,5 +1,7 @@
 //! The reduced form of the source: what the checker reads in place of the
 //! syntax tree.
+//!
+//! tidy(costless): the modules of the crate
 
 mod file;
 mod form;

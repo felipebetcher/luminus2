@@ -151,6 +151,7 @@ pub enum NodeKind {
 
 /// The flags of a node. What a bit says depends on the kind.
 pub(crate) mod flag {
+    // tidy(constant): the flags of a node of the tree
     pub(crate) const PUBLIC: u8 = 1;
     pub(crate) const NAMED: u8 = 2;
     /// A declared type, a default, or a list of parameters or fields.

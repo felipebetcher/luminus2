@@ -102,6 +102,7 @@ impl<'s> Converting<'s> {
         self.nested(|check| check.value_form_here(value))
     }
 
+    // tidy(as_it_stands): a value the checker's run computed, read as written
     fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
         self.state_mut().step()?;
         let value = self.weak_head(value)?;
@@ -145,6 +146,9 @@ impl<'s> Converting<'s> {
     /// compiled with no `constant` written: its type is a sort, or a
     /// family of types, a function type whose result is a sort
     /// (`language/values.md`, Keys). O(the binders of the family).
+    // tidy(as_it_stands): whether a binder's type is a sort or a family of types, read where a
+    // binder is entered or the replay reads a finished statement: a type not known yet is not
+    // chosen (a finding: the rule of a binder could wait)
     pub(crate) fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         match self.weak_head(type_)? {
             Value::Sort(..) => Ok(true),

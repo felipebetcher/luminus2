@@ -1,4 +1,9 @@
 //! Core terms, their constructors and the frozen block.
+//!
+//! tidy(costless): the modules of the crate
+//! tidy(scope decides head_word_encoded): the store of terms, which encodes the head word
+//! tidy(scope decides head_count_decoded): the store of terms, which encodes the head word
+//! tidy(scope decides head_kind_decoded): the store of terms, which encodes the head word
 
 pub mod arithmetic;
 mod block;

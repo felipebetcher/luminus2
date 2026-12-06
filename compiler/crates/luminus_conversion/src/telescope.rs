@@ -87,6 +87,7 @@ impl<'s> Converting<'s> {
 
     /// The fields of a head read, where it is a record: of a `Settled`
     /// head, or of a value read as it stands by a reader that says so.
+    // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
     pub(crate) fn record_read(
         &mut self,
         head: impl Into<AsItStands>,

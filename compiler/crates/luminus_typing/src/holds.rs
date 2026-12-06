@@ -422,6 +422,9 @@ impl<'s> Typing<'s> {
     /// walk gives the part (`pending_given`), and so is what that part
     /// holds of a walk inside it: one function takes each, so a holding
     /// nested in another is taken as the one around it.
+    // tidy(bounded): one level for each walk that waited inside a walk that waited, whose part held
+    // what the part of the inner walk holds: what a part holds is taken through the holdings of the
+    // unknowns it holds, each given before it, the nesting of the source
     fn holding_taken_at(
         &mut self,
         holding: Holding,
@@ -520,6 +523,9 @@ impl<'s> Typing<'s> {
 
     /// Keeps what a part walked later will hold, taken where `taken`
     /// stood; where the walk gave its part already, it is taken now.
+    // tidy(bounded): one level for each walk that waited inside a walk that waited, whose part held
+    // what the part of the inner walk holds: what a part holds is taken through the holdings of the
+    // unknowns it holds, each given before it, the nesting of the source
     fn pending_taken(&mut self, kept: PendingTaken) -> Result<(), Wrong> {
         let unknown = kept.pending.unknown;
         match self
@@ -570,6 +576,9 @@ impl<'s> Typing<'s> {
     /// A holding of a part walked later, once the part is given: what it
     /// holds goes through the steps, under the fields of the value it
     /// stands in, and is taken where the unknown was.
+    // tidy(bounded): one level for each walk that waited inside a walk that waited, whose part held
+    // what the part of the inner walk holds: what a part holds is taken through the holdings of the
+    // unknowns it holds, each given before it, the nesting of the source
     fn pending_resolved(
         &mut self,
         kept: PendingTaken,
@@ -667,6 +676,9 @@ impl<'s> Typing<'s> {
     /// (`language/syntax.md`, In a record). A field of a `type` is read
     /// as its constructor declares it, so one of a parameter type is no
     /// such field. None for a type that is no record.
+    // tidy(as_it_stands): a field the constructor declares a function type, whose call never stands
+    // where code has to end; the reading cannot wait, and drops its errors whole (a finding of the
+    // pilot)
     fn fields_never_called(
         &mut self,
         type_: Value,

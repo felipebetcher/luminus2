@@ -20,11 +20,13 @@
 //! `ifBlocked`). A reader of a value as it stands
 //! (`Value::as_it_stands`) has two answers, and reads an unknown at the
 //! head as "no": each such reader of the rules and the checker is
-//! listed with its reason (`luminus_cli/tests/structure.rs`,
-//! `AS_IT_STANDS`).
+//! marked with its reason (`luminus_tidy`, `as_it_stands`).
 //!
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.
+//!
+//! tidy(as_it_stands): the questions of a settled value, asked of its value once the wait was
+//! passed up
 
 use crate::computation::OnTheWay;
 use crate::layer::Converting;

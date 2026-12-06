@@ -150,6 +150,9 @@ impl<'s> Counting<'s> {
     /// is no action, or a declared function. A variable of the program is
     /// not known, and neither is what waits on one. O(the parts of the
     /// value down to its functions).
+    // tidy(as_it_stands): the verdict of a value, an argument or a part, as it stands: an unknown
+    // there is read `NoTerm`, the verdict that claims the least; the callee of a call comes settled
+    // (`Callee`)
     pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
@@ -285,6 +288,7 @@ impl<'s> Counting<'s> {
     /// the type of its function calls through. A field bound out of a
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
+    // tidy(decides origin_constant): how a variable is held, for the verdict of a call through it
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.state().region()[local];
         if self.count_memos.called_through(local) {
@@ -345,6 +349,7 @@ impl<'s> Counting<'s> {
     /// Whether a value that waits on a variable is a field held `ghost`,
     /// or a field of a variable held so: a call through it is a term.
     /// O(the fields of the records from the variable to it).
+    // tidy(decides spine_step): whether a field on the way is held ghost, at each node
     fn field_held_ghost(&mut self, neutral: Neutral) -> Rule<bool> {
         let mut fields = Vec::new();
         let mut at = neutral;

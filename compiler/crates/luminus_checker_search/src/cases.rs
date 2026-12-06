@@ -535,6 +535,7 @@ fn waited_variable(
 /// that is no variable, the values on the way to it whose weak head is
 /// another value, outermost first: where it was found. O(the values
 /// read, and the depth of each scrutinee found).
+// tidy(decides shape): the walk for what a value waits on by a `match`, through every head
 pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
@@ -669,6 +670,8 @@ struct Split {
 /// at new fields, in which `motive` is asked of the driver again under
 /// what `base` holds and the fields. The proof is the `match` on the
 /// variable at `motive`.
+// tidy(drops_error): the case a refuted branch fails in, read for the words of its message: the
+// answer itself is handed on whole
 fn split_variable(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,

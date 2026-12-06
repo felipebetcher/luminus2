@@ -158,20 +158,24 @@ impl Tag {
 /// binds names: a count above three bits that say what it is, the kind
 /// of a statement (`BIND`, `OPEN`, `CASE`, `JOIN`) or of a function type. These are
 /// the one encoder and the one decoder of that word.
+// tidy(decides head_word_encoded): the one encoder of a head word
 pub(crate) fn head_word(count: u32, kind: u32) -> u32 {
     debug_assert!(kind < 8, "three bits say what the node is");
     count << 3 | kind
 }
 
+// tidy(decides head_count_decoded): the one decoder of the count of a head word
 pub(crate) fn head_count(word: u32) -> u32 {
     word >> 3
 }
 
+// tidy(decides head_kind_decoded): the one decoder of the kind of a head word
 pub(crate) fn head_kind(word: u32) -> u32 {
     word & 0b111
 }
 
 /// The low two bits of the first word of a statement of a sequence.
+// tidy(constant): the kinds of a statement, and the kind that waits in the word of a binding
 pub(crate) const BIND: u32 = 0;
 pub(crate) const OPEN: u32 = 1;
 pub(crate) const CASE: u32 = 2;
@@ -179,6 +183,7 @@ pub(crate) const JOIN: u32 = 3;
 
 /// The fourth word of a join point: how it ends. A label's head counts
 /// its parameters, whose names follow, where another's counts its order.
+// tidy(constant): how a join point ends, in its fourth word
 pub(crate) const ORDERED: u32 = 0;
 pub(crate) const UNBOUNDED: u32 = 1;
 pub(crate) const LABEL: u32 = 2;
@@ -214,6 +219,8 @@ pub(crate) fn statement_kind(word: u32) -> StatementKind {
 /// The greatest value of the field of a node: a block has fewer
 /// members and imports than this, and no term of it stands under more
 /// binders.
+// tidy(constant): a bound: a block past it is refused at freeze (FreezeError::TooLarge), reported
+// as a budget passed
 pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
 
 /// A field past `FIELD_LIMIT`: the block is larger than a block holds.
@@ -326,6 +333,7 @@ pub(crate) fn unpack_class(word: u32) -> Option<Class> {
 
 /// The bits of the word of a primitive that say what it is; its number
 /// stands above them.
+// tidy(constant): the bits of the word of a primitive that say which it is, a layout
 const PRIMITIVE_BITS: u32 = 4;
 
 /// The two words of a primitive: what it is with its number above, and
@@ -505,6 +513,7 @@ pub(crate) fn match_stands(extra: &[u32], start: usize) -> bool {
 
 /// The word of a kind that is not found yet: the unknown that stands
 /// for it is the word after the binders. No frozen block holds it.
+// tidy(constant): the kinds of a statement, and the kind that waits in the word of a binding
 pub(crate) const WAITS: u32 = 4;
 
 pub(crate) fn pack_kind(kind: Kind) -> u32 {

@@ -98,6 +98,8 @@ pub(crate) fn woken(check: &mut Tokens<'_>, unknown: Unknown, ended: bool) -> St
 /// the list again for it. Where a statement ends, an unknown no stage
 /// answered that the program needs a value of, or a token, is an error.
 /// Time: the stages of each unknown, each once.
+// tidy(waits stop_waits): the one keeper of a stage that waits: kept on the unknown it waits on,
+// and run again once it is solved
 pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<()> {
     let mut begin = 0;
     loop {
@@ -180,6 +182,11 @@ pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<(
 }
 
 /// A stage asked of an unknown that is open.
+// tidy(decides in_own_scope): the stages of the driver: a hypothesis and the deciders
+// tidy(waits stop_waits): the wait of a stage passed past its blame, to the driver of stages that
+// keeps it
+// tidy(decides by_stages): the one maker: a stage asked by the driver of stages
+// tidy(decides answered_by_search): the stage of the search takes only what it answers
 pub(crate) fn staged(
     check: &mut Tokens<'_>,
     stage: Stage,
@@ -292,6 +299,15 @@ pub(crate) fn staged(
 /// given among it; where none or several do, the default fixes it after
 /// (`language/tokens.md`, Where the search runs). Its moves are written
 /// in the place once that binder is fixed, by whichever.
+// tidy(decides typing_resumed): a token the search found for a binder a call left out, used where
+// the binder was marked
+// tidy(decides in_own_scope): the stage of the search for a token
+// tidy(decides type_of_waiting): the type of a token found
+// tidy(waits stop_waits): the wait of the stage of the search passed past its blame, to the driver
+// of stages that keeps it, and a request taken up that still waits kept again
+// tidy(drops_error): a token as it stands only fixes the binder a request whose moves have a place
+// waits on: where none answers, several do, or the answer waits, it fixes nothing, and the request
+// is answered with its moves once the binder is fixed
 pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
     let Purpose::Token { later, moves, .. } = &open.role else {
         return Ok(Staged::NotMine);
@@ -435,6 +451,10 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
 /// What a token that answers a request as it stands fixes of what its
 /// type leaves open: its type unified with the request's, where they fit.
 /// No token is taken. O(the comparison).
+// tidy(decides unify_fit): the fit of a token that answers as it stands a request whose moves have
+// a place, which fixes what it leaves open, the binder whose default it waits on
+// tidy(decides type_of_waiting): the type of a token found as it stands, which fixes what a request
+// whose moves have a place leaves open
 fn fixed_by(check: &mut Tokens<'_>, settled: crate::AnswerAtEnd, type_: Value) -> Stopping<()> {
     let held = match settled {
         crate::AnswerAtEnd::Token(local, path) => {
@@ -470,6 +490,10 @@ fn fixed_by(check: &mut Tokens<'_>, settled: crate::AnswerAtEnd, type_: Value) -
 /// A request solved to `value`, of the type `held`, where it fits the
 /// type asked: a token read along `path` of a local is used where the
 /// binder stood, a fact is copied. Not its own where they do not fit.
+// tidy(decides typing_resumed): a token the search found for a binder a call left out, used where
+// the binder was marked
+// tidy(decides unify_fit): the fit of the token found for a request that waited, which solves its
+// open arguments before the token stands for it
 fn used_at_binder(
     check: &mut Tokens<'_>,
     (unknown, later): (Unknown, &luminus_rules::Later),
@@ -558,6 +582,9 @@ pub(crate) fn hypothesis(
 /// scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
+// tidy(waits stop_waits): a proposition whose type waits where the statement ends stays open, and
+// is said where the definition ends (`language/syntax.md`, A proposition left out)
+// tidy(decides in_own_scope): the same stage, choosing which propositions it answers
 pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stopping<()> {
     let mut open = Vec::new();
     let mut next = 0;
@@ -605,6 +632,12 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stoppi
 /// the next is tried; one with no answer and no choice before it to take
 /// back is left open. The choices made are a stack of their own, one for each
 /// proposition, so the depth is no nesting.
+// tidy(waits stop_waits): a choice of a hypothesis that waits where the statement ends answers
+// nothing: the next is tried, and what stays open is said where the definition ends
+// (`language/syntax.md`, A proposition left out)
+// tidy(decides unify_fit): a fit tried and given up: whether a hypothesis answers a proposition
+// whose type holds an unknown, the next tried where a later one is left with none
+// tidy(decides in_own_scope): the stage that answers the propositions with unknowns together
 pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping<bool> {
     // For each proposition answered so far: what may answer it, the next
     // of those to try, and whether the one taken holds an attempt open.
@@ -826,7 +859,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
 /// Only these places make one, each by its maker, and forcing takes one
 /// (`press`, `pressed`), so a step that has none of them cannot force: it
 /// waits (`luminus_checker_state`, `Stop`). Who makes each is listed in
-/// `luminus_cli/tests/structure.rs`, `BOUNDARIES`.
+/// `luminus_tidy`, `forces_wait`.
 #[derive(Clone, Copy)]
 pub struct Boundary(Where);
 
@@ -1028,6 +1061,8 @@ fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
 /// Time: one press for each unknown the step waits on, each the
 /// comparisons that wait on it and its stages, and one run of the step
 /// more for each.
+// tidy(waits stop_waits): the one driver that forces what a step waits on, at a boundary the text
+// names (`Boundary`)
 pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
     check: &mut L,
     at: Boundary,
@@ -1217,6 +1252,11 @@ pub(crate) mod value_open {
         /// class of its type is `tracked`, nor where a request of the
         /// search waits on that class or asks a fact, which the search
         /// answers.
+        // tidy(waits stop_waits): a type whose class waits is no token's to the stages of a value,
+        // which read it as it stands and each give way where it waits (`one_value`, `from_table`),
+        // as it was read before
+        // tidy(decides answered_by_search): a value stage is handed only what the search does not
+        // answer
         pub(super) fn of(check: &mut Tokens<'_>, open: &'a Open) -> Stopping<Option<Self>> {
             let searched = match open.role {
                 Purpose::Token { mark, .. } => {
@@ -1408,6 +1448,10 @@ pub(crate) fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
+// tidy(drops_error): the error of the one value is read by `decided` once the scope of the unknown
+// is left: the solution is asked only of a value
+// tidy(waits stop_waits): a type that waits has no one value as it stands: the stage gives way to
+// those after it, as one of a type of several values does
 pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<bool> {
     let (only, solved) = luminus_rules::Typing::in_scope_of(check, open.unknown, |check| {
         let only = check.one_value(open.type_);
@@ -1435,6 +1479,7 @@ pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping
 /// The stage of the table of instances (`luminus_checker_asking`, `instances.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
+// tidy(decides in_own_scope): the stage of the table of instances
 pub(crate) fn from_table(
     check: &mut Tokens<'_>,
     by: &ByStages,
@@ -1453,6 +1498,7 @@ pub(crate) fn from_table(
 /// comparison as any. Where its value reads an unknown the binder's scope
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
+// tidy(decides in_own_scope): the stage of a default, which reads the binder where it was made
 pub(crate) fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<()> {
     let (Purpose::Binder {
         default: Some(default),

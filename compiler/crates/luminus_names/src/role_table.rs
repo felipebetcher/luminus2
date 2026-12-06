@@ -46,6 +46,9 @@
 //! role is known as (`answering`, `of_judgment`). `declared` is O(the
 //! attributes of a file), and `Roles::new` O(the roles declared), keeping
 //! the row each answers alone.
+//!
+//! tidy(raw_constructor_number): the role table, which states the type of a constructor at its
+//! number
 
 use luminus_reduced::Statement;
 use luminus_rules::enumerations;
@@ -195,6 +198,7 @@ macro_rules! roles {
     };
 }
 
+// tidy(decides known_quotient): the row of the role a declaration states, written into its block
 roles! {
     // The names the rules know (`luminus_rules`, `known.rs`).
     Unit = "Unit" known(Known::Unit),

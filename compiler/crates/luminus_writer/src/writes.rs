@@ -336,6 +336,7 @@ impl<'s> Writing<'s> {
     /// a statement still walked, as the one that binds this very hole:
     /// the term would be read through itself (`Escape::Occurs`). O(the
     /// goal and the terms written).
+    // tidy(decides builder_decided): the hole the checker read in the block in work
     pub(crate) fn closed_decided(
         &mut self,
         unknown: Unknown,
@@ -430,6 +431,9 @@ impl<'s> Writing<'s> {
     ///
     /// What writing the type in the unknown's scope refuses: the term
     /// then solves nothing.
+    // tidy(decides bound_with_type): a solution that only checks, at the type of its unknown
+    // tidy(decides inferable): the solution of an unknown, bound with the type of the unknown where
+    // it only checks
     pub(crate) fn solution_of(
         &mut self,
         unknown: Unknown,
@@ -783,6 +787,8 @@ impl<'s> Writing<'s> {
     /// over that term: the part bound in front of the name, from where
     /// its walk `began` (`bind_in_front`), and the name. The answer is the
     /// name's part, whose type the rules find. O(the type written back).
+    // tidy(decides bound_with_type): a part that only checks where the rules infer, typed by the
+    // rules of a sequence over the term written
     fn with_its_type_bound(
         &mut self,
         part: Typed,

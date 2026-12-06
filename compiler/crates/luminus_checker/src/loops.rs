@@ -144,6 +144,8 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
 /// Whether a local of the scope holds a value used once.
 /// What a loop carries is read where it begins, since its body is read
 /// under it (`language/syntax.md`, Application, Unification).
+// tidy(forces_wait decided_for_the_block): what a loop carries of the locals around it, read where
+// the loop begins (`language/syntax.md`, Unification; `values.md`, `loop`, Tokens)
 pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let mark = check.state.mark_of_local(local);
     let type_ = check.local_type(local);
@@ -903,6 +905,7 @@ pub(crate) fn loop_<'s>(
 
 /// The join point of a loop, bound in front of the statement in work.
 /// The answer is the loop in work, popped, with its join point.
+// tidy(decides write_in_front): a loop's join point, which hands in no part
 fn join_point<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -1346,6 +1349,8 @@ fn parted<'s>(
 /// The written variables whose value where the walk stands is `value`,
 /// of the type `of`, in the order of their bindings: one of that type, or
 /// one whose number through the view of its type it is.
+// tidy(decides converts_with_parts_open): the written variables a part of a head may follow, its
+// candidates
 fn followed<'s>(
     check: &mut Walking<'s>,
     written: &[&'s str],
@@ -1876,6 +1881,8 @@ fn entry_invariants<'s>(
 /// answers: the loop is then written without it, and the rule of a
 /// join point that may not end says what is owed (LUS4018). O(one
 /// request).
+// tidy(forces_wait paths_meet): the entry of a loop is a path of its meeting (`language/values.md`,
+// The carried type)
 fn owed_at_entry(
     check: &mut Walking<'_>,
     node: Node,
@@ -1975,6 +1982,8 @@ fn invariant_type(
 
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
+// tidy(waits stop_waits): an invariant whose class waits is judged by the rules once it is known,
+// as every binder of the loop's function
 fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
     let type_ = check.value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
@@ -2056,6 +2065,8 @@ fn handed_operands<'s>(
 /// The call of a loop where it is written: its written variables and what
 /// it carries as they are before it, and its invariants as the entry found
 /// them (`entry_invariants`).
+// tidy(forces_wait paths_meet): the call of a loop at its entry, once every exit is walked, reads
+// the class of the result they fixed
 fn call_loop_at_entry<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -2521,6 +2532,7 @@ pub(crate) fn self_join(check: &Walking<'_>) -> Option<luminus_rules::Local> {
 /// function's type, whose function is the body under the binders, then
 /// its call with the function's binders. A call of itself is a call of
 /// the join point, which goes down by a list of its binders (LUS5001).
+// tidy(decides write_in_front): a function's join point, which hands in no part
 pub(crate) fn local_recursion<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -2553,6 +2565,8 @@ pub(crate) fn local_recursion<'s>(
     luminus_checker_tokens::checked::checked(check, node, called, result)
 }
 
+// tidy(drops_error): the stop of the order passes up once the join point is ended, which it is on
+// every path
 fn recursive_join<'s>(
     check: &mut Walking<'s>,
     writing: &mut luminus_checker_tokens::in_front::Writing<'s>,

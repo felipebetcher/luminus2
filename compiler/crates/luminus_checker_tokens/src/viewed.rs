@@ -83,7 +83,7 @@ pub(super) fn viewed_back(
         for held in live {
             #[expect(
                 clippy::wildcard_enum_match_arm,
-                reason = "the search names no role but those `TOKEN_ROLES` lists (`luminus_cli`, `structure.rs`): every other role is read by its shell"
+                reason = "the search names no role but those `TOKEN_ROLES` lists (`luminus_tidy`, `roles.rs`): every other role is read by its shell"
             )]
             let at = match role {
                 Role::Access => check.access_parts(held.type_)?.map(|[_, at, ..]| at),
@@ -147,6 +147,8 @@ pub(super) fn viewed_back(
 
 /// The move of a view, `into` it or back, of the token `held`, giving
 /// the access `stated`, written in front of the statement in work.
+// tidy(decides write_in_front): a move of a view, into it or back, a move of the search written in
+// front as any move is
 fn moved(
     check: &mut Tokens<'_>,
     node: Node,

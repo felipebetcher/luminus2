@@ -314,6 +314,7 @@ pub fn divide<const BITS: u32>(dividend: &[u32], divisor: &[u32]) -> (Vec<u32>, 
 }
 
 /// The greatest power of ten in a word, and its digits.
+// tidy(constant): the base of a numeral written in decimal, nine digits at a time
 const CHUNK: u32 = 1_000_000_000;
 const CHUNK_DIGITS: usize = 9;
 

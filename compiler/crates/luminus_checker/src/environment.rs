@@ -60,6 +60,9 @@ use luminus_checker_tokens::in_front::{in_force, through};
 
 /// The binder of a lambda that is its environment, where the type expected
 /// has one: the first binder whose type is an unknown of a `tracked` sort.
+// tidy(as_it_stands): the sort the callee declares the type of a lambda's environment at (`Kept:
+// tracked Type = _`), as written: a sort not known is no such declaration, and the binder is walked
+// as any other
 pub(crate) fn binder(
     check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,

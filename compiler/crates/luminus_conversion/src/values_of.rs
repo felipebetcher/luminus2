@@ -16,7 +16,7 @@
 //! values of a type by its constructors (`reading.rs`). `ByConstructors`
 //! has no public maker, so a rule that takes values apart is written
 //! with it in hand. The quotient's role is read here and nowhere else
-//! in the rules (the structure test, `DECIDERS`), so a rule added for a
+//! in the rules (`luminus_tidy`, `decides`), so a rule added for a
 //! `type` cannot forget it.
 //!
 //! What the equality of two applications of one former holds follows:
@@ -93,6 +93,7 @@ pub enum ValuesAt {
 
 impl<'s> Converting<'s> {
     /// How two values of the `type` of a former are one. O(1).
+    // tidy(decides known_quotient): the one answer: how two values of a `type` are one
     pub(crate) fn values_of(&self, former: Global) -> ValuesOf {
         match self.known_name(former) {
             Some(Known::Quotient { equivalent }) => ValuesOf::ByRelation(ByRelation { equivalent }),

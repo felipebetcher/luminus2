@@ -5,6 +5,6 @@ cd "$(dirname "$0")"
 PATH="$HOME/.cargo/bin:$PATH"
 sh ../model/rows.sh
 cargo fmt --check
+cargo run -q -p luminus_tidy
 cargo clippy -q --all-targets -- -D warnings
-cargo test -q -p luminus_cli --test structure
 cargo test -q --no-fail-fast

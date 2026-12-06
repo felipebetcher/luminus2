@@ -2,6 +2,8 @@
 //! arithmetic and equality, the judgments, `Valid`, cases, contents, the
 //! rules with a condition, the facts of tokens, and the decision the
 //! table gives for the head of a goal.
+//!
+//! tidy(costless): the modules of a layer of the checker
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

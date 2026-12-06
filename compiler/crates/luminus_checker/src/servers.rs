@@ -185,6 +185,7 @@ enum Decided {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `Decided`, whether a goal of a turn's progress holds: no value
 impl luminus_checker_state::checker::Leaves for Decided {}
 
 /// Whether a turn made progress: the goals of `grown` and `progress` of
@@ -231,6 +232,8 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
 }
 
 /// Whether the two sides of an `Equal` convert as they stand.
+// tidy(decides converts_with_parts_open): that a turn's trace is what it did in front of the trace
+// at the head, once cast along the laws the head's taking off used
 fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
     let Some((luminus_rules::terms::Known::Equal { .. }, sides)) = check.known_applied(goal)?
     else {
@@ -243,6 +246,9 @@ fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
 }
 
 /// A goal decided quietly where the call stands, nothing of it kept.
+// tidy(decides quietly): that a turn of a loop made progress, where the call stands
+// tidy(waits stop_waits): a quiet probe whether a turn made progress, taken back whole: one that
+// waits shows no progress, and the call's measure must go down
 fn decided(check: &mut Walking<'_>, node: Node, goal: Value) -> Stopping<Decided> {
     Ok(
         match luminus_checker_search::deciders::quietly(

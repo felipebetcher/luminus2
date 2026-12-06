@@ -16,6 +16,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown the type waits on, and the bound of the check.
+    // tidy(as_it_stands): a sign or a width not known yet is read as open (`Numeric::Fixed` with
+    // none), whose wait `numeric_waits` names
     pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
         let Some(node) = self
             .settled_head(type_)?

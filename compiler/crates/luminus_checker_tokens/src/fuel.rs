@@ -136,6 +136,8 @@ impl Measured {
 /// binder. A definition of a cycle walked again is known by the unknown
 /// `T` of its fuel's type, which the binder's type holds while the part
 /// is in work.
+// tidy(as_it_stands): the callee as written: a join point a fuel was found for is called by its
+// name
 pub fn at_call(
     check: &mut Tokens<'_>,
     function: Value,

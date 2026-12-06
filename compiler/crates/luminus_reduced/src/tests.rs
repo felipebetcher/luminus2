@@ -1,5 +1,7 @@
 //! What the forms cost, read in counts the machine's load does not
 //! move: the forms of expressions read (`form.rs`, `EXPRESSIONS_READ`).
+//!
+//! tidy(costless): the tests of what the forms cost, in counts
 
 use crate::form::EXPRESSIONS_READ;
 use crate::{Node, NodeKind, ReducedFile};

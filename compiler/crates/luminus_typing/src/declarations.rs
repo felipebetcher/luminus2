@@ -251,6 +251,9 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What reading the type refuses.
+    // tidy(as_it_stands): the class a declared type writes: one that leaves its sort to find writes
+    // none, and the former fills it with its own type where it stands at it (`stands_at_declared`),
+    // which refuses a sort of another class
     pub fn class_declared(&mut self, type_: Value) -> Result<Option<Class>, Refusal> {
         let mut result = self.weak_head(type_)?;
         if result.as_it_stands().function_type().is_some() {
@@ -423,6 +426,9 @@ impl<'s> Typing<'s> {
     /// an unknown is the answer, for the driver to solve from. Asked while
     /// the statement declares, so what the class owes is asked once the
     /// `type` has its last constructor. O(its binders) beside conversion.
+    // tidy(as_it_stands): a former at its declared type: two function types are compared binder for
+    // binder; any other pair, an unknown among them, is compared whole, which waits on it
+    // (`has_type_or_waits`)
     fn stands_at_declared(
         &mut self,
         former: Member,

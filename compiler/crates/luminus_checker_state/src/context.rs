@@ -75,6 +75,7 @@ macro_rules! frames {
     };
     (@impls $frames:ty, $name:ident; $($kind:literal $variant:ident($type:ty),)*) => {
         impl<'s> $crate::context::Frame<'s> for $frames {
+            // tidy(constant): a mark: the kind of a frame, and how many kinds there are
             const KINDS: usize = [$($kind),*].len();
 
             fn kind(&self) -> usize {
@@ -85,6 +86,7 @@ macro_rules! frames {
         }
 
         $(impl<'s> $crate::context::Framed<'s, $frames> for $type {
+            // tidy(constant): a mark: the kind of a frame, and how many kinds there are
             const KIND: usize = $kind;
 
             // Explicit, as the frames may hold a lifetime of their own.

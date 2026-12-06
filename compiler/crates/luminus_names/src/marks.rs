@@ -80,6 +80,7 @@ impl Marking {
 }
 
 /// What the prefixes at the head of `node` say.
+// tidy(decides marked): the one reader of what the prefixes at the head of a node say
 pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
     let Some(Marked {
         mark,

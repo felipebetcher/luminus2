@@ -7,6 +7,8 @@
 //! the rules): it holds the layer of conversion beneath (`layer.rs`,
 //! `Counting`), and knows nothing of typing, of a `Typed` or of a
 //! statement.
+//!
+//! tidy(costless): the modules of the crate
 
 pub mod action;
 pub mod constant;

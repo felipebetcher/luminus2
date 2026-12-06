@@ -275,6 +275,8 @@ pub(super) fn joined(
 /// neither is proved and one decision waits on an unknown not solved
 /// yet, the request waits with the token, and nothing is written
 /// (`waiting.rs`). Two decided goals at most.
+// tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, which the
+// request is deferred with (`Found::Deferred`)
 pub(super) fn part_taken(
     check: &mut Tokens<'_>,
     node: Node,
@@ -316,6 +318,8 @@ pub(super) fn part_taken(
 /// the unknown the comparison of its part waits on: a wait that carries
 /// the token chosen, which the request is deferred with
 /// (`Found::Deferred`).
+// tidy(keeps_wait): a wait that carries the token chosen, which the request is deferred with
+// (`Found::Deferred`)
 pub(super) enum Taken {
     Held(Held),
     Waits { held: Held, on: Unknown },
@@ -340,6 +344,8 @@ pub(super) enum Parts {
 /// part held, then below it, asked aside: equal first, since a branch
 /// that contradicts proves both, and leaves nothing, as the paths around
 /// it do. A budget passed is LUS9002.
+// tidy(waits stop_waits): not proved the same where that waits, the part may still be proved below:
+// the comparison waits only where it is not
 pub(super) fn part_compared(
     check: &mut Tokens<'_>,
     node: Node,
@@ -765,6 +771,8 @@ pub(crate) fn token_walked(check: &mut Tokens<'_>, held: &Held) -> Stopping<Type
 /// rule that takes it places it (`Check::written_operand`). A function or a
 /// tuple has no type of its own, so it is written back where the binder
 /// that takes it stands, at the binder's type (`Operand::Value`).
+// tidy(as_it_stands): a function or a tuple is an operand as it is; any other value, an unknown
+// among them, is walked as a part
 pub fn value_operand(check: &mut Tokens<'_>, node: Node, value: Value) -> Stopping<Operand> {
     // A function or a tuple is an operand as it is; any other value, an
     // unknown among them, is walked as a part.
@@ -792,6 +800,8 @@ pub(crate) fn held_local(check: &mut Tokens<'_>, local: Local) -> Stopping<Held>
 /// is given, its premises left out, projected to the field of its trait
 /// named `field` and called on `operands`, bound in front of the
 /// statement and opened into `count` names with none written.
+// tidy(decides write_in_front): a move of the search through an instance: the instance, then the
+// call of its field, each a statement in front walked where the statement in work began
 pub(super) fn moved_through<'s>(
     check: &mut Tokens<'s>,
     node: Node,
@@ -945,6 +955,7 @@ pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -
     clippy::disallowed_methods,
     reason = "the words of a message: what waits is not named"
 )]
+// tidy(drops_error): the words of a message: a part not worded where it waits is `_`
 pub(crate) fn part_short(
     check: &mut Tokens<'_>,
     node: Node,

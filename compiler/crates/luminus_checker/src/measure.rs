@@ -99,6 +99,9 @@
 //! decision for each call and each pair of choices it meets for the
 //! order; the columns at most `MOST_COLUMNS`. A definition of the block
 //! is walked twice. Space: one entry for each call, and the table.
+//!
+//! tidy(reads_origin): the tests a measure is read from are tried in the order the source writes
+//! them
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::context::PushedFrame;
@@ -191,6 +194,8 @@ pub(crate) fn binder<'s>(
 /// its default. `names` are the names of the binders, under which the
 /// tests of the body are read (`gap`). The answer is the type, what the
 /// fuel is made of, and the position of the fuel. O(the binders).
+// tidy(drops_error): a binder given its value where the driver enters it, which has no way to stop:
+// the rule reads it again, and refuses or waits where it does not fit
 pub(crate) fn fueled_type<'s>(
     check: &mut Walking<'s>,
     node: luminus_reduced::Node,
@@ -467,6 +472,10 @@ fn gap(
 /// `type_` where it is known, and its type: none where it reads what the
 /// head does not hold, a local of the body, which the attempt it is
 /// walked under gives up.
+// tidy(decides stop_refusal): an operand of a test as a candidate of a measure: the bound is handed
+// on first, and any other refusal is no candidate
+// tidy(waits stop_waits): an operand of a test that reads what the head does not hold is no
+// candidate (`language/values.md`, How it ends), and one that waits waits
 fn operand(
     check: &mut Walking<'_>,
     node: luminus_reduced::Node,
@@ -684,6 +693,8 @@ impl Recursion {
 /// found (`decide`), and whether a call of it waits (`waits.rs`). `calls`
 /// is what each call passes, as the rules read it, and `place` where the
 /// loop is written.
+// tidy(forces_wait paths_meet): the measure of a loop, decided over its calls, the paths of its
+// meeting (`language/values.md`, The carried type)
 pub(crate) fn ends(
     check: &mut Walking<'_>,
     fuel: PushedFrame<Fuel>,
@@ -732,6 +743,8 @@ enum Choice {
 /// most this many: past it the search stops, and says so (a limit only
 /// refuses). Across a cycle the choice is NP-complete (Bulwahn, Krauss
 /// and Nipkow, TPHOLs 2007, 4.3); Lean stops at 32 combinations.
+// tidy(constant): a bound: the columns of candidates a part's measure is searched among, one choice
+// a definition; past it the search stops and says so (LUS9002)
 const MOST_COLUMNS: usize = 64;
 
 /// The measure of a part, found and written: each call of it passes
@@ -941,6 +954,9 @@ fn measures(check: &mut Walking<'_>, part: &Fuel, column: &[Choice]) -> Stopping
 /// is weighed before the measure waits, as every candidate is tried
 /// (`language/values.md`, How it ends); `decide` presses what it waits on
 /// where the text has the measure decided.
+// tidy(keeps_wait): a column of the measure that waits is not ruled out: every column is weighed
+// before the measure waits, as every candidate is tried (`language/values.md`, How it ends);
+// `decide` presses it at its boundary
 pub(crate) enum Down {
     Every,
     /// It went down at the first `decided` calls and not at the next,
@@ -957,10 +973,12 @@ pub(crate) enum Down {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `Down` and `Step`, a measure's verdicts: no value
 impl luminus_checker_state::checker::Leaves for Down {}
 
 /// What a column does at a call where it does not go down. Its wait is a
 /// column's, weighed as `Down`'s is.
+// tidy(keeps_wait): as `Down`: what one call does under a column
 enum NotBelow {
     /// It fails, under the values shown.
     Fails(String),
@@ -1030,6 +1048,9 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
 /// At a call, where it stood: `m' < m` decided, and the call's fuel
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
+// tidy(decides quietly): the measure going down at a call, where the call stands
+// tidy(waits stop_waits): a column of the measure whose decision waits is not ruled out: kept as
+// one, and `decide` presses it where the text has the measure decided (`Boundary`)
 fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result<(), NotBelow>> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -1080,6 +1101,8 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
 /// may have been solved since to an unknown of that scope
 /// (`luminus_rules`, `quote.rs`, `restrict`), which the comparison
 /// solves through.
+// tidy(decides unify_fit): the fuel's type solved to the type of what the entry passes: three
+// unknowns the fit solves, some through the unknowns quote made of them
 fn fitted(
     check: &mut Walking<'_>,
     fuel: &Measured,
@@ -1111,6 +1134,7 @@ pub(crate) enum Step {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `Down` and `Step`, a measure's verdicts: no value
 impl luminus_checker_state::checker::Leaves for Step {}
 
 /// An order of columns, the first counting most, by which every call
@@ -1262,6 +1286,11 @@ fn steps_at(
 /// What the measure does at a call, where it stands: it stays where the
 /// measure there converts with the measure at the head, and goes down
 /// where `m' < m` is decided.
+// tidy(waits stop_waits): an order of the measure whose step waits is not chosen: another order may
+// go down, and `decide` presses what waits where the text has the measure decided
+// tidy(decides quietly): what the measure does at a call, where the call stands
+// tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
+// measure found is proved
 fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) -> Stopping<Step> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -1362,6 +1391,9 @@ type NestedFuel = (Value, Value, Value);
 
 /// The maker of the fuel of nested pairs, its type, and the measure, from
 /// the last measure out.
+// tidy(decides quietly_stopped): a fuel whose rest is not shown objective is not taken: the
+// definition is measured otherwise, or refused for that
+// tidy(decides quietly): that the measure of an order is objective
 fn nested_fuel(
     check: &mut Walking<'_>,
     (every, every_type): (Value, Value),
@@ -1561,6 +1593,8 @@ fn again_part<'s>(
 
 /// The walk of a cycle again, in the statement of its first definition:
 /// each definition with a fuel declared and walked, then the measure.
+// tidy(forces_wait definition_ends): the measure of a definition that calls itself, decided where
+// its cycle is walked
 fn walk_part<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_reduced::Statement<'s>],

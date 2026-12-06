@@ -43,6 +43,8 @@ pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) ->
 /// as a step on that unknown and taken up from here once it is solved:
 /// every head down a chain of `Not` is read before anything is written
 /// (`decision`), so nothing is written before the wait.
+// tidy(waits stop_waits): the keeper of `decide(P)` whose head waits: every head down a chain of
+// `Not` is read before anything is written, and the step is kept with `P` walked (`Step::Decide`)
 pub(crate) fn decided_of(
     check: &mut Walking<'_>,
     node: Node,

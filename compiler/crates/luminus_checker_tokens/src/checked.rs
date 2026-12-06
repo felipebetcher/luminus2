@@ -106,6 +106,8 @@ pub fn checked(
 /// Equal types): the rules then find the two apart, and give the part
 /// back for the cast (`met`), where the comparison would be owed and
 /// refused once solved. O(the comparison again) where it waits.
+// tidy(decides checked): the one driver of the rule, which the meeting under `checked` reaches, and
+// its steps: a list of cells seen as the array expected, the family of a cast
 pub(crate) fn by_rule(
     check: &mut Tokens<'_>,
     typed: Typed,
@@ -543,6 +545,10 @@ pub fn sized(
 /// of no some-type, or the type expected is no address, or one of a
 /// some-type, or one of another former than the value's, or where the
 /// two do not unify. O(the binders of `S`).
+// tidy(decides unify_fit): the values of a view found from the type asked before the rule states
+// it, a fit whose refusal gives the part back to the mismatch it was; then from the values a full
+// content of the access at the address packs, a fit whose refusal leaves the view at the values the
+// type fixed
 pub(crate) fn viewed(
     check: &mut Tokens<'_>,
     node: Node,
@@ -611,6 +617,7 @@ pub(crate) fn viewed(
 
 /// The view of the address `walked` at `values`, once each is known:
 /// where one is still an unknown, the view waits on it.
+// tidy(decides shape): waits on an unknown value a view is asked at
 pub(crate) fn view_at(
     check: &mut Tokens<'_>,
     node: Node,

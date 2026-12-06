@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::WordBuildHasher;
 
+// tidy(constant): the bits of a hash each level of the map reads
 const BITS: u32 = 5;
 const MASK: u64 = (1 << BITS) - 1;
 
@@ -136,6 +137,7 @@ impl<K: Hash + Eq + Clone, V: Clone> PersistentMap<K, V> {
         })
     }
 
+    // tidy(bounded): one level for each five bits of a hash of 64, and one split at each
     fn inserted(node: &Arc<Node<K, V>>, shift: u32, hash: u64, key: K, value: V) -> Node<K, V> {
         match &**node {
             Node::Leaf {

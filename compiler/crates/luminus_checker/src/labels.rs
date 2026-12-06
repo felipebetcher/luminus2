@@ -138,6 +138,7 @@ fn handed_to_label<'s>(
 /// after the part is the rest of the same sequence, and nothing nests
 /// for the number of such parts. `declared` is the type of the value,
 /// where the statement writes one.
+// tidy(decides write_in_front): a label, whose entry is walked inside, which hands in no part
 pub(crate) fn label<'s>(
     check: &mut Walking<'s>,
     node: Node,

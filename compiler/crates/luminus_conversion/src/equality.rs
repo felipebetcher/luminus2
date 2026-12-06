@@ -9,6 +9,10 @@
 //! the proposition it stands for by the head of `T`, as CIC^obs computes
 //! an equality (Pujet and Tabareau, POPL 2022, figure 4; TOPLAS 2025,
 //! section 4).
+//!
+//! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
+//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! reading met one (`different_after`, `Failure::refuted`)
 
 //!
 //! | `T` | `Equal(a, b)` stands for |

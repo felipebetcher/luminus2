@@ -474,6 +474,8 @@ impl<'s> Writing<'s> {
 
     /// A tuple fitted to a tuple type, field by field, each under the
     /// fields before it.
+    // tidy(as_it_stands): a type not known yet is checked as the rules check it (`written_fitted`),
+    // which waits on it
     fn tuple_fitted(
         &mut self,
         tuple: Value,

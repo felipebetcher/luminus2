@@ -128,6 +128,7 @@ pub fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
+// tidy(decides type_of_waiting): the type a view reads a value of
 pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {

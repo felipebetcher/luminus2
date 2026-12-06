@@ -96,6 +96,8 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where the block states another member, `Malformed` where
     /// the instance is not of that shape, and the bound of the check.
+    // tidy(decides judgment_one_value): a match that names every judgment: which an instance states
+    // premises for
     pub(crate) fn instance_premises(
         &mut self,
         judgment: Judgment,
@@ -241,6 +243,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The wait where a head read waits on an unknown, and the bound.
+    // tidy(decides type_of_waiting): the record a projection is of, and each other field of it, for
+    // the instance at a field
     pub fn instances_at_field(&mut self, function: Value) -> Rule<Vec<FieldInstance>> {
         let mut found = Vec::new();
         let Some(neutral) = self.settled_head(function)?.neutral() else {
@@ -313,6 +317,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The wait where a head read waits on an unknown, and the bound.
+    // tidy(decides type_of_waiting): the type of a projection, for its part, and of the field that
+    // is its instance
     pub(crate) fn fractional_at_field(
         &mut self,
         function: Value,
@@ -379,6 +385,8 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where the mention is of a member of another role or that
     /// names another member, and the bound of the check.
+    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a
+    // definition at its head
     pub(crate) fn stated_mention(
         &mut self,
         stating: Stating,

@@ -117,11 +117,13 @@ enum Anchor {
     Statement,
 }
 
+// tidy(constant): the levels of the operators, and a mark of no node
 const PRODUCT: u8 = 1;
 const SUM: u8 = 2;
 const COMPARISON: u8 = 4;
 
 /// No token index.
+// tidy(constant): the levels of the operators, and a mark of no node
 const NONE: u32 = u32::MAX;
 
 /// What is left to do of a form that is open.

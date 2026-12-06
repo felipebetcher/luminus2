@@ -79,6 +79,9 @@
 //!
 //! The comparison of a pair is conversion as it stands: a pair that
 //! would join only by another order of reading is refused.
+//!
+//! tidy(as_it_stands): whether a lemma states a rule, asked where its block is admitted, over types
+//! with no unknown left
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_work::for_rules::WorkForRules;
@@ -893,6 +896,7 @@ impl<'s> Writing<'s> {
     }
 
     #[expect(clippy::too_many_arguments, reason = "the parts of one walk")]
+    // tidy(decides plain): a definition waits on a match on its parameter
     fn pattern_at(
         &mut self,
         rule: &'s Arc<Rule>,

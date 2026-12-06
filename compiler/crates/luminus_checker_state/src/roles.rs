@@ -334,6 +334,9 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
 
 /// The arguments of `value`, read through, where it is a call of the
 /// member that plays one of `roles`, rigid or waiting.
+// tidy(decides shape): a call of a role's member read through its bindings, before a definition
+// unfolds
+// tidy(decides roles_called): the one finder of a call of the member that plays a role
 pub fn played_call(
     check: &mut Checker<'_>,
     value: Value,

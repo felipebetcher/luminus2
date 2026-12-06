@@ -192,6 +192,7 @@ macro_rules! logs {
     };
 }
 
+// tidy(scope table): the logs of the state, kept across the steps of the walk
 logs! {
     Logs, Mark;
     diagnostics: Appended<Diagnostic<Place>>,
@@ -209,10 +210,12 @@ logs! {
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`luminus_checker_tokens`, `in_front.rs`,
     /// `bound_local`).
+    // tidy(table): no answer: the text a local bound with no name was written as
     as_written: TrailedMap<Local, String>,
     /// The erased and `tracked` fields a start gave a value, by the shell
     /// of the start:
     /// each field's number and the local with no name that holds its
     /// value, which the mend takes where it is in scope (`luminus_checker`, `starts.rs`).
+    // tidy(table): no answer: the erased fields a start gave a value, by the shell of the start
     started: TrailedMap<Local, Vec<(u32, Local)>>,
 }

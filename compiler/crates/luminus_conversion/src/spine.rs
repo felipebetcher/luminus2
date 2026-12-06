@@ -181,6 +181,7 @@ impl<'s> Converting<'s> {
 
     /// The spine of a neutral: the one loop over the nodes of a spine
     /// for a step. O(the levels).
+    // tidy(decides spine_step): the one walk of a spine for the steps of a rule that compares
     pub(crate) fn spine(&self, neutral: Neutral) -> Spine {
         let mut nodes = vec![neutral];
         let mut at = neutral;

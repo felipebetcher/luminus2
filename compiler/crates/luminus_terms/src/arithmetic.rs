@@ -417,6 +417,7 @@ pub struct Certificate {
 }
 
 /// The tags of a step in words.
+// tidy(constant): the tags of a step of a certificate, in its first word
 const ADD: u32 = 0;
 const DIVIDE: u32 = 1;
 const SPLIT: u32 = 2;

@@ -49,10 +49,12 @@ use crate::store::{
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
+// tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
 pub const FORMAT: u32 = 17;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
+// tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
 const OBSERVATION: u32 = 2 + u8::MAX as u32 + 1;
 
 /// Bytes that are no block of this format.
@@ -464,6 +466,7 @@ impl Out<'_> {
         }
     }
 
+    // tidy(decides known_quotient): the role read back from the bytes of a block
     fn known(&mut self, known: Known) {
         match known {
             Known::Unit => self.word(0),
@@ -994,6 +997,7 @@ impl In<'_> {
             .ok_or(Unreadable)
     }
 
+    // tidy(decides known_quotient): the role read back from the bytes of a block
     fn known(&mut self) -> Result<Known, Unreadable> {
         Ok(match self.word()? {
             0 => Known::Unit,

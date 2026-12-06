@@ -28,6 +28,7 @@ pub struct Thawed {
 /// access thawed, whose place in the scope says which statement and which
 /// block it ends with (`Thawed`). None where no `Frozen` is at the address
 /// or above it.
+// tidy(decides type_of_waiting): the type of a fact found
 pub(crate) fn thawed(
     check: &mut Tokens<'_>,
     node: Node,

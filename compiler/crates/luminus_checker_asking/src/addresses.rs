@@ -304,6 +304,8 @@ pub fn root(check: &mut Asking<'_>, address: Value) -> Stopping<Value> {
 
 /// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
+// tidy(as_it_stands): the root a token is kept by, as it stands: keeping it reads nothing of a part
+// of a loop's head, and an unknown there is read below (`waits_on`)
 pub fn key(
     check: &mut Asking<'_>,
     head: &crate::token_requests::Head,

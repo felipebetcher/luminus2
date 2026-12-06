@@ -294,6 +294,7 @@ impl<'s> Converting<'s> {
 
     /// How a value mentions what a walk looks for. `under_constructors`
     /// says the value stands under constructors and tuples only.
+    // tidy(as_it_stands): whether a value mentions a variable or a member, as written
     pub(crate) fn mentions(
         &mut self,
         walk: &mut Walk<'_>,

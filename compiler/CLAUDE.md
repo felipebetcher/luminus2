@@ -16,7 +16,9 @@
   answer follows an order that changes between runs.
 - The dependencies between crates are those of `architecture.md`.
 - What keeps these is a type where a type can, then a lint
-  (`clippy.toml`), then a line of the structure test
-  (`luminus_cli/tests/structure.rs`). Where one of them refuses your
-  change, read the reason it gives before you add an exception: most
-  often the change belongs somewhere else.
+  (`clippy.toml`), then a rule of the tidy (`tidy/`, `cargo run -p
+  luminus_tidy`), which reads the sources with no build. Where one of
+  them refuses your change, read the reason it gives before you add an
+  exception: most often the change belongs somewhere else. An exception
+  is a mark beside the code, `// tidy(<rule>): <why>`, and a count raised
+  in `tidy/src/counts.rs`.

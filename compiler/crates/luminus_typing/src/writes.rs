@@ -163,6 +163,9 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What reading the declared type refuses.
+    // tidy(decides type_of_waiting): the type of a value a proposer applies or fits to a binder
+    // tidy(as_it_stands): a value read by its form once a value that waits was read above
+    // (`type_of_waiting`)
     pub fn type_of_value(&mut self, value: Value) -> Result<Option<Value>, Refusal> {
         // A mention of a definition is read before it is forced, which
         // opens it to its body: a function, whose type is not on its head.

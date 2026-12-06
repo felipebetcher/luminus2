@@ -109,6 +109,9 @@
 //! (`Limits::steps`) and its bytes (`Limits::space`), and no depth. A tuple written inside a tuple is the one thing evaluated by a
 //! nested run of the machine, one level of the growing stack for each
 //! level of the term (`argument`).
+//!
+//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! computes
 
 use luminus_terms::Unknown;
 use std::fmt::Debug;
@@ -1314,6 +1317,7 @@ impl<'s> State<'s> {
     /// The member a mention names. O(1); the first reading of a slot of a
     /// block's imports adds the block it names to those of the check.
     #[inline]
+    // tidy(decides global): the result type of a function, no member paired
     pub fn resolve(
         &mut self,
         work: &TermBuilder<'s>,
@@ -1326,6 +1330,7 @@ impl<'s> State<'s> {
 
     /// The member a target of a block names, the block read as its
     /// source. O(1) once resolved.
+    // tidy(decides global): the member a target of a block names
     pub(crate) fn resolve_in(
         &mut self,
         work: &TermBuilder<'s>,
@@ -1391,6 +1396,7 @@ impl<'s> State<'s> {
     /// The constructors of a former, each a member of its block.
     /// O(the constructors).
     #[inline]
+    // tidy(decides global): the constructors a former's declaration names
     pub fn constructor_globals(&self, work: &TermBuilder<'s>, former: Global) -> Vec<Global> {
         self.constructors(work, former)
             .into_iter()
@@ -1404,6 +1410,7 @@ impl<'s> State<'s> {
     /// The former of a constructor, a member of its block; none for a
     /// member that is no constructor. O(1).
     #[inline]
+    // tidy(decides global): the former a constructor's declaration names
     pub fn former_of(&mut self, work: &TermBuilder<'s>, constructor: Global) -> Option<Global> {
         self.declaration(work, constructor)?
             .constructor()
@@ -1672,6 +1679,8 @@ impl<'s> State<'s> {
     /// collection runs, and always after one, so what is refused does
     /// not depend on it either.
     fn collect_at(&mut self, turn: u32, control: &mut Control) -> Result<(), Wrong> {
+        // tidy(constant): tuning: how often the bound of space is asked, which refuses the same at
+        // any spacing since it is asked again after each collection
         const EVERY: u32 = 256;
         let over = turn.is_multiple_of(EVERY) && self.held() > self.bounds.space();
         let due = self.bounds.during == 0
@@ -3668,6 +3677,7 @@ impl<'s> State<'s> {
     /// move at the head, or a `match` on the way (`spine.rs`). Every
     /// level holds the head, so what the spine waits on is read in O(1),
     /// and nothing is kept for it.
+    // tidy(decides plain): a spine of calls and projections on a variable opens by no rule
     pub fn waits_on_its_head(&self, work: &TermBuilder<'s>, neutral: Neutral) -> bool {
         let node = &self.region.neutrals[neutral.0];
         node.plain

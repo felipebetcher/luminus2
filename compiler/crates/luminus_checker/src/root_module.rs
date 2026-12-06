@@ -482,6 +482,9 @@ fn whole_device(
 /// (`Check::left_in_main`): the `Mask` at `.Top`, the `Obligations` of the
 /// first thread owing anything, and the whole `Device` at each declared
 /// address. A token none answers is left to the count.
+// tidy(forces_wait paths_meet): an exit of the body of `main` is a path of the end of its body
+// tidy(decides unify_fit): the fit of the token found for what `main` may leave, which solves what
+// the first thread owes before the rules take the token
 pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
     let addresses = declared_addresses(check)?;
     let mut asked: Vec<Asked> = vec![Asked::Mask, Asked::Obligations];

@@ -195,6 +195,8 @@ pub struct Log {
 
 /// The logs the former of a token type states, with the former and its
 /// arguments; none for a type that is no former applied.
+// tidy(decides stated_logs): the logs of a token's former, which `logs_of` makes the monoids of at
+// its arguments and `log_positions` reads the positions of
 fn stated<'s>(
     check: &mut Asking<'s>,
     type_: Value,
@@ -385,6 +387,8 @@ pub fn taken_off(
 /// Whether two values convert, read where `stands` says: where the step
 /// stands, through the door that keeps a part of a loop's head the answer
 /// rests on; as it stands, with such a part counted as differing.
+// tidy(decides converts_with_parts_open): the taking off of a log's start where a meeting or a head
+// decides its parts by it
 fn converts(check: &mut Asking<'_>, stands: Stands, left: Value, right: Value) -> Stopping<bool> {
     match stands {
         Stands::AsItStands => check.converts_with_parts_open(left, right),

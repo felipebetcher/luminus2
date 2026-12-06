@@ -1489,6 +1489,9 @@ impl<'s> Typing<'s> {
     /// arguments to the frame of its telescope.
     /// `end_cell` is a tracked function: an erased callee not known yet
     /// is none.
+    // tidy(as_it_stands): the declared type of `end_cell`, read where the callee is: the callee as
+    // written: an unknown there is a function the table of instances gives once the arguments are
+    // typed, which the call cannot wait for (a finding: the driver would have to ask it again)
     fn mark_binder(
         &mut self,
         callee: Callee,
@@ -1540,6 +1543,9 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(as_it_stands): whether the type of a written binder is a binder the call leaves out,
+    // read over the callee's telescope, whose binders are variables: an unknown at the head is
+    // none, and the entry is then read in its turn, where it waits as any part
     pub fn given_last(
         &mut self,
         telescope: &Telescope,

@@ -382,6 +382,8 @@ pub(crate) fn of_cell(
 /// The some-type of `former` at `arguments` with those at the positions
 /// `left` left out, each an erased field in order, then the value,
 /// written through the rule of a tuple type. O(the parameters).
+// tidy(drops_error): a binder given its value where the driver enters it, which has no way to stop:
+// the rule reads it again, and refuses or waits where it does not fit
 fn left_out(
     check: &mut Walking<'_>,
     former: Value,

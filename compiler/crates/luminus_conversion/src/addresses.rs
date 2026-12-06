@@ -25,6 +25,9 @@
 //! Time: O(the fields of the record read); an allocation O(the steps of
 //! the address and the fields of the value its root is a field of).
 //! Space: none.
+//!
+//! tidy(as_it_stands): an address as written: one not known yet has no step, no allocation and no
+//! static cell, which the search reads as in doubt, never apart
 
 use crate::layer::Converting;
 use crate::value::RigidNode;
@@ -87,6 +90,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides known_quotient): a match that names every role, asking which is a step of an
+    // address
     pub fn address_step(&mut self, address: Value) -> Result<Option<(Value, AddressStep)>, Wrong> {
         // At its weak head, so the laws of a range of a range, rules of
         // computation of `memory.lus`, bring it into its array first.
@@ -220,6 +225,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides spine_step): the root of an address below its steps, each read by
+    // `address_step`, no spine
     pub fn allocation(&mut self, address: Value) -> Result<Option<Allocation>, Wrong> {
         let mut at = address;
         let root = loop {
@@ -492,6 +499,9 @@ pub type FieldOf = (Value, FieldAt);
 
 /// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`
 /// checks it has, and the place of each the step reads. Not bounds.
+// tidy(constant): the binders of `at_offset`, `retype` and `with_address`, which `known.rs` checks,
+// the place of each the step of an address or the allocation reads, and the field of the address
+// `with_address` gives
 pub const AT_OFFSET_BINDERS: u32 = 5;
 pub const AT_OFFSET_ELEMENT: usize = 0;
 pub const AT_OFFSET_ADDRESS: usize = 2;

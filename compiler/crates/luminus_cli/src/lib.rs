@@ -1,5 +1,7 @@
 //! What the program `luminus` does, as functions: the files of a run, the
 //! check of them and the report, and the command line over those.
+//!
+//! tidy(costless): the modules of the crate
 
 mod arguments;
 mod check;

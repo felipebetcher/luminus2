@@ -60,6 +60,10 @@
 //! product of the classes at the positions its patterns name, which is
 //! the depth of the patterns, not of the value. Space: the values those
 //! make.
+//!
+//! tidy(as_it_stands): a step of a comparison or of a decider's reading: an unknown it meets is
+//! noted (`Region::met`), and the one maker of "apart" or of a refutation answers blocked where its
+//! reading met one (`different_after`, `Failure::refuted`)
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
@@ -213,6 +217,7 @@ impl<'s> Converting<'s> {
     }
 
     /// The call at the head of a value, where the head has a rule.
+    // tidy(decides spine_step): the first call on the way whose head has a rule of computation
     fn head_call(&mut self, value: Value, conditional: bool) -> Option<(Call, &'s Node)> {
         // A call of a member that never unfolds, `node`, which `call` is or
         // eliminates.
@@ -385,6 +390,7 @@ impl<'s> Converting<'s> {
     /// `todo` holds the values to read, the next one last.
     /// With `every`, each leaf reached is kept there with what the
     /// parameters met, and the walk goes on to the next.
+    // tidy(decides opened_value): a value matched against the left side of a rule of computation
     fn match_node(
         &mut self,
         node: &'s Node,

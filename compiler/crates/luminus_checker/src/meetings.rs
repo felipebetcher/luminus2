@@ -663,6 +663,8 @@ fn ended_since(check: &mut Walking<'_>, reach: Reach) -> Stopping<Reach> {
 /// waits is LUS2002 for what it waits on.
 /// Time: a round for each request that waits again once taken up, each
 /// the comparisons that wait on what it waits on.
+// tidy(forces_wait paths_meet): what a path leaves is read where paths meet (`language/tokens.md`,
+// A request that waits)
 pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     luminus_checker_tokens::stages::pressed(check, at, |check| {
@@ -675,6 +677,7 @@ pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
 /// answered, then a step that waits for the meeting to be decided.
 /// `reach` is what was asked before the value was walked, and whether
 /// the value ended the path since is read here, where the value is.
+// tidy(decides meetings_pressed): an end of a `match` or a block, before what crosses is read
 fn met<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -846,6 +849,8 @@ fn fixed(
 /// that are no log (`covering`), where those that keep as much have one
 /// index at each log. None where no token of its former was live there:
 /// its index is then a part as any other.
+// tidy(decides converts_with_parts_open): the starts of a log that keep as much, one where their
+// indices are one
 fn logged(
     check: &mut Walking<'_>,
     meeting: usize,
@@ -1073,6 +1078,7 @@ fn live_as(
 /// answers, with nothing written. The end's value holds what it gives,
 /// and answers nothing; a token that answered a request of the end
 /// before it answers it no more, as in a call.
+// tidy(forces_wait paths_meet): what crosses an end of a meeting is asked where paths meet
 fn request(
     check: &mut Walking<'_>,
     node: Node,
@@ -1434,6 +1440,9 @@ fn openings(check: &mut Walking<'_>, meeting: usize, at: usize) -> Stopping<Vec<
 /// Decides the meeting once every end is walked: which tokens cross, the
 /// parts that are one, and the result, which each end then gives. The
 /// answer says whether the result is a tuple, to open in front.
+// tidy(decides converts_with_parts_open): the opened parts of a meeting that are one field
+// tidy(waits escape_waits): where the solution of a part cannot be written, the two are compared,
+// which waits where it must
 pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<bool> {
     if let Some(decided) = check.meetings[meeting].decided.as_ref() {
         return Ok(decided.tuple);
@@ -1926,6 +1935,8 @@ pub(crate) fn decided_before(
 /// the meeting is decided before the body of the join point
 /// (`loops.rs`, `join_point`; `rows.rs`, a body several leaves take).
 /// `join` is the type of the join point.
+// tidy(waits stop_waits): a join point whose class waits is read as one that carries nothing used
+// once, as before it was read: what a call of it gives is read where it stands
 pub(crate) fn decided_unless_carried(
     check: &mut Walking<'_>,
     node: Node,
@@ -1991,6 +2002,9 @@ fn decided_first(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stoppin
 /// meeting of the part in work `ends`, which the `match` or the block of
 /// the binding ends, at `node`, is decided first where its value names
 /// the scrutinee, so that the type read is the one its branches give.
+// tidy(waits stop_waits): the type expected is read for the scrutinee as written where the `match`
+// is read (`language/syntax.md`, Refinement: its occurrences in the expected type, as written, are
+// read as the constructor): what is not known yet holds no occurrence of it
 pub(crate) fn decided_if_read(
     check: &mut Walking<'_>,
     (node, ends): (Node, Option<usize>),
@@ -2090,6 +2104,7 @@ fn constructor_here(
 /// since the variable is that constructor in each branch. None where
 /// any of this fails: the part is then an erased value with no name.
 /// Time: one comparison for each end, and the `match` written.
+// tidy(decides converts_with_parts_open): a part read back over a variable where every end agrees
 fn read_back(
     check: &mut Walking<'_>,
     (node, meeting): (Node, usize),

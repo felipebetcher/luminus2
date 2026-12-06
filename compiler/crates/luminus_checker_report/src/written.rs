@@ -3,6 +3,8 @@
 //! which no rule reads.
 //!
 //! Time: O(the length of the tokens read). Space: the text made.
+//!
+//! tidy(reads_origin): what reports: where a part was written, to quote it as written
 
 use luminus_reduced::{Node, Statement};
 

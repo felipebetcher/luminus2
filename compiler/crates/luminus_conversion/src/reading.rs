@@ -174,6 +174,10 @@
 //! fields are being read around it. Taking back is O(what was read
 //! since the mark). Space: the problem, the atoms, the shapes, the keys,
 //! and the records whose fields are being read.
+//!
+//! tidy(as_it_stands): the one reader of numbers: a step of a comparison or of a decider's reading:
+//! an unknown it meets is noted (`Region::met`), and the one maker of "apart" or of a refutation
+//! answers blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::enumerations::{IntegerForm, NaturalForm};
 use luminus_structures::{Integer, Rational};
@@ -338,6 +342,9 @@ impl HeldReading {
     /// Runs `aside` on the reading and takes back what it read there, on
     /// every path: a goal read over the hypotheses is the goal's alone.
     /// O(what `aside` read) beside `aside`.
+    // tidy(handed_code): a reading kept open is a structure its driver holds, not the check: the
+    // code is given that reading alone, and what it read there is taken back on every path, a `?`
+    // included, as an incremental solver pops what it pushed
     pub fn aside<T>(&mut self, aside: impl FnOnce(&mut Self) -> T) -> T {
         let mark = self.mark();
         let answer = aside(self);
@@ -1019,6 +1026,7 @@ fn multiplied(left: &Polynomial, right: &Polynomial) -> Polynomial {
 }
 
 /// The tags of the calls read as unknowns.
+// tidy(constant): which call a reading made an unknown of, in the key of the calls read
 const TRUNCATED: u8 = 0;
 const HALF: u8 = 1;
 const QUOTIENT: u8 = 2;
@@ -2203,6 +2211,7 @@ impl<'s> Converting<'s> {
 
     /// An order of a fraction type at two values, where its bottoms are
     /// above zero: the difference of the two, at least or above zero.
+    // tidy(decides opened_value): an operand of an order of a fraction type read as a number
     fn fraction_order(
         &mut self,
         reader: &mut Reader,
@@ -2772,6 +2781,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides spine_step): a binding of a fraction type, no spine
     pub(crate) fn stated_law(
         &mut self,
         global: Global,
@@ -2928,6 +2938,7 @@ impl<'s> Converting<'s> {
     /// at their sorts, and the variables: what a function or an order of
     /// it is checked at.
     #[expect(clippy::type_complexity, reason = "the parts of each variable")]
+    // tidy(decides opened_value): a value read as a variable of a fraction type
     fn fraction_variables(
         &mut self,
         reader: &mut Reader,
@@ -2992,6 +3003,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides spine_step): a binding of a fraction type, no spine
     pub(crate) fn stated_fraction_function(
         &mut self,
         global: Global,
@@ -3782,6 +3794,7 @@ impl<'s> Converting<'s> {
         Ok(())
     }
 
+    // tidy(decides opened_value): a value read as a number
     fn read_number_once(
         &mut self,
         reader: &mut Reader,

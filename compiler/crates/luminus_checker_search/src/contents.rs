@@ -276,6 +276,8 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
 /// rules check against the goal as it computes. `NotMine` where the
 /// layout does not compute to a record, as at a type not known.
 /// O(the links), each a part.
+// tidy(as_it_stands): the record `rep` gives, at its weak head: a value that is no tuple is not
+// this decider's (a finding: where it is an unknown the decider could wait)
 fn by_fields(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -402,6 +404,7 @@ fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Va
 
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
+// tidy(decides type_of_waiting): the array type of cells in hand, which `held` is at
 pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         check,
@@ -527,6 +530,7 @@ fn failed(answer: Answer) -> Answer {
 }
 
 /// LUS4005: a content not shown full.
+// tidy(decides read_of_cell_not_full): the decider of `Full`, the one answer
 fn not_full() -> Answer {
     Answer::Fails(Failure::refuted(
         Code::ReadOfCellNotFull,
@@ -688,6 +692,7 @@ pub(crate) fn length_steps(
 
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
+// tidy(decides type_of_waiting): the array type of a list whose length is read
 fn length_step(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let Some(length) = luminus_checker_asking::library::library_call(
         check,

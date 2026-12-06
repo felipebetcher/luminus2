@@ -314,6 +314,7 @@ impl<'s> Typing<'s> {
     /// The frame of a record or a some-type of one, each binder given the
     /// field of `value`, or else the value at its place in `each`, or else
     /// a new variable.
+    // tidy(decides spine_step): a binding of a record type, no spine
     fn frame_of_record(
         &mut self,
         of: Value,
@@ -527,6 +528,9 @@ impl<'s> Typing<'s> {
 
     /// What a binder of a frame mentions among those before it, directly
     /// or through one it mentions, in the order of the frame.
+    // tidy(as_it_stands): a binder of a frame holds the variable the frame made for it, or a value
+    // its caller gave or a field of the value it is read at, which names a field before it only
+    // where it is a variable
     pub(crate) fn mentioned_before(
         &mut self,
         frame: &Frame,

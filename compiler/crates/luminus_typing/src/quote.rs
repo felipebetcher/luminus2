@@ -1505,6 +1505,10 @@ impl Quote {
     /// where the local did, where the rules may infer: a value whose term
     /// only checks, a tuple or a function, is bound with the type of the
     /// local (`TermBuilder::bound_with_type`).
+    // tidy(decides bound_with_type): a local written as its value that only checks, at the type of
+    // the local
+    // tidy(decides inferable): a local written as its value, bound with the type of the local where
+    // the value only checks
     fn by_value<'s>(
         &mut self,
         check: &mut Typing<'s>,
@@ -1529,6 +1533,9 @@ impl Quote {
     /// (`TermBuilder::bound_with_type`), as the checker writes the family
     /// of a cast it makes (`casts.rs`, `family_of`). O(the family as a
     /// term).
+    // tidy(decides inferable): the family of an `ap`, bound with its function type where it is a
+    // function
+    // tidy(decides bound_with_type): the family of an `ap` that is a function, at its function type
     fn family<'s>(
         &mut self,
         check: &mut Typing<'s>,
@@ -1633,6 +1640,7 @@ impl Quote {
     }
 
     /// A neutral written as its head and what eliminates it.
+    // tidy(decides builder_decided): a decided value written back, read again by `decided_reads`
     fn of_neutral<'s>(&mut self, check: &mut Typing<'s>, neutral: Neutral) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
         // A case that waited where it was made may compute where it is
@@ -2001,6 +2009,10 @@ impl Quote {
     /// value (`luminus_checker_report`, `printer.rs`). Where that type is
     /// not on the head of the value, it is written as it is, and refused
     /// where the rules infer it (`of_class`). O(the value as a term).
+    // tidy(decides inferable): a field of a message, bound with the type of the field where it only
+    // checks
+    // tidy(decides bound_with_type): a field of a message that only checks, at the type of the
+    // field
     fn settled_field<'s>(
         &mut self,
         check: &mut Typing<'s>,
@@ -2044,6 +2056,8 @@ impl Quote {
     /// against its constructor, which a branch stated last and
     /// unification solves there. A branch that reads that equation is not
     /// written (`Escape`).
+    // tidy(decides branch_with): a branch of a case written back, what it states, as many as the
+    // probe of a variable gives where its scrutinee is the variable of a motive
     fn branches_written<'s>(
         &mut self,
         check: &mut Typing<'s>,
@@ -2081,6 +2095,7 @@ impl Quote {
     }
 
     /// The default branch of a case written back, where it has one.
+    // tidy(decides branch_with): the default branch of a case written back, what it states
     fn default_written<'s>(
         &mut self,
         check: &mut Typing<'s>,
@@ -2230,6 +2245,8 @@ impl Typing<'_> {
     /// # Errors
     ///
     /// What reading the declared type refuses.
+    // tidy(as_it_stands): a value quote has forced, read by its form: one that is no call of a
+    // member at its arguments is no call judged at its site, and an unknown there is none
     pub(crate) fn judged_at_its_site(
         &mut self,
         value: Value,

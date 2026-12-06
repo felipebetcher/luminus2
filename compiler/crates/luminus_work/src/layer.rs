@@ -23,6 +23,7 @@ use crate::stated::{RowsInForce, StatedRow};
 use crate::value::{Environment, Region, Value};
 
 /// The check at the layer of work.
+// tidy(layer): the lowest layer of the rules, the block in work
 pub struct Work<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,

@@ -9,6 +9,9 @@
 //!
 //! Time: one lookup of the role and one application of the rules for
 //! each value.
+//!
+//! tidy(mentions_role): `role_value` gives it up once its value is read (`computed_value`);
+//! `library`, a part its callers give a rule: a callee, a type
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
@@ -216,7 +219,7 @@ pub fn equation_goal(
 /// and a call of a definition waits, and both are read. A reader of a
 /// former's role through a definition that names it gives the weak head.
 /// None for any other value. The one reader of whether a value is a call
-/// of a role's member (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+/// of a role's member.
 /// O(the bindings on the way and the roles).
 pub fn library_call(
     check: &mut Asking<'_>,

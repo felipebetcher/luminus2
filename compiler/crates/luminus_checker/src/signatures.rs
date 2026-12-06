@@ -185,6 +185,7 @@ impl<'a> SourceBinders<'a> {
 
     /// What a binder writes for a call that leaves it out: nothing, `= _`,
     /// or a default, which has the type of the binder.
+    // tidy(decides is_hole): a default `= _` is found
     pub(crate) fn default(
         &self,
         check: &mut Walking<'_>,

@@ -1,4 +1,8 @@
 //! The forms of a core term, as a reader sees them.
+//!
+//! tidy(costless): types: the forms of a term as a reader sees them, each read states its cost
+//! tidy(raw_constructor_number): the definition of a term, which numbers the constructors of a
+//! `type`
 
 use luminus_structures::{Id, Name};
 
@@ -31,6 +35,7 @@ pub(crate) struct Offsets<'t> {
 }
 
 /// The bit of an offset that says it is an absolute start.
+// tidy(constant): a mark: a start of the sites that is absolute, not relative
 pub(crate) const ABSOLUTE: u32 = 1 << 31;
 
 impl<'t> Offsets<'t> {
@@ -187,10 +192,14 @@ impl Polarities {
     pub const MIXED: Self = Self(0);
     /// The binders a polarity can be stated of: those at a position below
     /// this.
+    // tidy(constant): a bound: the binders of a declared former a polarity can be stated of, three
+    // bits each in one word; naming one past it is LUS1015
     pub const BINDERS: u32 = 21;
 
     /// The polarity of the binder at `position`.
     #[must_use]
+    // tidy(decides head_kind_decoded): the one decoder of the polarity of a binder of a declared
+    // former
     pub fn of(self, position: u32) -> Polarity {
         if position >= Self::BINDERS {
             return Polarity::Mixed;
@@ -1035,6 +1044,7 @@ pub enum Judgment {
 impl Judgment {
     /// The judgment a known name is the former of.
     #[must_use]
+    // tidy(decides known_quotient): a match that names every role, asking which judgment one is
     pub fn of(known: Known) -> Option<Self> {
         match known {
             Known::Judged(Self::Depth) => None,
@@ -1701,8 +1711,8 @@ impl TagWidth {
 /// says, made by the table of the library's types read by their place
 /// (`luminus_values`, `enumerations.rs`), or is the one constructor of a
 /// type of one (`ONLY`). Its number is read and made only where a term,
-/// a value and that table are defined (`luminus_cli`, `structure.rs`,
-/// `RAW_CONSTRUCTOR_NUMBERS`).
+/// a value and that table are defined (`luminus_tidy`,
+/// `raw_constructor_number`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ConstructorNumber(pub(crate) u32);
 
@@ -1711,16 +1721,16 @@ impl ConstructorNumber {
     /// type, an instance, a class of a quotient.
     pub const ONLY: Self = Self(0);
 
-    /// The constructor of a number, counted from zero. Only the places
-    /// `RAW_CONSTRUCTOR_NUMBERS` lists call it.
+    /// The constructor of a number, counted from zero. Only a module
+    /// marked `raw_constructor_number` calls it.
     #[must_use]
     #[inline]
     pub const fn of_raw(number: u32) -> Self {
         Self(number)
     }
 
-    /// The number of the constructor, counted from zero. Only the places
-    /// `RAW_CONSTRUCTOR_NUMBERS` lists call it.
+    /// The number of the constructor, counted from zero. Only a module
+    /// marked `raw_constructor_number` calls it.
     #[must_use]
     #[inline]
     pub const fn raw(self) -> u32 {
@@ -1788,6 +1798,7 @@ pub enum Giving {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+// tidy(asked_whole): a question of `Declaration`
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
     /// type and does not unfold. Only a builder holds one.
@@ -2004,6 +2015,7 @@ impl Declaration {
 
 /// A term, one level deep. `U` is what an unknown is to the reader.
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `Form`
 pub enum Form<'t, U> {
     /// A variable: the binder it names (`Index`, `scope.rs`).
     Variable(crate::Index),
@@ -2881,6 +2893,7 @@ impl<'t> IntoIterator for Inferables<'t> {
 /// A statement of a sequence. Its terms stand under the names of the
 /// statements before it.
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `SequenceStatement`
 pub enum SequenceStatement<'t> {
     /// Binds one name to a value of a type.
     Bind {

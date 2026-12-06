@@ -267,6 +267,7 @@ fn ended(
 /// before it is shared, and states what its check kept of its levels. It
 /// answers with the region of its check, for the next block.
 #[must_use]
+// tidy(decides standing_stands_none): the block of no member, whose every statement stood
 pub fn check_block<'s>(
     statements: &'s [Statement<'s>],
     source: &BlockSource,
@@ -695,6 +696,8 @@ pub(crate) fn admission_refused(
 /// where the type takes or gives a value used once, and none where the
 /// type is of an erased function, which runs nothing. Any other member is
 /// decided when the block ends.
+// tidy(drops_error): what a member is is decided by its type as soon as that is known, and where
+// that waits or is not read, where the block ends (`actions.rs`, `settle`)
 pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Value) {
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
@@ -1359,6 +1362,8 @@ fn state_budget(check: &mut Walking<'_>, declared: usize) {
 /// instance rests on it (`luminus_checker_state`, `resolve.rs`, `CheckerState::instance`).
 ///
 /// Time: the binders of the type, and three lookups.
+// tidy(waits stop_waits): the slot of an instance is read where its declaration stands, at the top
+// level, as written: a type whose head waits names no trait and no former
 fn state_instance(
     check: &mut Walking<'_>,
     attribute: Option<Node>,
@@ -2470,6 +2475,10 @@ fn stated_parameters(
 /// proposition of a `type` at its name, a field not strictly positive
 /// (LUS5004) or that holds a value of its thread (LUS4025) where it is
 /// written, and the copies the block demands.
+// tidy(decides call_is_no_term): a call that leaned on a member the end of the block found an
+// action (`BlockEnd::leaned`)
+// tidy(waits stop_waits): where the block ends, what a field of a `type` waits on was said where
+// the field was written
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
     walked: &mut crate::layer::Walked,

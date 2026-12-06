@@ -178,6 +178,7 @@ fn named_or_kept(
 /// Blocks). Where code stands, the statement the part needs is the
 /// checker's own to give, and a walk that has none is a form it does not
 /// build (`what`, `section`).
+// tidy(decides call_is_no_term): a part no statement takes, where the rules say nothing runs
 pub(crate) fn no_statement_takes(
     check: &mut Walking<'_>,
     node: Node,

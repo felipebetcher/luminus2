@@ -110,8 +110,7 @@ use luminus_names::names::Stands;
 use luminus_names::role_table::Role;
 
 /// The error of a form the compiler does not build yet (LUS9004), with
-/// the section of `language/` that states its rule, as `file.md#anchor`
-/// (`luminus_cli/tests/structure.rs` reads each against the headings).
+/// the section of `language/` that states its rule, as `file.md#anchor`.
 pub(crate) fn not_built(
     check: &mut Walking<'_>,
     node: Node,
@@ -195,6 +194,7 @@ pub(crate) fn check_against<'s>(
 /// The term of an expression that stands where a type is written, and the
 /// type of that term, which its rule asks to be a sort. A `_` there is a
 /// type left to be found.
+// tidy(decides is_hole): a `_` where a type is written is a type to find
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     if check.state.statement().expression(node).is_hole() {
         stand_at(check, at_node(node));
@@ -272,6 +272,9 @@ fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typ
     postpone(check, step, Some(expected), on, at_node(node))
 }
 
+// tidy(decides expression_hole): a match that names every form: a `_` goes to `infer_other`, which
+// walks it
+// tidy(decides expression_marked): sends a marked node to `marking`
 fn infer_form<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -378,6 +381,8 @@ fn holding_out_of_place(
 /// The other forms of `infer_form`, apart so that the frame of that walk
 /// holds none of them.
 #[inline(never)]
+// tidy(decides expression_marked): sends a marked node to `marking`
+// tidy(decides expression_hole): a `_` walked where no type is asked
 fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
     let statement = check.state.statement();
     match statement.expression(node) {
@@ -608,6 +613,8 @@ fn against_declared(
     })
 }
 
+// tidy(decides expression_hole): a `_` walked against a type: a hole or a request
+// tidy(decides expression_marked): sends a marked node to `marking`
 fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> Stopping<Typed> {
     let statement = check.state.statement();
     // A lambda, a constructor, a tuple and a list read the type expected
@@ -897,6 +904,8 @@ fn named_member<'s>(
 ///
 /// Time: O(the binders of the type expected times those of the
 /// function), the names compared, beside the call.
+// tidy(decides unify_fit): a fit tried and given up: whether a name stands for the function
+// expected
 pub(crate) fn unapplied<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -1018,6 +1027,7 @@ pub(crate) fn unapplied<'s>(
 /// a type it stands only at the head of the type of a binder (LUS2018),
 /// which is judged where the type of `e` is known
 /// (`Typing::computes_no_type`).
+// tidy(decides typing_computed): `constant e` where code runs, bound in front of its statement
 pub(crate) fn computed(
     check: &mut Walking<'_>,
     node: Node,
@@ -1059,6 +1069,8 @@ pub(crate) fn computed(
 /// Whether a number is expected, `Natural` or `Integer`. Where the type
 /// expected is not known yet none is: the form's own type fits it, and
 /// fixes it (`checked`). O(the head of the type).
+// tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
+// it, and fixes it (`checked`)
 fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
     match check.numeric(wanted).refused_as_none() {
         Ok(numeric) => Ok(matches!(
@@ -1073,6 +1085,8 @@ fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
 /// A form whose type is found, against the type expected: the two fit.
 /// Apart from `check_form`, whose frame the walk nests on.
 #[inline(never)]
+// tidy(waits stop_waits): a type expected not known yet is no some-type: the form's own type fits
+// it, and fixes it (`checked`)
 fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
     // Where some value of a type is expected, a value of the full type
     // is packed, and where a number is, a word is read: the part then
@@ -1423,6 +1437,9 @@ fn lifted_function(
 
 /// The kind of the function type expected, where one is and its kind is
 /// found: what a function that writes no kind takes.
+// tidy(as_it_stands): the type a function is walked against, where it is a function type: an
+// unknown expected is none, and the function's own type solves it, as the rule of a function does
+// not wait (`luminus_rules`, a function type holds its kind)
 fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option<Kind>> {
     // As it stands: an unknown expected is no function type, and the
     // function's own type solves it.
@@ -1939,6 +1956,8 @@ pub(crate) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
 
 /// What a constructor or a tuple of a type is, for the reading of its
 /// entries: erased where the type is of class `ghost` at its declaration.
+// tidy(waits stop_waits): a constructor whose class waits counts its entries, as an erased one does
+// too, and the rules judge the class once it is known
 pub(crate) fn builds(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
     Ok(match check.declared_erased(type_).decided() {
         Ok(Ok(true)) => Callee::Erased,
@@ -2008,6 +2027,8 @@ pub(crate) fn project<'s>(
 /// any constructor. A field whose class is not known, as one of a type
 /// parameter, is refused with those used once: the same program is
 /// written with the parameter `free Type`, which the error says.
+// tidy(as_it_stands): the words of a message: whether the type of a field is a type parameter, as
+// it stands
 fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Name) -> Stopping<()> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         check,
@@ -2306,6 +2327,7 @@ pub(crate) fn walked(check: &mut Walking<'_>, node: Node) -> Stopping<Operand> {
 
 /// Whether a type is a sort, or may become one: one that waits on an
 /// unknown or on a variable.
+// tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
 fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     let weak = check.weak_head(type_)?;
     Ok(match check.shape(weak)?.0 {

@@ -29,6 +29,8 @@ use crate::key::Steps;
 
 /// The bits of fixed point of the ratio of steps to bytes, so that values
 /// cheaper than a step a byte are still ordered by what they saved.
+// tidy(constant): tuning: the fixed point of the worth of a value, which orders only what the store
+// lets go first
 const FRACTION: u32 = 16;
 
 /// The worth of a value of `bytes` taken `hits` times, at `clock`.

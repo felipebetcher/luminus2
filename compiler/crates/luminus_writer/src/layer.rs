@@ -11,6 +11,7 @@ use luminus_typing::layer::Typing;
 use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of the writer.
+// tidy(layer): the fifth layer of the rules, which reaches `Typing`
 pub struct Writing<'s> {
     below: Typing<'s>,
 }

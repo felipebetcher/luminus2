@@ -590,6 +590,9 @@ pub(crate) fn by_rules(
 /// negation are asked of the procedures alone (`Goal::part_of_procedures`):
 /// left undecided, the goal is split (`cases.rs`), as DPLL(T) splits on a
 /// literal the theory does not decide rather than inside the theory.
+// tidy(drops_error): a condition not proved, failing or waiting, is asked by its negation, and is
+// undecided where neither is proved: the rule is split on it (`Applied::Undecided`), and each case
+// asked again
 fn decided(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,

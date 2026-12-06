@@ -441,6 +441,7 @@ pub(crate) fn closure(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> S
 /// this goal (`conditional::steps`), given the equations in scope now, so
 /// the rules are matched modulo them too and no instance is read twice.
 /// What its instances asked is left in `stepping` for the caller.
+// tidy(decides type_of_waiting): the type of an atom of the closure
 pub(crate) fn of_atoms(
     check: &mut Searching<'_>,
     goal: &deciders::Goal<'_>,
@@ -682,6 +683,7 @@ fn closed_in_class(
 
 /// Whether a node is a closed value: a number written in binary, or a
 /// constructor at closed fields.
+// tidy(decides shape): decided equality: a node of the closure that is a literal, as written
 fn closed(check: &mut Searching<'_>, reader: &Reader, node: Node) -> Stopping<bool> {
     let mut work = vec![node];
     while let Some(at) = work.pop() {
@@ -1271,6 +1273,7 @@ pub(crate) fn constructed(
 }
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: two sides that convert
 fn search(
     check: &mut Searching<'_>,
     lemmas: &Lemmas,
@@ -1947,6 +1950,7 @@ fn reflexivity(check: &mut Searching<'_>, lemmas: &Lemmas, opened: &Opened) -> S
 /// signature (`Closure::congruent_call`). No where the value is none of
 /// those, which says nothing: what is not read here is no node yet.
 /// O(the arguments of the call).
+// tidy(decides shape): decided equality: a call as written, rigid or waiting
 pub(crate) fn holds_equal(
     check: &mut Searching<'_>,
     reader: &Reader,
@@ -2218,6 +2222,7 @@ fn intern_plain<'s>(
 /// met a record being expanded read it as a leaf, which it does not read
 /// as elsewhere, so that reading is not kept; any other is, inside an
 /// expansion as outside.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: a node met again
 fn intern_level<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
@@ -2252,6 +2257,7 @@ fn intern_level<'s>(
 /// the terms it was given. A value is looked at once a reader. O(the
 /// calls written, through the arguments of calls and constructors), in a
 /// loop.
+// tidy(decides shape): decided equality: the calls a goal writes, rigid or waiting
 fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -> Stopping<()> {
     let mut work = vec![value];
     while let Some(value) = work.pop() {
@@ -2327,6 +2333,8 @@ fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -
     Ok(())
 }
 
+// tidy(decides shape): decided equality: a term as written, by every head the closure interns
+// tidy(decides converts_with_parts_open): decided equality reads a goal: a value met again
 fn intern_once<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
@@ -2384,6 +2392,8 @@ fn intern_once<'s>(
 
 /// Whether a value is a tuple or a constructor at its arguments, as it
 /// stands.
+// tidy(decides shape): decided equality: whether a value is written as a tuple or a constructor, as
+// it stands
 fn written_with_constructor(check: &mut Searching<'_>, value: Value) -> Stopping<bool> {
     Ok(match check.shape(value)?.0 {
         Shape::Tuple(_) => true,
@@ -2409,6 +2419,8 @@ fn written_with_constructor(check: &mut Searching<'_>, value: Value) -> Stopping
 
 /// The node of a call as it stands, its arguments interned: none where
 /// the value is no call the closure reads by its head.
+// tidy(decides shape): decided equality: a term as written, before it is opened, interned by its
+// head
 fn call_node(
     check: &mut Searching<'_>,
     reader: &mut Reader,
@@ -2470,6 +2482,8 @@ fn call_node(
 
 /// The leaf of a value that is no variable: one with a leaf of its type
 /// it converts with.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: one leaf for values that
+// convert
 fn other_leaf(
     check: &mut Searching<'_>,
     reader: &mut Reader,
@@ -2494,6 +2508,7 @@ fn other_leaf(
 /// A member with no body at its arguments, as `natural(x)` of an
 /// `external`: a head the closure reads as any call that does not
 /// unfold. None for any other neutral.
+// tidy(decides shape): decided equality: the member at the head of a call that waits
 fn without_body<'s>(
     check: &mut Searching<'s>,
     neutral: luminus_rules::Neutral,
@@ -2521,6 +2536,9 @@ fn without_body<'s>(
 /// (`Check::read_through`). The rules with a condition are matched at
 /// this value too (`conditional.rs`, `steps`): it is the one the closure
 /// interns.
+// tidy(decides unfold): a value computed a call at a time, to the last call it is stuck at: no goal
+// tidy(decides shape): decided equality: a value computed as far as it goes, a literal or a
+// variable
 pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
@@ -2613,6 +2631,8 @@ pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Valu
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
+// tidy(as_it_stands): whether a step gave back the value it was given, made again: two values
+// compared by their form
 fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
@@ -2794,6 +2814,8 @@ fn tuple_node<'s>(
 /// of, and the value of the node is the array as written, which a proof
 /// writes back where the array is asked. None for any other value, or
 /// where the run has no `equal_contents_give_equal_arrays`.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: one head for each array
+// type
 fn seen_node<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
@@ -2859,6 +2881,8 @@ fn seen_node<'s>(
 /// The head of the tuples of a tuple type: a constructor of one case,
 /// which takes apart each field whose type reads no other; a field a
 /// later one reads is fixed. One head for types that convert.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: one head for each tuple
+// type
 fn tuple_head(
     check: &mut Searching<'_>,
     reader: &mut Reader,
@@ -2926,6 +2950,7 @@ fn tuple_head(
 /// (`language/proofs.md`, Decided equality: a field is the function that
 /// takes it). None for a neutral that is no field, or a field of a value
 /// whose type is not found.
+// tidy(decides type_of_waiting): the record type a projection reads
 fn field_node<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
@@ -2964,6 +2989,7 @@ fn field_node<'s>(
 /// The head of a field of a record type: one argument, compared where the
 /// field's type reads no field before it, so that it does not read the
 /// value. One head for types that convert.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: one head for each field
 fn field_head(
     check: &mut Searching<'_>,
     reader: &mut Reader,

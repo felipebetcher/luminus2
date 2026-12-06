@@ -7,6 +7,8 @@
 //!
 //! Time: one abstraction of the type expected for each motive, and one
 //! exclusion for each constructor with a branch of its own.
+//!
+//! tidy(mentions_role): `Empty` as the type of a branch, taken by the rule of the branch
 
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Reading as _;
@@ -36,6 +38,8 @@ pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping
 /// The `match` a program writes and the one the search for tokens writes
 /// on an address that waits (`cases.rs`) take it so. O(the type
 /// expected), and one typing of the family.
+// tidy(waits stop_waits): a type expected that holds what is not known yet is read as it stands:
+// the motive is constant, and the rules fit each branch to it
 pub fn motive_read_off(
     check: &mut Tokens<'_>,
     expected: Expected,
@@ -124,6 +128,8 @@ pub fn stated(
 /// function type, its binders the fields of the constructor at the
 /// parameters of the type of the scrutinee (`language/syntax.md`, The
 /// hypotheses of a branch). O(the fields).
+// tidy(drops_error): a field given its value where the driver enters it, which has no way to stop:
+// the rule reads it again, and refuses or waits where it does not fit
 pub(crate) fn excluded(
     check: &mut Tokens<'_>,
     node: Node,
@@ -193,6 +199,8 @@ pub(crate) fn excluded(
 /// tuple of the indices of the scrutinee and of it, and the tuple of the
 /// indices the constructor gives and of its value at `fields`. O(the
 /// indices).
+// tidy(drops_error): a binder given its value where the driver enters it, which has no way to stop:
+// the rule reads it again, and refuses or waits where it does not fit
 pub(crate) fn indexed_sides(
     check: &mut Tokens<'_>,
     exclusion: &Exclusion,

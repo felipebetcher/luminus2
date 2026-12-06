@@ -61,6 +61,8 @@
 //!     held.attempt = 0;
 //! }
 //! ```
+//!
+//! tidy(costless): the modules of a layer of the checker
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

@@ -1,0 +1,12 @@
+[package]
+name = "luminus_tidy"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[package.metadata.luminus]
+group = "tools"
+
+[lints]
+workspace = true

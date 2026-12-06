@@ -834,6 +834,8 @@ impl<'s> Converting<'s> {
     /// scrutinee is of no `type` is read as a value that waits. The arm
     /// of a constructor is the case taken at its value over new fields,
     /// its branch or the rest of its sequence.
+    // tidy(as_it_stands): a scrutinee of no `type` known is read as a value that waits, which the
+    // walk answers
     fn walk_branches<P: Property<'s>>(
         &mut self,
         property: &mut P,
@@ -972,6 +974,8 @@ impl<'s> Converting<'s> {
     /// The answer of one arm of a case, or the arm where it is the same
     /// case again: the case taken at the value of a constructor, or its
     /// default branch.
+    // tidy(as_it_stands): a branch read by the walk: a case again is the same `match`, any other
+    // value is read as a part
     fn branch_answer<P: Property<'s>>(
         &mut self,
         property: &mut P,
@@ -1177,6 +1181,7 @@ impl<'s> Converting<'s> {
     /// argument of a former, or the type of a field of a tuple type, at
     /// any depth. O(the nodes of `whole`, each a conversion), on a stack
     /// of its own.
+    // tidy(as_it_stands): whether a part occurs in a value, as written
     pub(crate) fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {

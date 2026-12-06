@@ -85,6 +85,9 @@
 //! a quotient and a remainder, O(n·m) (`luminus_structures::natural`).
 //! Reading a literal as a constructor is O(n) for the number before it
 //! and O(1) for a list. Space: the result.
+//!
+//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! computes
 
 use crate::enumerations::{IntegerForm, ListForm, NaturalForm};
 use luminus_structures::natural;
@@ -262,6 +265,7 @@ impl<'s> State<'s> {
 
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
+    // tidy(decides global): the member a known name names in its own block
     pub fn companion(
         &mut self,
         work: &TermBuilder<'s>,

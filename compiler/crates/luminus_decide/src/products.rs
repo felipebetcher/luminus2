@@ -53,6 +53,8 @@ pub(crate) struct Stated {
 
 /// The most factors of a product whose proper divisors are taken: a
 /// bound of the run, past which a product brings no divisor fact.
+// tidy(constant): a bound: the factors of a product whose proper divisors are taken, two to that
+// many facts; past it a product brings none, and a goal it decided is LUS3008
 const DIVIDED: usize = 8;
 
 /// The proper divisors of a product, each a factor or the unknown of a

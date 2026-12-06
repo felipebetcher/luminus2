@@ -83,6 +83,7 @@ fn place(place: Location, sources: &impl Sources, out: &mut String) {
     }
 }
 
+// tidy(bounded): two levels: a value of a message is a list of texts at most
 fn value_json(value: &Value, out: &mut String) {
     match value {
         Value::Text(text) => write_json_string(text, out),

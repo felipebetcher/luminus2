@@ -64,6 +64,9 @@
 //! for each collection. Space: two bits for each young node while it
 //! runs. Instances, levels and the rows of an `Equal` are not collected:
 //! the first two are interned paths, and no run makes the third.
+//!
+//! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
+//! computes
 
 use luminus_structures::{Id, Marks};
 

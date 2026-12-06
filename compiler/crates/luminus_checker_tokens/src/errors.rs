@@ -207,6 +207,7 @@ pub(crate) fn several_facts(
     clippy::disallowed_methods,
     reason = "the words of a message: what waits is not named"
 )]
+// tidy(drops_error): the words of a message: a local held `ghost`, none named where its class waits
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
     for position in (0..check.state.scope().len()).rev() {
         let local = check.state.scope()[position].local;

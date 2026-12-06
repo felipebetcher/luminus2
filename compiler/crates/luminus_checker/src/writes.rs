@@ -52,6 +52,9 @@
 //!
 //! Time: for each part that writes, its tuple, and one statement in
 //! front. Space: one entry for each part in work.
+//!
+//! tidy(reads_origin): which names a part's way out reads is told by the names written after it in
+//! the order of the source (`places_of`, `end`): the walk does not yet read it from the forms
 
 use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
@@ -760,6 +763,7 @@ pub(crate) fn searched(check: &mut Walking<'_>, handed: Handed<'_>) -> Stopping<
 /// The result of a part opened in front of the statement in work: each
 /// name written and carried bound again, and the value. The answer is
 /// the value.
+// tidy(decides write_in_front): the statement that opens a part's tuple, which hands in no part
 pub(crate) fn opened<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -852,6 +856,8 @@ pub(crate) fn opened<'s>(
 /// (`language/syntax.md`, `match`, The scrutinee), as Lean's compiler
 /// binds a discriminant before the alternatives it joins (`ToLCNF.lean`,
 /// `visitCases`).
+// tidy(decides typing_met): a constant a part writes, bound in front of its statement where its
+// paths meet
 pub(crate) fn writing_part<'s, B>(
     check: &mut Walking<'s>,
     node: Node,

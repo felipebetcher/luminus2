@@ -8,6 +8,8 @@
 //! the rules): it holds the layer of work beneath (`layer.rs`,
 //! `Converting`), and knows nothing of the count, of typing or of a
 //! statement.
+//!
+//! tidy(costless): the modules of the crate
 
 pub mod addresses;
 pub mod arithmetic;

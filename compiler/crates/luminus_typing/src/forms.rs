@@ -73,6 +73,11 @@
 //! the conversions the rules ask. Space: one entry for each visit. A rule
 //! itself is O(1) for each part it is given, beside the class of the type
 //! of a binder.
+//!
+//! tidy(scope names_every_part): the driver of a finished term
+//!
+//! tidy(tests_variant Form): the driver of a finished term, which reads a form by a pattern that
+//! names every part (`the_driver_names_every_part_of_a_form`)
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
@@ -382,6 +387,7 @@ impl Sequence {
     /// A statement a rule wrote, in the order of the sequence. The one
     /// place a statement is written: its terms are taken where it stands
     /// (`Check::statement_part`).
+    // tidy(decides statements_push): the one writer of a statement of a sequence a rule writes
     pub fn push_written(&mut self, statement: luminus_terms::Bound) {
         if self.writes {
             self.written.statements.push(statement);
@@ -990,6 +996,8 @@ impl<'s> Typing<'s> {
     ///
     /// `Mismatch`, `Level` where the levels refuse, and what `value`
     /// refuses.
+    // tidy(as_it_stands): a sort found at a sort expected is read by its levels; any other pair, an
+    // unknown among them, goes to the comparison, which waits on it (`fit_or_waits`)
     pub(crate) fn has_type_or_waits<E: From<Refusal>>(
         &mut self,
         found: Value,
@@ -1478,6 +1486,8 @@ impl<'s> Typing<'s> {
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it: the name, which the
     /// statement that binds it carries (`luminus_terms`, `Bound`).
+    // tidy(as_it_stands): the value at the level of a name of the sequence, which its statement
+    // gave: the local whose level the writer sets where it is one
     pub(crate) fn named_in(
         &mut self,
         sequence: &mut Sequence,
@@ -2018,6 +2028,8 @@ impl<'s> Typing<'s> {
     /// Where it only checks, as `infer` refuses it: `FunctionUnexpected`
     /// and `TupleUnexpected` for a function and a tuple at its top, and
     /// `SequenceUnexpected` for a sequence that takes a value apart.
+    // tidy(decides inferable): the class of a term a writer wrote where the rules infer, refused as
+    // `infer` refuses it where no type is at hand to bind it with
     pub(crate) fn inferring_term(&self, term: Term) -> Result<Inferable, Wrong> {
         self.work().inferable(term).map_err(|term| {
             Self::checked_only(&self.work().form(term)).unwrap_or(Wrong::SequenceUnexpected)
@@ -2346,6 +2358,7 @@ impl<'s> Typing<'s> {
 
     /// The type of a variable of a finished term.
     #[inline(never)]
+    // tidy(as_it_stands): a variable in scope, the local its binder made
     fn infer_variable(
         &mut self,
         term: Term,

@@ -917,6 +917,7 @@ impl<'s> OnThePath<'s> for luminus_rules::Judged<'s> {
 
 /// Marks where a part stands that is walked later (`Check::later`), and
 /// keeps the `match`es open there, for a search answered there.
+// tidy(decides check_later): the one mark, which the index reads the log at
 pub fn later(check: &mut Checker<'_>) -> Later {
     let later = check.later();
     let mut index = std::mem::take(&mut check.state.index);

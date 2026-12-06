@@ -112,6 +112,8 @@ use luminus_structures::natural;
 /// proved. The driver alone reads it, and gives it out of `run` as the
 /// hole's outcome, which its readers turn into `Stop::Waits` or keep
 /// (`decide`, `quietly`, `hole_quietly`).
+// tidy(keeps_wait): a decider's answer, one of several the one driver weighs: a decider that waits
+// does not stop another from proving the goal
 pub(crate) enum Answer {
     /// The proof of the goal, which the driver writes.
     Proved(Proof),
@@ -387,6 +389,8 @@ pub(crate) enum GivenUp {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `GivenUp` and `Unproved`, which hold no value, and `Unanswered`, whose
+// refutation leaves as what of it may
 impl luminus_checker_state::checker::Leaves for GivenUp {}
 
 impl From<GivenUp> for Failure {
@@ -412,6 +416,7 @@ impl From<GivenUp> for Failure {
 /// An answer out of an attempt given up: a proof made in it is gone with
 /// it, and a failure keeps what it says (`GivenUp`). Its wait is an
 /// `Answer`'s, weighed by the driver as that one is.
+// tidy(keeps_wait): an `Answer` out of an attempt given up, weighed as that one is
 pub(crate) enum Unproved {
     NotMine,
     Waits(Unknown),
@@ -419,6 +424,8 @@ pub(crate) enum Unproved {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `GivenUp` and `Unproved`, which hold no value, and `Unanswered`, whose
+// refutation leaves as what of it may
 impl luminus_checker_state::checker::Leaves for Unproved {}
 
 impl Answer {
@@ -888,6 +895,8 @@ impl Goal<'_> {
     /// proof by cases, the proof of each hypothesis of the branch as made
     /// (a variable, or a path of one, which names none) and the fields
     /// the splits made. Each once, in that order. O(them, squared).
+    // tidy(as_it_stands): the proof of each hypothesis of a branch, as made: a variable, or a path
+    // of one, which reads none
     pub(crate) fn opened_variables(&self) -> Vec<luminus_rules::Local> {
         let mut opened: Vec<luminus_rules::Local> =
             self.parameters().map(|&(local, _, _)| local).collect();
@@ -908,6 +917,8 @@ impl Goal<'_> {
 
     /// The hypotheses of the scope, or those a hole that waited kept,
     /// with none set aside: what a hole that waits keeps.
+    // tidy(decides hypotheses_in_scope): the one answer: the hypotheses of a goal asked where its
+    // hole stands
     fn scope(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
@@ -1000,6 +1011,7 @@ impl Goal<'_> {
 /// The budgets of the question in work, which the driver made where it
 /// asked the outermost goal (`run`) and no one else makes: every goal is
 /// asked inside it, so whoever holds a goal spends them.
+// tidy(decides question_budget): the budget, through the goal asked
 pub(crate) fn budget<'c>(
     check: &'c mut Searching<'_>,
     _: &Goal<'_>,
@@ -1028,6 +1040,8 @@ pub enum When {
 /// keeps as a hole left to the stages, or, where the definition ends and
 /// nothing more is solved, reads as open (`decide`, `quietly`,
 /// `hole_quietly`).
+// tidy(keeps_wait): the one driver's outcome for a hole, which each of its three readers turns into
+// `Stop::Waits`, keeps as a hole left to the stages, or reads as open where the definition ends
 enum Outcome {
     Solved,
     Failed(Failure),
@@ -1126,6 +1140,9 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
 /// and makes what it reads of a refutation while the walk stands here.
 /// It reads the hypotheses where the walk stands, so a decider never asks
 /// it: inside one a question is a part of its goal (`Goal::part`).
+// tidy(decides quietly): the two declared
+// tidy(decides question_budget): refuses where a question is in work
+// tidy(decides in_own_scope): a goal asked quietly, outside every decider (it refuses inside one)
 pub fn hole_quietly(
     check: &mut Searching<'_>,
     goal: Value,
@@ -1174,6 +1191,12 @@ pub fn hole_quietly(
 /// those of the scope where none are. What deciding did is given up where
 /// it is not proved; of a refutation, what `kept` takes of it leaves, made
 /// before (`Said`).
+// tidy(decides in_own_scope): the same
+// tidy(decides question_budget): refuses where a question is in work and no hypotheses are given
+// tidy(waits stop_waits): an attempt of a goal asked quietly: a wait on an unknown it made waits on
+// nothing that outlives it, and any other passes up once it is given up
+// tidy(decides stop_refusal): a goal asked quietly: the bound is handed on first, and any other
+// refusal is no answer
 pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     check: &mut Searching<'_>,
     goal: Value,
@@ -1249,6 +1272,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
 /// A hole only a contradiction in scope decides, decided where the walk
 /// stands: a body left empty where a value is expected
 /// (`language/syntax.md`, A branch that contradicts). Whether it is.
+// tidy(decides in_own_scope): a hole only a contradiction decides, asked where it was made
 pub fn contradicted(
     check: &mut Searching<'_>,
     hole: Unknown,
@@ -1296,6 +1320,7 @@ fn run(
 /// where none is: what a search may spend is one budget for the
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
+// tidy(decides question_budget): the one maker of the budget of the question in work
 fn searching<'s, L: crate::layer::ReachesSearching<'s>, T>(
     check: &mut L,
     ask: impl FnOnce(&mut L) -> T,
@@ -1543,6 +1568,7 @@ fn by_contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Opti
 /// driver, which reads it alone: where the definition ends it still asks
 /// a contradiction in scope, and elsewhere it is the hole's outcome
 /// (`Outcome::Waits`).
+// tidy(keeps_wait): a step of the one driver, whose wait becomes the hole's outcome
 enum Opened<'g> {
     Goal(Goal<'g>, Option<(Role, Decider)>),
     /// The goal is an unknown not solved yet.
@@ -1945,6 +1971,7 @@ pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
 /// What writing a proof did. Its wait, a proof that may come to hold
 /// the hole, is a step of the one driver, which makes it the hole's
 /// answer (`Answer::Waits`) and weighs it as it does a decider's.
+// tidy(keeps_wait): a step of the one driver, whose wait becomes the hole's outcome
 enum Written {
     Done,
     /// The proof would hold the hole itself.
@@ -1959,6 +1986,10 @@ enum Written {
 /// A proof that names a value which holds the hole would hold itself, and
 /// one that names a value which may come to hold it waits on what it
 /// holds, where `when` waits. O(the proof).
+// tidy(waits escape_waits): a proof whose solution waits on another unknown is written once that is
+// solved; one that waits on its own hole is refused
+// tidy(waits stop_waits): a proof the rules refuse for what it waits on is not written where the
+// hole stands: the driver asks the decider of the head
 fn written(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -2243,6 +2274,7 @@ pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
 /// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
 /// At a type of a closed sign and width the message names the type and
 /// its range; at another it is what the hole read, `failed`.
+// tidy(drops_error): the words of LUS2015: a type whose numbers wait is not named with its range
 pub(crate) fn does_not_fit(
     check: &mut Searching<'_>,
     node: Node,

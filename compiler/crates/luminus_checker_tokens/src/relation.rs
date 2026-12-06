@@ -147,6 +147,8 @@ fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopp
 }
 
 /// A root and the roots the links in scope make one with it.
+// tidy(as_it_stands): the root an address is kept by, as it stands, as the links in scope keep it
+// (`luminus_checker_asking`, `addresses.rs`, `key`)
 fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
     // The root as it stands, as the links in scope keep it.
     let Some(local) = root.as_it_stands().local() else {
@@ -501,6 +503,8 @@ impl Numbers<'_, '_> {
 
     /// Whether a goal is proved where the search stands; what was found
     /// against it, and a budget that stopped it, kept.
+    // tidy(waits stop_waits): a decision of two addresses that waits is kept while the others are
+    // asked, one of which may decide the two; where none does, the relation waits (`not_proved`)
     fn proved(&mut self, goal: Value) -> Stopping<bool> {
         Ok(match crate::prove(self.check, self.node, goal) {
             Ok(crate::Proved::Yes(_)) => true,

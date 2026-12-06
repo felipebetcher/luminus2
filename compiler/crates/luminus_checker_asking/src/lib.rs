@@ -3,6 +3,8 @@
 //! by its shape and where a step stands, addresses, views, the table of
 //! instances, a member of the library by its role, the drivers of binders
 //! and of a function, and what a request for a token reads.
+//!
+//! tidy(costless): the modules of a layer of the checker
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

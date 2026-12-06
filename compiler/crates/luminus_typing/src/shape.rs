@@ -12,6 +12,9 @@
 //! name replaced: O(1) for each statement. A case that waits, a `match`
 //! or a binding with a rest, is read where its sequence stopped, the
 //! case first, each of its arms through `Check::case_branch`.
+//!
+//! tidy(as_it_stands): the shape of a value as it stands, one level deep: the reading whoever
+//! writes a value back reads it through (`quote.rs`), which writes an unknown as itself
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
@@ -410,6 +413,7 @@ pub struct NeutralShape<'s> {
 }
 
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `EliminationShape`
 pub enum EliminationShape {
     Apply(Arguments),
     /// The case that takes the neutral apart, its sequence stopped at

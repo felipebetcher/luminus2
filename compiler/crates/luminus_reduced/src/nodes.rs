@@ -52,6 +52,15 @@
 //! for each name nobody wrote, and while it is made the parent and the
 //! loop around each written node, the stack of what is left, its depth
 //! and the children of the nodes on it.
+//!
+//! tidy(tests_variant Expression): the crate of the reduced form, which reads its own forms as it
+//! makes them
+//! tidy(tests_variant Postfix): the crate of the reduced form, which reads its own forms as it
+//! makes them
+//! tidy(tests_variant StatementForm): the crate of the reduced form, which reads its own forms as
+//! it makes them
+//! tidy(tests_variant Pattern): the crate of the reduced form, which reads its own forms as it
+//! makes them
 
 use crate::form::LiteralKind;
 use luminus_structures::{Id, Map};
@@ -317,6 +326,7 @@ impl Operator {
 
 /// The bits of the form of a node. What a bit says depends on the kind.
 pub(crate) mod bit {
+    // tidy(constant): the bits of the form of a reduced node
     pub(crate) const PUBLIC: u8 = 1;
     pub(crate) const NAMED: u8 = 2;
     /// A declared type, or a list of parameters or fields.

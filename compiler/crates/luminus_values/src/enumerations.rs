@@ -6,7 +6,7 @@
 //! enum of one table, which numbers its constructors and names them. A
 //! constructor's number is a `ConstructorNumber`, which a literal cannot
 //! match and which only this table makes from a number
-//! (`luminus_cli/tests/structure.rs`, `RAW_CONSTRUCTOR_NUMBERS`), so a
+//! (`luminus_tidy`, `raw_constructor_number`), so a
 //! rule reads and builds a constructor of these types through it and
 //! never by a bare number.
 //!
@@ -24,6 +24,9 @@
 //! (`layout.rs`), and needs no name.
 //!
 //! Time: O(1) for each reading.
+//!
+//! tidy(raw_constructor_number): the table of the types of the library read by the place of their
+//! constructors
 
 use luminus_terms::ConstructorNumber;
 

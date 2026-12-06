@@ -28,6 +28,7 @@ use crate::value::{ClosureNode, Environment, Instance, Value};
 use luminus_terms::TermBuilder;
 
 /// The mark of a variable read whole, in the place of a field.
+// tidy(constant): a mark: a variable read whole, not a field of it
 pub const WHOLE: u32 = u32::MAX;
 
 /// What two closures of one term are compared at (`convert.rs`): the

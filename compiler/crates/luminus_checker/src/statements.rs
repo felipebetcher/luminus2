@@ -35,6 +35,9 @@
 //! Time: O(1) for each statement beside the walk of its parts, and
 //! O(log statements) for each name found while the block is checked_block;
 //! a value that fails, what giving its walk up takes back.
+//!
+//! tidy(mentions_role): `Unit` and `Empty` as types, each taken by `as_expected` or the rule of a
+//! type
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
@@ -218,6 +221,9 @@ fn statements_and_value<'s>(
 /// or is no type the rules read so. A block whose value is of such a type
 /// is checked against the type expected, which solves it or refuses
 /// (`language/syntax.md`, Blocks). O(the head of the type).
+// tidy(waits stop_waits): a type not known yet is neither the unit nor another: the value of the
+// block is checked against the type expected, which solves it or refuses (`language/syntax.md`,
+// Blocks)
 pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<bool>> {
     match check.is_the_unit(type_).decided() {
         Ok(Ok(unit)) => Ok(Some(unit)),
@@ -324,6 +330,7 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
 /// or the value of a meeting is solved by an end (`language/syntax.md`,
 /// `match`, The motive), and a tuple, which waits for the type expected
 /// of it elsewhere, would wait on what only it fixes.
+// tidy(decides shape): a body with no value at a tuple, a record or an unknown type
 pub(crate) fn block_value(
     check: &mut Walking<'_>,
     node: Node,
@@ -544,6 +551,8 @@ pub(crate) fn addressed<'s>(
     crate::cells::bind(check, item, name, local)
 }
 
+// tidy(forces_wait decided_for_the_block): how a binding by a pattern takes its value apart, read
+// where the statement of its value ends (`language/syntax.md`, Unification; `match`, The scrutinee)
 pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
     let source = check.state.statement();
     if module_bound(check, item)? {

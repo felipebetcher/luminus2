@@ -3,32 +3,42 @@
 The compiler is twenty-four crates. A dependency points down this table, and
 no crate depends on one below it.
 
-| Crate | Holds | Depends on |
-|---|---|---|
-| `luminus_structures` | the structures every crate uses | nothing |
-| `luminus_terms` | core terms, their constructors, the frozen block | structures |
-| `luminus_levels` | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
-| `luminus_values` | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
-| `luminus_work` | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
-| `luminus_conversion` | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
-| `luminus_count` | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
-| `luminus_typing` | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, terms, structures |
-| `luminus_writer` | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
-| `luminus_rules` | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
-| `luminus_diagnostics` | errors as data, and how one is written | structures |
-| `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
-| `luminus_reduced` | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
-| `luminus_decide` | the search that decides a hole | terms, rules, structures |
-| `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
-| `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, rules, diagnostics, structures |
-| `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
-| `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
-| `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
-| `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | checker, names, rules, reduced, syntax, diagnostics, structures |
+Each crate's manifest declares its group (`[package.metadata.luminus]`),
+and a dependency crosses from one group to another only where the wall
+of `luminus_tidy` (`walls.rs`) allows: base on base; syntax on base;
+source on syntax and base; rules on base and rules; solvers on base and
+the facade of the rules; checker on base, source, solvers, checker and
+the facade of the rules; run, the program, on base, syntax and source,
+and on the rules and the checker through their facades. The one edge
+that crosses it today, the program on `luminus_names`, is pinned there by
+its count. The tidy reads this table against the manifests.
+
+| Crate | Group | Holds | Depends on |
+|---|---|---|---|
+| `luminus_structures` | base | the structures every crate uses | nothing |
+| `luminus_terms` | base | core terms, their constructors, the frozen block | structures |
+| `luminus_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
+| `luminus_values` | base | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
+| `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
+| `luminus_conversion` | rules | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
+| `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
+| `luminus_typing` | rules | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, terms, structures |
+| `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
+| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
+| `luminus_diagnostics` | base | errors as data, and how one is written | structures |
+| `luminus_syntax` | syntax | tokens and the tree of the source | diagnostics, structures |
+| `luminus_reduced` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
+| `luminus_decide` | solvers | the search that decides a hole | terms, rules, structures |
+| `luminus_names` | checker | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
+| `luminus_checker_state` | checker | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, rules, diagnostics, structures |
+| `luminus_checker_report` | checker | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_asking` | checker | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_search` | checker | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
+| `luminus_checker_tokens` | checker | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
+| `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
+| `luminus_backend` | base | erasure and code | nothing |
+| `luminus_cli` | run | the program `luminus` | checker, names, rules, reduced, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
@@ -175,8 +185,8 @@ call of the rules is whoever finds the ranks of levels, asked as each
 fact comes, since its answer steers the walk where a rule asks whether
 two mentions are one: it is handed the facts by a shared reference and
 trusted for nothing. It and the proposer's own search whether a lemma
-states a rule, which the rules never run, are listed with their reason
-(`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
+states a rule, which the rules never run, are marked with their reason
+(`luminus_tidy`, `handed_code`).
 
 The checker holds the check and its own state side by side
 (`Checker`, `luminus_checker_state`, `checker.rs`), which
@@ -351,7 +361,7 @@ marks its own fields (`OwnFields`), and an attempt marks the layer it
 is given. The checker's layers and the rules' are one chain of
 dereference, on which a call takes the first method of its name it can
 see: so a name is one method along it, or one trait's on several
-layers, and the structure test refuses another (`CHAIN`). A
+layers, and the tidy refuses another (`luminus_tidy`, `layers.rs`). A
 step woken is taken up by the layer it is a step of, which drains its
 own and those below and never one above (`luminus_checker_state`,
 `unknowns.rs`, `TakenUpBy`): a comparison or a kind by the askers
@@ -440,7 +450,7 @@ loop) presses the claims of moves reserved on it the same way, since
 their names have no type until the moves are written, and one that still
 holds there is LUS2002 for what it waits on. A unit that adds a move adds a trait and its instances,
 and calls `moved_through` with a `Held`; the search names no token former
-but the rules' cut of an access (`luminus_cli/tests/structure.rs`,
+but the rules' cut of an access (`luminus_tidy`, `roles.rs`,
 `TOKEN_ROLES`). An address is a root and its steps, each read by the
 rules' one reader (`luminus_rules`, `cells.rs`, `address_step`):
 a field of the record of a constructor (`FieldAt`: a record is the case
@@ -586,7 +596,7 @@ which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does
 not reach. A recursion that passes no guard is bounded by construction,
-and `luminus_cli/tests/structure.rs` lists each with its bound; the
+and a mark beside each says its bound (`luminus_tidy`, `bounded`); the
 programs are checked again on threads of the smallest stacks, where one
 that nests with what it reads overflows.
 
@@ -1063,7 +1073,7 @@ count where the argument was filled later (`log.rs`, `CalledThrough`).
 Every member of the library the compiler reads plays a role, which its
 declaration states (`#[role(name)]`, `language/library.md`, Roles). A
 role is a variant of one enum, `Role`, looked up in one place
-(`luminus_checker_state`, `roles.rs`), which `structure.rs` guards: no name
+(`luminus_checker_state`, `roles.rs`), which the tidy guards: no name
 of a scope is searched, so a file that binds the role's name to
 something else changes no role. The run knows the one declaration of
 each role from the syntax before it checks anything, and loads every
@@ -1519,19 +1529,19 @@ stopped: a step kept on the unknown, an attempt that takes back what a
 request wrote and keeps the request in a place
 (`luminus_checker_tokens`, `find_among`, `found`, `answered`), the driver
 of stages, which keeps a stage that waits. Each place that names a wait,
-and each enum that carries one of its own with why, is listed in
-`luminus_cli/tests/structure.rs` (`WAITS`, `WAITING_ENUMS`). A reader
+and each enum that carries one of its own, says why by a mark
+(`luminus_tidy`, `waits` and `keeps_wait`). A reader
 that goes on past an error says why by the way it reads it, each of which
 passes a wait and a bound passed up (`Reading`: a refusal is "no", an
 attempt is given up, an error is said and the walk goes on, a message
 drops what it cannot word); a method of `Result` that drops an error
 whole does not pass `clippy` in the crates of the checker, and a
-pattern that does is listed with its reason (`DROPPED_ERRORS`).
+pattern that does is marked with its reason (`drops_error`).
 
 A step that must have its answer where it stands forces what it waits on
 through one driver (`luminus_checker_tokens`, `stages.rs`, `pressed`),
 which takes a `Boundary`: a value only the places the text names make,
-each by its maker, listed in `BOUNDARIES`. The end of a statement (a read
+each by its maker, marked `forces_wait`. The end of a statement (a read
 bound in front, a binding by a pattern), the end of a definition (the
 measure of a definition that calls itself), where paths meet (an end of a
 `match`, the entry, a call and an exit of a loop, an exit of `main`, the

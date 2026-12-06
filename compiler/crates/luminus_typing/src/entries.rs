@@ -303,6 +303,7 @@ impl<'s> Typing<'s> {
 
     /// The local at a level of the scope of an entry of a type, where the
     /// value there is one. O(the frames walked).
+    // tidy(as_it_stands): a variable in scope, the local its binder made
     pub fn scope_local(&self, unknown: Unknown, level: BinderLevel) -> Option<crate::value::Local> {
         let environment = self.entry_environment(unknown)?;
         self.state()
@@ -593,6 +594,8 @@ impl<'s> Typing<'s> {
     /// inferred where its class is that of a term whose type the rules
     /// find, and checked against the type expected otherwise: what its
     /// comparisons leave blocked is handed back, as `read_at` says.
+    // tidy(decides inferable): how a term written back as an operand is read, inferred or checked,
+    // which writes nothing
     pub(crate) fn operand_read(
         &mut self,
         term: Term,

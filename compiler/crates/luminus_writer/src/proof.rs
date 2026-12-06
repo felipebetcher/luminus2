@@ -279,6 +279,7 @@ impl<'s> Writing<'s> {
     /// # Errors
     ///
     /// What reading the declared type refuses.
+    // tidy(as_it_stands): the value of a proof the search found, as written
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
         // The value of a proof found, as written.
@@ -514,6 +515,8 @@ impl<'s> Writing<'s> {
         Ok(self.inferring_term(term)?)
     }
 
+    // tidy(decides branch_with): a proof by cases on a variable, its hypotheses those of the probe
+    // (`case_binders`)
     fn part_level(
         &mut self,
         unknown: Unknown,
@@ -669,6 +672,8 @@ impl<'s> Writing<'s> {
     /// hypotheses. Each branch is written under the probe of the variable
     /// that stood for the value, as it was searched, so the types of the
     /// equation and of the binders read the constructor at the fields.
+    // tidy(decides branch_with): a proof by cases on a value, its hypotheses those of the probe of
+    // the value
     fn cases_over(
         &mut self,
         unknown: Unknown,

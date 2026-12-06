@@ -106,7 +106,8 @@ the run that closes a phase.
 - `coverage.rs`: every rule of `language/` has a program, every code is
   expected by one, and every `lus` block of the text checks.
   `RULES_OWED` lists the rules no program can show yet.
-- `structure.rs`: what the code must keep, as lists a scan of the source
-  is held against. A failure names its list and the reason to read.
+- The tidy (`compiler/tidy`, `cargo test -p luminus_tidy`): what the
+  code must keep, read from the sources with no build. A refusal names
+  its rule, whose module says the reason to read.
 - `depth.rs`: programs nested deep or long, whose cost must follow their
   size.

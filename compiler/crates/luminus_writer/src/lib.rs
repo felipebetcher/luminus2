@@ -7,6 +7,8 @@
 //! `Writing`) and keeps no state of its own; it makes no `Typed` but by
 //! the rules of `luminus_typing`, and knows nothing of the end of a
 //! statement or of a block.
+//!
+//! tidy(costless): the modules of the crate
 
 pub mod applied;
 pub mod for_rules;

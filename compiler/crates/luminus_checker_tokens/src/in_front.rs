@@ -267,6 +267,10 @@ pub(crate) fn opened_names(
 /// is in a type or an erased part of a statement that runs, which has no
 /// statement in front (`erased_statement_here`): there the local may be a
 /// binder of that type, which stands nowhere in front. O(the fields).
+// tidy(decides write_in_front): a local opened in front into names for its fields: a call bound in
+// front, the tokens it gives back into scope, and a record on the path a `match` reads, of the
+// program or of the search, so that the path is refined as it stands; and the statement reserved
+// for the moves of a request that waits
 pub fn opened_local(
     check: &mut Tokens<'_>,
     local: luminus_rules::Local,
@@ -305,6 +309,10 @@ pub fn opened_local(
 /// content), or a `tracked` value the search opens (`luminus_checker_tokens`). Nothing
 /// where no sequence with a type stands to take the statement, since only
 /// a sequence of a known type holds one. The answer says whether it was.
+// tidy(decides write_in_front): the equation a read gives, taken apart in front so that the value
+// read is the content
+// tidy(waits stop_waits): the probe that keeps the parts of a head a statement reads: what it still
+// waits on, the rule reads again where the statement is written, and waits there
 pub fn taken_apart(
     check: &mut Tokens<'_>,
     node: Node,
@@ -424,6 +432,9 @@ where
 
 /// As `bound_ghost`, the answer the local bound, used nowhere yet: a
 /// proof a cast then reads by its name (`proof_casts.rs`, `named_proofs`).
+// tidy(decides write_in_front): an operator in tracked code, the call of its operation the value of
+// a statement written `ghost` in front, walked where the statement in work began; and the proof a
+// cast reads, written out, bound so before the cast's statement begins
 pub(crate) fn named_ghost<'s, L, W>(
     check: &mut L,
     node: Node,
@@ -474,6 +485,8 @@ pub fn bind<'s>(
 }
 
 /// As `bind`, the part named in messages by `text`.
+// tidy(decides write_in_front): a part walked for the statement in work, bound in front of it from
+// where it began
 fn bind_as<'s>(
     check: &mut Tokens<'s>,
     writing: &mut Writing<'s>,
@@ -516,6 +529,8 @@ pub fn decided_late(check: &mut Tokens<'_>, binding: luminus_rules::Local) -> St
 /// stands for the part, of the scope where it stands; the statement is
 /// bound to it now. Its name, the local it binds, used nowhere yet. None
 /// where nothing runs or no sequence stands to take the statement.
+// tidy(decides write_in_front): a statement reserved for a part whose walk waits, which hands in
+// the unknown that stands for the part
 pub(crate) fn reserved_local(
     check: &mut Tokens<'_>,
     (text, node): (String, Option<Node>),
@@ -584,6 +599,8 @@ pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> O
 /// environment reads it: the name reserved for it where one stands, or a
 /// new one. None where no environment is in force, or the local is no
 /// token of the scope around.
+// tidy(as_it_stands): whether the value of a part is a name of the scope, as made: a value that
+// waits names none
 pub fn through(
     check: &mut Tokens<'_>,
     local: Local,
@@ -666,6 +683,7 @@ pub(crate) fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> St
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). It reads the indices where it stands
 /// (`heads::where_it_stands`), and waits on what it cannot read.
+// tidy(decides check_alone): the one reader of the constructor a type leaves where a step stands
 pub(crate) fn alone(
     check: &mut Tokens<'_>,
     type_: Value,

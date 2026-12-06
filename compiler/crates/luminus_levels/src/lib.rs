@@ -4,6 +4,8 @@
 //! here knows a value, an evaluator or a rule (`CLAUDE.md`).
 //!
 //! Time and space are those of each module. `up` is O(1).
+//!
+//! tidy(scope handed_code): the levels the rules keep, which hand on whoever finds the ranks
 
 mod check;
 mod facts;

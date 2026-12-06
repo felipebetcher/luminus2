@@ -327,6 +327,7 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
+// tidy(decides typing_resumed): a step kept with the place it stood in, taken up there
 fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::unknowns(check).step_mut(kept);
     let at = waiting.place;

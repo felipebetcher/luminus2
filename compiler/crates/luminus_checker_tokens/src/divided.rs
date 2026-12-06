@@ -27,6 +27,8 @@ use luminus_rules::{CutThroughPart, MendThroughPart};
 /// The token of a former with an instance of `Divisible`, cut by field
 /// in front of the statement in work: each field in the program with
 /// the token at it. None where the former has no instance.
+// tidy(decides write_in_front): the cut of a token through its former's instance of `Divisible`, a
+// move of the search written in front as any move is
 pub(super) fn cut_through(
     check: &mut Tokens<'_>,
     node: Node,
@@ -103,6 +105,10 @@ pub(super) fn cut_shelled<'s>(
 /// asked, where its former has an instance of `Divisible` and each piece
 /// is in scope: at its field, or itself mended from its own. None
 /// otherwise.
+// tidy(bounded): one level for each field of a record held in place in a cell, mended through an
+// instance of `Divisible` from the token at each field: the nesting of the cell type as written
+// tidy(decides write_in_front): the mend of a token through its former's instance of `Divisible`, a
+// move of the search written in front as any move is
 pub(super) fn mended_through(
     check: &mut Tokens<'_>,
     node: Node,
@@ -184,6 +190,8 @@ pub(super) fn mended_through(
 
 /// The token of the type `type_` in scope at its address, or mended from
 /// its own pieces where its former is cut so. O(the tokens of its class).
+// tidy(bounded): one level for each field of a record held in place in a cell, mended through an
+// instance of `Divisible` from the token at each field: the nesting of the cell type as written
 fn piece_of(check: &mut Tokens<'_>, node: Node, at: usize, type_: Value) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);

@@ -85,6 +85,8 @@ impl<'s> Check<'s> {
     /// former abstracted at its part, as Iris's `Fractional Φ` is of a
     /// predicate with its other arguments fixed (`bi/lib/fractional.v`).
     /// O(the binders).
+    // tidy(decides judgment_one_value): a match that names every judgment: which an instance leaves
+    // a part out of
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let arity = match self.settled_head(declared)?.function_type() {
@@ -441,6 +443,7 @@ impl<'s> Check<'s> {
             .is_some()
     }
 
+    // tidy(decides known_quotient): whether the declaration that states the role has its shape
     fn known_holds(&mut self, global: Global, known: Known) -> Rule<bool> {
         Ok(match known {
             Known::Instance { judgment, former } => {

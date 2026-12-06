@@ -134,6 +134,10 @@ pub(crate) enum Function {
 /// is chosen (`Check::type_chooses_at_compile_time`), asked of the
 /// signature once what it leaves open is filled. A function type is a
 /// type, and no member. O(the binders), beside the walk of the signature.
+// tidy(decides functions_signature): the signature of a function a block binds, read where it is
+// written
+// tidy(decides type_chooses_at_compile_time): whether that function is a member of its own, asked
+// of the one reading
 pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
     let signature = crate::functions::signature(check, node, None, None)?.settled(check)?;
     let chooses =
@@ -503,6 +507,7 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
 /// The block of a shape as a block the file reaches holds it, and its
 /// former: of an earlier block of the file, or of a module below it
 /// (`outside::shape`), asked as a question of the block.
+// tidy(decides shape): `Names::shape`, the block of a shape, no value
 fn held<'s>(
     check: &Walking<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,

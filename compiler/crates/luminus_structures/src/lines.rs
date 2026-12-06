@@ -57,6 +57,7 @@ impl Lines {
 /// fallback of `memchr` does), so it is O(bytes) with one branch a word.
 #[must_use]
 pub fn find_byte(byte: u8, bytes: &[u8]) -> Option<usize> {
+    // tidy(constant): the masks of a search eight bytes at a time
     const LOW: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let pattern = LOW * u64::from(byte);

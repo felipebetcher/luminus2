@@ -54,6 +54,8 @@ type Held = (Value, Value);
 /// The decider of a judgment read off a type (`deciders.rs`), from the
 /// facts of the goal: the `decided` term of the instances used, with no
 /// certificate.
+// tidy(decides fact_read_owed): a premise the walk owes, searched as a part of the goal
+// (`Goal::named_part`)
 pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some((judgment, part)) = check.judgment_goal(type_)? else {
@@ -131,6 +133,8 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
     clippy::wildcard_enum_match_arm,
     reason = "every stop but a wait is handed to `blame`, which names each"
 )]
+// tidy(waits stop_waits): the walk of a judgment that waits answers the driver of deciders, which
+// weighs it among the deciders (`deciders.rs`, `Answer`)
 fn refused(check: &mut Searching<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
     match stop {
         Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),

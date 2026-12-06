@@ -1,4 +1,6 @@
 //! What a writer of diagnostics reads of the files of a run.
+//!
+//! tidy(costless): a trait: what a writer reads of the files
 
 use luminus_structures::{LineColumn, Lines};
 

@@ -323,6 +323,9 @@ enum Toward {
 /// front, once the statement of the scrutinee is settled. `section` is
 /// that of the rule of the form. The answer is the term of a `match`, and
 /// none for a binding: its statements are in the sequence of the block.
+// tidy(as_it_stands): the value of a scrutinee as it was walked: whether it is a variable with no
+// value is a question of its form, and a part the ends leave different is read back over one
+// (`meetings.rs`, `read_back`)
 pub(crate) fn written<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee, section): (Node, Node, &'static str),
@@ -453,6 +456,8 @@ impl Rows {
 
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     fn mention(
         &mut self,
         check: &mut Walking<'_>,
@@ -528,6 +533,8 @@ impl Rows {
     /// name holds it, and the scrutinee, walked apart, is counted there.
     /// The answer is the level of the binder, none where no sequence
     /// stands in front to take the statement.
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     fn bind_place<'s>(
         &mut self,
         check: &mut Walking<'s>,
@@ -595,6 +602,8 @@ impl Rows {
     /// scrutinee is taken once. A split of a `match` of the core is the
     /// first row's, named by `as`; an opening is any row's. O(the rows
     /// and their names).
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     fn alias_bound_first<'s>(
         &mut self,
         check: &mut Walking<'s>,
@@ -669,6 +678,7 @@ impl Rows {
     }
 
     /// Whether a place is taken apart by its fields, or by a `match`.
+    // tidy(decides shape): waits on an unknown head where the constructors of a type are asked
     fn kind(&self, check: &mut Walking<'_>, place: usize, pattern: Node) -> Stopping<Kind> {
         let type_ = self.places[place].type_;
         let statement = check.state.statement();
@@ -1655,6 +1665,8 @@ impl Rows {
     /// what the leaves give it. Where no sequence stands to take the
     /// statement, no join point is bound and the body is written at each
     /// leaf.
+    // tidy(decides write_in_front): the join point of a body several leaves take, which hands in no
+    // part
     fn join_row<'s>(
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
@@ -1767,6 +1779,8 @@ impl Rows {
 
     /// The locals the binders of a join point stand for: the place of each
     /// name, where it is a local, then each value carried.
+    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
+    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     fn stood_for(
         check: &Walking<'_>,
         names: &[Named],
@@ -2076,6 +2090,8 @@ impl Rows {
     /// flat, as after a part that jumps (`labels.rs`, `label`). `names` is
     /// what the rest is given, from the walk of the tree that counted its
     /// leaves (`written`).
+    // tidy(decides write_in_front): the label the sides of a binding call, whose entry is walked
+    // inside, which hands in no part
     fn sides<'s>(
         &mut self,
         check: &mut Walking<'s>,
@@ -2443,6 +2459,8 @@ pub(crate) fn split_waits(
 /// it meets. The constructors the rule fits are those the rows name, and
 /// every one where no row tests nothing at the scrutinee. O(those
 /// constructors), each one unification.
+// tidy(waits refusal_stuck): the unknown a probe of a constructor meets is the answer of the
+// question the walk asks before the rule of a `match`, which then waits on it
 fn fits_wait(
     check: &mut Walking<'_>,
     type_: Value,
@@ -2527,6 +2545,7 @@ fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 /// first, each read as the rule reads it, an `Equal` at its head. The
 /// answer is the type proved and the proof as a branch under the three
 /// names. O(the scope) comparisons.
+// tidy(decides quietly): the proof a match on a class of a quotient owes
 fn respected(
     check: &mut Walking<'_>,
     node: Node,
@@ -2853,6 +2872,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
     clippy::disallowed_methods,
     reason = "the place of a number in a sorted list, which no step gives"
 )]
+// tidy(drops_error): the place of a constructor in a sorted list, which no step gives
 fn own_row(own: &[ConstructorNumber], number: ConstructorNumber) -> bool {
     own.binary_search(&number).is_ok()
 }

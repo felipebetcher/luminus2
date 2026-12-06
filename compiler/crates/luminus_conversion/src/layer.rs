@@ -22,6 +22,7 @@ use luminus_work::layer::{Layer, Work, WorkMark};
 use luminus_work::run::Wrong;
 
 /// The check at the layer of conversion.
+// tidy(layer): the second layer of the rules, which reaches `Work`
 pub struct Converting<'s> {
     below: Work<'s>,
     /// The answers conversion and the walk keep beside the values

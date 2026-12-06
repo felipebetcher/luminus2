@@ -5,8 +5,14 @@ rust-version.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[package.metadata.luminus]
+group = "base"
+
 [lints]
 workspace = true
 
 [dependencies]
 luminus_structures = { workspace = true }
+
+[dev-dependencies]
+luminus_tidy = { path = "../../tidy" }

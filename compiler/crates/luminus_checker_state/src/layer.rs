@@ -16,7 +16,7 @@
 //! crate it is not in. So what every layer says of its own fields is one
 //! trait (`OwnFields`), which `layer!` chains with the layer below, and
 //! no layer has a method of the name of another's
-//! (`luminus_cli/tests/structure.rs`, `CHAIN`).
+//! (`luminus_tidy`, `layers.rs`).
 //!
 //! **An attempt.** Each layer marks, keeps and takes back its own fields
 //! (`OwnFields::mark_own`, chained by `CheckerLayer::mark`), naming each field and how it comes back, so a field
@@ -86,6 +86,8 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
     /// alone (`Check::computed`): the part is given up once its value is
     /// read, so no record of its walk is left for no rule to place,
     /// wherever it is asked.
+    // tidy(decides typing_computed): the value of a part the checker computes, the part given up
+    // once read
     fn computed_value<E: From<Wrong>>(
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed, E>,

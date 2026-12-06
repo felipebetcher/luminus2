@@ -36,6 +36,8 @@ use crate::layer::Tokens;
 /// what the pieces hold, at what a content asked open in part fixes of
 /// it (`language/memory.md`, The mend). None where no such shell is at
 /// the address.
+// tidy(bounded): one level for each field of a record held in place in a cell, mended from the
+// pieces of its cut: the nesting of the cell type as written
 pub(super) fn mended_at(
     check: &mut Tokens<'_>,
     node: Node,
@@ -403,6 +405,9 @@ pub(super) fn token_in_field(
 
 /// LUS4005: a record asked whole, a field of it in the program holding
 /// no value (`language/memory.md`, The mend).
+// tidy(decides read_of_cell_not_full): a record mended whole where a field in the program holds no
+// value: emptied since the cut, not given where the shell's content is `.Uninitialized`, or empty
+// where the content asked holds a value in it
 fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::ReadOfCellNotFull,
@@ -464,6 +469,8 @@ pub(super) fn emptied(
 /// stands: one there, or one mended from its pieces where its shell is
 /// there; for an access, one taken back from a view too. The family is
 /// none where the token is an access whose family is not at hand.
+// tidy(bounded): one level for each field of a record held in place in a cell, mended from the
+// pieces of its cut: the nesting of the cell type as written
 pub(super) fn piece_at(
     check: &mut Tokens<'_>,
     node: Node,
@@ -509,6 +516,8 @@ pub(super) enum Named {
 }
 
 /// The tokens a shell names in `taken`, in order, where each is one.
+// tidy(as_it_stands): the tokens a shell names, each the local written there: a piece that is no
+// local, an unknown among them, names no token held
 pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
@@ -590,6 +599,8 @@ fn rebuilt(
 /// A value of `type_` built in front of the statement in work with every
 /// entry left out (`called.rs`, `built`), bound with no name: the token
 /// it is.
+// tidy(decides write_in_front): the token of a `tracked` field the mend builds where no candidate
+// answers, a statement in front with every entry left out, as a request is built
 fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Held> {
     let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));

@@ -9,7 +9,7 @@
 //! head keeps the part, and nothing said so. So the checker asks the
 //! rules' `shape` in these readers and in the walks that read every
 //! shape (unification, meetings, the printer, a value written back), each
-//! listed with why (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+//! marked with why (`luminus_tidy`, `decides`).
 //!
 //! Each reader is told where it reads (`Stands`), a value its caller
 //! must give:
@@ -101,6 +101,7 @@ pub fn called<'s>(
 }
 
 /// Whether `value` is a literal at its weak head, a number or a list.
+// tidy(decides shape): the one reader of whether a value is a literal
 pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
@@ -109,6 +110,7 @@ pub fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping
 }
 
 /// The kind of the type `type_` at its weak head.
+// tidy(decides shape): the one reader of the kind of a type
 pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
     read(check, stands, type_, |check, type_| {
         let weak = check.weak_head(type_)?;
@@ -134,6 +136,7 @@ pub fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Ki
 /// opens it (`Check::weak_head`), so a call of an order is read as that
 /// call and not as what its definition says: a reader that wants the weak
 /// head gives it.
+// tidy(decides shape): the one reader of the neutral a value is
 pub fn stuck(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<Option<Neutral>> {
     read(check, stands, value, |check, value| {
         Ok(match check.shape(value)?.0 {
@@ -178,6 +181,7 @@ pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former
 
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
+// tidy(decides shape): a list written as a literal read as its constructors, as the rules read it
 pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;
     if let Some(literal) = check.shape(weak)?.0.literal()

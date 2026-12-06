@@ -11,6 +11,8 @@
 //! path that lacks one.
 //!
 //! Time: O(1) for each fault, beside the fields of the path it names.
+//!
+//! tidy(reads_origin): what reports: where a part was written, to say where a use is
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::{Fault, FaultKind, Wrong};
@@ -20,6 +22,11 @@ use luminus_checker_state::checker::{Checker, Where};
 use luminus_names::names::{At, Place};
 
 /// The code of a fault.
+// tidy(decides hole_in_runtime_position): the code of the rules' refusal of a `_` where a value
+// runs
+// tidy(decides call_is_no_term): the code of the rules' refusals where nothing runs
+// tidy(decides left_out_where_it_runs): its code
+// tidy(decides read_of_cell_not_full): the code of the rules' refusal of a value not in hand
 pub(crate) fn code(kind: FaultKind) -> Code {
     match kind {
         FaultKind::UsedTwice
@@ -75,6 +82,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
 
 /// The section of `language/` whose rule a fault breaks, one of the
 /// sections of its code.
+// tidy(decides left_out_where_it_runs): its section
 pub(crate) fn section(kind: FaultKind) -> &'static str {
     match kind {
         FaultKind::UsedTwice
@@ -127,6 +135,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
 }
 
 /// What a fault says. `{name}` is the local, with the field of it.
+// tidy(decides left_out_where_it_runs): its message
 pub(crate) fn text(kind: FaultKind) -> &'static str {
     match kind {
         FaultKind::UsedTwice => "`{name}` is used once, and is used here again",
@@ -300,6 +309,8 @@ pub fn stuck<'s, C: Says<'s>>(
 }
 
 /// What the other place of a fault says.
+// tidy(decides left_out_where_it_runs): a match that names every fault, asking what its other place
+// says
 fn note(kind: FaultKind) -> &'static str {
     match kind {
         FaultKind::UsedTwice => "it was used here before",
@@ -439,6 +450,8 @@ pub fn said<'s, C: Says<'s>>(
 
 /// Writes what the classes and the count of uses refused. A fault with
 /// no place of its own is said at `whole`.
+// tidy(decides left_out_where_it_runs): a match that names every fault, asking which a mark does
+// not fit and which fix writes `ghost` in place of `tracked`
 fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole: Place) {
     for fault in faults {
         let place = Place::of_spot(fault.place).unwrap_or(whole);

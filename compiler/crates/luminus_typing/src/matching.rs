@@ -971,6 +971,7 @@ impl<'s> Typing<'s> {
     /// types stand. The one answer to what a branch binds after its
     /// fields, which the rule asks where it checks the branch and the
     /// probe gives whoever writes one (`typing/search.rs`).
+    // tidy(decides bound_equations): the answer, where it is defined
     pub(crate) fn bound_equations(
         &mut self,
         equations: &[Equation],
@@ -1779,6 +1780,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// of the fields and the hypotheses; none, and the branch asked, where
     /// it binds none. An equation whose two sides have two types is no
     /// hypothesis.
+    // tidy(decides bound_equations): the rule, at a branch of a `match`
     fn hypotheses(
         self: Box<Self>,
         check: &mut Typing<'s>,
@@ -2330,6 +2332,7 @@ impl<'s> InAttempt<Rest> {
     ///
     /// `NeverFits` where the constructor does not fit the type of the
     /// value, and the unknown its indices wait on.
+    // tidy(decides bound_equations): the rule, at a statement that takes a value apart
     pub fn bind(
         self,
         check: &mut Typing<'s>,

@@ -22,3 +22,5 @@
 //! - The backend lays out types by its own code and refuses to build where
 //!   it differs from a `layout` that computes (LUS9003), a defect of the
 //!   compiler.
+//!
+//! tidy(costless): no code yet: what the backend decides for the target

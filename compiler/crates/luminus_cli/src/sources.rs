@@ -964,6 +964,8 @@ fn waits_on_roles(files: &mut [SourceFile], roles: &[File]) {
     }
 }
 
+// tidy(bounded): one level for each folder of a path, which the file system bounds by the length of
+// a path
 fn collect(path: &Path, named: bool, files: &mut Vec<PathBuf>) -> Result<(), ReadError> {
     let unreadable = |error| ReadError::Unreadable {
         path: path.to_string_lossy().into_owned(),

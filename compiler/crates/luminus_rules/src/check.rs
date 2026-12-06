@@ -21,6 +21,7 @@ use luminus_writer::layer::Writing;
 /// block it writes, and holds its own state beside it: the check runs
 /// code of whoever drives it only inside a bracket
 /// (`typing/brackets.rs`, `Driver`).
+// tidy(layer): the top of the rules, the check whole, which reaches `Writing`
 pub struct Check<'s> {
     below: Writing<'s>,
     /// What the statements that ended logged, held against what the
@@ -36,6 +37,7 @@ impl<'s> Check<'s> {
     /// levels it kept where it is admitted (`ends.rs`, `Judged::admit`).
     /// What is in force for the block, the rules of computation and the
     /// rows the library answers, is part of every question it asks.
+    // tidy(handed_code): whoever finds the ranks, which `Ranks` says why the rules ask
     pub fn new(
         region: Region,
         limits: Limits,
@@ -47,6 +49,7 @@ impl<'s> Check<'s> {
 
     /// A check of a block in work that only the rules make
     /// (`WorkForRules`), as their tests write one by hand.
+    // tidy(handed_code): whoever finds the ranks, which `Ranks` says why the rules ask
     pub fn over(work: Work<'s>, ranks: impl Ranks + 'static) -> Self {
         let limits = work.limits();
         let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);

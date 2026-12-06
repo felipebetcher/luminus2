@@ -190,6 +190,9 @@ impl<T> Settled<T> {
     /// The end of the statement, where a step that reads the value may
     /// force what it waits on (`luminus_checker_tokens`, `stages.rs`,
     /// `Boundary`).
+    // tidy(forces_wait statement_ends): the end of a statement, read off what it settled
+    // (`Settled`): the rows of a `match` or of a binding by a pattern take the scrutinee apart
+    // there, and what follows reads what they take apart
     pub(crate) fn boundary(&self) -> Boundary {
         Boundary::statement_ends()
     }
@@ -312,6 +315,8 @@ fn stages_and_woken(
 }
 
 /// `finish`, where held wakes are taken up.
+// tidy(as_it_stands): the words of an error where a statement ends: a type expected that is an
+// unknown at its head gives none
 fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its

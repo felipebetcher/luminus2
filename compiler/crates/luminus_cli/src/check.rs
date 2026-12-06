@@ -57,6 +57,9 @@
 //! failed and what they mention) for what a root says, and the sort of
 //! what is reported. Space: the blocks of the run, one region for each
 //! thread, and in a base each module a run over it reached.
+//!
+//! tidy(reads_origin): the command, which turns the place of each diagnostic into its bytes in the
+//! file
 
 use luminus_checker::check_block;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};

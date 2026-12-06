@@ -437,6 +437,7 @@ pub fn written_back(
 /// `Stop::Waits`: a pair that waits stays owed, a row of the rules that
 /// keeps it and is asked again once what it waits on is solved
 /// (`luminus_rules`, `owed.rs`), so the solver goes on to the next pair.
+// tidy(keeps_wait): a pair whose solution waits stays owed: the rules' row is its keeper
 enum Solving {
     Solved,
     /// It waits on this unknown.
@@ -468,6 +469,8 @@ fn solved_pair(
 
 /// Inverts the first of the `match`es on unknowns met that inverts:
 /// whether one did. Those tried are dropped.
+// tidy(waits stop_waits): a pair whose inversion waits is not inverted: it stays owed, and is asked
+// again once what it waits on is solved
 fn inverted_any(
     check: &mut Asking<'_>,
     invertible: &mut Vec<(Unknown, Value, Value)>,
@@ -491,6 +494,9 @@ fn inverted_any(
 /// in the range of the type. `natural` is injective, so that word is the
 /// one solution, as Agda solves an unknown under a constructor. None
 /// for any other pair. O(the words of the number).
+// tidy(decides shape): unification: a member with no body at an unknown, as a number
+// tidy(drops_error): a pair of a number against an unknown word is read here or not at all: one not
+// read waits with the other pairs, and is asked again once what it waits on is solved (`undecided`)
 fn under_number(
     check: &mut Asking<'_>,
     pair: &Undecided,
@@ -561,6 +567,12 @@ fn under_number(
 }
 
 /// Solves `unknown` with `other`, or says why it waits.
+// tidy(decides answered_by_search): no comparison solves a request the search answers
+// tidy(waits escape_waits): a pair whose solution waits stays owed, the rules' row its keeper
+// tidy(waits stop_waits): a pair whose solution waits stays owed, the rules' row its keeper
+// tidy(waits refusal_stuck): the refusal of a `Refused`, which is never a wait: what is not `Wrong`
+// is malformed there
+// tidy(decides shape): unification: the unknown and the environment it is read in
 fn solved_with(
     check: &mut Asking<'_>,
     unknown: Unknown,
@@ -735,6 +747,8 @@ fn solved_with(
 /// the other side: the first of two ways to solve the pair. Where it
 /// cannot be written, the pair is solved the other way, which waits
 /// where it must (`solved_with`). O(the solution written).
+// tidy(waits escape_waits): the first of two ways to solve a pair: where the deeper unknown cannot
+// be solved, the pair is solved the other way, which waits where it must
 fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Result<bool, Wrong> {
     Ok(match check.solve_to(found, flexible, None)? {
         Ok(()) => true,
@@ -748,6 +762,10 @@ fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Res
 /// unknown's scope and met once: the spine of Miller's pattern. None for
 /// any other value. O(the arguments, each looked for among those before
 /// it).
+// tidy(decides spine_step): the runs of arguments an unknown is applied to, for its solution
+// tidy(as_it_stands): the arguments of a pattern are variables as they stand: an unknown there is
+// no pattern, and the pair stays blocked
+// tidy(decides shape): unification: an unknown applied to variables, Miller's pattern
 fn spine(
     check: &mut Asking<'_>,
     unknown: Unknown,
@@ -802,6 +820,8 @@ fn spine(
 /// such variable: the equation is then no pattern, and waits. O(the
 /// binders from the innermost to the last that differs, squared where
 /// many differ, since each is looked for among those before it).
+// tidy(as_it_stands): the arguments of a pattern are variables as they stand: an unknown there is
+// no pattern, and the pair stays blocked
 fn inverse(
     check: &mut Asking<'_>,
     unknown: Unknown,
@@ -865,6 +885,8 @@ pub fn fits_or_waits(check: &mut Asking<'_>, found: Value, expected: Value) -> R
 /// The rules' fit of a type found to the type expected (`Check::fits`):
 /// the one place it is asked, whose answer every asker here goes on from
 /// (`answered_question`, `settled_question`).
+// tidy(decides fits): the one asker of the rules' fit, whose answer the askers here go on from, the
+// rules owing what it leaves blocked
 pub(crate) fn fitted(
     check: &mut Asking<'_>,
     found: Value,
@@ -1095,6 +1117,7 @@ impl Since {
 /// question, each one comparison of two types as they stand. Space: one
 /// entry for each hypothesis entered.
 #[derive(Default)]
+// tidy(scope table): the index of the hypotheses in scope
 pub(crate) struct Hypotheses {
     indexed: Vec<Indexed>,
     /// The places in `indexed` of the binders entered with a type that
@@ -1114,32 +1137,41 @@ pub(crate) struct Hypotheses {
     /// The fewest binders `indexed` held since the innermost mark
     /// (`Log`).
     lowest: usize,
+    // tidy(table): an answer read again: each hypothesis under the binder it was entered for, read
+    // where that binder's `Stamp` holds (`Indexed`)
     by_head: Map<Option<(usize, u32)>, Vec<Hypothesis>>,
     /// The equations, each under the head of each of its sides
     /// (`side_of`): a cast looks one up by the sides it asks
     /// (`equations_of_sides`).
+    // tidy(table): an answer read again, as `by_head`
     by_side: Map<Side, Vec<Hypothesis>>,
     /// The facts of function type that end in a type looked for in scope
     /// and no proposition, by the head of that result: a fact of a
     /// judgment read off a type, `function (n: Natural) ->
     /// Splits(F(n))` (`language/proofs.md`, Proofs).
+    // tidy(table): an answer read again, as `by_head`
     by_result_head: Map<(usize, u32), Vec<Hypothesis>>,
     /// The binders of a type no constructor of which can be built: each
     /// is a contradiction (`language/proofs.md`, Contradiction).
     never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`luminus_checker_tokens`).
+    // tidy(table): an answer read again, as `by_head`
     by_token_head: Map<crate::token_requests::Head, Vec<Token>>,
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
+    // tidy(table): an answer read again, as `by_head`
     by_root: Map<crate::addresses::Root, Vec<Token>>,
     /// The accesses, by the head of their part and of their content, as a
     /// side of an equation is kept (`side_of`): what the facts of tokens
     /// find at a term a decided procedure reads (`luminus_checker_search`, `token_facts.rs`).
+    // tidy(table): an answer read again, as `by_head`
     by_term: Map<Side, Vec<(Token, Spoken)>>,
     /// The links the equations of addresses in scope make, by the local
     /// each defines and by the root it defines it under (`addresses.rs`).
+    // tidy(table): an answer read again, as `by_head`
     defined_by: Map<luminus_rules::Local, Vec<Linked>>,
+    // tidy(table): an answer read again, as `by_head`
     defined_under: Map<luminus_rules::Local, Vec<Linked>>,
 }
 
@@ -1167,6 +1199,8 @@ struct Indexed {
 /// where a rule refused; where it waits, the binder is stuck on what it
 /// waits on and entered again once that is solved (`entered_scope`), and
 /// is no hypothesis meanwhile. O(1).
+// tidy(waits stop_waits): a binder of the scope whose reading waits is stuck on what it waits on,
+// and entered again once that is solved (`entered_scope`)
 fn stuck_on<T>(check: &mut Asking<'_>, place: usize, read: impl Reading<T>) -> Stopping<Option<T>> {
     match read.refused_as_none() {
         Err(Stop::Waits(on)) => {
@@ -1331,6 +1365,8 @@ fn enter_scope(check: &mut Asking<'_>) -> Stopping<()> {
 }
 
 /// `enter_scope`, set aside from the reading around it (`luminus_checker_state`, `kept.rs`).
+// tidy(as_it_stands): whether a token of the scope is the mark of a cell in the frame: a type not
+// known yet is no mark, as a token is read by its head where it is asked (`token_head`)
 fn entered_scope(
     check: &mut Asking<'_>,
     aside: &luminus_checker_state::kept::Aside,
@@ -1682,6 +1718,8 @@ fn entered_scope(
 
 /// The link an equation of two addresses makes (`addresses.rs`); none
 /// for any other type.
+// tidy(as_it_stands): an equation of two addresses, read as it stands as the call it reads is
+// (`shapes::Stands::AsItStands`)
 fn address_link(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<crate::addresses::Link>> {
     // Read as it stands, as the call below is.
     let read = check.weak_head(type_)?.as_it_stands();
@@ -1984,6 +2022,8 @@ pub fn read_through_names(
 /// the variable the record is defined to hold there, as a statement that
 /// opens a variable defines it (`luminus_rules`, `open_statement`). None
 /// for any other path. O(the path).
+// tidy(as_it_stands): the variable a statement that opens a record defines a field to hold, as it
+// wrote it: a field that is no local, an unknown among them, names none
 pub fn named_field(
     check: &mut Asking<'_>,
     local: luminus_rules::Local,
@@ -2033,6 +2073,8 @@ enum Side {
 }
 
 /// The head a value is kept under as a side of an equation, as it stands.
+// tidy(decides shape): unification: the head a side of an equation is kept under, as it stands
+// tidy(decides roles_called): the head a side of an equation is kept under, whatever member it is
 fn side_of(check: &mut Asking<'_>, value: Value) -> Stopping<Side> {
     Ok(match check.shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
@@ -2168,6 +2210,7 @@ pub fn facts_of_head(check: &mut Asking<'_>, own: &Own, head: (usize, u32)) -> S
 
 /// Every hypothesis in scope, outermost first: its value and its type.
 /// O(the hypotheses in scope), beside entering those not entered yet.
+// tidy(decides hypotheses_in_scope): its definition
 pub fn hypotheses_in_scope(check: &mut Asking<'_>, own: &Own) -> Stopping<Vec<(Value, Value)>> {
     enter_hypotheses(check, own)?;
     let indexed = &check.logs.hypotheses.indexed;
@@ -2190,6 +2233,8 @@ pub fn hypotheses_in_scope(check: &mut Asking<'_>, own: &Own) -> Stopping<Vec<(V
 /// What a comparison owed comes to where it is asked at last. Its wait is
 /// no `Stop::Waits`: a comparison that still waits stays owed, the rules'
 /// row its keeper, and its reader goes on to the next.
+// tidy(keeps_wait): a comparison asked at last that still waits stays owed: the rules' row is its
+// keeper
 pub enum AtLast {
     /// Conversion found it equal, and the rules discharged it.
     Discharged,
@@ -2199,6 +2244,7 @@ pub enum AtLast {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `AtLast`, what a comparison asked at last answered: no value
 impl luminus_checker_state::checker::Leaves for AtLast {}
 
 /// Asks a comparison owed at last (`Check::at_last`), where it was asked:
@@ -2209,6 +2255,8 @@ impl luminus_checker_state::checker::Leaves for AtLast {}
 /// # Errors
 ///
 /// At the bound of the check, and for a value no typed term has.
+// tidy(waits stop_waits): a comparison asked at last that still waits stays owed, the rules' row
+// its keeper
 pub fn owed_at_last(check: &mut Asking<'_>, owed: Owed) -> Result<AtLast, Wrong> {
     luminus_rules::Typing::at_last(check, |check| {
         let asked = check.owed_asked(owed);
@@ -2320,6 +2368,9 @@ pub fn in_own_scope<'s, L: crate::layer::ReachesAsking<'s>, T>(
 /// One whose type turned out to hold no token, as `instance: A.Instance`
 /// once `A` is fixed, is a binder left out as any other: a comparison
 /// solves it and a value stage fills it. O(the class of the type).
+// tidy(decides answered_by_search): the one reader, declared
+// tidy(waits stop_waits): a binder whose class waits is the search's, which waits for it
+// (`language/tokens.md`, Where the search runs)
 pub fn answered_by_search(
     check: &mut Asking<'_>,
     mark: Option<Class>,
@@ -2397,6 +2448,7 @@ pub fn answers(check: &mut Asking<'_>, type_: Value, opens: bool) -> Stopping<bo
 
 /// The role of `roles` a head a goal is read to plays: a member, or a
 /// call of a definition, that plays it. O(the roles).
+// tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
 pub fn role_at(
     check: &mut Asking<'_>,
     head: Value,

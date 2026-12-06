@@ -41,6 +41,8 @@ use luminus_checker_state::checker::Stop;
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
+// tidy(waits stop_waits): a statement reserved in front whose part was never walked stands in a
+// statement that failed and said why: what it waits on says nothing more
 pub fn settle(check: &mut Asking<'_>) {
     let (run, writer) = check.below.state_and_rules();
     let count = run.places().len();

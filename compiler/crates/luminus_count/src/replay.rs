@@ -286,6 +286,8 @@ impl Paths {
     }
 
     /// What the position the replay stands at is (`here.rs`).
+    // tidy(decides positions_here): the same answer where the replay stands, made from the log by
+    // the same calls
     fn here(&self) -> Here {
         self.positions.here()
     }
@@ -805,6 +807,7 @@ impl<'s> Counting<'s> {
     }
 
     /// One event of the log, where the engine stands.
+    // tidy(decides origin_constant): a mention of a key is made again, and counts no use
     fn replay(&mut self, replay: &mut Replay, events: &[Event], index: usize) -> Rule<()> {
         match events[index] {
             Event::Nothing | Event::Holding | Event::HoldsNothing => {}
@@ -1423,6 +1426,7 @@ impl<'s> Counting<'s> {
     /// is no such constructor, or a field is no local bound on the path.
     /// A field held `ghost` holds no value, and is no use. O(the fields
     /// at every depth).
+    // tidy(as_it_stands): each field a branch bound, the variable it made for it
     fn refined_fields(&mut self, paths: &Paths, local: Local) -> Rule<Option<Vec<(Local, u32)>>> {
         let mut fields = Vec::new();
         let mut work = vec![local];
@@ -1497,6 +1501,7 @@ impl<'s> Counting<'s> {
     /// Records: in the branch `.C` of a `match` on `v`, the paths of `v`
     /// are counted in that branch). O(the fields of the path).
     #[allow(clippy::type_complexity)]
+    // tidy(as_it_stands): the field a branch bound, the variable it made for it
     fn through_refined(
         &mut self,
         mut local: Local,

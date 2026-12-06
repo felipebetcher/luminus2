@@ -395,6 +395,8 @@ pub fn uses(statement: Statement<'_>) -> Uses<'_> {
 
 /// The walk of a statement, or of `part` of it, following its writes
 /// where `writes` asks.
+// tidy(decides expression_hole): a form that names nothing
+// tidy(decides expression_marked): the walk of what a statement mentions, which reads no mark
 fn walk_with<'s>(
     statement: Statement<'s>,
     part: Option<Node>,

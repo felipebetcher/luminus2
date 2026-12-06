@@ -9,6 +9,8 @@
 //! `Typing`). What a rule hands its driver, `Typed`, `Expected` and the
 //! steps, is made in this crate alone: their fields and their makers are
 //! private to it, so a crate above has one only from a rule.
+//!
+//! tidy(costless): the modules of the crate
 
 pub mod asked;
 pub mod binders;

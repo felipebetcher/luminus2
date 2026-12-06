@@ -51,6 +51,8 @@ pub fn root(program: &Program, name: &str) -> bool {
 /// earlier block of the file, or of the module of roles that declares
 /// it where that module is below the file.
 #[must_use]
+// tidy(decides roles_get): the one lookup of a role: the file's own, then the module of roles the
+// run's table names, which the checker asks and whoever verifies a record of it
 pub fn role<'a>(
     names: &'a Names,
     program: &'a Program,
@@ -148,6 +150,7 @@ pub fn constructors<'a>(
 /// by then or not: it is no fact of the file, and none is read. O(log32
 /// of the shapes below).
 #[must_use]
+// tidy(decides shape): `Names::shape`, the block of a shape, no value
 pub fn shape<'a>(names: &'a Names, block: &Arc<Block>) -> Option<&'a Names> {
     let address = Arc::as_ptr(block) as usize;
     if names.shape(address).is_some() {

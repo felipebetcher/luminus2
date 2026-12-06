@@ -5,6 +5,8 @@
 //! What evaluation refuses is a `Wrong`: a bound passed, a term that is
 //! not what its rule wrote, or a member read that is not declared. The
 //! rules refuse more, and read these as theirs.
+//!
+//! tidy(costless): types: the limits of a check and what evaluation refuses
 
 use luminus_structures::Stacks;
 

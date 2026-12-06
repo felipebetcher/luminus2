@@ -61,6 +61,11 @@
 //! laid out once for each shape of its type while what it read holds
 //! (`equation.rs`, One answer for each shape), so a `type` held by many
 //! records is laid out once. Space: one value for each node.
+//!
+//! tidy(as_it_stands): the layout of a type, which is stuck where a part is not known yet and is
+//! read where a comparison opens it: a step of a comparison or of a decider's reading: an unknown
+//! it meets is noted (`Region::met`), and the one maker of "apart" or of a refutation answers
+//! blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;
@@ -90,11 +95,15 @@ pub enum TagBytes {
 }
 
 /// The bytes of a word of the target.
+// tidy(constant): the bytes of a word of the target, which an address and a code address are
+// (language/compilation.md, Layout)
 const WORD: u64 = 8;
 
 /// The greatest alignment of a vector: what `malloc` gives on every
 /// target, so a vector is laid out alike on each
 /// (`language/compilation.md`, Layout).
+// tidy(constant): the greatest alignment of a vector, which `malloc` gives on every target
+// (language/compilation.md, Layout)
 const VECTOR_ALIGN: u64 = 16;
 
 /// A vector type read at its arguments: the sign and the bytes of a

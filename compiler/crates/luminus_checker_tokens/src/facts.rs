@@ -138,6 +138,8 @@ pub(super) fn fact_found(
 /// Answers a `_` of a fact that no call gives last, the unknown of
 /// `own`, of the type `type_` asked at `at`, at the end of its
 /// statement: whether it is solved.
+// tidy(decides unify_fit): the fit of the fact found for a `_` no call gives last, which solves its
+// open arguments before the fact stands for it
 pub(crate) fn fact(
     check: &mut Tokens<'_>,
     own: &luminus_checker_asking::unify::Own,

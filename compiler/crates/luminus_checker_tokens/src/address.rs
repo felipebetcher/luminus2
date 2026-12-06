@@ -26,6 +26,8 @@ use crate::layer::Tokens;
     clippy::disallowed_methods,
     reason = "the words of a message: what waits is not named"
 )]
+// tidy(drops_error): the words of a message: where a missing token went, none named where that
+// waits
 fn went(
     check: &mut Tokens<'_>,
     spent: Vec<(Held, Option<luminus_names::names::Place>)>,
@@ -498,6 +500,8 @@ pub(super) type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
 /// it; among those it covers, a piece of what is asked; or its doubt kept
 /// where it is neither the same nor apart.
 #[allow(clippy::too_many_arguments)]
+// tidy(waits stop_waits): a token whose address waits answers nothing where another is the same, as
+// one in doubt; where none answers the request waits on it (`by_address`)
 pub(super) fn compare(
     check: &mut Tokens<'_>,
     node: Node,
@@ -697,6 +701,8 @@ fn at_its_constructor(
 /// (`full_content_is_initialized_filled_value`), so that the content
 /// asked back is met along `same` in scope; and the access cast along
 /// `same`, bound in front with no name. O(1) beside the cast.
+// tidy(decides write_in_front): a content that is no constructor opened before its access is cut by
+// field: what the proof that it is full gives bound in front, as a binding of the source is
 fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
     let Some([of, _, content, _]) = check.access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -872,6 +878,8 @@ pub(super) fn cast_fit(
 /// before the statement of the cast begins. The part and its casts stand
 /// as the value of that name, held as its type holds it, whatever
 /// position the statement in work stands in.
+// tidy(decides write_in_front): a token or a fact cast to the arguments a request fixes, a
+// statement in front that uses the token as a move does
 pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
@@ -964,6 +972,10 @@ pub fn token_of_field(
 /// equation binds to an address is found under another bound to the
 /// same. A token above is found only where `above` asks it. O(the
 /// tokens of the class), each one relation.
+// tidy(decides addresses_root): the key of the class of the tokens at an address, each then
+// compared by the relation of two addresses
+// tidy(as_it_stands): the root an address is kept by, as it stands, as the hypotheses of the scope
+// keep it (`luminus_checker_asking`, `addresses.rs`, `key`)
 pub fn at_address(
     check: &mut Tokens<'_>,
     node: Node,

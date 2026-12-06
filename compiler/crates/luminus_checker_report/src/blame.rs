@@ -17,6 +17,8 @@ use luminus_rules::{Refusal, Wrong};
 /// that meets an unknown where the run can wait keeps its work
 /// (`luminus_checker_state`, `Stop`), and only what is still open where
 /// the definition ends cannot be inferred. The one place that says so.
+// tidy(waits stop_waits): the one place a wait no place kept is said: a fault of the compiler where
+// a statement ends
 pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
@@ -112,6 +114,9 @@ pub fn mismatch<'s, C: crate::printer::Says<'s>>(
 /// (`luminus_checker_state`, `Stop`), but where the definition ends,
 /// where nothing more will be solved: there it is what cannot be
 /// inferred, at the place blamed.
+// tidy(waits refusal_stuck): the refusal of a `Refused`, which is never a wait
+// tidy(waits stop_waits): a wait is no refusal, and passes up; where the definition ends nothing
+// more is solved, and it is LUS2002 at the place blamed
 pub fn blame<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,

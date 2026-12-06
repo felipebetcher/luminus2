@@ -35,6 +35,7 @@ use luminus_work::layer::{Layer, Work};
 use luminus_work::run::{Refusal, Wrong};
 
 /// The check at the layer of typing.
+// tidy(layer): the fourth layer of the rules, which reaches `Counting`
 pub struct Typing<'s> {
     below: Counting<'s>,
     /// What the rules of typing keep beside the values (`memos.rs`).

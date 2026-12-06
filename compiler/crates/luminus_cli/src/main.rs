@@ -1,4 +1,6 @@
 //! The program `luminus`.
+//!
+//! tidy(costless): the program, which calls `run`
 
 use std::process::ExitCode;
 

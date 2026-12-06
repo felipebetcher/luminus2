@@ -184,11 +184,16 @@ enum Named {
 }
 
 /// Holds no value of the region: it may leave an attempt given up.
+// tidy(decides leaves_for): `Named`, whether a signal is among those named: no value
 impl luminus_checker_state::checker::Leaves for Named {}
 
 /// Whether `signal` is among `signals`: the goal of the binder `named` of
 /// `waited` at the two, decided quietly, and nothing of it kept. A search
 /// that spends its budget says so, as a limit does.
+// tidy(waits stop_waits): a quiet probe whether an observation's signal is one a loop names, taken
+// back whole: one that waits shows no wait, and the call's measure must go down
+// tidy(decides quietly): that the signal of an observation is one a loop names, where the call
+// stands
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(

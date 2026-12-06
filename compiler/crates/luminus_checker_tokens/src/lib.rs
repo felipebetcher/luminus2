@@ -165,6 +165,8 @@
 //! comparison of two addresses and, where conversion does not answer, two
 //! decided goals; O(the uses of each local) to tell it is spent; a move
 //! is one call.
+//!
+//! tidy(scope token_roles): the search for tokens
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
@@ -304,6 +306,8 @@ impl CallInWork {
 /// carries the token chosen, which the call keeps where its binder is
 /// asked again (`waiting.rs`, `deferred_here`), as `Found::Deferred` does.
 #[derive(Clone)]
+// tidy(keeps_wait): a request deferred with the token it chose, which the call keeps where its
+// binder is asked again (`waiting.rs`, `deferred_here`)
 pub(crate) enum Answer {
     Held(Held),
     /// None, in a scope that contradicts: the contradiction answers, at
@@ -451,6 +455,8 @@ pub(crate) fn made_for_left_out(check: &mut Tokens<'_>, value: Value) {
 /// (`language/memory.md`, Forgetting): the search forgets that cell of the
 /// token it finds for `cells` (`search_call`). Any other type notes
 /// nothing. O(1) beside reading the type.
+// tidy(waits stop_waits): a type not known yet asks no cell empty here, as before it is read: the
+// search reads the type where it runs
 pub(crate) fn asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
     // A type not known yet notes nothing, as before it is read.
     let cell = match cell_asked_empty(check, type_) {
@@ -525,6 +531,7 @@ enum Left {
 /// once its type is a token's (`language/tokens.md`, Where the search
 /// runs). One whose type turned out to hold no token is left to its
 /// driver. Each with whether it waits so.
+// tidy(waits stop_waits): a binder whose class waits is a request that waits for it
 fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
     let Some(call) = check.frames.last::<CallInWork>() else {
         return Ok(Vec::new());
@@ -649,6 +656,8 @@ fn defaults_held(
 /// found has fixed it. This is the frame inference of Steel, the atoms
 /// with one candidate first and no backtracking (Fromherz et al., ICFP
 /// 2021, 4). O(the requests squared) counts of candidates.
+// tidy(waits stop_waits): a request whose count of candidates waits is not known to be answered by
+// one: it is answered in turn with the rest, where its own search waits (`answered`)
 pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     if check.frames.last::<CallInWork>().is_none() {
         return Ok(());
@@ -854,6 +863,8 @@ pub fn part_fixed_at_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<b
 /// struct's fraction to each field it opens and splits the fraction asked
 /// off after (`assertions.ml`, `match_coef`). O(the requests squared)
 /// beside the moves.
+// tidy(waits stop_waits): a request whose source waits is kept, its moves in a place, and answered
+// once that is solved
 fn shared(
     check: &mut Tokens<'_>,
     node: Node,
@@ -963,6 +974,8 @@ fn source_of(
 /// What the search answers a request of a call, with the moves it takes
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
+// tidy(waits stop_waits): the keeper of a request of a call: its moves kept in a place, or the
+// request where its binder is asked again
 fn answered(check: &mut Tokens<'_>, node: Node, type_: Value, taken: &[Held]) -> Stopping<Answer> {
     // The keeper of a request of a call that waits: its moves kept in a
     // place, or the request where its binder is asked again.
@@ -1056,6 +1069,8 @@ pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping
 /// unknown not solved yet, as a claim that blocks it or a decision of its
 /// address, the search waits on it (`Stop::Waits`), its moves taken back
 /// (`find_among`).
+// tidy(keeps_wait): a wait that carries the token chosen, as Agda's `Blocked` carries its value:
+// its keepers claim the token, every other reader passes it up
 pub(crate) enum Found {
     /// The token, after the moves written in front.
     Token(Held),
@@ -1178,6 +1193,8 @@ fn by_head(
 /// solved (`waiting.rs`, `deferred`), and the token is the first name of
 /// that place, of the type asked: the rest of the statement reads it as
 /// it would the token (`language/tokens.md`, A request that waits).
+// tidy(waits stop_waits): the keeper of a request of a statement: its moves kept in a place in
+// front of the statement
 pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
     let typed = (type_, Some(type_));
     // The one keeper of a request of a statement that waits: its moves
@@ -1242,6 +1259,8 @@ pub(crate) fn owed_proof(
 /// reads it: the token, or none; or what it waits on, which for a request
 /// a claim keeps waiting is what the request that claimed waits on, the
 /// unknown pressing it can fix.
+// tidy(waits stop_waits): a request blocked by a claim waits on what the claim's request waits on,
+// the unknown pressing can fix
 fn now_or_waits(check: &mut Tokens<'_>, found: Stopping<Found>) -> Stopping<Option<Held>> {
     match found {
         Ok(Found::Token(held)) => Ok(Some(held)),
@@ -1272,6 +1291,10 @@ pub(crate) fn find(
 }
 
 /// The search, with the tokens `taken` aside.
+// tidy(forces_wait claim_read): a later request reads what an earlier one that waits takes
+// (`language/tokens.md`, A request that waits)
+// tidy(waits stop_waits): a later request presses the claim it reads, and waits for it only where
+// that fixes nothing (`language/tokens.md`, A request that waits)
 pub(crate) fn find_among(
     check: &mut Tokens<'_>,
     node: Node,
@@ -1445,6 +1468,9 @@ fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
 /// of the statement in work: the local, none where no front takes a
 /// statement or the contradiction is not decided there. O(one decided
 /// goal).
+// tidy(decides write_in_front): the contradiction that answered a request, bound in front: a
+// statement of `Empty` so that what follows reads it in one lookup, and the token a start cuts, of
+// the type asked
 fn contradiction_in_front(
     check: &mut Tokens<'_>,
     node: Node,
@@ -1508,6 +1534,8 @@ pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
 /// hypotheses contradict), so one whose decision waits on an unknown is
 /// reached, and asked what every path is asked. The one reader of a
 /// contradiction that does not wait.
+// tidy(waits stop_waits): where paths meet a path is reached by no value only where its hypotheses
+// are proved to contradict (`language/tokens.md`, Where the hypotheses contradict)
 pub fn contradicts_where_paths_meet(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
     match contradicts(check, node) {
         Err(Stop::Waits(_)) => Ok(false),
@@ -1526,6 +1554,7 @@ pub fn contradicts_where_paths_meet(check: &mut Tokens<'_>, node: Node) -> Stopp
 /// taken, and nothing after reads it open. An unknown whose type waits on
 /// another is left to what fixes that one. O(the nodes of the arguments
 /// of the request), and one decided goal for each unknown they hold.
+// tidy(decides shape): an argument of a request that is an unknown, refuted by the contradiction
 pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<()> {
     let Some(asked) = read(check, type_)? else {
         return Ok(());

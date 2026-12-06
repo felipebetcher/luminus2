@@ -286,6 +286,8 @@ pub(crate) fn write(
 /// The fields of a path from a local with no cell that go through no
 /// `Pointer`, so name fields of records the local holds in the program;
 /// none for any other path.
+// tidy(forces_wait decided_for_the_block): where a write through a path of a local reaches, read
+// where the write's statement ends (`language/syntax.md`, Unification; Blocks, Writes)
 fn fields_held(
     check: &mut Walking<'_>,
     local: Local,
@@ -422,6 +424,8 @@ fn walked_from(
 /// Whether a value of a type holds an address, which a step goes through.
 /// A type not known yet holds none here: the step is a projection, which
 /// waits on the type where it reads its field.
+// tidy(waits stop_waits): a value whose type is not known yet holds no address here: its step is a
+// projection, which waits on the type where it reads its field
 fn holds_address(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     match check.pointed(type_).map_err(Stop::from) {
         Ok(pointed) => Ok(pointed.is_some()),
@@ -431,6 +435,8 @@ fn holds_address(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
 }
 
 /// One step of the walk.
+// tidy(forces_wait decided_for_the_block): whether a value indexed in no place has a cell, an
+// array's, read where its statement ends (`language/syntax.md`, Unification; `memory.md`, Paths)
 fn taken(
     check: &mut Walking<'_>,
     node: Node,
@@ -731,6 +737,8 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
 /// scope stood at `depth` is frozen again after it (`paths.rs`,
 /// `frozen_in_front`). The one end of every read, of a cell and of an
 /// element.
+// tidy(forces_wait statement_ends): a read is bound in front, a statement of its own
+// (`language/syntax.md`, Blocks)
 pub(crate) fn known_read(
     check: &mut Walking<'_>,
     node: Node,
@@ -764,6 +772,8 @@ pub(crate) fn known_read(
 /// the checker computes, `at_cell`, a value form, bound in front as a
 /// constant where code runs (`language/values.md`, The address of a
 /// constant).
+// tidy(decides typing_computed): the address of a cell of an array where code runs, bound in front
+// as a constant
 fn element_address(
     check: &mut Walking<'_>,
     node: Node,
@@ -1116,6 +1126,8 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
 /// Whether a binder, by its name as written, has a cell: whether a
 /// path from it in its scope takes an address that is its own. The local
 /// is the binder as it stands where it is bound.
+// tidy(forces_wait decided_for_the_block): whether a local has a cell, read where the statement
+// that binds it ends (`language/syntax.md`, Unification; `memory.md`, A local with an address)
 pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
         cell_read(check, name, local)

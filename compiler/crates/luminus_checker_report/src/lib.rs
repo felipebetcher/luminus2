@@ -1,6 +1,8 @@
 //! What the checker says: a refusal blamed, a term printed as the source
 //! writes it, the classes and the count of uses, and what stops a
 //! copy.
+//!
+//! tidy(costless): the modules of a layer of the checker
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

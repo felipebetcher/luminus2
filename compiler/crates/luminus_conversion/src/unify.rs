@@ -155,6 +155,8 @@ impl<'s> Converting<'s> {
         Ok(true)
     }
 
+    // tidy(as_it_stands): two values whose heads the `match` read, each a member applied: one not
+    // written with a constructor waits (`Step::Waits`)
     fn unify_step(
         &mut self,
         equation: Equation,

@@ -142,6 +142,7 @@ impl<'s> Counting<'s> {
     /// Whether a value is the static cell (`language/values.md`,
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
+    // tidy(as_it_stands): a value as written, the call of the static cell or not
     pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
         let node = value.as_it_stands().member_applied(self.state().region())?;
         (self.known_name(node.global()) == Some(Known::StaticCell))
@@ -217,6 +218,8 @@ impl<'s> Counting<'s> {
     }
 
     /// What stops a part the checker computes, read as `reading` says.
+    // tidy(as_it_stands): what the checker computes read to a value form: a value that waits on an
+    // unknown is stuck there (`StuckAt`)
     fn stuck_in_checker(
         &mut self,
         value: Value,
@@ -415,6 +418,7 @@ impl<'s> Counting<'s> {
     /// Whether every elimination on the spine of a neutral is the address
     /// of a field or a view, the same address (`Elimination::Address`).
     /// O(the spine).
+    // tidy(decides spine_step): whether every elimination on the way is the address of a field
     fn fields_of_address(&self, neutral: crate::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
@@ -505,6 +509,8 @@ impl<'s> Counting<'s> {
     /// whether there is one; the neutral itself where there is none. The
     /// lowest node of a spine holds its head and the first elimination,
     /// so a case there is on the head alone. O(the spine).
+    // tidy(decides spine_step): the subject of the lowest `match` on the way, for what stops a
+    // constant
     fn lowest_branch(&self, neutral: crate::value::Neutral) -> (Subject, bool) {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
@@ -546,6 +552,7 @@ impl<'s> Counting<'s> {
     /// to one (`language/values.md`, What is closed). O(the fields and
     /// names it is inside).
     #[must_use]
+    // tidy(decides origin_constant): the one answer
     pub fn is_constant(&self, local: crate::value::Local) -> bool {
         let mut at = local;
         loop {

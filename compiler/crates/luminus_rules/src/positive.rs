@@ -304,6 +304,8 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a type holds what is looked for only strictly positively.
+    // tidy(as_it_stands): positivity reads a type as written: an unknown is an arm of the `match`
+    // beneath the question, which waits on it
     fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
         self.state_mut().step()?;
         let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;

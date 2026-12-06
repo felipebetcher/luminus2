@@ -158,6 +158,9 @@ pub(super) fn cut_by(
 /// waits keeps the request waiting (`relation.rs`); here its moves are
 /// written, and an edge not decided yet is not proved the token's: the
 /// token is cut there, as at an edge proved apart. O(one decided goal).
+// tidy(waits stop_waits): the token was chosen where a decision that waits keeps the request
+// waiting; where its moves are written an edge not decided yet is not proved the token's, and is
+// cut, as before the arithmetic was asked
 fn edge_of_token(
     check: &mut Tokens<'_>,
     node: Node,
@@ -728,6 +731,8 @@ fn as_array<'s>(
 /// None where the token is no array of a former with an instance of
 /// `Sliceable`, or its cells are not proved empty: then only forgetting
 /// empties it (`moves.rs`, `forgotten`).
+// tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, as a part's
+// does (`moves.rs`, `part_taken`)
 pub(super) fn gathered_whole(
     check: &mut Tokens<'_>,
     node: Node,
@@ -1045,6 +1050,8 @@ fn library(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<
 /// content with the cell `.Uninitialized`, `update(cells, index,
 /// .Uninitialized)`, as `forget_at` of `memory.lus` is written. None where
 /// the token is no array of a former with an instance of `Sliceable`.
+// tidy(waits stop_waits): forgetting a cell that turns out empty loses nothing: a decision that
+// waits answers as one that did not prove it
 pub(super) fn forgotten_at(
     check: &mut Tokens<'_>,
     node: Node,

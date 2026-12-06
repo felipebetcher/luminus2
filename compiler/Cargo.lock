@@ -264,6 +264,7 @@ name = "luminus_diagnostics"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",
+ "luminus_tidy",
 ]
 
 [[package]]
@@ -325,6 +326,10 @@ version = "0.0.0"
 dependencies = [
  "luminus_structures",
 ]
+
+[[package]]
+name = "luminus_tidy"
+version = "0.0.0"
 
 [[package]]
 name = "luminus_typing"

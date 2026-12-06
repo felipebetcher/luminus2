@@ -1,4 +1,6 @@
 //! The tokens and the tree of the source.
+//!
+//! tidy(costless): the modules of the crate
 
 mod error;
 mod form;

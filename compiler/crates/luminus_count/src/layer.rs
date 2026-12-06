@@ -15,6 +15,7 @@ use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Spot;
 
 /// The check at the layer of the count of uses.
+// tidy(layer): the third layer of the rules, which reaches `Converting`
 pub struct Counting<'s> {
     below: Converting<'s>,
     /// The log of the count of uses of the member in work.

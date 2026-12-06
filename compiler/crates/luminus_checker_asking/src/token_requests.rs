@@ -23,6 +23,8 @@ use luminus_rules::{Local, Shape, Value};
 /// unknown, and a `match` written in the type whose scrutinee is open,
 /// which the request waits on; and a type that may convert with one of
 /// another head (`unify.rs`, `head_of`). O(the spine).
+// tidy(as_it_stands): the head of a token type: an unknown has none, which the request waits on
+// tidy(decides shape): the search reads the type a request asks by every head
 pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
     // An unknown has no head here, which the request waits on.
@@ -185,6 +187,8 @@ fn definition_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<He
 /// A value that is a definition called, `F(a, b)`, as it stands
 /// (`roles::called`): the key of the definition and the arguments.
 /// O(1).
+// tidy(decides roles_called): the definition a token type that waits on a `match` is a call of as
+// it stands, the key of its request
 fn called(
     check: &mut Asking<'_>,
     value: Value,
@@ -202,6 +206,10 @@ fn called(
 /// The roles are read off the type of the head: a former's declared type,
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
 /// same as a former's.
+// tidy(as_it_stands): the roles of the binders of the head of a token type, each as it stands: a
+// binder of a type not known yet plays no role in the request (a finding: the request could wait on
+// it)
+// tidy(decides type_of_waiting): the type of a function called
 pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(Headed {
         head,
@@ -347,6 +355,7 @@ pub fn matching(
 }
 
 /// `matching`, read as it stands.
+// tidy(decides shape): the search compares a candidate with a request by every head
 pub(crate) fn matched(
     check: &mut Asking<'_>,
     asked: Value,

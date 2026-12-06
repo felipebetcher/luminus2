@@ -13,6 +13,9 @@
 //!
 //! Time: a call costs its steps, each answered once, beside the walk of
 //! each operand; the fuel at a call the frames of the fuels in work.
+//!
+//! tidy(mentions_role): `Empty` as the type of the hole a body the contradiction refutes matches on
+//! (`refuted_body`), taken by `as_expected`
 
 use crate::CallInWork;
 use crate::checked::Answer;
@@ -313,6 +316,7 @@ pub fn operand_answer<'s, L: crate::layer::ReachesTokens<'s>>(
 /// (`language/syntax.md`, `_` at a call). The one answer, for a call over
 /// entries and over operands alike (`fill_and_call`): a token given `_`
 /// is then searched for where a token left out is.
+// tidy(decides is_hole): the one answer: an entry that leaves its binder out
 pub fn entry_left_out(check: &Tokens<'_>, entry: Option<Node>) -> bool {
     let statement = check.state.statement();
     entry.is_none_or(|entry| statement.expression(entry).is_hole())
@@ -351,6 +355,9 @@ pub fn entries_waiting(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool>
 /// What stands for a binder a call leaves out: an unknown of its type,
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
+// tidy(waits stop_waits): a binder whose class waits is asked of the search, or left out as a
+// binder the search answers once its type is a token's (`language/tokens.md`, Where the search
+// runs)
 pub fn left_out(
     check: &mut Tokens<'_>,
     call: Node,
@@ -446,6 +453,8 @@ pub fn left_out(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
+// tidy(waits stop_waits): a binder whose class waits is no token given last: it is asked of the
+// search where its statement ends
 pub fn one_token(check: &mut Tokens<'_>, parameter: &Parameter) -> Stopping<bool> {
     if parameter.erased {
         return Ok(false);
@@ -576,6 +585,7 @@ pub(crate) fn answered_last(
 /// value written with constructors, so that the frame of that walk holds
 /// none of this.
 #[inline(never)]
+// tidy(decides shape): an unknown type expected of a constructor is its own error, LUS2014
 pub fn constructing(
     check: &mut Tokens<'_>,
     node: Node,
@@ -841,6 +851,8 @@ pub struct Constructing {
 /// (`luminus_checker`, `statements.rs`, `block_value`), and what the search builds of
 /// a type no token answers (`lib.rs`, `buildable`). None where
 /// the type is neither. O(the fields) beside what each costs.
+// tidy(decides shape): the value of a tuple type or of a `type` of one constructor with every entry
+// left out
 pub fn built(check: &mut Tokens<'_>, node: Node, expected: Expected) -> Stopping<Option<Typed>> {
     let weak = check.weak_head(expected.type_())?;
     match check.shape(weak)? {

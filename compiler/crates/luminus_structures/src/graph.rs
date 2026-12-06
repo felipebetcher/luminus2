@@ -13,6 +13,7 @@
 /// reaches. `edges[node]` are the nodes that node reaches.
 #[must_use]
 pub fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    // tidy(constant): a mark: a node not visited yet
     const NEW: usize = usize::MAX;
     let count = edges.len();
     let mut number = vec![NEW; count];

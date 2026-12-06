@@ -430,6 +430,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the walk refuses.
+    // tidy(decides judgment_one_value): the one answer, with no fact, which conversion and the mend
+    // ask
     pub(crate) fn one_value_walk(&mut self, type_: Value) -> Rule<bool> {
         let mut read = Vec::new();
         let mut judging = Judging {
@@ -522,6 +524,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides fact_asked): the one reader of facts, of whoever gives them: the first that
+    // answers
     fn fact_answering(
         &mut self,
         asked: FactAsked,
@@ -577,6 +581,7 @@ impl<'s> Converting<'s> {
     /// through the one reading of a record (`record`), as the checker's
     /// index of the scope reads it. A record met again on the way down is
     /// not entered again. O(the locals and the fields of their records).
+    // tidy(as_it_stands): a variable in scope, the local its binder made
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
@@ -719,6 +724,9 @@ impl<'s> Converting<'s> {
     /// of numbers reads an order, successors on the lower side taken
     /// off. None for any other proposition. O(the steps to its head and
     /// the successors).
+    // tidy(as_it_stands): the call of `<=` a fact's result reads to a step at a time, and its lower
+    // side at its weak head: one that waits on an unknown bounds no `depth`, and the reading, which
+    // states nothing of what waits, asks it of no part
     pub(crate) fn depth_bound(&mut self, order: Value) -> Result<Option<(Value, Value)>, Wrong> {
         let read =
             self.goal_head::<_, Wrong>(order, &mut |_, _| Ok(None), &mut |check, head| {
@@ -1014,6 +1022,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
         None
     }
 
+    // tidy(decides fact_asked): the walk asks a part
+    // tidy(decides judgment_one_value): the walk at a sort and a function type
     fn leaf(
         &mut self,
         check: &mut Converting<'s>,
@@ -1090,6 +1100,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
         }
     }
 
+    // tidy(decides judgment_one_value): the walk enters the fields of a record and the result of a
+    // function type
     fn enters(&self, part: &Part) -> bool {
         part.of_a_sort
             && match self.judgment {
@@ -1113,6 +1125,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     // A field held at `ghost` or `tracked` has no byte, and so is no
     // number; one held at `ghost` holds no token, so nothing of a thread.
+    // tidy(decides judgment_one_value): a match that names every judgment: each walks the type of a
+    // part, but where the part is erased
     fn part(&mut self, check: &mut Converting<'s>, part: &Part) -> Rule<Judged> {
         let erased = matches!(part.mark, Some(Class::Ghost | Class::Tracked));
         match self.judgment {
@@ -1134,6 +1148,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // (`Converting::constructors_laid`): `NoSize` reads each constructor
     // that can be built, `Plain` the one laid out alone, which its
     // `former` leaf asked for.
+    // tidy(decides judgment_one_value): a match that names every judgment: which read the
+    // constructors of a `type`
     fn constructors_read(
         &mut self,
         check: &mut Converting<'s>,
@@ -1188,6 +1204,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
+    // tidy(decides judgment_one_value): a record met again in its own fields has no value
     fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Result<Judged, Wrong> {
         Ok((self.judgment == Judgment::OneValue)
             .then(|| check.evaluating(|machine, work| machine.member_at(work, node)))
@@ -1215,6 +1232,8 @@ impl<'s> Judging<'_, '_> {
     /// sort is `free Type` or `ghost Type`, or a token whose instance of
     /// `Fractional` is a field of a key record; each reaches `depth` of
     /// itself.
+    // tidy(decides type_of_waiting): the sort of a type that waits
+    // tidy(decides judgment_one_value): the walk at a type that waits, by its sort
     fn waiting(&mut self, check: &mut Converting<'s>, type_: Value) -> Rule<Option<Judged>> {
         if self.open {
             return Ok(Some(None));
@@ -1276,6 +1295,7 @@ impl<'s> Judging<'_, '_> {
     /// What a part nothing computes reaches: `depth` of it, bounded by
     /// the first fact over parameters whose result bounds it
     /// (`fact_answering`), which the walk reads.
+    // tidy(decides fact_asked): the walk of a `depth` asks a part nothing computes
     fn bound_of_part(&mut self, check: &mut Converting<'s>, part: Value) -> Rule<Bound> {
         let Some(read) = check.fact_answering(FactAsked::Depth(part), self.facts)? else {
             return Ok(Bound::Part(part));
@@ -1361,6 +1381,7 @@ impl<'s> Judging<'_, '_> {
     /// answer not final (`Property::comparing`), whatever the facts, so
     /// both walks read the `type` again. None where it holds or is owed, and otherwise
     /// the part that fails.
+    // tidy(decides fact_asked): the walk asks a premise of an instance
     fn premise(
         &mut self,
         check: &mut Converting<'s>,
@@ -1398,6 +1419,7 @@ impl<'s> Judging<'_, '_> {
     /// tell its constructors apart fails, since its bytes are no whole
     /// value (`language/proofs.md`, `Valid`), and so does a type of no
     /// value, which no list of numbers is.
+    // tidy(decides judgment_one_value): the walk at a `type`, one value only where it is a record
     fn former(
         &mut self,
         check: &mut Converting<'s>,
@@ -1556,6 +1578,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `JudgedAgainstDefinition`, and the bound of the check.
+    // tidy(decides judgment_one_value): a match that names every judgment: only `Plain` and
+    // `NoSize` stand for a definition the rules compute
     pub fn definition_agrees(&mut self, judgment: Judgment, type_: Value) -> Result<(), Wrong> {
         let stating = match judgment {
             Judgment::Plain => luminus_terms::Stating::Whole,

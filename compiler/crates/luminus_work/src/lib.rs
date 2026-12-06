@@ -6,6 +6,8 @@
 //! certificate (`certificate.rs`),
 //! and the check at this layer, which every layer above holds beneath
 //! its own (`layer.rs`).
+//!
+//! tidy(costless): the modules of a layer of the rules
 
 pub mod builder;
 pub mod certificate;

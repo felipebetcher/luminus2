@@ -4,8 +4,8 @@
 //! one entry of a table beside the nodes; the origin of a text, a name or
 //! a literal, is its bytes. What reads an origin says where something was
 //! written, writes a fix, or quotes the source in a message; a rule reads
-//! the forms. So only what reports reads it (`luminus_cli/tests/
-//! structure.rs`, `ORIGIN_READERS`).
+//! the forms. So only what reports reads it (`luminus_tidy`,
+//! `reads_origin`).
 //!
 //! A position is a place in the order of the source within the statement:
 //! that of a token, so a node starts at its first token and ends after its

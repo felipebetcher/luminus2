@@ -393,6 +393,7 @@ pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
 /// A read by name of a local with an address: where code runs, `read` or
 /// `move_out` at its address by the class of what it holds, bound in
 /// front; where nothing runs, the value the access at its address holds.
+// tidy(decides read_of_cell_not_full): a cell written `.Uninitialized`, read
 pub(crate) fn read(
     check: &mut Walking<'_>,
     node: Node,
@@ -671,6 +672,7 @@ pub(crate) fn field_of(
 /// nothing does; a `tracked` one is the token the cut of the access takes
 /// out of it (`tokens::token_of_field`), and where nothing runs it is read
 /// off the content too.
+// tidy(decides read_of_cell_not_full): a cell written `.Uninitialized`, a field read
 pub(crate) fn content_field(
     check: &mut Walking<'_>,
     node: Node,

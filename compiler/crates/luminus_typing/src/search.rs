@@ -45,6 +45,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `NotAnInductive`, and the unknown an index waits on.
+    // tidy(decides bound_equations): the probe, for whoever writes a branch
     pub(crate) fn probe(
         &mut self,
         type_: Value,

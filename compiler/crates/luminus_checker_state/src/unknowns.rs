@@ -200,6 +200,7 @@ pub enum TakenUpBy {
 }
 
 /// How many layers take up steps.
+// tidy(constant): a mark: how many layers take up a step woken
 const LAYERS: usize = 3;
 
 impl Waits {

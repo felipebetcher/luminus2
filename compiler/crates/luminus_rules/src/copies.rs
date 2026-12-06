@@ -626,6 +626,9 @@ impl<'s> Check<'s> {
     /// binders is a copy demanded, a declared function crosses, and a
     /// call of a function the checker runs computes.
     #[allow(clippy::too_many_arguments)]
+    // tidy(as_it_stands): the head of a call a copy walks, as it stands: an unknown there is read
+    // by its type (`type_of_waiting`), as every head that is no function
+    // tidy(decides type_of_waiting): the type of a callee, for the telescope of its call
     fn copy_call(
         &mut self,
         layout: Option<RigidNode>,

@@ -229,6 +229,10 @@
 //! The type of a value that waits is the type of its head, then one step
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
+//!
+//! tidy(as_it_stands): the machine of conversion: a step of a comparison or of a decider's reading:
+//! an unknown it meets is noted (`Region::met`), and the one maker of "apart" or of a refutation
+//! answers blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
@@ -887,6 +891,9 @@ impl<'s> Converting<'s> {
         })
     }
 
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn compare<A: Difference>(
         &mut self,
         left: Value,
@@ -932,6 +939,9 @@ impl<'s> Converting<'s> {
 
     /// Compares two values; `fit` says the left one is to fit the right
     /// one, and not to be it.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn compare_towards<A: Difference>(
         &mut self,
         left: Value,
@@ -979,6 +989,9 @@ impl<'s> Converting<'s> {
     /// again where it ends; where it is refused, what the rests set
     /// while their pairs ran (levels aside, the rows in work) is put
     /// back as it was.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn run<A: Difference>(
         &mut self,
         begins: impl FnOnce(&mut Self, &mut Vec<Rest<A>>) -> Answer<Step<A>>,
@@ -1008,6 +1021,9 @@ impl<'s> Converting<'s> {
     /// or takes up the rest on top. Nothing nests on the stack of the
     /// thread: what a rule does once a pair is answered waits on the
     /// stack of rests.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn machine<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1078,6 +1094,9 @@ impl<'s> Converting<'s> {
 
     /// The turn on top of the stack, taken on to what it asks or
     /// answers.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn turn<A: Difference>(&mut self, rests: &mut Vec<Rest<A>>) -> Answer<Step<A>> {
         let at = rests.len().wrapping_sub(1);
         let Some(Rest::Turn(turn)) = rests.last() else {
@@ -1089,6 +1108,9 @@ impl<'s> Converting<'s> {
         step
     }
 
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn turn_steps<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1205,6 +1227,9 @@ impl<'s> Converting<'s> {
     }
 
     /// A rest taken up with the answer of the pair it asked.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn resume<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1726,6 +1751,9 @@ impl<'s> Converting<'s> {
     /// equalities whose sides differ deep down are then read once down to
     /// where they differ, O(the nodes read), where comparing the sides
     /// first at each level of the rows read them again at each.
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn compare_equalities<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1756,6 +1784,8 @@ impl<'s> Converting<'s> {
 
     /// The sides of two equalities, compared as written first: what was
     /// tried is given up where they do not show the two one.
+    // tidy(bounded): two levels: the sides of two equalities are compared first where no row is in
+    // work, and again from the rows only where one is, so the sides begin again from the rows once
     fn sides_begin<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1782,6 +1812,8 @@ impl<'s> Converting<'s> {
         self.sides_next(rests, rest)
     }
 
+    // tidy(bounded): two levels: the sides of two equalities are compared first where no row is in
+    // work, and again from the rows only where one is, so the sides begin again from the rows once
     fn sides_next<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1835,6 +1867,8 @@ impl<'s> Converting<'s> {
 
     /// Two equalities by their rows, past their sides as written where
     /// the pair is the outermost.
+    // tidy(bounded): two levels: the sides of two equalities are compared first where no row is in
+    // work, and again from the rows only where one is, so the sides begin again from the rows once
     fn equalities_by_rows<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -1870,6 +1904,9 @@ impl<'s> Converting<'s> {
         clippy::too_many_arguments,
         reason = "the two values, their equalities and their rows"
     )]
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn equalities_rows<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -2065,6 +2102,10 @@ impl<'s> Converting<'s> {
     }
 
     /// Two values that wait, a local or a neutral each.
+    // tidy(decides opened_value): a side of a comparison opened: conversion's own step
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn compare_waiting<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -2978,6 +3019,9 @@ impl<'s> Converting<'s> {
                 .is_some_and(|differ| differ.is_empty())
     }
 
+    // tidy(bounded): two levels: a comparison tried as written runs the machine again, and as
+    // written no comparison is tried nor an equality read by its rows (`compare_waiting`,
+    // `compare_heads`), so a run begins inside a run once
     fn compare_heads<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -3587,6 +3631,7 @@ impl<'s> Converting<'s> {
     /// The one maker of `No`: blocked where the reading of `read` met an
     /// unknown not solved yet, and apart where it met none or where there
     /// is no reading, a turn that compares as written.
+    // tidy(decides no_made): the one maker of a difference, from the reading that found it
     fn different_after<A: Difference>(&mut self, read: Option<Comparing>) -> Conversion<A> {
         match read.and_then(|read| Some((read, self.rests_on(read.start).unknown?))) {
             Some((read, unknown)) => self.blocked(Undecided::new(
@@ -3663,6 +3708,7 @@ impl<'s> Converting<'s> {
     /// to have one value (`single_type`), what a lemma or a constructor of a proposition
     /// gives, and a call or a field of one of those. O(1) beside the walk
     /// of the type of a variable, which is kept.
+    // tidy(decides plain): a call or a field of a proof is a proof
     pub(crate) fn single(&mut self, value: Value) -> Answer<bool> {
         if let Some(node) = value.as_it_stands().application(self.state().region()) {
             return Ok(self.state().gives_proof(self.work(), node.global()));
@@ -3832,6 +3878,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether a value that waits is a call of its head.
+    // tidy(decides spine_step): whether the head is a call, for which side opens first
     fn is_call(&self, value: Value) -> bool {
         let Some(mut neutral) = value.as_it_stands().neutral() else {
             return false;
@@ -4226,6 +4273,7 @@ impl<'s> Converting<'s> {
     ///
     /// Time: for a spine, the steps of its head and one elimination a
     /// level; O(1) and one new value for a call.
+    // tidy(decides opened_value): a side of a comparison opened: conversion's own step
     fn opened_side(&mut self, value: Value, mode: Mode) -> Result<Option<Value>, Wrong> {
         let spine = match value.as_it_stands().neutral() {
             Some(neutral) => {
@@ -4335,6 +4383,7 @@ impl<'s> Converting<'s> {
 
     /// The fields of the type of a value that waits, where that type is a
     /// record.
+    // tidy(decides type_of_waiting): the record a projection reads its field through
     pub(crate) fn record_of(&mut self, waiting: Value) -> Answer<Option<crate::telescope::Record>> {
         match self.type_of_waiting(waiting)? {
             Some(type_) => {
@@ -4364,6 +4413,8 @@ impl<'s> Converting<'s> {
     /// two values that wait one (`unless_one_value`), and so what no
     /// value is read as an occurrence of (`occurs_as`). False where its
     /// type is not found.
+    // tidy(decides type_of_waiting): whether the type of a value that waits has one value, which
+    // conversion and an occurrence ask alike
     fn waits_at_one_value(&mut self, waiting: Value) -> Answer<bool> {
         let Some(type_) = self.type_of_waiting(waiting)? else {
             return Ok(false);
@@ -4416,6 +4467,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides type_of_waiting): the one answer: the type a match takes what it waits on at
     pub fn matched_type(&mut self, waiting: Value) -> Answer<Option<Value>> {
         let Some(type_) = self.type_of_waiting(waiting)? else {
             return Ok(None);
@@ -4571,6 +4623,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(decides spine_step): the type each node of a waiting value is taken at
+    // tidy(decides type_of_waiting): its definition
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
         let waiting = self.evaluating(|machine, work| machine.force(work, waiting))?;
         let neutral = match waiting {

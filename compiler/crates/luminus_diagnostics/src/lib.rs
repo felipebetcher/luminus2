@@ -1,4 +1,6 @@
 //! Errors as data.
+//!
+//! tidy(costless): the modules of the crate
 
 mod code;
 mod diagnostic;

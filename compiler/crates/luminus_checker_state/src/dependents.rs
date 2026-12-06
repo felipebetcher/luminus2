@@ -36,8 +36,12 @@ pub(crate) struct Dependents {
 /// One index: the binders entered, the dependents by the local they name,
 /// and those kept apart.
 #[derive(Default)]
+// tidy(scope table): the index of the dependents of a local
 struct ByLocalNamed {
     indexed: Vec<u32>,
+    // tidy(table): an answer read again: the locals whose types, or values, name a local, read off
+    // the mentions as written, which no refinement gives; read while its binder stands (`indexed`),
+    // and a local whose type or value holds an unknown not solved yet kept apart (`open`)
     of: Map<luminus_rules::Local, Vec<Dependent>>,
     open: Vec<Dependent>,
 }

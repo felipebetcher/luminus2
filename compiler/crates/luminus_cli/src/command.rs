@@ -16,6 +16,7 @@ use crate::{Base, Checked, Ended, ReadError, Sources, available_threads, fix};
 use luminus_structures::Map;
 
 /// The run has no error.
+// tidy(constant): the exit statuses of the program
 const PASSED: u8 = 0;
 /// The files have an error.
 const FAILED: u8 = 1;

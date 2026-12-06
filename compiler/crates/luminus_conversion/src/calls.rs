@@ -37,6 +37,10 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `NotAFieldAddress` where `field` is no address of a field.
+    // tidy(decides type_of_waiting): the type of a record whose field an address names
+    // tidy(as_it_stands): the callee as written: an unknown there is a function the table of
+    // instances gives once the arguments are typed, which the call cannot wait for (a finding: the
+    // driver would have to ask it again)
     fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
         let Some(rigid) = self
             .evaluating(|machine, work| machine.force(work, function))?

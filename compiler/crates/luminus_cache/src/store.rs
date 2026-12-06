@@ -61,18 +61,26 @@ use crate::worth::worth;
 
 /// The format of the store: its schema and what each column holds. It
 /// names the file, so a store of another format is never opened.
+// tidy(constant): a mark: the format of the store and the id of its file
 const FORMAT: i32 = 1;
 
 /// The application id SQLite keeps in the header of the file: "LMNC".
+// tidy(constant): a mark: the format of the store and the id of its file
 const APPLICATION: i32 = 0x4c4d_4e43;
 
 /// How long a connection waits for the lock of another writer before the
 /// write is dropped.
+// tidy(constant): a limit of the store, which only drops: how long a write waits for the lock, and
+// the values a key keeps. A write dropped or a value let go is a miss later, and the asker does the
+// work; no answer depends on either
 const WAIT_MILLISECONDS: u64 = 2000;
 
 /// The values one key holds at most. A read gives them all and its asker
 /// verifies each in turn, so a key holds a short list; a write past it
 /// lets the least worth of the key go.
+// tidy(constant): a limit of the store, which only drops: how long a write waits for the lock, and
+// the values a key keeps. A write dropped or a value let go is a miss later, and the asker does the
+// work; no answer depends on either
 const VALUES_PER_KEY: i64 = 8;
 
 const SCHEMA: &str = "

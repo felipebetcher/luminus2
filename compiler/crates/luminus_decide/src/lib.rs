@@ -4,6 +4,8 @@
 //! hypotheses into the problem, and checks the certificate. And the
 //! congruence closure of decided equality, over nodes the checker
 //! interns, with the explanation a proof is written from (`closure.rs`).
+//!
+//! tidy(costless): the modules of the crate
 
 mod bounded;
 pub mod closure;

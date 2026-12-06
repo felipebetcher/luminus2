@@ -62,6 +62,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The bound of the check.
+    // tidy(decides opened_value): the one reader of a goal's head, a step at a time
     pub fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
         loop {
             let Some(forced) = reading.met.take() else {
@@ -131,6 +132,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(as_it_stands): a variable with a value is read through it; any other value is what it is
     pub fn read_through(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut value = self.force(value)?;
         loop {

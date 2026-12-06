@@ -58,6 +58,9 @@ impl<'s> Writer<'s> {
 
     /// The node of a rule that is done: the one that exists, or the one
     /// written now.
+    // tidy(handed_code): the rules writing a node of their own: a driver has the writer only by a
+    // shared reference (`Check::writer`), since only the rules make one (`Work::new`), so it cannot
+    // call this
     pub fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
         match node.existing() {
             Some((term, _)) => term,
@@ -72,6 +75,7 @@ impl<'s> Writer<'s> {
             .map_or_else(|| self.environment_now(), |(_, environment)| environment)
     }
 
+    // tidy(decides branch_with): the node of a branch a rule writes, the hypotheses it asked
     pub fn write_branch(
         &mut self,
         names: &[(Variable, Option<Name>)],

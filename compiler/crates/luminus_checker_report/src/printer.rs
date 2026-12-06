@@ -100,6 +100,8 @@ impl<T, E> Worded<T> for Result<T, E> {
         clippy::disallowed_methods,
         reason = "the one place a message drops what it cannot word"
     )]
+    // tidy(drops_error): the one reading of a result for the words of a message, which decide
+    // nothing of the program (`Worded`)
     fn worded(self) -> Option<T> {
         self.ok()
     }
@@ -758,6 +760,8 @@ impl<R: Read> Printer<'_, R> {
     /// (`TermBuilder::bound_with_type`): one statement that binds it to no
     /// name, at no mark, and gives that name. O(1) beside reading its
     /// class.
+    // tidy(decides inferable): the printer writes the binding of a term that only checks as the
+    // term, and decides nothing of it
     fn annotated<'t>(
         &self,
         mut each: impl Iterator<Item = SequenceStatement<'t>>,
@@ -1981,6 +1985,7 @@ pub fn constructor_field_signs_at(
     signs_of(check, type_, fields)
 }
 
+// tidy(decides shape): waits on an unknown head where the fields of a type are asked
 pub(crate) fn signs_of(
     check: &mut Checker<'_>,
     type_: Value,
@@ -2005,6 +2010,7 @@ pub(crate) fn signs_of(
 
 /// `called`, as the value stands, for a rule's reading that answers a
 /// refusal of the rules'.
+// tidy(decides shape): the one reader of the member at a value's head
 pub fn called_as_it_stands<'s>(
     check: &mut Check<'s>,
     value: Value,

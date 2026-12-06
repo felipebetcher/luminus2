@@ -152,6 +152,8 @@ impl<'run, Item: Sync, Output: Send, Work: Fn(&Item) -> Output + Sync>
 {
     /// Takes things until none is left, starting a thread before each
     /// where one more may run and the budget has a token.
+    // tidy(bounded): no nesting: a thread spawns the next thread of the queue, which serves on a
+    // stack of its own, and no more threads are started than the budget of the process holds
     fn serve<'scope>(self, scope: &'scope Scope<'scope, 'run>) {
         let mut made = Vec::new();
         loop {
@@ -176,6 +178,8 @@ impl<'run, Item: Sync, Output: Send, Work: Fn(&Item) -> Output + Sync>
 
     /// Starts one more thread, where fewer than `threads` run and the
     /// budget has a token.
+    // tidy(bounded): no nesting: a thread of `in_parallel` spawns the next, which serves on a stack
+    // of its own, and no more threads are started than the budget of the process holds
     fn start<'scope>(self, scope: &'scope Scope<'scope, 'run>) {
         let threads = self.threads;
         let counted = self

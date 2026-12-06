@@ -4,6 +4,9 @@
 //! for a constructor (`fits_expected`, `part_fits`, `compared`).
 //!
 //! Time: the walk of the text and one conversion for each part.
+//!
+//! tidy(mentions_role): a role read where another's expected type is read, a part the rule of the
+//! type takes
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::{Stop, Stopping};
@@ -116,6 +119,10 @@ fn part_checked(
 
 /// Whether the member `of` has the type of a part of the expected type
 /// of a role, and a role the text reads that the run does not play.
+// tidy(decides stop_refusal): the probe of a role's expected type: the bound is handed on first,
+// and any other refusal is no fit
+// tidy(waits stop_waits): the probe of a role's expected type answers whether the two fit: a wait
+// passes up once the statement it set aside is back
 pub(crate) fn part_fits(
     check: &mut Walking<'_>,
     (role, member, attribute): (Role, Member, Place),
@@ -191,6 +198,10 @@ pub(crate) enum Fit {
 /// filled, with binders that a call reads alike, or whether the text
 /// is not checked at all. A constructor is compared binder by binder
 /// and by its result (`by_binders`).
+// tidy(waits stop_waits): a text of a role's expected type that does not check is not read
+// (`Fit::TextUnread`), and one that waits waits
+// tidy(decides stop_refusal): a text of a role's expected type: the bound is handed on first, and
+// any other refusal leaves it unread
 pub(crate) fn compared(
     check: &mut Walking<'_>,
     node: Node,

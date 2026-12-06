@@ -112,6 +112,8 @@ impl<'s> Counting<'s> {
 
     /// The event at `at`.
     #[must_use]
+    // tidy(decides origin_constant): a match that names every origin, asking which a field was
+    // bound from
     pub fn logged(&self, at: u32) -> LoggedEvent {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },

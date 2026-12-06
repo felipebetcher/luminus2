@@ -118,6 +118,7 @@ use crate::levels::{Found, Level, LevelNode};
 use luminus_structures::Map;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+// tidy(asked_whole): a question of `Settled`, or of `AsItStands`
 pub enum Value {
     Sort(Option<Class>, Found),
     FunctionType(Closure),
@@ -222,8 +223,8 @@ impl Value {
 /// for a neutral stuck on one as for any other value that is not what
 /// they ask. Its one maker is `Value::as_it_stands`, a name longer than
 /// the path of a rule (`Settled`), and every reader of it outside this
-/// crate is listed with its reason (`luminus_cli/tests/structure.rs`,
-/// `AS_IT_STANDS`).
+/// crate is marked with its reason (`luminus_tidy`,
+/// `as_it_stands`).
 #[derive(Clone, Copy, Debug)]
 pub struct AsItStands(Value);
 
@@ -764,11 +765,13 @@ impl Local {
 
 /// A member of a block read in a check.
 #[derive(Clone, Copy, Debug)]
+// tidy(decides global): the type itself and the result type of a function
 pub struct Global {
     pub(crate) source: Source,
     pub(crate) member: Member,
 }
 
+// tidy(decides global): the type itself and the result type of a function
 impl Global {
     #[inline]
     #[must_use]
@@ -800,6 +803,7 @@ pub struct Mention {
 impl Mention {
     /// The member mentioned.
     #[inline]
+    // tidy(decides global): the type itself and the result type of a function
     pub fn global(self) -> Global {
         self.global
     }
@@ -875,6 +879,7 @@ impl<'s> crate::evaluate::State<'s> {
 
     /// The constructors of the former a mention names, each read where
     /// the former is. O(the constructors).
+    // tidy(decides global): the constructors a former's declaration names, at its reading
     pub fn constructor_mentions(&self, work: &TermBuilder<'s>, former: Mention) -> Vec<Mention> {
         let sibling = |member: &Member| Mention {
             global: Global {
@@ -899,6 +904,7 @@ impl<'s> crate::evaluate::State<'s> {
 
     /// The constructor of that number of the former a mention names,
     /// read where the former is. O(1).
+    // tidy(decides global): the constructor a former's declaration names, at its reading
     pub fn constructor_mention(
         &self,
         work: &TermBuilder<'s>,
@@ -924,6 +930,7 @@ impl<'s> crate::evaluate::State<'s> {
 
     /// The former of the constructor a mention names, read where the
     /// constructor is; none for a member that is no constructor. O(1).
+    // tidy(decides global): the former a constructor's declaration names, at its reading
     pub(crate) fn former_mention(
         &mut self,
         work: &TermBuilder<'s>,
@@ -1089,6 +1096,7 @@ impl RigidNode {
 impl RigidNode {
     /// The member mentioned.
     #[inline]
+    // tidy(decides global): the type itself and the result type of a function
     pub fn global(&self) -> Global {
         self.mention.global()
     }
@@ -1138,6 +1146,7 @@ impl ConstructedNode {
     /// The constructor.
     #[inline]
     #[must_use]
+    // tidy(decides global): the type itself and the result type of a function
     pub fn global(&self) -> Global {
         self.mention.global()
     }
@@ -1229,6 +1238,7 @@ impl std::ops::Deref for Words<'_> {
 }
 
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `LiteralNode`
 pub enum LiteralNode {
     /// A closed number of a `type` stated to be `Natural`: `of` is that
     /// type as a value.
@@ -1706,6 +1716,7 @@ impl RowNode {
 /// What a telescope that shows the row of an `Equal` adds to the
 /// binders it is over (`equality.rs`).
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `RowNode`
 pub enum RowNode {
     /// Over the binders of a function type: the result is the `Equal` of
     /// the two sides called on the binders.
@@ -1822,6 +1833,7 @@ impl FieldAt {
 }
 
 #[derive(Clone, Copy, Debug)]
+// tidy(asked_whole): a question of `Elimination`
 pub enum Elimination {
     Apply(Arguments),
     /// The case that takes the neutral apart: its sequence, stopped at
@@ -1902,6 +1914,7 @@ impl NeutralNode {
 
     #[inline]
     #[must_use]
+    // tidy(decides plain): the bit read, by whoever asks one of the places marked
     pub fn plain(&self) -> bool {
         self.plain
     }
@@ -3823,6 +3836,7 @@ impl Region {
     /// that parameter or a piece of it. O(1), by the bit each neutral
     /// keeps (`NeutralNode::plain`).
     #[inline]
+    // tidy(decides plain): the one answer: a projection or an application of a variable
     pub fn piece_of(&self, value: Value) -> Option<Local> {
         let Value::Neutral(neutral) = value else {
             return None;
@@ -3846,6 +3860,8 @@ impl Region {
     /// first read first: the variable itself, or projections of it alone,
     /// a field of a field (`language/syntax.md`, A `match` on an address).
     /// O(the projections).
+    // tidy(decides spine_step): the one answer: a variable under projections alone, the value a
+    // match on an address refines
     pub fn path_of(&self, value: Value) -> Option<(Local, Vec<u32>)> {
         let mut fields = Vec::new();
         let mut at = match value {
@@ -3892,6 +3908,7 @@ impl Region {
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }
 
+    // tidy(decides plain): where the bit is made
     pub fn neutral(
         &mut self,
         head: Head,

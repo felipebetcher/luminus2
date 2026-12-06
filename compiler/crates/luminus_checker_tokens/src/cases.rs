@@ -112,6 +112,7 @@ impl Scrutinee {
 /// The request for a token at an address answered under each constructor
 /// of the variable the address or a token's waits on, among the
 /// candidates of the request (`HowAsked::candidate`).
+// tidy(waits stop_waits): the wait of the scrutinee passed around the door of a loop's head, and up
 pub(super) fn under_each_case(
     check: &mut Tokens<'_>,
     node: Node,
@@ -492,6 +493,8 @@ fn alike(
 /// The tokens each case chose bound in front of the statement in work by
 /// a `match` on the variable, opened into one name for each: the first,
 /// which answers the request.
+// tidy(decides write_in_front): the `match` the search writes where an address waits on one: the
+// tokens each case found, bound in front and opened as a call's are
 fn written_in_front(
     check: &mut Tokens<'_>,
     node: Node,

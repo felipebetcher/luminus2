@@ -73,8 +73,8 @@
 //! takes "not decided yet" for "apart": the two-valued comparison is the
 //! rules' own (`pub(crate)`), and the one that counts a part as
 //! differing, `converts_with_parts_open`, is asked only where a part that
-//! differs opens or a goal is read (`luminus_cli/tests/structure.rs`,
-//! `DECIDERS`). The search cannot wait instead: its moves stand in front
+//! differs opens or a goal is read (a mark `tidy(decides
+//! converts_with_parts_open)` on each). The search cannot wait instead: its moves stand in front
 //! of its statement and the rest of the body is read under them, while a
 //! part is decided once the whole body is walked. Only the comparison is
 //! asked again, and it keeps nothing where it answers no. A reading
@@ -88,7 +88,7 @@
 //! so the door keeps what the answer rested on before it is used, and the
 //! parts that an unknown it rested on waits for through a comparison. A
 //! reading of a rule that takes a value apart is the one reader
-//! of its question (`DECIDERS`); a reading that refuses for an unknown
+//! of its question (`luminus_tidy`, `decides`); a reading that refuses for an unknown
 //! rested on it (`refusing_where_it_stands`), and a rule
 //! whose premises are parts, which reads a part before it takes it,
 //! rests where that reading meets an unknown, and its one driver keeps
@@ -318,6 +318,8 @@ pub fn waited_on(check: &Asking<'_>, head: usize) -> Option<Unknown> {
 /// cast along the law of associativity where the two groupings do not
 /// convert (`Turned`). Else, as at the entry, `t0` is taken off the
 /// index. Time: one or two takings off, and one comparison.
+// tidy(decides converts_with_parts_open): whether what the turns before and the turn added are one
+// grouping, where a head decides its parts by it
 pub fn grown(
     check: &mut Asking<'_>,
     (log, start): (&crate::log_entries::Log, Value),
@@ -442,6 +444,8 @@ pub fn answering(
 /// for the step to say.
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
+// tidy(waits stop_waits): the door of a loop's head: a reading that waits on a part of a head that
+// waits keeps that part and reads again, and passes the wait up otherwise
 pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L) -> Stopping<T>,
@@ -512,8 +516,8 @@ pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stoppi
 /// Whether a part of a token is the whole (`Check::is_whole`), read where
 /// the step stands: a part of a loop's head the comparison waits on is
 /// kept, and compared again. Where it waits on an unknown no part
-/// reaches, it waits on it. The one reader of it in the checker
-/// (`luminus_cli/tests/structure.rs`).
+/// reaches, it waits on it. The one reader of it in the checker.
+// tidy(decides is_whole): the one reader of whether a part is the whole where a step stands
 pub fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<bool> {
     where_it_stands(check, |check| Ok(check.is_whole(token, part)?))
 }
@@ -551,6 +555,7 @@ impl Asking<'_> {
     /// the one comparison as they stand of the checker, which keeps a
     /// part of a loop's head the answer would rest on
     /// (`compared_where_it_stands`).
+    // tidy(decides compared_as_it_stands_asked): the door: a comparison where a step stands
     pub fn converts_where_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
             check.rules.compared_as_it_stands_asked(left, right)
@@ -559,6 +564,7 @@ impl Asking<'_> {
 
     /// `converts_where_it_stands` with their levels aside: whether they are
     /// one shape, as the sides of an equation are read.
+    // tidy(decides compared_levels_aside): the door, with levels aside
     pub fn converts_levels_aside_where_it_stands(
         &mut self,
         left: Value,
@@ -572,8 +578,8 @@ impl Asking<'_> {
     /// meeting and of a head's decision, where a part that differs opens,
     /// and of the reading of a goal, where a leaf apart proves less. No
     /// part is kept, and no is the answer that holds whatever the part
-    /// becomes. Only those ask it (`luminus_cli/tests/structure.rs`,
-    /// `DECIDERS`).
+    /// becomes. Only those ask it.
+    // tidy(decides compared_as_it_stands_asked): the comparison where a part that differs opens
     pub fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Stopping<bool> {
         Ok(self.rules.compared_as_it_stands_asked(left, right)? == AsItStands::Equal)
     }
@@ -694,7 +700,8 @@ pub fn keeps(check: &mut Asking<'_>, unknown: Unknown) -> Stopping<bool> {
 /// `.Initialized(v)` as `v`, nothing where it is no constructor. A step
 /// that takes it apart reads it where it stands (`where_it_stands`); one
 /// whose answer decides no part reads it as it stands. The one reader of
-/// a content in the checker (`luminus_cli/tests/structure.rs`).
+/// a content in the checker.
+// tidy(decides check_content_value): the one reader of a content where a step stands
 pub fn content_value(
     check: &mut Asking<'_>,
     stands: crate::shapes::Stands,
@@ -748,6 +755,8 @@ pub fn full_value(
 /// The constructor a content holds at the cell of type `of`
 /// (`Check::content_constructor`), read where the step stands
 /// (`where_it_stands`): the one reader of it in the checker.
+// tidy(decides content_constructor): the one reader of the constructor a content holds where a step
+// stands
 pub fn content_constructor(
     check: &mut Asking<'_>,
     of: Value,
@@ -758,6 +767,8 @@ pub fn content_constructor(
 
 /// The constructor a shell keeps (`Check::kept_constructor`), read where
 /// the step stands (`where_it_stands`).
+// tidy(decides kept_constructor): the one reader of the constructor a shell keeps where a step
+// stands
 pub fn kept_constructor(
     check: &mut Asking<'_>,
     kept: Value,
@@ -767,7 +778,8 @@ pub fn kept_constructor(
 
 /// The pieces of a cut of an access holding `content` (`Check::cut_pieces`),
 /// read where the step stands (`where_it_stands`): the one reader of a
-/// cut in the checker (`luminus_cli/tests/structure.rs`).
+/// cut in the checker.
+// tidy(decides cut_pieces): the one reader of a cut where a step stands
 pub fn cut_pieces(
     check: &mut Asking<'_>,
     of: Value,
@@ -783,6 +795,7 @@ pub fn cut_pieces(
 /// The pieces of a cut by field of a token through its instance of
 /// `Divisible` (`Check::divided_pieces`), read where the step stands
 /// (`where_it_stands`): the one reader of such a cut in the checker.
+// tidy(decides divided_pieces): the one reader of a cut by `Divisible` where a step stands
 pub fn divided_pieces(
     check: &mut Asking<'_>,
     instance: Value,
@@ -836,6 +849,9 @@ pub fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
 
 /// A part solved to what its choice makes it, a function of the binders
 /// it is applied to, where the body stands: whether it could be.
+// tidy(waits escape_waits): the decision of a head is made where its paths meet
+// (`language/values.md`, The carried type): a candidate whose solution cannot be written there is
+// none, and the part follows the next
 fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
     if choice == Choice::Fixed {
         return Ok(true);
@@ -1037,6 +1053,7 @@ pub fn differing(
     Ok(found)
 }
 
+// tidy(decides converts_with_parts_open): the parts that differ where paths meet open
 pub(crate) fn differ(
     check: &mut Asking<'_>,
     (mine, theirs): (Value, Value),
@@ -1067,6 +1084,7 @@ pub(crate) fn differ(
 /// The arguments of a former, a constructor or a declared member called
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
+// tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
     let Some((_, Some(arguments))) = check.shape(value)?.0.member_applied() else {
         return Ok(None);
@@ -1079,6 +1097,7 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
 }
 
 /// Whether two values are one former, constructor or declared member.
+// tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 pub(crate) fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
     let Some((left, _)) = check.shape(one)?.0.member_applied() else {
         return Ok(false);

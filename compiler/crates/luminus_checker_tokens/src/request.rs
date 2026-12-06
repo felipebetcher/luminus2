@@ -58,6 +58,8 @@ pub(super) fn at_class(
 /// front to an address, as `index` binds one, is read through its
 /// equation by whoever asks. O(the links of the class and the tokens of
 /// its roots).
+// tidy(decides unify_tokens_at): the one reader of the tokens kept by root: those of every root of
+// the class
 pub(super) fn of_class(
     check: &mut Tokens<'_>,
     key: luminus_checker_asking::addresses::Root,
@@ -446,6 +448,8 @@ pub(super) fn same_argument(
 /// Whether an argument a candidate holds converts with the one a request
 /// fixes, the first step of `same_argument`, read where the search
 /// stands.
+// tidy(decides converts_with_parts_open): the search asks it inside the door of every candidate
+// first, and decides an argument only where none converts (`answering`)
 fn converts_argument(check: &mut Tokens<'_>, theirs: Value, asked: Value) -> Stopping<bool> {
     luminus_checker_asking::heads::where_it_stands(check, |check| {
         check.converts_with_parts_open(theirs, asked)
@@ -455,6 +459,8 @@ fn converts_argument(check: &mut Tokens<'_>, theirs: Value, asked: Value) -> Sto
 /// `same_argument`, with no part of a loop's head kept: where paths meet,
 /// a part that differs opens, and where the search stands the door
 /// around it keeps what it rested on (`same_argument`).
+// tidy(decides converts_with_parts_open): a head's decision (`same_part`); the search asks it
+// inside the door (`same_argument`)
 fn compared_same(
     check: &mut Tokens<'_>,
     node: Node,
@@ -491,6 +497,8 @@ fn compared_same(
 /// conversion, then by decided equality in the scope where the walk
 /// stands. A decision a budget stopped is that budget's error, so no
 /// part opens because a limit ran out.
+// tidy(waits stop_waits): where paths meet a part is kept only where it is proved the same on every
+// path, and opens otherwise (`language/syntax.md`, Where paths meet, Parts that differ)
 pub fn same_part(
     check: &mut Tokens<'_>,
     node: Node,
@@ -510,6 +518,8 @@ pub fn same_part(
 }
 
 /// Two arguments that do not convert, compared by decided equality.
+// tidy(waits stop_waits): asked whether two are apart, one not proved the same is asked that next:
+// proved apart, the wait does not matter
 fn decided(
     check: &mut Tokens<'_>,
     node: Node,
@@ -562,6 +572,7 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it. Where what it read waits on
 /// an unknown not solved yet, it waits on it (`Stop::Waits`).
+// tidy(decides quietly): what the search for tokens asks where it stands
 pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use luminus_checker_search::deciders::Quietly;
     let values = |check: &mut luminus_checker_search::layer::Searching<'_>,

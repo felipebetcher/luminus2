@@ -22,6 +22,8 @@ use luminus_checker_state::layer::Reaches;
 use luminus_checker_state::logs::Appended;
 
 /// The search for tokens and the stages at work over one block.
+// tidy(layer): the layer of the search for tokens and of the stages, which reaches `Searching`
+// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Tokens<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
@@ -33,6 +35,8 @@ pub struct Tokens<'s> {
     /// The statements reserved in front whose part is not walked yet,
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
+    // tidy(table): no answer: the statements reserved in front whose part is not walked yet, by
+    // their unknown, each with the serial of its sequence
     pub(crate) reservations_open: TrailedMap<Unknown, u32>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`luminus_checker`, `rows.rs`), and
@@ -92,12 +96,15 @@ impl<'s, L: luminus_checker_search::layer::ReachesSearching<'s> + Reaches<Tokens
     }
 }
 
+// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each access a `Frozen` gave for a call that gives it back, by the
     /// local the thaw bound it to, to be frozen again where a path closes
     /// the scope that local stands in (`frozen.rs`; `luminus_checker`,
     /// `paths.rs`, `close`).
+    // tidy(table): no answer: each access a `Frozen` thawed and not frozen again yet, by the local
+    // the thaw bound it to
     thawed: TrailedMap<Local, crate::frozen::Thawed>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`luminus_checker`, `measure.rs`).

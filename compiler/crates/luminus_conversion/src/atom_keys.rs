@@ -81,6 +81,11 @@
 //! that open it, one lookup, its arguments, and for a number the reading
 //! of its linear form; the classes of the positions of a callee once in
 //! a reading. Space: one entry for each value keyed and each key.
+//!
+//! tidy(as_it_stands): the key of an atom of the reader of numbers: a step of a comparison or of a
+//! decider's reading: an unknown it meets is noted (`Region::met`), and the one maker of "apart" or
+//! of a refutation answers blocked where its reading met one (`different_after`,
+//! `Failure::refuted`)
 
 use luminus_structures::{Map, Rational};
 use luminus_terms::Member;
@@ -255,6 +260,7 @@ impl<'s> Converting<'s> {
     /// opens against another head. A value of a number system is not
     /// opened past the head the reading reads. None where it waits on an
     /// unknown.
+    // tidy(decides opened_value): a value opened as conversion opens it, for its key
     fn opened_for_key(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
@@ -490,6 +496,7 @@ impl<'s> Converting<'s> {
     /// What the value a `match` waits on is to its key, by its type, as
     /// an argument at a position of that type is (`position_kind`). None
     /// where its type waits on an unknown.
+    // tidy(decides type_of_waiting): what the value a `match` waits on is to its key, by its type
     fn waited_kind(&mut self, waited: Value) -> Result<Option<Position>, Wrong> {
         let Some(type_) = self.type_of_waiting(waited)? else {
             return Ok(None);

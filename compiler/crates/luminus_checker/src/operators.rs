@@ -1572,6 +1572,8 @@ pub(crate) fn operation_called<'s>(
 /// than what the block stands on. One that gives a tuple, an operation
 /// of the machine, is no operator. A few lookups, for the operations the
 /// run has not read.
+// tidy(drops_error): an operation of a number not read yet is read again by the next block, which
+// may stand on the instance
 pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::Searching<'_>) {
     const DOMAINS: [Domain; 6] = [
         Domain::Natural,

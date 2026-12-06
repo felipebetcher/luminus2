@@ -300,6 +300,7 @@ impl Parts for Decided {
     /// where the certificate does not refute what the hypotheses and the
     /// proved read, or holds a step it does not read, and `Unread` where
     /// a hypothesis is read by no step.
+    // tidy(decides builder_decided): the rule, which read it
     fn taken<'s>(
         self: Box<Self>,
         check: &mut Typing<'s>,

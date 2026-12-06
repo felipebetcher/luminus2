@@ -21,6 +21,8 @@ use luminus_rules::terms::{Read as _, Unknown};
 /// LUS2001 where an index at a log does not hold the entry's. The answer
 /// is the path's place; where the call stands is told once it
 /// waits (`stands`).
+// tidy(decides meetings_pressed): a call of a loop, before the tokens that answer its parts are
+// read
 pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`meetings.rs`, `pressed`).
@@ -227,6 +229,8 @@ pub(crate) fn failing(
 }
 
 /// Whether a part's value at a call is what its candidate is there.
+// tidy(decides converts_with_parts_open): a head's decision: whether a part's place at a call is of
+// its candidate's type
 pub(crate) fn holds(
     check: &mut Walking<'_>,
     head: usize,

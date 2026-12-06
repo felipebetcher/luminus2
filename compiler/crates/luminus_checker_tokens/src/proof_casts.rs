@@ -351,6 +351,10 @@ pub(crate) fn waiting_at_the_lists(
 /// apart: the proof, a hole where the deciders read an unknown not solved
 /// yet, and none where no goal is stated or the hypotheses in scope do
 /// not decide it. A budget passed is its error.
+// tidy(waits stop_waits): the keeper of a cast's proof that waits: a hole the stages decide once
+// what it read is solved
+// tidy(decides quietly): the proof of a pair of a cast, and of the lists of a piece a mend casts,
+// where the walk stands
 fn decided_goal(
     check: &mut Tokens<'_>,
     node: Node,

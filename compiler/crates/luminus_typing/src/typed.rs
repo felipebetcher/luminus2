@@ -567,6 +567,8 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
+    // tidy(as_it_stands): whether the value kept of a part is still the suspension of its term: a
+    // question of the value as kept, not of its head
     pub fn value<C: Checkable>(&mut self, typed: &Typed<C>) -> Result<Value, Wrong> {
         let now = self.state().region().dropped();
         let root = self.state().root();
@@ -638,6 +640,8 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// The part, where it only checks.
+    // tidy(decides inferable): the one reader of the class of a part, for the rule that binds it
+    // with its type where it only checks (`Check::with_its_type`)
     pub(crate) fn inferred(&self, part: Typed) -> Result<Typed<Inferable>, Typed> {
         match self.work().inferable(part.term) {
             Ok(term) => Ok(part.with_class(term)),
@@ -905,6 +909,8 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `NotAType` where the type of the value is no sort.
+    // tidy(as_it_stands): a function type, a tuple type or a row is a type by its form; any other
+    // value, an unknown among them, is read by the rule of a type, which waits on it
     pub fn as_type(&mut self, value: Value) -> Result<Expected, Refusal> {
         let forced = self.force(value)?;
         // A function type, a tuple type or a row is a type by its form,

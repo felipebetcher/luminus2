@@ -471,6 +471,7 @@ impl<'s> Converting<'s> {
 
     /// What is known of a type that waits: what the sort that is its type
     /// selects.
+    // tidy(decides type_of_waiting): the sort of a type that waits
     fn selected_class(&mut self, type_: Value) -> Rule<TypeClass> {
         let Some(sort) = self.type_of_waiting(type_)? else {
             // A type that waits on an unknown waits on it here too.
@@ -550,6 +551,8 @@ impl<'s> Converting<'s> {
 
     /// The class a value held `tracked` is read at: a `ghost type` is read
     /// by its fields there, which may hold a token.
+    // tidy(as_it_stands): a type handed to the walk, whose shape of a type that waits
+    // (`Shape::Unknown`) each property answers
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         // A type not known yet is read by the walk, whose class answers it.
@@ -621,6 +624,9 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What `class_of` refuses.
+    // tidy(decides origin_constant): the class a local is held at
+    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
+    // as the local it is where it is one
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
         while let Some(from) = self.state().region()[chain[chain.len() - 1]]
@@ -706,6 +712,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// As `class_of`.
+    // tidy(as_it_stands): a type handed to the walk, whose shape of a type that waits
+    // (`Shape::Unknown`) each property answers
     pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
         // A type not known yet is read by the walk, whose class answers it.
@@ -723,6 +731,7 @@ impl<'s> Converting<'s> {
     ///
     /// `least` says whether a `type` that lacks constructors is read at
     /// the least class (`counted_class`).
+    // tidy(as_it_stands): a result not known yet is read by the class, which the walk answers
     pub(crate) fn kind_found(
         &mut self,
         binders: &[(Option<Class>, Value)],

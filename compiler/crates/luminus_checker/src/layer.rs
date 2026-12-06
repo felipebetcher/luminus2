@@ -32,6 +32,9 @@ use luminus_names::names::{At, NotChecked};
 /// The walk over the source at work over one block, which `check_block`
 /// (`definition.rs`) makes, walks the block with and takes apart to
 /// freeze the check once the walk is done.
+// tidy(scope table): a layer of the checker, kept across the steps of the walk
+// tidy(layer): the top layer of the checker, the walk over the source, which reaches `Tokens` by
+// dereference
 pub(crate) struct Walking<'s> {
     /// The layer below, which the walk reaches by dereference, and by
     /// this field where a borrow of it stands beside one of the walk's.
@@ -40,6 +43,7 @@ pub(crate) struct Walking<'s> {
     /// the number of the next (`statements.rs`).
     pub(crate) statements_made: u32,
     /// Where each constructor of the block was written.
+    // tidy(table): no answer: where each constructor of the block was written
     pub(crate) fields: TrailedMap<Member, Written>,
     /// Each `type` that nothing binds and mentions no other member of the
     /// block, its former and then its constructors, with the block of its
@@ -81,6 +85,7 @@ luminus_checker_state::frames! { WalkFrame<'s>;
     4 Body(crate::loops::FunctionBody),
 }
 
+// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// The definitions that failed and gave no type.
@@ -112,6 +117,7 @@ luminus_checker_state::logs! {
     used_whole: Appended<luminus_rules::Local>,
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
+    // tidy(table): no answer: the cell of each local with an address in scope
     cells: TrailedMap<luminus_rules::Local, crate::cells::Cell>,
 }
 
@@ -128,6 +134,7 @@ pub(crate) struct Walked {
 /// `statement_starts_own` makes it anew, so nothing of it outlives its
 /// statement.
 #[derive(Default)]
+// tidy(scope table): what the walk holds of the statement in work
 pub(crate) struct StatementWalk<'s> {
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one, and
@@ -136,6 +143,7 @@ pub(crate) struct StatementWalk<'s> {
     result_parameters: Option<usize>,
     /// The part in work each block, `match` or loop ends, by its node
     /// (`writes.rs`, `hand_on`).
+    // tidy(table): no answer: the part in work each block, `match` or loop ends, by its node
     pub(crate) ends_at: TrailedMap<Node, usize>,
     /// Each `_` of the signatures in work that is a binder with no name:
     /// its node, the level of its binder and its variable.

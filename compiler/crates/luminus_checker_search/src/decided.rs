@@ -314,6 +314,7 @@ fn atoms_of(unknowns: &[StandsFor]) -> Vec<Value> {
 
 /// The atoms of a reading, each with its type: the type it waits at,
 /// else the `Natural` or the `Integer` it stands for.
+// tidy(decides type_of_waiting): the type an atom of the arithmetic is interned at
 pub(crate) fn typed_atoms(
     check: &mut Searching<'_>,
     unknowns: &[StandsFor],
@@ -355,6 +356,8 @@ fn searched(
 
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
 /// closure of decided equality asks of two numbers (`equality.rs`).
+// tidy(decides quietly): the closure of decided equality asks the arithmetic with its hypotheses
+// given, and reads no scope
 pub(crate) fn from_given(
     check: &mut Searching<'_>,
     goal: Value,
@@ -597,6 +600,9 @@ pub(crate) fn read_locals(
 /// than the hole, the goal waits on it; where it escapes otherwise, the
 /// goal is not this decider's, as a proof that cannot be written where
 /// the hole stands is not.
+// tidy(waits escape_waits): the goal of a decided term is written before it is searched: where
+// writing it waits on another unknown, the hole waits on it, as a proof that waits does in
+// `written`
 pub(crate) fn closed_goal(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,

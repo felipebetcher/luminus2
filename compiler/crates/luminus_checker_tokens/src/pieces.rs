@@ -408,6 +408,8 @@ pub(crate) fn cut_shelled<'s>(
 
 /// A cut of a token of `family`, through the instance where one is given:
 /// the pieces, and the local of the shell.
+// tidy(decides write_in_front): the cut of an access, or of a token through its former's instance
+// of `Shelled`, a move of the search written in front as any move is
 fn cut_of<'s>(
     check: &mut Tokens<'s>,
     node: Node,
@@ -512,6 +514,8 @@ fn cut_of<'s>(
 /// which names its field (`Piece::field`): so the order the rules read
 /// is made here alone, and no caller holds a list that must agree with
 /// it by place.
+// tidy(decides write_in_front): the mend of an access, a move of the search written in front as any
+// move is
 pub(crate) fn mend<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,

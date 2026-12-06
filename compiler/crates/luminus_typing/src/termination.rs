@@ -1008,6 +1008,8 @@ impl<'s> Typing<'s> {
     }
 
     /// What a value is of `parameters`. O(the depth of the piece).
+    // tidy(as_it_stands): read where the open entries of the statement are filled
+    // (`take_mentions`), where the reading cannot wait
     pub(crate) fn passed(
         &mut self,
         mut value: Value,
@@ -1132,6 +1134,9 @@ impl<'s> Typing<'s> {
     /// signals, its first argument, mention none of them, so the loop
     /// waits on a set it named at its entry; `Other` for any other value.
     /// O(the binders of `waited` and the walk of the signals).
+    // tidy(as_it_stands): the declared type of the member `known_member` found, read where the open
+    // entries of the statement are filled (`take_mentions`) and the reading cannot wait: a member
+    // that plays a role is declared before it is mentioned
     fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
         let read = self.weak_head(value)?.as_it_stands();
         let Some((luminus_terms::Known::Waited { .. }, global, arguments)) =
@@ -1180,6 +1185,8 @@ impl<'s> Typing<'s> {
     /// `progressed` says that the `Effects` it gives back has that trace
     /// with what the turn did in front, and that the turn made progress.
     /// O(the parameters, and a conversion for each `Effects`).
+    // tidy(as_it_stands): read where the open entries of the statement are filled
+    // (`take_mentions`), where the reading cannot wait
     fn progressed_of(
         &mut self,
         arguments: &[Value],
@@ -1217,6 +1224,8 @@ impl<'s> Typing<'s> {
     /// What a value under casts is of `parameters` where it is the known
     /// `progressed` applied (`progressed_of`); `Other` for any other.
     /// O(the casts, and `progressed_of`).
+    // tidy(as_it_stands): read where the open entries of the statement are filled
+    // (`take_mentions`), where the reading cannot wait
     fn progressed_cast(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
         loop {
             self.state_mut().step()?;
@@ -1256,6 +1265,7 @@ impl<'s> Typing<'s> {
     /// The variable a value that waits is made of by projections and
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
+    // tidy(decides spine_step): the variable a piece is made of, the head of its spine
     fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
         let local = self.state().region().piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
@@ -1446,6 +1456,8 @@ impl<'s> Typing<'s> {
     /// argument is that binder itself, a binding opening to its value, or
     /// a piece of it, which do not grow; or it grows from it
     /// (`language/values.md`, Keys). O(each argument).
+    // tidy(as_it_stands): read where the open entries of the statement are filled
+    // (`take_mentions`), so no unknown is left to wait on
     fn handed(
         &mut self,
         instances: &[(u32, Value)],
