@@ -1698,6 +1698,22 @@ Run as written here, each at `8053e4ee6`.
   is in scope only after its statement, so a `match` meets such a type
   only inside the group that declares it. Read, not probed.
 
+- The mend of a record whose shell names a field of a parameter, inside
+  a loop: LUS4008 at the record, "the two are not of one type, and no
+  equation of them can be stated", where memory.md, The mend, mends it as
+  it does out of the loop (`memory/mend_named_by_a_field.lus`, which
+  passes). The test of meetings met it as `through-loop` of that
+  program, with a filter that sampled it; it says the same at
+  `ed115bf7c`. Probed, not read to the code. Small:
+
+  ```
+  mended = function (at: Pointer(Locked), v: ghost Locked,
+      parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
+      -> (whole: Access(at, v)) { { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break({
+      (whole = _)                                           // LUS4008
+  }) }; meeting } };
+  ```
+
 ## Accepted where the text refuses
 
 - A request mended from pieces while another token, at an address of
