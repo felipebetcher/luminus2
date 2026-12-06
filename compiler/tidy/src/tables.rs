@@ -15,6 +15,11 @@
 //! one call is in the scope too: the steps of one walk can change what an
 //! answer read, as a premise taken to hold does.
 //!
+//! A table that keeps its answers by its type needs no mark: an
+//! `Answers` (`luminus_values`, `answers.rs`) keeps an answer only with
+//! what its reading read, and drops it where that changes, so its type
+//! says what a mark would. It is no type of `TABLES`.
+//!
 //! A table is a type of `TABLES`, or a `type` declared as one where the
 //! field can name it: its file, its crate (`pub(crate)`, `pub(super)`)
 //! or everywhere (`pub`). The scan does not see a table held in a local
@@ -35,8 +40,9 @@ const SCOPE: [Group; 2] = [Group::Rules, Group::Checker];
 
 /// The types that are tables: the maps, the sets, the rows and the memos
 /// of the base, and the maps and sets of the standard library. A type of
-/// the base that keeps answers by a key is added here; one that holds a
-/// map to be a value (a polynomial, a block) is no table.
+/// the base that keeps answers by a key is added here, but one that
+/// keeps them right by its type (`Answers`); one that holds a map to be
+/// a value (a polynomial, a block) is no table.
 const TABLES: &[&str] = &[
     "Map",
     "Set",
@@ -46,7 +52,6 @@ const TABLES: &[&str] = &[
     "InternTable",
     "Table",
     "TrailedRows",
-    "Answers",
     "SettledMap",
     "Shapes",
     "HashMap",

@@ -157,7 +157,7 @@ pub const COUNTS: &[(&str, Group, u32)] = &[
     ("layer", Group::Rules, 6),
     ("layer", Group::Checker, 5),
     ("mirror", Group::Rules, 1),
-    ("table", Group::Rules, 70),
+    ("table", Group::Rules, 62),
     ("table", Group::Checker, 95),
     ("waits escape_waits", Group::Checker, 7),
     ("waits refusal_stuck", Group::Checker, 5),

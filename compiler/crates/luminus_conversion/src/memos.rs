@@ -28,33 +28,26 @@ use crate::types::walk::{Asked, Kept};
 /// The answers conversion and the walk keep for one check.
 pub struct ConversionMemos {
     /// The pairs of values a comparison found one (`machine.rs`).
-    // tidy(table): an answer read again, kept by `Answers::keep` with what it read (`Reads`): a
-    // stable answer lives while the refinements and the position it read hold, and a checkpoint
-    // given up takes it back
     pub pairs: Answers<Pair, (), Stable>,
-    /// The type found for a term in an environment (`typing/forms.rs`).
-    // tidy(table): an answer read again, as `pairs`: the type found for a term in an environment
+    /// The type found for a term in an environment (`finished/walk.rs`).
+    /// A walk that logged something to the count is not kept: it logs
+    /// it again wherever it stands.
     pub types: Answers<(Term, Environment), Value, Stable>,
     /// The type found for a neutral (`type_of_waiting.rs`, `type_of_waiting`).
-    // tidy(table): an answer read again, as `pairs`: the type found for a neutral
     pub neutral_types: Answers<Neutral, Value, Stable>,
     /// The head conversion compares a neutral that holds a case at, and
     /// whether it is a `match` that waits: the neutral itself where it
     /// is, else its weak head (`opened.rs`, `compared_head`).
-    // tidy(table): an answer read again, as `pairs`, and as a waiting answer also hangs on each
-    // unknown it met and is not read under a refinement that came in after it (`Waiting`)
     pub compared_heads: Answers<Neutral, (Value, bool), Waiting>,
     /// What conversion left blocked (`undecided.rs`): each a pair or two
     /// lists joined, which a `Blocked` names.
     pub blocked: Vec<BlockedNode>,
     /// What the walk of a type found of a property, where the property
-    /// is kept (`walk.rs`).
-    // tidy(table): an answer read again, as `compared_heads`; and a walk that takes a premise to
-    // hold keeps nothing and reads nothing kept (`Property::comparing`)
+    /// is kept (`walk.rs`). A walk that takes a premise to hold reads
+    /// nothing kept (`Property::comparing`).
     pub walked: Answers<(Asked, Value), Kept, Cyclic<Waiting>>,
     /// What a call of a declared member computed to, by the number of
     /// the shape of the call in `shapes` (`equation.rs`, `called_value`).
-    // tidy(table): an answer read again, as `pairs`: what a call of a declared member computed to
     pub called: Answers<u32, Computed, Stable>,
     /// The shapes of the calls `called` is keyed by, each value shaped
     /// once.
@@ -63,12 +56,10 @@ pub struct ConversionMemos {
     pub shapes: Shapes,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`constructors.rs`).
-    // tidy(table): an answer read again, as `pairs`: whether a `type` needs a tag
     pub tags: Answers<(Source, Member), bool, Stable>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`one_value.rs`).
-    // tidy(table): an answer read again, as `pairs`: the positions of a member conversion skips
     pub skipped: Answers<(Source, Member), (u32, u32, bool), Stable>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
