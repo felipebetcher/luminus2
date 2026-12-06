@@ -642,7 +642,7 @@ impl<'s> Check<'s> {
     /// binders the machine computes it at, by the equations that define
     /// it (`stated_computed`); any other of the `Natural` or the
     /// `Integer`, as the difference that holds its proof, by the reading
-    /// (`reading.rs`, `stated_by_reading`); one of a fraction type, by
+    /// (`luminus_conversion`, `stated_laws.rs`, `stated_by_reading`); one of a fraction type, by
     /// its body (`stated_fraction_function`, `stated_fraction_order`).
     fn stated_operation(&mut self, global: Global, operation: Operation, of: Global) -> Rule<bool> {
         let computed = match luminus_values::numbers::computed_operands(operation) {
@@ -1238,7 +1238,7 @@ impl<'s> Check<'s> {
     /// `.Zero` the empty list, and at `.Successor(a)` the item before the
     /// copies at `a`, each compared on variables by conversion. An array
     /// that repeats an item a count that is no closed number is that list
-    /// (`convert.rs`, `repeated_step`), so the equations are what makes it
+    /// (`operands.rs`, `repeated_step`), so the equations are what makes it
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<bool> {
         if !self

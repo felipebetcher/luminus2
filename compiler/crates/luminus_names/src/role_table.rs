@@ -511,7 +511,7 @@ roles! {
     PartLessOrEqual = "PartLessOrEqual"
         known(of = PartFraction, unit = Unit, empty = Empty => Known::Operation { operation: Operation::LessOrEqual { unit, empty }, of }),
     // What decided arithmetic reads of a part and of a rational
-    // (`luminus_rules`, `reading.rs`, fractions).
+    // (`luminus_conversion`, `fractions.rs`).
     PartTop = "part_top": "function (p: Part) -> Natural",
     PartBottom = "part_bottom": "function (p: Part) -> Natural",
     PartHalf = "part_half"

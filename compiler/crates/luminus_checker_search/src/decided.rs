@@ -4,7 +4,7 @@
 //! ask first.
 //!
 //! The goal and every hypothesis in scope are read by the rules'
-//! reading (`luminus_rules`, `reading.rs`) into one problem the question
+//! reading (`luminus_conversion`, `reader.rs`) into one problem the question
 //! holds (`held.rs`), the goal stated after its hypotheses and taken
 //! back, the problem is searched
 //! (`luminus_decide`), and where it is refuted the proof is the `decided`

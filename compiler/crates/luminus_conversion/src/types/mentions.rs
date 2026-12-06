@@ -206,7 +206,7 @@ impl<'s> Converting<'s> {
     /// Whether a value holds an unknown with no solution that conversion
     /// may read: one whose type is not known to have one value. Two
     /// values of a type of one value convert before either is opened
-    /// (`convert.rs`), so an unknown of one, as the proof of a premise a
+    /// (`one_value.rs`), so an unknown of one, as the proof of a premise a
     /// call left as a hole, changes no comparison of the value, whatever
     /// it is solved to. A proposition is told by its sort, which no
     /// unknown in it changes; any other type by the walk of `OneValue`,

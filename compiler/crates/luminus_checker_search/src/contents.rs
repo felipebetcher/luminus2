@@ -671,7 +671,7 @@ fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Val
 
 /// The equations that step each `length` read as an atom, one step each.
 /// `unknowns` are new to the problem, and its reading made two atoms of a
-/// sort that convert one (`luminus_conversion`, `reading.rs`, An atom
+/// sort that convert one (`luminus_conversion`, `reader.rs`, An atom
 /// found), so each is stepped once and none is compared here. A `length`
 /// is of the `Natural`, so an atom of another sort is none.
 pub(crate) fn length_steps(

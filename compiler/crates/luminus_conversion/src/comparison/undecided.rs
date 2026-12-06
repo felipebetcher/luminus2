@@ -2,7 +2,7 @@
 //! whoever runs the rules, and where two values differ.
 //!
 //! Conversion answers equal, apart or blocked, and calls no one
-//! (`convert.rs`). **Blocked** is the list of the pairs it could not
+//! (`machine.rs`). **Blocked** is the list of the pairs it could not
 //! decide (`Undecided`), each with the unknown not solved yet that it
 //! waits on: a value headed by that unknown against the other value, as
 //! the comparison met them, or a pair whose difference read the unknown

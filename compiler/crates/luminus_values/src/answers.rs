@@ -72,7 +72,7 @@
 //! in another needs no saving.
 //!
 //! An answer is kept where finding it cost more than a lookup: a pair
-//! decided in its own turn is not (`convert.rs`), a walk answered at the
+//! decided in its own turn is not (`luminus_conversion`, `machine.rs`), a walk answered at the
 //! leaf of a type is, since its leaf costs more than the lookup. The keys
 //! of the pairs, the types and the walks name values made outside a run of
 //! the machine, which no collection moves; those of `through` and `stuck`

@@ -2,7 +2,7 @@
 //! (`language/memory.md`, Arrays; The length of a content).
 //!
 //! A value of `Array(T, n)` is the list of its cells: an array fits a
-//! `List(Content(T))` with nothing asked (`luminus_rules`, `convert.rs`,
+//! `List(Content(T))` with nothing asked (`luminus_conversion`, `literals.rs`,
 //! `array_as_cells`). The other way asks a proof: a list of cells where
 //! an array is expected is the rules' `Sized` of it, the length a hole
 //! of `length(cells) == n` that the end of the statement decides,

@@ -20,7 +20,7 @@ its count. The tidy reads this table against the manifests.
 | `luminus_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
 | `luminus_values` | base | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
 | `luminus_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
-| `luminus_conversion` | rules | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
+| `luminus_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | work, values, levels, terms, structures |
 | `luminus_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
 | `luminus_typing` | rules | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, terms, structures |
 | `luminus_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
@@ -584,7 +584,7 @@ waits on that head, which each level holds, so no level walks to it. The
 parser, the scan of a file into blocks, freeze and the cycles of
 termination loop over stacks of their own, and so does conversion, a
 machine whose stack of rests is in the heap and bounded by the bytes of
-the check (`convert.rs`): a value nested a hundred thousand deep through
+the check (`luminus_conversion`, `machine.rs`): a value nested a hundred thousand deep through
 any of its fields is compared in one loop. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
 typing rules under both drivers, quote, and a question conversion asks
@@ -932,7 +932,7 @@ rule of computation; a number written in the left side of a rule is one
 position of it.
 
 Conversion reads two values with an arithmetic head as linear forms
-(`luminus_conversion`, `number_layers.rs`). Two integers of a fixed type are equal where their
+(`luminus_conversion`, `reader.rs`, `linear_one`). Two integers of a fixed type are equal where their
 numbers are. The type is declared before the members that read its
 numbers, so no statement of its block can name them: the block in work
 states the member it read, as it states a rule of computation.
@@ -971,7 +971,7 @@ deciders are each in the module of what they decide: the arithmetic
 
 A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
 once. The rules read the goal and the types of the hypotheses into a
-problem (`luminus_rules`, `reading.rs`): unknowns, facts, differences and
+problem (`luminus_conversion`, `reader.rs`): unknowns, facts, differences and
 guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
 searches it with a simplex and gives a certificate. The rules check
 the certificate by adding and multiplying integers (`certificate.rs`),

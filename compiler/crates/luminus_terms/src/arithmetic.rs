@@ -13,7 +13,7 @@
 //! the integer sort alone. A hypothesis that is a function from facts to
 //! facts, or to `Empty`, is read as a guarded fact, or as a negation.
 //! The rules read a goal and its hypotheses into one
-//! (`luminus_rules`, `reading.rs`), the search refutes it
+//! (`luminus_conversion`, `reader.rs`), the search refutes it
 //! (`luminus_decide`), and the rules check the refutation
 //! (`luminus_rules`, `certificate.rs`).
 //!

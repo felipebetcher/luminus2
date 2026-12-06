@@ -742,7 +742,7 @@ pub enum Known {
     /// whose value decided arithmetic reads as the rational `top(x) /
     /// bottom(x)`, `top` of the `Integer` where `signed` and of the
     /// `Natural` otherwise, `bottom` of the `Natural`, and this member the
-    /// value of the ratio `t / b` (`luminus_rules`, `reading.rs`). The
+    /// value of the ratio `t / b` (`luminus_conversion`, `fractions.rs`). The
     /// laws, the functions and the orders of the type name this member.
     Fraction {
         of: Target,
@@ -757,7 +757,7 @@ pub enum Known {
     /// An operation of the number system `of`: the `Natural`, the
     /// `Integer`, or the member `fraction` of a fraction type. Conversion
     /// and decided arithmetic read it as that operation, whatever its
-    /// body (`luminus_rules`, `reading.rs`), and the rules check the
+    /// body (`luminus_conversion`, `reader.rs`), and the rules check the
     /// body computes it (`Operation`).
     Operation { operation: Operation, of: Target },
     /// The number of a literal in the number system `of`, the `Natural`

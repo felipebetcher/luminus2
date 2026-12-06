@@ -604,7 +604,7 @@ impl<'s> Converting<'s> {
             }
             // What evaluation does not open, a rule that compares may: a
             // declared function whose result names its value, a cast, a
-            // checked call (`convert.rs`, `compared_step`). So a closed
+            // checked call (`spine.rs`, `compared_step`). So a closed
             // number is read as what it computes to, as conversion has it.
             let next = match self.opened_value(value)? {
                 Some(next) => Some(next),

@@ -24,7 +24,7 @@
 //! equal only after computing are one where their canonical forms are.
 //! Rocq's `lia` reads its atoms into a table the same way as `omega`.
 //! Here an atom is found by its shape (`luminus_conversion`,
-//! `reading.rs`, An atom found; `luminus_values`, `shape.rs`), as
+//! `reader.rs`, An atom found; `luminus_values`, `shape.rs`), as
 //! `grind` finds a term, and a value whose shape is new by its key
 //! (`luminus_conversion`, `atom_keys.rs`), which two atoms that convert
 //! share, and is compared by conversion with the atoms of its key alone,

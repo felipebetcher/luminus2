@@ -549,7 +549,7 @@ pub struct Shortcuts {
     /// has one (`evaluate.rs`, One value of a term). Off, a rule's term
     /// is evaluated again where it is asked, and the machine enters each
     /// subject. A term read twice as an argument is one suspension either
-    /// way: the reading of numbers rests on it (`reading.rs`).
+    /// way: the reading of numbers rests on it (`luminus_conversion`, `reader.rs`).
     pub values: bool,
     /// Two values found one are read again as one (`Region::pairs`).
     pub pairs: bool,
@@ -571,7 +571,7 @@ pub struct Shortcuts {
     /// arithmetic of conversion: those are rules, and no shortcut.
     pub computing: bool,
     /// Two values known to be of a proposition or a token type are equal
-    /// before either is opened (`convert.rs`, `single`). Off, they are
+    /// before either is opened (`luminus_conversion`, `one_value.rs`, `single`). Off, they are
     /// compared by their parts, and by their type where the parts differ.
     pub single: bool,
     /// A neutral found to open no further is not opened again while
@@ -579,7 +579,7 @@ pub struct Shortcuts {
     pub stuck: bool,
     /// The head conversion compares a value that holds a case at, and
     /// whether it is a `match` that waits, is read again
-    /// (`luminus_conversion`, `convert.rs`, `compared_head`).
+    /// (`luminus_conversion`, `opened.rs`, `compared_head`).
     pub compared_heads: bool,
     /// A call of a declared member computed is read again by the shape of
     /// the call (`luminus_conversion`, `equation.rs`, `called_value`).

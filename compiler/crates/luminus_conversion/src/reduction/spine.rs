@@ -15,13 +15,13 @@
 //!
 //! **The order.** A cast by the heads of its two types (`cast.rs`); a
 //! call of a definition that unfolds only on closed arguments, on closed
-//! ones (`convert.rs`, `held_call`); a `match` on a proof by its indices
+//! ones (`held.rs`, `held_call`); a `match` on a proof by its indices
 //! (`case_on_proof.rs`); a call of a declared function whose result names
 //! its value (`equation.rs`); a call of a function the checker runs
 //! (`constant.rs`); a call of a function the rules compute whose operand
-//! one of those opens (`convert.rs`, `operands_step`); and an array that
+//! one of those opens (`operands.rs`, `operands_step`); and an array that
 //! repeats an item a count that was no closed number as it stood
-//! (`convert.rs`, `repeated_step`). Each reads the weak head of a type,
+//! (`operands.rs`, `repeated_step`). Each reads the weak head of a type,
 //! which may come back here.
 //!
 //! No step reads a spine of calls and projections whose head is a

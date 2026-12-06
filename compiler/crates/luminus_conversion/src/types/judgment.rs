@@ -6,7 +6,7 @@
 //! of a mask it
 //! reaches, which `depth` is the largest of (`reach`). One text, which a
 //! checker runs to search and the rules run to check a decided hole
-//! (`decided.rs`, `reading.rs`).
+//! (`decided.rs`, `depth.rs`).
 //!
 //! The reach reads the same parts: a proposition, a sort and a function
 //! type that runs reach nothing; an erased or tracked function type what

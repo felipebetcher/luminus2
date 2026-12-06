@@ -2712,7 +2712,7 @@ impl<'s> State<'s> {
     /// otherwise, which the machine does not force (in a copy a key is its
     /// value). One that is no closed number gives a value nothing opens,
     /// the term kept, which a rule that compares takes up again
-    /// (`convert.rs`, `repeated_step`): to the literal where the count
+    /// (`operands.rs`, `repeated_step`): to the literal where the count
     /// computes to a number, and to the call of `replicate` the block
     /// states it read where it stays open (`Copies::Open`), which is the
     /// list an array that repeats its item where nothing runs is.
@@ -3437,7 +3437,7 @@ impl<'s> State<'s> {
     }
 
     /// A neutral with its head opened one step, for a comparison that
-    /// tries each step as written (`convert.rs`, `opened`). Where the
+    /// tries each step as written (`luminus_conversion`, `opened.rs`). Where the
     /// cell holds the weak head, the step is made again: two calls that
     /// meet at one call are then one as written there, and neither is
     /// computed to its end a second time (Lean keeps the weak head of a
@@ -3519,8 +3519,8 @@ impl<'s> State<'s> {
         }
         // A call of a definition that unfolds only on closed arguments
         // opens here where they are closed as they stand; otherwise a rule
-        // that compares, which computes them, opens it (`convert.rs`,
-        // `held_step`).
+        // that compares, which computes them, opens it (`luminus_conversion`,
+        // `held.rs`, `held_step`).
         if let (Some(of), Some(arguments)) =
             (node.of, node.elimination.and_then(Elimination::arguments))
             && let crate::value::NeutralNode {
@@ -3812,8 +3812,8 @@ impl<'s> State<'s> {
     /// on an unknown by its list: an argument at a place of the list
     /// waits on one where it stands, so whether the call unfolds is not
     /// known yet (`Pending::Piece`). A rule that compares opens such a
-    /// call one step against a value of another head (`convert.rs`,
-    /// `held_call`). Time: the weak head of each argument of the list, to
+    /// call one step against a value of another head (`luminus_conversion`,
+    /// `held.rs`, `held_call`). Time: the weak head of each argument of the list, to
     /// the first that waits on an unknown.
     pub fn waits_by_its_list(
         &mut self,

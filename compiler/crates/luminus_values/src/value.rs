@@ -1882,7 +1882,7 @@ pub struct NeutralNode {
     /// head is kept for a neutral that opened through it.
     pub(crate) compared: bool,
     /// Whether each elimination from the head on is a call or a
-    /// projection: such a neutral over a proof is a proof (`convert.rs`).
+    /// projection: such a neutral over a proof is a proof (`luminus_conversion`, `one_value.rs`).
     pub(crate) plain: bool,
     /// Whether the cell holds a step that went past a variable with no
     /// value (`Region::passed`), listed in `Region::passed_cells`.
@@ -2182,7 +2182,7 @@ pub struct Region {
     /// The neutrals found to open no further, so that a spine that waits
     /// is told to wait in O(1) while nothing it read changed. The answer
     /// says that no rule that compares opens it either, a cast, a `match`
-    /// on a proof or a rule of computation (`convert.rs`, `opened`); a
+    /// on a proof or a rule of computation (`luminus_conversion`, `opened.rs`); a
     /// neutral kept with no says only that evaluation does not open it
     /// (`evaluate.rs`, `towards_weak_head`).
     pub(crate) stuck: Answers<Neutral, bool, Waiting>,

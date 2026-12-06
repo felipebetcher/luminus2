@@ -71,7 +71,7 @@
 //! name holding that head, behind the guard a definition with a list has
 //! (`evaluate.rs`, `measured`), and an `unbounded` one never opens. Two
 //! heads of one statement of one term are one where what the term reads
-//! of their scopes is (`convert.rs`), so nothing holds a cycle and no
+//! of their scopes is (`luminus_conversion`, `matches.rs`), so nothing holds a cycle and no
 //! comparison unfolds without end.
 //!
 //! Time: the function once, and O(the list) at each call of it inside

@@ -29,10 +29,10 @@ pub struct Converting<'s> {
     /// The answers conversion and the walk keep beside the values
     /// (`memos.rs`).
     pub(crate) conversion_memos: ConversionMemos,
-    /// What the comparisons in work stand inside of (`convert.rs`).
+    /// What the comparisons in work stand inside of (`machine.rs`).
     pub(crate) comparisons: Comparisons,
     /// The reading of the turn of conversion in work, which a difference
-    /// found in it rests on (`convert.rs`, `different`).
+    /// found in it rests on (`readings.rs`, `different`).
     pub(crate) comparing: Option<Comparing>,
     /// What the walks of a type are reading (`walk.rs`).
     pub(crate) walking: Walking,

@@ -431,7 +431,7 @@ impl<'s> Converting<'s> {
     /// for any other type: a proposition and a token have one value and
     /// no term that builds it, and so has a function type into such a
     /// type, which has no body to build here. Whether a type has one value
-    /// is `OneValue` (`convert.rs`). O(the fields, at every depth).
+    /// is `OneValue` (`one_value.rs`). O(the fields, at every depth).
     ///
     /// # Errors
     ///

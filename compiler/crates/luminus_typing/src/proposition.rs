@@ -1,7 +1,7 @@
 //! What a proposition holds, and what may be read out of a proof
 //! (`language/theory.md`, rule 4 of Rules).
 //!
-//! Two proofs of one proposition convert (`convert.rs`), so which proof
+//! Two proofs of one proposition convert (`luminus_conversion`, `one_value.rs`), so which proof
 //! a value is must never decide data. Three checks keep it so:
 //!
 //! - a field of a constructor of a `proposition type` is a proposition, a

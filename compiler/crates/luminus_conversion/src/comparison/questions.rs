@@ -191,7 +191,7 @@ impl<'s> Converting<'s> {
 
     /// How two atoms of a reading compare as they stand, solving
     /// nothing: equal, different, or waiting on an unknown
-    /// (`reading.rs`).
+    /// (`reader.rs`).
     pub(crate) fn atoms_compared(
         &mut self,
         left: Value,

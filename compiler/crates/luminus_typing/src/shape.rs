@@ -779,7 +779,7 @@ impl<'s> Typing<'s> {
     /// for: a number of the `Natural` and a list one constructor at a
     /// time. A value is asked for a constructor here, so a held definition
     /// opens whatever its arguments, as against a value of another head
-    /// (`convert.rs`, `held_step`). O(1) beside the weak head, the words
+    /// (`luminus_conversion`, `held.rs`, `held_step`). O(1) beside the weak head, the words
     /// of a number aside.
     ///
     /// # Errors

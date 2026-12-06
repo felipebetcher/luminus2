@@ -65,8 +65,8 @@
 //! body gives no candidate); then for each written variable or binder of
 //! an unsigned type, `natural(x)`; of the `Natural`, `x`; of a `List`,
 //! `length(x)`; of another inductive type, `nodes(x)`, which the reading
-//! reads on a value written with a constructor (`luminus_rules`,
-//! `reading.rs`).
+//! reads on a value written with a constructor (`luminus_conversion`,
+//! `depth.rs`).
 //!
 //! **The fuel's type** is `Accessible(T, less, m)` with the three
 //! unknown while the bodies are walked: one measure is `Less` at the

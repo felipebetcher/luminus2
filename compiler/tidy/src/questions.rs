@@ -200,7 +200,7 @@ pub const QUESTIONS: &[Question] = &[
     Question { rule: "decides", name: "bound_with_type", texts: &[".bound_with_type("], scope: &Group::ALL },
     // That two values differ whatever is solved later is said in one
     // place, from what the reading that found it read: stuck where it
-    // met an unknown not solved yet (`convert.rs`, `No`).
+    // met an unknown not solved yet (`readings.rs`, `No`).
     Question { rule: "decides", name: "no_made", texts: &["No { made"], scope: &[Group::Rules] },
     // A goal asked quietly reads the hypotheses where the walk stands,
     // where none are given: a decider never asks one, since inside it a

@@ -1,5 +1,5 @@
 //! The laws a member states of a function it computes, each checked by
-//! reading (`reading.rs`): that a member computes the polynomial its
+//! reading (`reader.rs`): that a member computes the polynomial its
 //! definition gives (`stated_by_reading`), the role of a difference under
 //! its guard (`stated_guarded_difference`), the laws of a fraction type
 //! (`stated_law`, `stated_fraction_function`, `stated_fraction_order`), a

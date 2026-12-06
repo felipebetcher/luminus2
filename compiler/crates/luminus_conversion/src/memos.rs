@@ -28,15 +28,15 @@ use crate::types::walk::{Asked, Kept};
 
 /// The answers conversion and the walk keep for one check.
 pub struct ConversionMemos {
-    /// The pairs of values a comparison found one (`convert.rs`).
+    /// The pairs of values a comparison found one (`machine.rs`).
     pub pairs: Answers<Pair, (), Stable>,
     /// The type found for a term in an environment (`typing/forms.rs`).
     pub types: Answers<(Term, Environment), Value, Stable>,
-    /// The type found for a neutral (`convert.rs`, `type_of_waiting`).
+    /// The type found for a neutral (`type_of_waiting.rs`, `type_of_waiting`).
     pub neutral_types: Answers<Neutral, Value, Stable>,
     /// The head conversion compares a neutral that holds a case at, and
     /// whether it is a `match` that waits: the neutral itself where it
-    /// is, else its weak head (`convert.rs`, `compared_head`).
+    /// is, else its weak head (`opened.rs`, `compared_head`).
     pub compared_heads: Answers<Neutral, (Value, bool), Waiting>,
     /// What conversion left blocked (`undecided.rs`): each a pair or two
     /// lists joined, which a `Blocked` names.
@@ -55,7 +55,7 @@ pub struct ConversionMemos {
     pub tags: Map<(Source, Member), bool>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
-    /// skipped (`convert.rs`).
+    /// skipped (`one_value.rs`).
     pub skipped: Map<(Source, Member), (u32, u32, bool)>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.

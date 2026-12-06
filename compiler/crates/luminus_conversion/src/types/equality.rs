@@ -82,7 +82,7 @@
 //! A `type` that holds itself gives a row that holds the equality it is
 //! the row of. Rows are opened one level at a time, and conversion
 //! answers that two equalities it is already comparing are one where it
-//! meets them again inside their own rows (`convert.rs`): the rows are
+//! meets them again inside their own rows (`machine.rs`): the rows are
 //! unfoldings, so two equalities are one where no finite depth tells
 //! them apart.
 //!

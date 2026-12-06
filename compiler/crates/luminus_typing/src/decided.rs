@@ -6,7 +6,7 @@
 //! what is proved. The goal is the rule's one part (`parts.rs`). The rule
 //! opens the goal's binders, each a new variable,
 //! reads the type of each hypothesis as a fact, and the certificate
-//! refutes what those types and the result read (`reading.rs`,
+//! refutes what those types and the result read (`reader.rs`,
 //! `certificate.rs`). Every hypothesis must be read: those whose
 //! statements a step of the certificate names (`certificate.rs`, `Read`;
 //! `Reading::named`), or the facts that first answer a part of a

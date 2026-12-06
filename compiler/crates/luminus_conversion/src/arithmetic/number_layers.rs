@@ -5,7 +5,7 @@
 //! dropped from both, which is injectivity of `.Successor` that many
 //! times (`cancelled`); and the constructor of an `Integer` a value is
 //! written with. The linear form conversion compares two numbers by is
-//! read by the one reader of numbers (`reading.rs`, `linear_one`).
+//! read by the one reader of numbers (`reader.rs`, `linear_one`).
 //!
 //! Time: O(the layers read, each costing the words of its closed part).
 //! Space: the closed parts.

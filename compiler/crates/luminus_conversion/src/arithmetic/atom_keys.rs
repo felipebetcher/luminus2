@@ -2,7 +2,7 @@
 //! which convert share (`language/proofs.md`, Decided arithmetic, Terms:
 //! "Two atoms of one type are one unknown when they convert"), so a new
 //! atom is compared by conversion only with the atoms of its key, and
-//! not with every atom of its sort before it (`reading.rs`, An atom
+//! not with every atom of its sort before it (`reader.rs`, An atom
 //! found).
 //!
 //! **What the sources do.** Normalization by evaluation reads a value
@@ -34,9 +34,9 @@
 //!   another head: the key is of the value opened by all of them, so it
 //!   is the head of what conversion compares; but a `match` that waits,
 //!   which conversion compares as it stands, is keyed so, by the value
-//!   it was given (`convert.rs`, `waiting_match`);
+//!   it was given (`opened.rs`, `waiting_match`);
 //! - linear arithmetic: a value a head of a number system reads is read
-//!   by the one reader at the extent of conversion (`reading.rs`), and
+//!   by the one reader at the extent of conversion (`reader.rs`), and
 //!   its key is its form over the keys of its atoms; one atom alone is
 //!   that atom's key, so `0 + x` and `x` share one;
 //! - proofs and values of a type of one value, and eta of functions and
@@ -255,7 +255,7 @@ impl<'s> Converting<'s> {
     }
 
     /// A value opened as conversion opens it before it compares two that
-    /// wait: by the steps the reading takes (`reading.rs`), and a
+    /// wait: by the steps the reading takes (`reader.rs`), and a
     /// definition held until its arguments are closed, which conversion
     /// opens against another head. A value of a number system is not
     /// opened past the head the reading reads. None where it waits on an
@@ -273,7 +273,7 @@ impl<'s> Converting<'s> {
             }
             // A `match` that waits is compared as it stands, and any
             // other value with a case in it at its weak head
-            // (`convert.rs`, `waiting_match`).
+            // (`opened.rs`, `waiting_match`).
             if self.outermost_case(value).is_some() {
                 let (head, waits) = self.compared_head(value)?;
                 if waits {
@@ -334,7 +334,7 @@ impl<'s> Converting<'s> {
     }
 
     /// The key of a value that waits, from its head outward, as
-    /// conversion compares two (`convert.rs`, `spines_begin`): each level
+    /// conversion compares two (`spines.rs`, `spines_begin`): each level
     /// of the spine as it stands, but what a case waits on, which is
     /// compared as a value.
     fn spine_key(&mut self, keys: &mut AtomKeys, neutral: Neutral) -> Result<Option<u32>, Wrong> {
@@ -379,7 +379,7 @@ impl<'s> Converting<'s> {
 
     /// The key of a constructor or a member at its arguments: what a
     /// member with no body gives is compared with the members at their
-    /// arguments (`convert.rs`, `spines_begin`), so it is keyed by the
+    /// arguments (`spines.rs`, `spines_begin`), so it is keyed by the
     /// member at the positions its type declares; a constructor is
     /// compared by conversion.
     fn rigid_key(
@@ -536,7 +536,7 @@ impl<'s> Converting<'s> {
     }
 
     /// What a position of a type is to the key: one where the type has
-    /// one value at its head (`convert.rs`, `single_type`); unread where
+    /// one value at its head (`one_value.rs`, `single_type`); unread where
     /// it is a function type, a tuple type or a record, which eta reads
     /// and which are the only types of one value the head does not tell
     /// (`unless_one_value`), or where it is no former or waits; read

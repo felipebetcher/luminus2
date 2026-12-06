@@ -13,7 +13,7 @@
 //! are one, here, and holds `ByConstructors` to go on: unification of
 //! indices (`unify.rs`), the row of an `Equal` of two values
 //! (`equality.rs`), eta (`telescope.rs`, `record`), the count of the
-//! values of a type by its constructors (`reading.rs`). `ByConstructors`
+//! values of a type by its constructors (`depth.rs`). `ByConstructors`
 //! has no public maker, so a rule that takes values apart is written
 //! with it in hand. The quotient's role is read here and nowhere else
 //! in the rules (`luminus_tidy`, `decides`), so a rule added for a
