@@ -54,7 +54,7 @@ use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
-use crate::spine::{Spine, Stepped};
+use crate::reduction::spine::{Spine, Stepped};
 use crate::value::{Arguments, Cast, CastNode, Closure, Elimination, Neutral, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;

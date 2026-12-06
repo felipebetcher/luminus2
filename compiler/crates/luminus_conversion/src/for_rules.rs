@@ -10,28 +10,29 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use crate::addresses::FieldOf;
-use crate::built::Built;
-use crate::constructors::Constructed;
-use crate::constructors::Fitted;
-use crate::convert::AsItStands;
-use crate::equality::Equality;
-use crate::equality::Row;
+use crate::comparison::convert::AsItStands;
+use crate::comparison::undecided::Blocked;
+use crate::comparison::undecided::Comparison;
+use crate::comparison::undecided::Conversion;
+use crate::comparison::unify::Equation;
 use crate::evaluate::Kinding;
 use crate::layer::Converting;
 use crate::layout::Laid;
 use crate::layout::Laying;
 use crate::layout::Words;
 use crate::memos::ConversionMemos;
-use crate::mentions::Mentions;
-use crate::mentions::Walk;
-use crate::telescope::Record;
-use crate::telescope::Telescope;
-use crate::telescope::Told;
-use crate::undecided::Blocked;
-use crate::undecided::Comparison;
-use crate::undecided::Conversion;
-use crate::unify::Equation;
+use crate::reduction::addresses::FieldOf;
+use crate::types::built::Built;
+use crate::types::constructors::Constructed;
+use crate::types::constructors::Fitted;
+use crate::types::equality::Equality;
+use crate::types::equality::Row;
+use crate::types::mentions::Mentions;
+use crate::types::mentions::Walk;
+use crate::types::telescope::Record;
+use crate::types::telescope::Telescope;
+use crate::types::telescope::Told;
+use crate::types::walk::Property;
 use crate::value::ClosureNode;
 use crate::value::Flexible;
 use crate::value::Mention;
@@ -40,7 +41,6 @@ use crate::value::Value;
 use crate::value::{Arguments, Closure, Neutral};
 use crate::value::{Environment, Instance};
 use crate::value::{Global, Local};
-use crate::walk::Property;
 use luminus_levels::{Keeping, LevelsKept};
 use luminus_terms::Binder;
 use luminus_terms::FractionLaw;
@@ -81,7 +81,7 @@ pub trait ConvertingForRules<'s> {
         ConvertingForRules::converting_for_rules_mut(self).address_of_field(address)
     }
 
-    // arithmetic.rs
+    // number_layers.rs
     fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).natural_as_met(value)
     }
@@ -125,7 +125,7 @@ pub trait ConvertingForRules<'s> {
         kind: Option<luminus_terms::Kind>,
         binder: &luminus_terms::Binder,
         type_: Value,
-    ) -> Result<crate::checked::ComputedArgument, Wrong> {
+    ) -> Result<crate::reduction::checked::ComputedArgument, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).computed_argument(kind, binder, type_)
     }
     fn constructor_parameters(
@@ -150,7 +150,7 @@ pub trait ConvertingForRules<'s> {
     fn fields_used_once(
         &mut self,
         former: Global,
-        parameters: Option<&crate::telescope::Telescope>,
+        parameters: Option<&crate::types::telescope::Telescope>,
     ) -> Rule<bool> {
         ConvertingForRules::converting_for_rules_mut(self).fields_used_once(former, parameters)
     }
@@ -163,7 +163,7 @@ pub trait ConvertingForRules<'s> {
         ConvertingForRules::converting_for_rules_mut(self).kind_found(binders, result, least)
     }
 
-    // computation.rs
+    // rules_of_computation.rs
     fn rule_lemma(
         &mut self,
         rule: &'s Arc<luminus_work::rules_in_force::Rule>,
@@ -246,7 +246,10 @@ pub trait ConvertingForRules<'s> {
     fn held_step(&mut self, neutral: Neutral, anyway: bool) -> Result<Option<Value>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).held_step(neutral, anyway)
     }
-    fn record_of(&mut self, waiting: Value) -> Result<Option<crate::telescope::Record>, Wrong> {
+    fn record_of(
+        &mut self,
+        waiting: Value,
+    ) -> Result<Option<crate::types::telescope::Record>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).record_of(waiting)
     }
     fn applied_to(&mut self, function: Value, values: &[Value]) -> Result<Value, Wrong> {
@@ -298,7 +301,7 @@ pub trait ConvertingForRules<'s> {
     }
 
     // values_of.rs
-    fn values_of(&self, former: Global) -> crate::values_of::ValuesOf {
+    fn values_of(&self, former: Global) -> crate::comparison::values_of::ValuesOf {
         ConvertingForRules::converting_for_rules(self).values_of(former)
     }
 
@@ -327,17 +330,20 @@ pub trait ConvertingForRules<'s> {
         &mut self,
         judgment: Judgment,
         node: RigidNode,
-    ) -> Rule<Option<crate::known::Premises>> {
+    ) -> Rule<Option<crate::types::known::Premises>> {
         ConvertingForRules::converting_for_rules_mut(self).instance_premises(judgment, node)
     }
-    fn token_call(&mut self, type_: Value) -> Rule<Option<(crate::known::TokenHead, Arguments)>> {
+    fn token_call(
+        &mut self,
+        type_: Value,
+    ) -> Rule<Option<(crate::types::known::TokenHead, Arguments)>> {
         ConvertingForRules::converting_for_rules_mut(self).token_call(type_)
     }
     fn fractional_at_field(
         &mut self,
         function: Value,
         arguments: Arguments,
-    ) -> Rule<Option<(u32, crate::known::Premises)>> {
+    ) -> Rule<Option<(u32, crate::types::known::Premises)>> {
         ConvertingForRules::converting_for_rules_mut(self).fractional_at_field(function, arguments)
     }
     fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
@@ -408,7 +414,7 @@ pub trait ConvertingForRules<'s> {
     }
 
     // layout.rs
-    fn in_program(&mut self, type_: Value) -> Result<Option<crate::class::Answer>, Wrong> {
+    fn in_program(&mut self, type_: Value) -> Result<Option<crate::types::class::Answer>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).in_program(type_)
     }
     fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {

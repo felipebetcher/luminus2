@@ -5,7 +5,7 @@
 //! Time: O(the binders of the callee). Space: the values of its result.
 
 use crate::layer::Converting;
-use crate::telescope::Telescope;
+use crate::types::telescope::Telescope;
 use crate::value::Value;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;

@@ -6,7 +6,7 @@
 
 use crate::evaluate::Kinding;
 use crate::layer::Converting;
-use crate::telescope::Telescope;
+use crate::types::telescope::Telescope;
 use crate::value::ClosureNode;
 use crate::value::Value;
 use luminus_terms::Kind;

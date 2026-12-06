@@ -11,42 +11,23 @@
 //!
 //! tidy(costless): the modules of the crate
 
-pub mod addresses;
 pub mod arithmetic;
-pub mod atom_keys;
-pub mod built;
-pub mod calls;
-pub mod cast;
-pub mod checked;
-pub mod class;
-pub mod computation;
-pub mod constructors;
-pub mod convert;
-pub mod equality;
-pub mod equation;
-pub mod floats;
+pub mod comparison;
 pub mod for_rules;
-pub mod goals;
-pub mod judgment;
-pub mod kinds;
-pub mod known;
 pub mod layer;
 pub mod layout;
 pub mod layout_node;
-pub mod level;
 pub mod memos;
-pub mod mentions;
-pub mod numbers;
-pub mod proposition;
-pub mod reading;
+pub mod reduction;
 pub mod rep;
 pub mod sites;
-pub mod spine;
-pub mod telescope;
-pub mod undecided;
-pub mod unify;
-pub mod values_of;
-pub mod walk;
-pub mod weak_head;
+pub mod types;
+
+// The paths other crates name a module by.
+pub use arithmetic::{numbers, reading};
+pub use comparison::{convert, level, undecided, unify, values_of};
+pub use reduction::rules_of_computation as computation;
+pub use reduction::{addresses, checked, weak_head};
+pub use types::{built, class, constructors, goals, judgment, known, mentions, telescope, walk};
 
 pub(crate) use luminus_values::{answers, enumerations, evaluate, reads, value};

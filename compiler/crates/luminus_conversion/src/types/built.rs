@@ -28,8 +28,8 @@
 //! `type` again, each field's type from the memo. Space: the answers.
 
 use crate::layer::Converting;
+use crate::types::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
-use crate::walk::{Asked, Kept, Part, Property, Shape};
 use luminus_terms::{ConstructorNumber, Polarity};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;

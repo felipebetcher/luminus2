@@ -63,7 +63,7 @@
 //! **The walk.** A stack of pairs of a value and its type, where the
 //! type is known: each is read to its weak head (`Check::weak_head`,
 //! which reads a stuck call by the rules of computation and by the
-//! equation of an external, `computation.rs`), then a constructor gives
+//! equation of an external, `rules_of_computation.rs`), then a constructor gives
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
 //! given to a key is compared by them. Before the walk, the class: a

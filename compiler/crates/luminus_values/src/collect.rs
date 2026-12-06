@@ -35,7 +35,7 @@
 //!   (`evaluate.rs`, `Pending::Opening`) and, for the neutrals that led
 //!   there, here. The steps between are a shortcut of conversion and
 //!   what a rule of computation reads of a value that still waits
-//!   (`computation.rs`); neither reads them once the weak head is a
+//!   (`rules_of_computation.rs`); neither reads them once the weak head is a
 //!   value. Rocq overwrites a thunk with its weak head the same way
 //!   (`kernel/cClosure.ml`, `update`), and Lean keeps only the weak
 //!   head of the term asked (`type_checker.cpp`, `whnf`).

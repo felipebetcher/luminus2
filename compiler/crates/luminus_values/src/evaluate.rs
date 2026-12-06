@@ -3757,7 +3757,7 @@ impl<'s> State<'s> {
     ///
     /// The cell of the neutral is left alone. It holds one step, which
     /// reads no variable, and what a rule of computation reads on the
-    /// way is found through it (`computation.rs`). What is found here
+    /// way is found through it (`rules_of_computation.rs`). What is found here
     /// may read a variable a branch defined, so it is kept as an answer
     /// (`Region::through`).
     fn towards_weak_head(&mut self, work: &TermBuilder<'s>, neutral: Neutral) -> Control {

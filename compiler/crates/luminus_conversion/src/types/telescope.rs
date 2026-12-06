@@ -18,6 +18,7 @@
 //! tells nothing, `alone`. Space: the values given.
 
 use crate::layer::Converting;
+use crate::reduction::weak_head::SettledHead;
 use crate::value::Arguments;
 use crate::value::AsItStands;
 use crate::value::Closure;
@@ -27,7 +28,6 @@ use crate::value::Global;
 use crate::value::Local;
 use crate::value::RigidNode;
 use crate::value::Value;
-use crate::weak_head::SettledHead;
 use luminus_terms::Binder;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
@@ -64,8 +64,8 @@ impl<'s> Converting<'s> {
             | SettledHead::Neutral(_)
             | SettledHead::Literal(_)) => match self.row_of_type(other.into())? {
                 // A proof of an equality of two functions is called.
-                Some(crate::equality::Row::Pointwise(telescope)) => Ok(telescope),
-                Some(crate::equality::Row::Type(type_)) => {
+                Some(crate::types::equality::Row::Pointwise(telescope)) => Ok(telescope),
+                Some(crate::types::equality::Row::Type(type_)) => {
                     self.nested(|check| check.telescope_or(type_, wrong))
                 }
                 _ => Err(wrong.into()),
@@ -123,14 +123,16 @@ impl<'s> Converting<'s> {
         // equality stands for.
         if let Some(equality) = self.equality_of(former) {
             return match self.row(equality)? {
-                Some(crate::equality::Row::Fields(telescope, parameters)) => Ok(Some(Record {
-                    telescope: Some(telescope),
-                    parameters,
-                    constructor: None,
-                })),
+                Some(crate::types::equality::Row::Fields(telescope, parameters)) => {
+                    Ok(Some(Record {
+                        telescope: Some(telescope),
+                        parameters,
+                        constructor: None,
+                    }))
+                }
                 // The type the row stands for, read as it stands as the
                 // equality was.
-                Some(crate::equality::Row::Type(type_)) => self.nested(|check| {
+                Some(crate::types::equality::Row::Type(type_)) => self.nested(|check| {
                     let read = check.weak_head(type_)?.as_it_stands();
                     check.record_read(read)
                 }),

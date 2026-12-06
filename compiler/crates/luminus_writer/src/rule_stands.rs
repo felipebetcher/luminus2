@@ -7,7 +7,7 @@
 //! states none does not stand. No rule of typing or conversion reads its
 //! answer: no answer of theirs rests on a rule ending or on two rules
 //! agreeing, since every reading is an equation its lemma proves
-//! (`computation.rs`), and a set of rules that does not end reaches the
+//! (`rules_of_computation.rs`), and a set of rules that does not end reaches the
 //! bound of a check, which refuses. What is asked needs the order of the
 //! definitions of the program and every rule in scope, which a block
 //! does not hold: whoever proposes the block gives them as data.

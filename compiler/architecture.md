@@ -932,7 +932,7 @@ rule of computation; a number written in the left side of a rule is one
 position of it.
 
 Conversion reads two values with an arithmetic head as linear forms
-(`arithmetic.rs`). Two integers of a fixed type are equal where their
+(`luminus_conversion`, `number_layers.rs`). Two integers of a fixed type are equal where their
 numbers are. The type is declared before the members that read its
 numbers, so no statement of its block can name them: the block in work
 states the member it read, as it states a rule of computation.

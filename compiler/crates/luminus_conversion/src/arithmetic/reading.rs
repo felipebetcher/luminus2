@@ -185,11 +185,11 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::atom_keys::{AtomKey, AtomKeys};
-use crate::goals::GoalHead;
-use crate::judgment::{Bound, Reached};
+use crate::arithmetic::atom_keys::{AtomKey, AtomKeys};
+use crate::comparison::undecided::Conversion;
 use crate::layer::{Aside, Converting};
-use crate::undecided::Conversion;
+use crate::types::goals::GoalHead;
+use crate::types::judgment::{Bound, Reached};
 use crate::value::{Elimination, Global, Head, Local, Value};
 use luminus_structures::Map;
 use luminus_values::numbers::Computed;
@@ -1918,7 +1918,7 @@ impl<'s> Converting<'s> {
     fn read_fields(
         &mut self,
         reader: &mut Reader,
-        telescope: &mut crate::telescope::Telescope,
+        telescope: &mut crate::types::telescope::Telescope,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let mut each = Vec::new();
         while telescope.given() < telescope.count() {

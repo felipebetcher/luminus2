@@ -74,7 +74,7 @@ use luminus_terms::Stating;
 
 use crate::layer::Converting;
 
-use crate::undecided::Conversion;
+use crate::comparison::undecided::Conversion;
 use crate::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };

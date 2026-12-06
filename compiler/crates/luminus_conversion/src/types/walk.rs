@@ -86,9 +86,9 @@ use luminus_terms::Unknown;
 use luminus_terms::{Class, ConstructorNumber, Declaration, Polarities, Polarity};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::class::TypeClass;
 use crate::layer::Converting;
-use crate::mentions::{Met, Walk as MentionsWalk};
+use crate::types::class::TypeClass;
+use crate::types::mentions::{Met, Walk as MentionsWalk};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
@@ -165,7 +165,7 @@ pub enum Asked {
     /// chosen at compile time (`forms.rs`).
     Chosen,
     /// A judgment read off the type (`judgment.rs`).
-    Judgment(crate::judgment::Judgment),
+    Judgment(crate::types::judgment::Judgment),
     /// The class of the type (`class.rs`).
     Class,
     /// Whether a value of the type can be built (`built.rs`).
@@ -177,7 +177,7 @@ pub enum Asked {
 pub enum Kept {
     Holds(bool),
     Class(TypeClass),
-    Built(crate::built::Built),
+    Built(crate::types::built::Built),
 }
 
 /// What is being read, by every walk at once: a `type` with its
@@ -571,7 +571,7 @@ impl<'s> Converting<'s> {
     /// its place.
     pub(crate) fn each_field(
         &mut self,
-        telescope: crate::telescope::Telescope,
+        telescope: crate::types::telescope::Telescope,
         of: Option<(Global, ConstructorNumber)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {
@@ -584,7 +584,7 @@ impl<'s> Converting<'s> {
     /// `each_field`, each variable kept chosen as it is made.
     fn each_field_chosen(
         &mut self,
-        mut telescope: crate::telescope::Telescope,
+        mut telescope: crate::types::telescope::Telescope,
         of: Option<(Global, ConstructorNumber)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {

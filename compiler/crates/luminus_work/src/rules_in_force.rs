@@ -12,7 +12,7 @@
 //! whatever it is, and is matched by a closed number equal to it, so a
 //! rule on `f(1000000)` costs one key. A list
 //! written there is `.Prepend` of each item and then `.Nil`, as a list
-//! value is read (`computation.rs`, `symbol_of`). A binder the left side
+//! value is read (`rules_of_computation.rs`, `symbol_of`). A binder the left side
 //! does not name is a condition: a rule with one is put in a tree of its
 //! own on its head, which conversion never reads and the decided
 //! procedures do (`Check::conditional_matches`).
@@ -30,7 +30,7 @@
 //! The tree finds a candidate and the values of its parameters. It is
 //! not what makes a reading sound: the rule that takes the candidate
 //! compares the value with the left side at those values
-//! (`computation.rs`).
+//! (`rules_of_computation.rs`).
 //!
 //! What a check reads is `InForce`, data its driver gives before a rule
 //! runs and does not change while one does: the rules on a head of the

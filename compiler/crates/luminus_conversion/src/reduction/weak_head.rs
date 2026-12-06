@@ -28,8 +28,8 @@
 //! tidy(as_it_stands): the questions of a settled value, asked of its value once the wait was
 //! passed up
 
-use crate::computation::OnTheWay;
 use crate::layer::Converting;
+use crate::reduction::rules_of_computation::OnTheWay;
 use crate::value::{
     AsItStands, Blocking, Closure, Constructed, Literal, Local, Neutral, Over, ReadingStart,
     Region, Rigid, RigidNode, Tuple, Value,
@@ -57,7 +57,7 @@ impl<'s> Converting<'s> {
             let start = self.reading_starts();
             let mut value = self.evaluating(|machine, work| machine.weak_head(work, from))?;
             // A call opened on the way that a rule reads
-            // (`computation.rs`), and whether the rules were asked of the
+            // (`rules_of_computation.rs`), and whether the rules were asked of the
             // value it waits as.
             let mut asked = true;
             if self.rules_of_computation().any() && self.is_stuck(value) {

@@ -68,7 +68,7 @@
 //! of one is O(its nodes). An attempt given up takes its nodes back with
 //! its values.
 
-use crate::convert::No;
+use crate::comparison::convert::No;
 use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;

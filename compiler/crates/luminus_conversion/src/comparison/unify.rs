@@ -59,15 +59,15 @@
 
 use luminus_work::for_rules::WorkForRules;
 
-use crate::arithmetic::Cancelled;
+use crate::arithmetic::number_layers::Cancelled;
+use crate::comparison::undecided::Conversion;
 use crate::layer::Converting;
-use crate::mentions::{Mentions, Met, Walk};
-use crate::telescope::Telescope;
-use crate::undecided::Conversion;
+use crate::types::mentions::{Mentions, Met, Walk};
+use crate::types::telescope::Telescope;
 use luminus_work::run::{Refusal, Wrong};
 
+use crate::comparison::values_of::ByConstructors;
 use crate::value::{Arguments, Local, Value};
-use crate::values_of::ByConstructors;
 use luminus_work::run::Rule;
 
 /// Two values a branch takes to be one, each with its type.

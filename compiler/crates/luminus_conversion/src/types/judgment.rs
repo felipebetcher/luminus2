@@ -121,7 +121,7 @@
 //! `J(X)` holds at a part that converts with `X`. A fact over
 //! parameters, a function type whose result is `J(X)`, holds at a part
 //! its binders can be found for: matched as a rule of computation's left
-//! side is (`computation.rs`), the binders that stand alone in `X` given
+//! side is (`rules_of_computation.rs`), the binders that stand alone in `X` given
 //! what stands at their place in the part, and then checked, the fact at
 //! those values proving `J` of a part that converts with the part
 //! (`over_answers`). Which of the two a fact is, is read off its type
@@ -153,15 +153,15 @@
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::class::Answer;
 use crate::enumerations::{Bool, BoundForm};
+use crate::types::class::Answer;
 
-use crate::goals::GoalHead;
-use crate::known::Premise;
 use crate::layer::Converting;
 use crate::layout::{ConstructorsLaid, Waiting};
+use crate::types::goals::GoalHead;
+use crate::types::known::Premise;
+use crate::types::walk::{Kept, Part, Property, Shape};
 use crate::value::{Arguments, Elimination, Environment, Global, Local, Neutral, RigidNode, Value};
-use crate::walk::{Kept, Part, Property, Shape};
 use luminus_work::run::{Refusal, Wrong};
 
 pub use luminus_terms::Judgment;
@@ -1014,8 +1014,8 @@ type Judged = Option<Value>;
 impl<'s> Property<'s> for Judging<'_, '_> {
     type Answer = Judged;
 
-    fn asked(&self) -> crate::walk::Asked {
-        crate::walk::Asked::Judgment(self.judgment)
+    fn asked(&self) -> crate::types::walk::Asked {
+        crate::types::walk::Asked::Judgment(self.judgment)
     }
 
     fn assumed(&self) -> Judged {
@@ -1283,7 +1283,7 @@ impl<'s> Judging<'_, '_> {
         // splits where its premises hold, as a declared former by its
         // instance (`Converting::fractional_at_field`).
         if self.judgment == Judgment::Splits
-            && let Some((crate::known::TokenHead::Spine(function), arguments)) =
+            && let Some((crate::types::known::TokenHead::Spine(function), arguments)) =
                 check.token_call(type_)?
             && let Some((_, premises)) = check.fractional_at_field(function, arguments)?
         {
@@ -1351,7 +1351,7 @@ impl<'s> Judging<'_, '_> {
     fn premises_hold(
         &mut self,
         check: &mut Converting<'s>,
-        premises: crate::known::Premises,
+        premises: crate::types::known::Premises,
         type_: Value,
     ) -> Rule<Option<Judged>> {
         let judgment = self.judgment;

@@ -23,8 +23,8 @@ use luminus_values::answers::{Answers, AnswersMark, Stable, Waiting};
 use luminus_values::shape::{Shapes, ShapesMark};
 use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
 
-use crate::undecided::BlockedNode;
-use crate::walk::{Asked, Kept};
+use crate::comparison::undecided::BlockedNode;
+use crate::types::walk::{Asked, Kept};
 
 /// The answers conversion and the walk keep for one check.
 pub struct ConversionMemos {

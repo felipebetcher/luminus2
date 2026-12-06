@@ -8,8 +8,8 @@
 //! reading met one (`different_after`, `Failure::refuted`)
 
 use crate::layer::Converting;
-use crate::spine::Spine;
-use crate::spine::Stepped;
+use crate::reduction::spine::Spine;
+use crate::reduction::spine::Stepped;
 use crate::value::Elimination;
 use luminus_terms::Declaration;
 use luminus_work::for_rules::WorkForRules;

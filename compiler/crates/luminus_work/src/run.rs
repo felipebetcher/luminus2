@@ -249,7 +249,7 @@ pub enum Wrong {
     /// A list stands where no `List` is expected.
     ListUnexpected,
     /// A lemma a block states it reads a rule of computation from
-    /// states none, or is no member of another block (`computation.rs`).
+    /// states none, or is no member of another block (`rules_of_computation.rs`).
     NoRule,
     /// A rule asked a member of the library by a row that a role of the
     /// run answers, and no member before the block answers it: its

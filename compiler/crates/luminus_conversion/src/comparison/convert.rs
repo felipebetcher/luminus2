@@ -150,7 +150,7 @@
 //! that waits, is told last, by its type (`unless_one_value`). What
 //! makes it sound: a proposition is told by its sort, which substitution
 //! keeps; no term of a proposition is reduced; and what is read out of a
-//! proof is what rule 4 allows (`proposition.rs`). Cost: O(1) for each
+//! proof is what rule 4 allows (`case_on_proof.rs`). Cost: O(1) for each
 //! pair of proofs, whatever their size.
 //!
 //! **Two `match`es that wait** are one where the values they wait on
@@ -161,7 +161,7 @@
 //! its own branches is not one (`matches_begin`): a branch that calls its
 //! function opens two more `match`es there, and the comparison would
 //! never end. A `match` on a proof is its branch once its indices convert
-//! (`proposition.rs`).
+//! (`case_on_proof.rs`).
 //!
 //! A `match` that waits is compared as it stands, over the value it was
 //! given, and not opened (`waiting_match`): its weak head is the same
@@ -239,12 +239,12 @@ use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::arithmetic::Cancelled;
+use crate::arithmetic::number_layers::Cancelled;
+use crate::comparison::undecided::Conversion;
+use crate::comparison::undecided::{Beside, Blocked, Difference, Side, Undecided};
 use crate::layer::Converting;
-use crate::spine::{DefinitionCalled, Spine, Stepped};
-use crate::undecided::Conversion;
-use crate::undecided::{Beside, Blocked, Difference, Side, Undecided};
-use crate::walk::Shape;
+use crate::reduction::spine::{DefinitionCalled, Spine, Stepped};
+use crate::types::walk::Shape;
 use luminus_work::run::{Refusal, Wrong};
 
 use crate::layer::Aside;
@@ -570,8 +570,8 @@ struct BindersRest<A> {
 }
 
 struct TelescopesRest<A> {
-    pub left: crate::telescope::Telescope,
-    pub right: crate::telescope::Telescope,
+    pub left: crate::types::telescope::Telescope,
+    pub right: crate::types::telescope::Telescope,
     results: bool,
     /// The type of the binder in work, on the left; none once the
     /// results are in work.
@@ -589,15 +589,18 @@ enum SidesThen {
     Inner {
         left: Value,
         right: Value,
-        one: crate::equality::Equality,
-        other: crate::equality::Equality,
-        rows: (Option<crate::equality::Row>, Option<crate::equality::Row>),
+        one: crate::types::equality::Equality,
+        other: crate::types::equality::Equality,
+        rows: (
+            Option<crate::types::equality::Row>,
+            Option<crate::types::equality::Row>,
+        ),
     },
 }
 
 struct SidesRest<A> {
-    one: crate::equality::Equality,
-    other: crate::equality::Equality,
+    one: crate::types::equality::Equality,
+    other: crate::types::equality::Equality,
     cursor: Cursor,
     same: bool,
     trial: Trial,
@@ -1686,8 +1689,8 @@ impl<'s> Converting<'s> {
     fn telescopes_begin<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
-        left: crate::telescope::Telescope,
-        right: crate::telescope::Telescope,
+        left: crate::types::telescope::Telescope,
+        right: crate::types::telescope::Telescope,
         results: bool,
         mode: Mode,
     ) -> Answer<Step<A>> {
@@ -1789,8 +1792,8 @@ impl<'s> Converting<'s> {
     fn sides_begin<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
-        one: crate::equality::Equality,
-        other: crate::equality::Equality,
+        one: crate::types::equality::Equality,
+        other: crate::types::equality::Equality,
         mode: Mode,
         then: SidesThen,
     ) -> Answer<Step<A>> {
@@ -1875,12 +1878,12 @@ impl<'s> Converting<'s> {
         left: Value,
         right: Value,
         mode: Mode,
-        one: Option<crate::equality::Equality>,
-        other: Option<crate::equality::Equality>,
+        one: Option<crate::types::equality::Equality>,
+        other: Option<crate::types::equality::Equality>,
     ) -> Answer<Step<A>> {
         let row = |check: &mut Self, equality, value| match equality {
             Some(equality) => check.row(equality),
-            None => Ok(Some(crate::equality::Row::Type(value))),
+            None => Ok(Some(crate::types::equality::Row::Type(value))),
         };
         let rows = (row(self, one, left)?, row(self, other, right)?);
         if let (Some(one), Some(other)) = (one, other)
@@ -1913,9 +1916,12 @@ impl<'s> Converting<'s> {
         left: Value,
         right: Value,
         mode: Mode,
-        one: Option<crate::equality::Equality>,
-        other: Option<crate::equality::Equality>,
-        rows: (Option<crate::equality::Row>, Option<crate::equality::Row>),
+        one: Option<crate::types::equality::Equality>,
+        other: Option<crate::types::equality::Equality>,
+        rows: (
+            Option<crate::types::equality::Row>,
+            Option<crate::types::equality::Row>,
+        ),
     ) -> Answer<Step<A>> {
         let both = one.is_some() && other.is_some();
         // Of two equalities, one that stands for nothing else is compared
@@ -1924,8 +1930,8 @@ impl<'s> Converting<'s> {
         // integers of a fixed type.
         let (one_row, other_row) = match rows {
             (Some(one), Some(other)) => (one, other),
-            (Some(one), None) if both => (one, crate::equality::Row::Type(right)),
-            (None, Some(other)) if both => (crate::equality::Row::Type(left), other),
+            (Some(one), None) if both => (one, crate::types::equality::Row::Type(right)),
+            (None, Some(other)) if both => (crate::types::equality::Row::Type(left), other),
             _ => return Ok(Step::Answer(self.different())),
         };
         // The row of the equality of two applications of a `type` that
@@ -1972,11 +1978,11 @@ impl<'s> Converting<'s> {
     fn rows_one<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
-        left: crate::equality::Row,
-        right: crate::equality::Row,
+        left: crate::types::equality::Row,
+        right: crate::types::equality::Row,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        use crate::equality::Row;
+        use crate::types::equality::Row;
         let (left, right) = match (left, right) {
             // A type a row gives is mentioned at no level of its own: an
             // equality is at every level.
@@ -2422,7 +2428,7 @@ impl<'s> Converting<'s> {
                 // for, where that is a type of its own.
                 if let Some(equality) = self.equality_of(rigid) {
                     return Ok(match self.row(equality)? {
-                        Some(crate::equality::Row::Type(type_)) => {
+                        Some(crate::types::equality::Row::Type(type_)) => {
                             let (left, right) = if right {
                                 (type_, waiting)
                             } else {
@@ -3837,7 +3843,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn binders_of(
         &mut self,
         type_: Value,
-    ) -> Answer<Option<crate::telescope::Telescope>> {
+    ) -> Answer<Option<crate::types::telescope::Telescope>> {
         Ok(match type_ {
             Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
             Value::Over(over) => Some(self.over_telescope(over)?),
@@ -3903,7 +3909,9 @@ impl<'s> Converting<'s> {
         let Some(member) = value.as_it_stands().member_applied(self.state().region()) else {
             return Ok(None);
         };
-        if let crate::computation::Reading::Read(read) = self.rule_step(value)? {
+        if let crate::reduction::rules_of_computation::Reading::Read(read) =
+            self.rule_step(value)?
+        {
             return Ok(Some(read));
         }
         // A call used whole whose result names its value, or is one side
@@ -4138,7 +4146,7 @@ impl<'s> Converting<'s> {
 
     /// A neutral with its head opened; none where its head does not
     /// open. A call that is stuck is read by a rule of computation
-    /// before it is opened to what it waits on (`computation.rs`).
+    /// before it is opened to what it waits on (`rules_of_computation.rs`).
     ///
     /// A neutral that nothing opens is marked whole with the levels under
     /// it while what it read holds (`spine.rs`, Whole), and one that
@@ -4384,7 +4392,10 @@ impl<'s> Converting<'s> {
     /// The fields of the type of a value that waits, where that type is a
     /// record.
     // tidy(decides type_of_waiting): the record a projection reads its field through
-    pub(crate) fn record_of(&mut self, waiting: Value) -> Answer<Option<crate::telescope::Record>> {
+    pub(crate) fn record_of(
+        &mut self,
+        waiting: Value,
+    ) -> Answer<Option<crate::types::telescope::Record>> {
         match self.type_of_waiting(waiting)? {
             Some(type_) => {
                 let read = self.weak_head(type_)?.as_it_stands();

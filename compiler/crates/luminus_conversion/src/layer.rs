@@ -13,11 +13,11 @@
 use luminus_levels::{Keeping, LevelsKept};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::class::Answered;
-use crate::convert::{Comparing, Comparisons};
+use crate::comparison::convert::{Comparing, Comparisons};
 use crate::memos::{ConversionMemos, ConversionMemosMark};
+use crate::types::class::Answered;
+use crate::types::walk::Walking;
 use crate::value::{Local, RegionMark, Value};
-use crate::walk::Walking;
 use luminus_work::layer::{Layer, Work, WorkMark};
 use luminus_work::run::Wrong;
 
@@ -322,8 +322,8 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// What `at` refuses, and what a binder's type refuses to evaluate.
     fn over_binders<T, E: From<Wrong>>(
         &mut self,
-        telescope: &mut crate::telescope::Telescope,
-        mut at: impl FnMut(&mut Self, &crate::telescope::Telescope, Value) -> Result<Gives<T>, E>,
+        telescope: &mut crate::types::telescope::Telescope,
+        mut at: impl FnMut(&mut Self, &crate::types::telescope::Telescope, Value) -> Result<Gives<T>, E>,
     ) -> Result<Option<T>, E> {
         while telescope.given() < telescope.count() {
             let type_ = self.converting().parameter(telescope)?;
@@ -346,7 +346,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// What a binder's type refuses to evaluate.
     fn open_binders(
         &mut self,
-        telescope: &mut crate::telescope::Telescope,
+        telescope: &mut crate::types::telescope::Telescope,
     ) -> Result<Vec<(Value, Local)>, Wrong> {
         let mut opened = Vec::new();
         self.over_binders(telescope, |check, _, type_| {
@@ -360,7 +360,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     /// Runs a walk and says whether what it answers is final: not where
     /// it read a `type` of the block in work that lacks constructors.
     fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let unwhole = crate::walk::Unwhole(false);
+        let unwhole = crate::types::walk::Unwhole(false);
         let (value, unwhole) = luminus_structures::setting::with(self, unwhole, |check| {
             let value = walk(check);
             (value, check.converting().walking.unwhole)
@@ -373,7 +373,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
 
     /// Runs a comparison that reads shapes and no level.
     fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        luminus_structures::setting::with(self, crate::convert::LevelsAside, inside)
+        luminus_structures::setting::with(self, crate::comparison::convert::LevelsAside, inside)
     }
 
     /// Runs a question whoever drives the rules asks for its answer

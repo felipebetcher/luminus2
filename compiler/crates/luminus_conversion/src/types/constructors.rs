@@ -7,10 +7,10 @@
 //! whether a type needs a tag, once for each former. Space: the answer of
 //! each former.
 
+use crate::comparison::unify::Equation;
+use crate::comparison::unify::Fit;
 use crate::layer::{Converting, Refined};
-use crate::telescope::Telescope;
-use crate::unify::Equation;
-use crate::unify::Fit;
+use crate::types::telescope::Telescope;
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Local;
@@ -58,11 +58,13 @@ impl<'s> Converting<'s> {
         if let [constructor] = constructors[..] {
             let only = ConstructorNumber::ONLY;
             let built = self.constructor_built(former, only, constructor)?;
-            return Ok((built != crate::built::Built::Never).then_some(only));
+            return Ok((built != crate::types::built::Built::Never).then_some(only));
         }
         let mut alone = None;
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
-            if self.constructor_built(former, number, constructor)? == crate::built::Built::Never {
+            if self.constructor_built(former, number, constructor)?
+                == crate::types::built::Built::Never
+            {
                 continue;
             }
             // What the constructor's fit puts in force ends with it.

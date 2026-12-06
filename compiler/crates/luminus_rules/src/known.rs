@@ -1821,7 +1821,7 @@ impl<'s> Check<'s> {
     /// propositions and whose body, at the three, is `equal` at them:
     /// so a proof of it is a proof that its last two arguments are
     /// equal, which is what a rule of computation reads
-    /// (`computation.rs`).
+    /// (`rules_of_computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<bool> {
         let Some((_, body)) = self
             .state()

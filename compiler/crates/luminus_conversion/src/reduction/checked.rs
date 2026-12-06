@@ -8,9 +8,9 @@
 
 use crate::layer::Aside;
 use crate::layer::Converting;
-use crate::spine::DefinitionCalled;
-use crate::spine::Spine;
-use crate::spine::Stepped;
+use crate::reduction::spine::DefinitionCalled;
+use crate::reduction::spine::Spine;
+use crate::reduction::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
@@ -259,11 +259,12 @@ impl<'s> Converting<'s> {
         if locals.is_empty() {
             return Ok(false);
         }
-        let mut sought = |found: crate::mentions::Met| matches!(found, crate::mentions::Met::Local(met) if locals.contains(&met));
-        let mut walk = crate::mentions::Walk::new(&mut sought);
+        let mut sought = |found: crate::types::mentions::Met| matches!(found, crate::types::mentions::Met::Local(met) if locals.contains(&met));
+        let mut walk = crate::types::mentions::Walk::new(&mut sought);
         Ok(matches!(
             self.mentions(&mut walk, value, false)?,
-            crate::mentions::Mentions::Somewhere | crate::mentions::Mentions::UnderConstructors
+            crate::types::mentions::Mentions::Somewhere
+                | crate::types::mentions::Mentions::UnderConstructors
         ))
     }
 }

@@ -6,7 +6,7 @@
 //! Time: O(1) for each step beside what the step computes. Space: none.
 
 use crate::layer::Converting;
-use crate::telescope::Telescope;
+use crate::types::telescope::Telescope;
 use crate::value::Arguments;
 use crate::value::ClosureNode;
 use crate::value::Environment;

@@ -16,7 +16,7 @@
 //! **The order.** A cast by the heads of its two types (`cast.rs`); a
 //! call of a definition that unfolds only on closed arguments, on closed
 //! ones (`convert.rs`, `held_call`); a `match` on a proof by its indices
-//! (`proposition.rs`); a call of a declared function whose result names
+//! (`case_on_proof.rs`); a call of a declared function whose result names
 //! its value (`equation.rs`); a call of a function the checker runs
 //! (`constant.rs`); a call of a function the rules compute whose operand
 //! one of those opens (`convert.rs`, `operands_step`); and an array that
@@ -30,7 +30,7 @@
 //!
 //! **Whole.** A neutral is whole where nothing opens it: evaluation
 //! leaves it waiting, no step here opens it, and no rule of computation
-//! reads it (`computation.rs`). The question is asked of a neutral at
+//! reads it (`rules_of_computation.rs`). The question is asked of a neutral at
 //! each level of a spine, since two spines are compared level by level,
 //! and answering it at each by its own walk costs the square of the
 //! depth. It is answered once for the spine: every level holds the head,

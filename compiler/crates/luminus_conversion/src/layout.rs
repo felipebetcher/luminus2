@@ -72,13 +72,13 @@ use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, ConstructorNumber, Declaration, Kind, Known, Table};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::built::Built;
-use crate::class::Answer;
+use crate::arithmetic::numbers::Numeric;
+use crate::arithmetic::reading::{Relation, StandsFor};
 use crate::layer::{Aside, Converting};
 use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
-use crate::numbers::Numeric;
-use crate::reading::{Relation, StandsFor};
-use crate::telescope::Telescope;
+use crate::types::built::Built;
+use crate::types::class::Answer;
+use crate::types::telescope::Telescope;
 use crate::value::{Arguments, Elimination, Global, Local, Rigid, RigidNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};

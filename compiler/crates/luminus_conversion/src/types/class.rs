@@ -92,8 +92,8 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::{Aside, Converting, Gives};
+use crate::types::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use crate::value::{Arguments, Global, Holding, Local, Origin, RigidNode, Value};
-use crate::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -541,7 +541,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn fields_used_once(
         &mut self,
         former: Global,
-        parameters: Option<&crate::telescope::Telescope>,
+        parameters: Option<&crate::types::telescope::Telescope>,
     ) -> Rule<bool> {
         let mention = self.state_mut().by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
@@ -794,7 +794,7 @@ impl<'s> Converting<'s> {
         let mut none = Vec::new();
         for (position, &(variable, type_)) in binders.iter().enumerate() {
             let sign = &signs[given + position];
-            if sign.asked != crate::goals::Asked::Found {
+            if sign.asked != crate::types::goals::Asked::Found {
                 continue;
             }
             // A binder that runs takes no default, and a token is found

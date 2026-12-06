@@ -63,7 +63,7 @@
 //! or the call stays as it is: no order of the fields shows.
 //!
 //! **Where it is read.** A rule that compares reads it, as a rule of
-//! computation is read (`computation.rs`): `Check::weak_head` asks it of
+//! computation is read (`rules_of_computation.rs`): `Check::weak_head` asks it of
 //! a call used whole, a rigid value, and of a value that waits on such a
 //! call, through the projections and the `match` on it, and evaluation
 //! alone does not. What it computes is kept in the cell of the node that
@@ -108,10 +108,10 @@ use luminus_terms::Read as _;
 use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
 use luminus_work::for_rules::WorkForRules;
 
+use crate::arithmetic::numbers::Numeric;
 use crate::layer::Converting;
 use crate::memos::Computed;
-use crate::numbers::Numeric;
-use crate::spine::{Spine, Stepped};
+use crate::reduction::spine::{Spine, Stepped};
 use crate::value::{Elimination, Head, LiteralNode, Value};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
@@ -1046,9 +1046,9 @@ impl<'s> Converting<'s> {
     }
 
     fn proved_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
-        let known = |check: &mut Self, row: Option<crate::equality::Row>, wanted| {
+        let known = |check: &mut Self, row: Option<crate::types::equality::Row>, wanted| {
             Ok::<_, Wrong>(match row {
-                Some(crate::equality::Row::Type(type_)) => match check
+                Some(crate::types::equality::Row::Type(type_)) => match check
                     .weak_head(type_)?
                     .as_it_stands()
                     .member_applied(check.state().region())
@@ -1138,7 +1138,7 @@ impl<'s> Converting<'s> {
                 }
                 let read = self.weak_head(proposition)?.as_it_stands();
                 if let Some(equal) = self.equality_read(read)
-                    && let Some(crate::equality::Row::Type(type_)) = self.row(equal)?
+                    && let Some(crate::types::equality::Row::Type(type_)) = self.row(equal)?
                     && let Some(row) = self
                         .weak_head(type_)?
                         .as_it_stands()

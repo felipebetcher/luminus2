@@ -100,12 +100,12 @@ use luminus_terms::{
     TermBuilder,
 };
 
+use crate::comparison::undecided::Conversion;
+use crate::comparison::values_of::{ByConstructors, ValuesOf};
 use crate::layer::Aside;
 use crate::layer::Converting;
-use crate::telescope::Telescope;
-use crate::undecided::Conversion;
+use crate::types::telescope::Telescope;
 use crate::value::{Arguments, AsItStands, Environment, Global, Part, RigidNode, RowNode, Value};
-use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -1146,7 +1146,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
-            Ok(crate::numbers::Numeric::Fixed {
+            Ok(crate::arithmetic::numbers::Numeric::Fixed {
                 signed: Some(false),
                 ..
             }) => false,
@@ -1278,7 +1278,8 @@ impl<'s> Converting<'s> {
         let system = self.argument_at(arguments, 1)?;
         if !matches!(
             self.numeric(system),
-            Ok(crate::numbers::Numeric::Natural | crate::numbers::Numeric::Integer)
+            Ok(crate::arithmetic::numbers::Numeric::Natural
+                | crate::arithmetic::numbers::Numeric::Integer)
         ) {
             return Ok(None);
         }
@@ -1467,7 +1468,7 @@ impl<'s> Converting<'s> {
         if class.proposition {
             return Ok(true);
         }
-        if class != crate::class::TypeClass::GHOST {
+        if class != crate::types::class::TypeClass::GHOST {
             return Ok(false);
         }
         match settled.member_applied(self.state().region()) {
