@@ -595,9 +595,9 @@ impl Rows {
             Stands::Level(_) => self.node,
         };
         let mut placed = |check: &mut Walking<'s>| self.placed(check, place);
-        let declared = mark.map(crate::blocks::block::Declared::Held);
+        let declared = mark.map(crate::blocks::binding::Declared::Held);
         let (level, _) =
-            crate::blocks::block::bind_with(check, name, declared, written, Some(&mut placed))?;
+            crate::blocks::binding::bind_with(check, name, declared, written, Some(&mut placed))?;
         Ok(Some(level))
     }
 

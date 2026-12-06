@@ -142,7 +142,7 @@ pub(crate) fn field_written(
             Message::new("no field of this name is written: the local holds no record that has it"),
         ));
     };
-    let held = crate::blocks::block::bind_unnamed(check, value, Some(type_))?;
+    let held = crate::blocks::binding::bind_unnamed(check, value, Some(type_))?;
     let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
@@ -187,7 +187,7 @@ pub(crate) fn path_written(
     let rest = rest.to_vec();
     let mut walk =
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
-    let held = crate::blocks::block::bind_walked_value(check, item, &mut walk)?;
+    let held = crate::blocks::binding::bind_walked_value(check, item, &mut walk)?;
     let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,

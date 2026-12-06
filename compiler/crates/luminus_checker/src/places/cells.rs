@@ -263,8 +263,8 @@ fn made_by<'s>(
             in_front(check, node, began, call, 3)?
         }
         Made::Statement => {
-            let whole = crate::blocks::block::bind_walked_value(check, node, walk)?;
-            crate::blocks::block::opened_statement(check, whole, &[name, None, None])?
+            let whole = crate::blocks::binding::bind_walked_value(check, node, walk)?;
+            crate::blocks::binding::opened_statement(check, whole, &[name, None, None])?
         }
     };
     let [at, _access, mark] = made[..] else {
@@ -487,7 +487,7 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
         )
     };
     crate::statement_end::ends::ended(check, |check| {
-        crate::blocks::block::bind_walked(check, node, &mut walk)
+        crate::blocks::binding::bind_walked(check, node, &mut walk)
     })?;
     Ok(())
 }
@@ -506,8 +506,8 @@ pub(crate) fn written_statement<'s>(
     node: Node,
     mut walk: impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
 ) -> Stopping<()> {
-    let whole = crate::blocks::block::bind_walked_value(check, node, &mut walk)?;
-    crate::blocks::block::opened_statement(check, whole, &[None])?;
+    let whole = crate::blocks::binding::bind_walked_value(check, node, &mut walk)?;
+    crate::blocks::binding::opened_statement(check, whole, &[None])?;
     Ok(())
 }
 

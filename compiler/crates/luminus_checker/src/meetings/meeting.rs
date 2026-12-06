@@ -780,8 +780,8 @@ fn named_value(
     asked: Expected,
 ) -> Stopping<crate::paths::path_end::Given> {
     let named = crate::statement_end::ends::ended(check, |check| match value {
-        Some(value) => crate::blocks::block::bind_unnamed(check, value, Some(asked.type_())),
-        None => crate::blocks::block::bind_walked_value(check, node, &mut |check| {
+        Some(value) => crate::blocks::binding::bind_unnamed(check, value, Some(asked.type_())),
+        None => crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
             crate::blocks::block::block_value(check, node, None, Some(asked))
         }),
     })?;

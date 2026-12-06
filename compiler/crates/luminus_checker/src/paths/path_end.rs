@@ -343,7 +343,7 @@ pub(crate) fn close<'s>(
                     )
                 };
                 crate::statement_end::ends::ended(check, |check| {
-                    crate::blocks::block::bind_walked(check, node, &mut walk)
+                    crate::blocks::binding::bind_walked(check, node, &mut walk)
                 })?;
             }
             Ending::Cell(cell) => crate::places::cells::end(check, node, local, cell)?,
@@ -452,7 +452,7 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     // What the value's statement leaves open is answered before the
     // scope it reads closes.
     let named = crate::statement_end::ends::ended(check, |check| {
-        crate::blocks::block::bind_unnamed(check, value, type_)
+        crate::blocks::binding::bind_unnamed(check, value, type_)
     })?;
     Ok(Given::Named(named))
 }

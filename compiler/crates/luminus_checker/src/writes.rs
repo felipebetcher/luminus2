@@ -1029,7 +1029,7 @@ pub(crate) fn write<'s>(
     let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
     let origin = check.state.origin_of(local);
-    let written = crate::blocks::block::bind_written(check, name, (type_, constant), value)?;
+    let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
     check.state.stands_for(written, origin);

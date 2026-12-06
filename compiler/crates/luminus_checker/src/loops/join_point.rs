@@ -1834,7 +1834,7 @@ fn entry_invariants<'s>(
         let typed = typed?;
         let shape = check.value(&typed)?;
         let expected = check.as_expected(&typed)?;
-        let whole = crate::blocks::block::bind_walked_value(check, node, &mut |check| {
+        let whole = crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
             let weak = check.weak_head(expected.type_())?;
             let telescope = check.open(weak)?;
             let signs = check.signature(&telescope)?;
@@ -1874,7 +1874,7 @@ fn entry_invariants<'s>(
     })?;
     let (shape, whole) = ended;
 
-    let opened = crate::blocks::block::opened_statement(check, whole, &vec![None; count])?;
+    let opened = crate::blocks::binding::opened_statement(check, whole, &vec![None; count])?;
     Ok(Some(Entry {
         shape,
         whole,

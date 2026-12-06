@@ -102,7 +102,7 @@ pub(crate) fn started(
                 // into scope with no name, and the mend takes it for that
                 // field where it is in scope, checked against the fields as
                 // they are then, a token as the piece of its field too.
-                let local = crate::blocks::block::bind_unnamed(check, value, None)?;
+                let local = crate::blocks::binding::bind_unnamed(check, value, None)?;
                 given_in_scope.push((number, local));
             }
         }

@@ -72,7 +72,9 @@ pub(crate) fn scrutinee_walked<'s>(
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
             (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
-            (None, Some(pattern)) => crate::blocks::block::taken_apart(check, scrutinee, pattern),
+            (None, Some(pattern)) => {
+                crate::blocks::statement::taken_apart(check, scrutinee, pattern)
+            }
             (None, None) => infer(check, scrutinee),
         })
     })?;
