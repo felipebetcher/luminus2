@@ -41,7 +41,7 @@ pub enum Kinding {
     /// The least kind so far, of a function type that reads a `type` of
     /// the block that lacks constructors, and the unknown that stands
     /// for the kind.
-    Least(Kind, Unknown),
+    Least(crate::readings::Least<Kind>, Unknown),
     /// The unknown the kind waits on.
     Waits(Unknown),
 }

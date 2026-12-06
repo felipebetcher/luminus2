@@ -312,7 +312,7 @@ pub trait ConvertingForRules<'s> {
     fn kind_read(&mut self, closure: ClosureNode) -> Rule<Kind> {
         ConvertingForRules::converting_for_rules_mut(self).kind_read(closure)
     }
-    fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
+    fn kind_standing(&mut self, unknown: Unknown) -> Option<crate::value::Standing<Kind>> {
         ConvertingForRules::converting_for_rules_mut(self).kind_standing(unknown)
     }
     fn kind_owed(&mut self, kind: Kinded<Unknown>) -> Rule<Kind> {

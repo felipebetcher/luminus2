@@ -140,11 +140,15 @@ impl<'s> State<'s> {
         self.standing.forming.is_none()
     }
 
-    /// Whether a `type` of the block in work has every constructor it
-    /// will have where the rules stand. O(1).
+    /// Whether a `type` has every constructor it will have where the
+    /// rules stand: one of the block in work that is being given them is
+    /// read as what it is so far (`Least`). O(1).
     #[inline]
-    pub fn former_whole(&self, member: luminus_terms::Member) -> bool {
-        self.standing.forming != Some(member)
+    pub fn former_standing(&self, former: crate::value::Global) -> crate::readings::Standing<()> {
+        match self.own(former) && self.standing.forming == Some(former.member()) {
+            true => crate::readings::Standing::Least(crate::readings::Least::new(())),
+            false => crate::readings::Standing::Final(()),
+        }
     }
 
     /// What a member of the block in work is where the rules stand,

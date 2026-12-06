@@ -1389,7 +1389,7 @@ impl<'s> Judging<'_, '_> {
         type_: Value,
     ) -> Rule<Judged> {
         if self.comparing {
-            check.walking.owed = true;
+            check.state_mut().values().assume();
             return Ok(None);
         }
         if self.premises == Premises::Owed {

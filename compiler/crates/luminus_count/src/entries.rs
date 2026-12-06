@@ -5,7 +5,6 @@
 //! Time: O(1) for each entry. Space: one row for each.
 
 use crate::layer::Counting;
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
@@ -43,7 +42,11 @@ impl<'s> Counting<'s> {
     /// (`take_given`), where it changed. A checkpoint given up writes
     /// back what it stood for. O(1).
     pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
-        let before = self.kind_standing(unknown);
+        // The entry's own row, which this writes: no rule reads it here.
+        let before = match self.entries().row(unknown) {
+            Entry::Kind { last } => self.work().kind_found(unknown).map(|kind| (kind, last)),
+            Entry::Of { .. } | Entry::GivenUp => None,
+        };
         if before == Some((kind, last)) {
             return;
         }

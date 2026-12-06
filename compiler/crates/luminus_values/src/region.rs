@@ -34,7 +34,8 @@ use crate::nodes::{
     RigidNode, RowNode, Suspended, SuspensionNode, Tuple, TupleNode, Words,
 };
 use crate::readings::{
-    Follows, InForce, MetMark, ReadingStart, RefinementNode, RestedOn, RuleInForce, Since,
+    FinalityMark, Follows, InForce, MetMark, ReadingStart, RefinementNode, RestedOn, RuleInForce,
+    Since,
 };
 use crate::value::Value;
 use luminus_structures::Map;
@@ -303,6 +304,26 @@ impl Values<'_> {
     #[inline]
     pub fn tuple(&mut self, fields: Arguments) -> Value {
         self.0.tuple(fields)
+    }
+
+    /// Notes that a premise that is no judgment was taken to hold: an
+    /// answer that rests on it is no final answer. O(1).
+    #[inline]
+    pub fn assume(&mut self) {
+        self.0.read_not_final()
+    }
+
+    /// Notes a read of what is no final answer (`Least::noted`). O(1).
+    #[inline]
+    pub(crate) fn read_not_final(&mut self) {
+        self.0.read_not_final()
+    }
+
+    /// Whether a read of what is no final answer was noted since a mark,
+    /// taken back (`readings.rs`, `take_not_final`).
+    #[inline]
+    pub fn take_not_final(&mut self, mark: FinalityMark) -> bool {
+        self.0.take_not_final(mark)
     }
 
     /// Takes back the unknowns noted since a mark: a trial of

@@ -9,6 +9,7 @@ use crate::layer::Converting;
 use crate::types::telescope::Telescope;
 use crate::value::ClosureNode;
 use crate::value::Value;
+use crate::value::{Least, Standing};
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
@@ -26,8 +27,8 @@ impl<'s> Converting<'s> {
         Ok(match self.state().shape(self.work(), closure)?.0 {
             Kinded::Is(kind) => Kinding::Is(kind),
             Kinded::Waits(unknown) => match self.kind_standing(unknown) {
-                Some((kind, true)) => Kinding::Is(kind),
-                Some((kind, false)) => Kinding::Least(kind, unknown),
+                Some(Standing::Final(kind)) => Kinding::Is(kind),
+                Some(Standing::Least(least)) => Kinding::Least(least, unknown),
                 None => Kinding::Waits(unknown),
             },
         })
@@ -48,10 +49,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
-            Kinding::Least(kind, _) => {
-                self.walking.unwhole = true;
-                Ok(kind)
-            }
+            Kinding::Least(least, _) => Ok(least.noted(self.state_mut().values())),
             Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
         }
     }
@@ -66,11 +64,8 @@ impl<'s> Converting<'s> {
             Kinded::Waits(unknown) => unknown,
         };
         match self.kind_standing(unknown) {
-            Some((kind, true)) => Ok(kind),
-            Some((kind, false)) => {
-                self.walking.unwhole = true;
-                Ok(kind)
-            }
+            Some(Standing::Final(kind)) => Ok(kind),
+            Some(Standing::Least(least)) => Ok(least.noted(self.state_mut().values())),
             None => Err(Refusal::Stuck(unknown)),
         }
     }
@@ -91,14 +86,17 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// The kind an entry stands for, and whether it is final: none while
-    /// the classes it rests on wait on an open entry. O(1).
-    pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
+    /// The kind an entry stands for, final or the least so far: none
+    /// while the classes it rests on wait on an open entry. O(1).
+    pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<Standing<Kind>> {
         let Entry::Kind { last } = self.entries().row(unknown) else {
             return None;
         };
         let kind = self.work().kind_found(unknown)?;
-        Some((kind, last))
+        Some(match last {
+            true => Standing::Final(kind),
+            false => Standing::Least(Least::new(kind)),
+        })
     }
 
     /// The type of an open entry; none for one of a kind, or given up.

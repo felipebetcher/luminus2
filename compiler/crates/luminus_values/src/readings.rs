@@ -21,7 +21,12 @@
 //! (`dependent`, `refined_reads`), a step past a variable with no value
 //! that a refinement to come may define (`passed_a_variable`), and a read
 //! of a member of the block in work, which rests on the position
-//! (`positional`). A reading is a
+//! (`positional`). Two more are noted where they are read, and make an
+//! answer no final one, which no memo keeps (`answers.rs`): a fact of the
+//! block in work that is only the least so far (`Least`), and a premise
+//! taken to hold (`Values::assume`). The one reader that answers
+//! "not final" for them takes them back where it does
+//! (`take_not_final`), so no reading around it rests on them. A reading is a
 //! place in those notes (`ReadingStart`), and what it read is what was
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
@@ -81,6 +86,13 @@ pub(crate) enum RestedOn {
     /// A variable with no value that an opening went past
     /// (`Region::passed_a_variable`).
     PassedVariable,
+    /// What is no final answer: a fact of the block in work that is only
+    /// the least so far (`Least`), or a premise taken to hold
+    /// (`Values::assume`). No memo keeps an answer that read one.
+    NotFinal,
+    /// Such a read, which the trial that read it answered "not final"
+    /// for (`take_not_final`): no reading around it rests on it.
+    Answered,
 }
 
 /// Where an opening began, among the reads that may rest on a
@@ -137,6 +149,43 @@ pub trait Follows {
     /// (`Region::position_moved`).
     fn position_moved(&mut self);
 }
+
+/// What is only the least so far of a fact of the block in work, which
+/// rises as the block goes on: a kind found of the members read so far.
+/// It is read only through `noted`, which notes the read (`unfinished`),
+/// so no rule reads one without its answer saying it is not final.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[must_use]
+pub struct Least<T>(T);
+
+impl<T> Least<T> {
+    /// What the fact is so far, which whoever reads the fact makes.
+    #[inline]
+    pub fn new(value: T) -> Self {
+        Self(value)
+    }
+
+    /// What it is so far, the read noted. O(1).
+    #[inline]
+    pub fn noted(self, mut values: crate::region::Values<'_>) -> T {
+        values.read_not_final();
+        self.0
+    }
+}
+
+/// A fact of the block in work as it stands: final, or the least so far.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Standing<T> {
+    Final(T),
+    Least(Least<T>),
+}
+
+/// Where the reads that make an answer not final stood
+/// (`Region::finality_mark`): moved into the one `take_not_final` that
+/// answers for those noted since.
+#[derive(Debug)]
+#[must_use]
+pub struct FinalityMark(u32);
 
 /// Where the unknowns a reading met stood (`Region::met_mark`): moved
 /// into the one `unmet` that takes back those met since, or dropped
@@ -205,7 +254,10 @@ impl Region {
         {
             let refinement = match *read {
                 RestedOn::Refinement(refinement) => refinement,
-                RestedOn::GivenUp | RestedOn::PassedVariable => continue,
+                RestedOn::GivenUp
+                | RestedOn::PassedVariable
+                | RestedOn::NotFinal
+                | RestedOn::Answered => continue,
             };
             match self
                 .in_force
@@ -246,7 +298,50 @@ impl Region {
                 != start.positional,
             passed: self.passed_in(start),
             unknowns,
+            not_final: self.not_final_in(start.refined),
         })
+    }
+
+    /// Notes a read of what is no final answer (`NotFinal`): a `Least`
+    /// read, or a premise taken to hold. O(1).
+    #[inline]
+    pub(crate) fn read_not_final(&mut self) {
+        self.note_read(RestedOn::NotFinal);
+    }
+
+    /// Whether what was noted from `from` on holds a read of what is no
+    /// final answer. O(the reads noted since).
+    fn not_final_in(&self, from: u32) -> bool {
+        self.refined_reads
+            .get(from as usize..)
+            .is_some_and(|reads| reads.contains(&RestedOn::NotFinal))
+    }
+
+    /// Where the reads that make an answer not final stand
+    /// (`take_not_final`). O(1).
+    #[inline]
+    pub fn finality_mark(&self) -> FinalityMark {
+        FinalityMark(self.refined_reads.len() as u32)
+    }
+
+    /// Whether a read of what is no final answer was noted since a mark,
+    /// taken back: the caller answers "not final" for it, where a
+    /// judgment is owed to the end of the block or a comparison reads its
+    /// type again, so no reading around it rests on what it read. O(the
+    /// reads noted since).
+    pub(crate) fn take_not_final(&mut self, mark: FinalityMark) -> bool {
+        let mut read = false;
+        for note in self
+            .refined_reads
+            .get_mut(mark.0 as usize..)
+            .unwrap_or(&mut [])
+        {
+            if *note == RestedOn::NotFinal {
+                *note = RestedOn::Answered;
+                read = true;
+            }
+        }
+        read
     }
 
     /// An answer kept, once the reading in work is told what it rested

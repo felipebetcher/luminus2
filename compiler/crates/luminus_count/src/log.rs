@@ -4129,8 +4129,8 @@ impl<'s> Counting<'s> {
         binders: Vec<(Option<Class>, Value)>,
         result: Value,
     ) -> Rule<Kinded<Unknown>> {
-        let (found, unwhole) = self.kind_judged(&binders, result);
-        if let (Ok(kind), false) = (&found, unwhole) {
+        let (found, not_final) = self.kind_judged(&binders, result);
+        if let (Ok(kind), false) = (&found, not_final) {
             return Ok(Kinded::Is(*kind));
         }
         let unknown = self.work_mut().kind_unknown();
@@ -4141,7 +4141,7 @@ impl<'s> Counting<'s> {
             result,
             refined: self.refinement(),
         };
-        self.kind_kept(question, found, unwhole)?;
+        self.kind_kept(question, found, not_final)?;
         Ok(Kinded::Waits(unknown))
     }
 
@@ -4153,15 +4153,20 @@ impl<'s> Counting<'s> {
         result: Value,
     ) -> (Rule<Kind>, bool) {
         let found = self.answered(|check| check.kind_found(binders, result, true));
-        let unwhole = !found.is_final();
-        (found.value(), unwhole)
+        let not_final = !found.is_final();
+        (found.value(), not_final)
     }
 
-    fn kind_kept(&mut self, question: KindQuestion, found: Rule<Kind>, unwhole: bool) -> Rule<()> {
+    fn kind_kept(
+        &mut self,
+        question: KindQuestion,
+        found: Rule<Kind>,
+        not_final: bool,
+    ) -> Rule<()> {
         match found {
             Err(Refusal::Stuck(on)) => self.kind_waits_on(question, on),
             Err(wrong) => return Err(wrong),
-            Ok(kind) if unwhole => {
+            Ok(kind) if not_final => {
                 self.kind_stands(question.unknown, kind, false);
                 self.count.owed_kinds.push(OwedKind {
                     question,
@@ -4181,8 +4186,8 @@ impl<'s> Counting<'s> {
     /// What `kind_found` refuses.
     pub fn kind_asked(&mut self, question: KindQuestion) -> Rule<()> {
         self.refined_as(question.refined, |check| {
-            let (found, unwhole) = check.kind_judged(&question.binders, question.result);
-            check.kind_kept(question, found, unwhole)
+            let (found, not_final) = check.kind_judged(&question.binders, question.result);
+            check.kind_kept(question, found, not_final)
         })
     }
 
@@ -4193,8 +4198,8 @@ impl<'s> Counting<'s> {
             Kinded::Waits(unknown) => unknown,
         };
         match self.kind_standing(unknown) {
-            Some((kind, true)) => Ok(kind),
-            Some((_, false)) | None => Err(Refusal::Stuck(unknown)),
+            Some(luminus_values::value::Standing::Final(kind)) => Ok(kind),
+            Some(luminus_values::value::Standing::Least(_)) | None => Err(Refusal::Stuck(unknown)),
         }
     }
 

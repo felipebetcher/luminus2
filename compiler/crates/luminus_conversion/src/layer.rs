@@ -359,14 +359,13 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
     }
 
     /// Runs a walk and says whether what it answers is final: not where
-    /// it read a `type` of the block in work that lacks constructors.
+    /// it read what is only the least so far of the block in work
+    /// (`luminus_values`, `Least`). The caller asks again where the block
+    /// ends, so nothing read around the walk rests on that read.
     fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let unwhole = crate::types::walk::Unwhole(false);
-        let (value, unwhole) = luminus_structures::setting::with(self, unwhole, |check| {
-            let value = walk(check);
-            (value, check.converting().walking.unwhole)
-        });
-        match unwhole {
+        let mark = self.converting().state().region().finality_mark();
+        let value = walk(self);
+        match self.converting().state_mut().values().take_not_final(mark) {
             true => Answered::NotFinal(value),
             false => Answered::Final(value),
         }

@@ -90,7 +90,8 @@ use crate::layer::Converting;
 use crate::types::class::TypeClass;
 use crate::types::mentions::{Met, Walk as MentionsWalk};
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
+    Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Standing,
+    Value,
 };
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
@@ -206,16 +207,10 @@ pub struct Walking {
     /// raised: an answer found while leaning on one further out is not
     /// kept.
     pub leaned: usize,
-    /// Whether an answer read a `type` of the block in work that lacks
-    /// constructors since this was last lowered.
-    pub unwhole: bool,
     /// Whether the answers of two arguments are being compared, to tell
     /// whether a type is met again: that comparison nests once, and a
     /// walk begun inside it compares no further.
     pub comparing: bool,
-    /// Whether the property walked in such a comparison took a premise
-    /// to hold, which makes its answer not final (`Property::comparing`).
-    pub owed: bool,
 }
 
 luminus_structures::field_setting!(
@@ -226,24 +221,10 @@ luminus_structures::field_setting!(
 );
 
 luminus_structures::field_setting!(
-    /// Whether an answer read a `type` that lacks constructors, for the
-    /// extent of a walk (`luminus_structures`, `setting.rs`).
-    pub(crate) Unwhole(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
-    |check| &mut check.converting().walking.unwhole
-);
-
-luminus_structures::field_setting!(
     /// Whether the answers of two arguments are being compared, for the
     /// extent of a walk (`luminus_structures`, `setting.rs`).
     pub(crate) Comparing(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
     |check| &mut check.converting().walking.comparing
-);
-
-luminus_structures::field_setting!(
-    /// Whether a comparison of arguments met a premise of a judgment, for
-    /// the extent of a walk (`luminus_structures`, `setting.rs`).
-    pub(crate) Owed(bool) for ['s, L: crate::layer::ConvertingLayer<'s>] L,
-    |check| &mut check.converting().walking.owed
 );
 
 impl Default for Walking {
@@ -259,9 +240,7 @@ impl Walking {
             chosen: Vec::new(),
             made: Vec::new(),
             leaned: usize::MAX,
-            unwhole: false,
             comparing: false,
-            owed: false,
         }
     }
 }
@@ -402,7 +381,7 @@ pub trait Property<'s> {
     /// Enters the comparison of two answers that tells a `type` met
     /// again (`final_answer`), or leaves it, and says whether the walk
     /// was in it. In it a premise that is no judgment is taken to hold
-    /// and makes the answer not final (`Walking::owed`), so what the walk
+    /// and makes the answer not final (`Values::assume`), so what the walk
     /// finds answers no question asked outside it: it keeps nothing and
     /// reads nothing kept. A conversion or a judgment begun inside it is
     /// a walk of its own, outside it. A property that reads no premise
@@ -667,6 +646,19 @@ impl<'s> Converting<'s> {
         Ok(self.names_of_walk(value)? == (true, false))
     }
 
+    /// Whether a member read where only its declared type is known of it,
+    /// declared ahead of its statement or of no class stated yet, is of
+    /// the block in work, which gives the rest of it later: what a walk
+    /// reads of it then is only the least so far (`Least`), and the read
+    /// is noted here, the one place that tells. O(1).
+    pub(crate) fn known_by_type_alone(&mut self, member: Global) -> bool {
+        let own = self.state().own(member);
+        if own {
+            crate::value::Least::new(()).noted(self.state_mut().values());
+        }
+        own
+    }
+
     fn walk_from<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer> {
         // What the weak head of the type read is read for the answer too.
         let start = self.reading_starts();
@@ -687,14 +679,10 @@ impl<'s> Converting<'s> {
             return Ok(answer);
         }
         let depth = self.walking.inside.len();
-        let before = std::mem::replace(&mut self.walking.unwhole, false);
-        let found = self.nested(|check| check.walk_shape(property, type_, shape));
-        let unwhole = std::mem::replace(&mut self.walking.unwhole, before);
-        self.walking.unwhole |= unwhole;
-        let answer = found?;
+        let answer = self.nested(|check| check.walk_shape(property, type_, shape))?;
         if self.walking.leaned >= depth {
             self.walking.leaned = usize::MAX;
-            if !unwhole && let Some(kept) = property.kept(answer) {
+            if let Some(kept) = property.kept(answer) {
                 let reads = self.reads_since(start);
                 self.conversion_memos
                     .walked
@@ -738,8 +726,9 @@ impl<'s> Converting<'s> {
         property: &mut P,
         node: RigidNode,
     ) -> Rule<P::Answer> {
-        let own = self.state().own(node.global());
-        self.walking.unwhole |= own && !self.state().former_whole(node.global().member());
+        if let Standing::Least(least) = self.state().former_standing(node.global()) {
+            least.noted(self.state_mut().values());
+        }
         let asked = property.asked();
         for at in 0..self.walking.inside.len() {
             let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {
@@ -1154,21 +1143,17 @@ impl<'s> Converting<'s> {
         property: &mut P,
         argument: Value,
     ) -> Rule<Option<P::Answer>> {
-        // The argument's walk starts with nothing leaned on, read or owed,
-        // and its answer rests on what it left of them.
-        let alone = (
-            Leaned(usize::MAX),
-            Unwhole(false),
-            Owed(false),
-            Comparing(true),
-        );
+        // The argument's walk starts with nothing leaned on, and its answer
+        // rests on what it leaned on and on what it read that is no final
+        // answer, which this answers for.
+        let alone = (Leaned(usize::MAX), Comparing(true));
         let outside = property.comparing(true);
-        let (found, rests) = luminus_structures::setting::with(self, alone, |check| {
+        let mark = self.state().region().finality_mark();
+        let (found, leaned) = luminus_structures::setting::with(self, alone, |check| {
             let found = check.walk(property, argument);
-            let walking = &check.walking;
-            let rests = walking.leaned != usize::MAX || walking.unwhole || walking.owed;
-            (found, rests)
+            (found, check.walking.leaned != usize::MAX)
         });
+        let rests = self.state_mut().values().take_not_final(mark) || leaned;
         property.comparing(outside);
         match found {
             Ok(answer) if !rests && property.by_answer(answer) => Ok(Some(answer)),

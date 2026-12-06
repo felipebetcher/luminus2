@@ -983,8 +983,7 @@ impl<'s> Property<'s> for ClassOf {
                     | Shape::Branches(_)
                     | Shape::Waiting
                     | Shape::Unknown(_) => {
-                        let own = check.state().own(node.global());
-                        check.walking.unwhole |= own;
+                        let own = check.known_by_type_alone(node.global());
                         Ok(Some(if own && self.least {
                             TypeClass::GHOST
                         } else {
