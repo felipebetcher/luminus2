@@ -74,8 +74,6 @@ MEASURES = (
 # Each pin: the measure, the crate (or unit), the count held, and why it
 # is not lower. A count of `None` holds nothing and says why.
 PINS = [
-    ("files_over_1500_lines", "luminus_checker", 7,
-     "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_asking", 1,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_checker_report", 1,
@@ -98,7 +96,7 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_terms", 2,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("files_over_1500_lines", "luminus_typing", 7,
+    ("files_over_1500_lines", "luminus_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
     ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_asking", 22,
@@ -115,7 +113,7 @@ PINS = [
     ("item_knot", "luminus_names", 6, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_typing", 103, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_values", 21, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("items_nobody_names", "luminus_conversion", 1,
@@ -125,8 +123,9 @@ PINS = [
     ("items_nobody_names", "luminus_terms", 5, "`is_empty` beside a public `len`, which clippy asks for"),
     ("items_nobody_names", "luminus_values", 18,
      "what the enumeration! and constructors! macros write for each call, which another call reads"),
-    ("modules_in_cycles", "luminus_checker", 39,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker", 76,
+     "cycles of modules not cut yet; the move of the walk into folders by concept and the split "
+     "of its long files put their modules in the cycle they were in"),
     ("modules_in_cycles", "luminus_checker_asking", 12,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
@@ -153,8 +152,9 @@ PINS = [
      "cycles of modules not cut yet; the split of form.rs put its modules in the cycle it was in"),
     ("modules_in_cycles", "luminus_tidy", 4,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_typing", 32,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_typing", 42,
+     "cycles of modules not cut yet; the move of typing into folders by concept and the split of "
+     "its long files put their modules in the cycle they were in"),
     ("modules_in_cycles", "luminus_values", 17,
      "cycles of modules not cut yet; the split of value.rs and evaluate.rs put their modules in "
      "the cycle they were in"),
@@ -182,7 +182,9 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_syntax", 5, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_terms", 31, "not narrowed yet to what other crates name"),
     ("pub_items_only_own_crate", "luminus_tidy", 105, "not narrowed yet to what other crates name"),
-    ("pub_items_only_own_crate", "luminus_typing", 132, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_typing", 141,
+     "not narrowed yet to what other crates name; nine are the `pub mod` of the folders the move "
+     "by concept made, which no path names"),
     ("pub_items_only_own_crate", "luminus_values", 32,
      "not narrowed yet to what other crates name; the split of value.rs and evaluate.rs into "
      "modules raised it from 22"),
