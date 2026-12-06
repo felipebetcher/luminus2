@@ -1,4 +1,4 @@
-# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
+# The items at the ends of the pairs that point up in that order, picked greedily, each the end of the most pairs not yet ended (40 a crate): whether it names up or is named from below, the pairs it ends, the share of upward pairs ended so far, those pairs by cause, the way Lakos's catalogue cuts it, and the modules on the other side. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers. The greedy pick is within ln(pairs) of the fewest items.
 unit	rank	item	module	role	pairs	covered_percent	one_type	through_a_type	separate	way	other_modules
 luminus_checker	1	luminus_checker::expression::call_written	expression	named from below	22	9.4	0	0	22	move down (demotion)	operators:7,literals:6,places:5,cells:2
 luminus_checker	2	luminus_checker::steps::Step::<'s>::go_on	steps	names up	11	14.0	0	0	11	move up, or hand it what it needs (escalation, callback)	expression:4,loops:2,decide:1,meetings:1
@@ -182,7 +182,7 @@ luminus_conversion	35	luminus_conversion::walk::<impl layer::Converting<'s>>::wa
 luminus_conversion	36	luminus_conversion::walk::Walking::new	walk	named from below	1	90.1	0	1	0	move down (demotion)	layer:1
 luminus_conversion	37	luminus_conversion::walk::<impl layer::Converting<'s>>::renamed_alike	walk	names up	1	90.8	1	0	0	split the type or its state (factoring)	class:1
 luminus_conversion	38	luminus_conversion::undecided::<impl layer::Converting<'s>>::answered_where_asked	undecided	names up	1	91.5	1	0	0	split the type or its state (factoring)	constructors:1
-luminus_conversion	39	luminus_conversion::undecided::Comparison::new	undecided	names up	1	92.3	0	1	0	move up, or hand it what it needs (escalation, callback)	constructors:1
+luminus_conversion	39	luminus_conversion::undecided::<impl layer::Converting<'s>>::comparison_to_fit	undecided	names up	1	92.3	1	0	0	split the type or its state (factoring)	constructors:1
 luminus_conversion	40	luminus_conversion::telescope::Telescope	telescope	named from below	1	93.0	0	0	1	move down (demotion)	layer:1
 luminus_count	1	luminus_count::log::Count	log	named from below	30	30.3	0	28	2	move down (demotion)	layer:30
 luminus_count	2	luminus_count::log::Computes	log	named from below	17	47.5	7	10	0	move down (demotion)	here:15,layer:2
@@ -211,18 +211,18 @@ luminus_reduced	3	luminus_reduced::statement::Statement::<'file>::origin	stateme
 luminus_reduced	4	luminus_reduced::nodes::Reduction::<'_>::literal	nodes	names up	1	100.0	0	0	1	move up, or hand it what it needs (escalation, callback)	form:1
 luminus_rules	1	luminus_rules::ends::Ended	ends	named from below	4	66.7	0	4	0	move down (demotion)	check:4
 luminus_rules	2	luminus_rules::check::Check::<'s>::errors_said	check	names up	2	100.0	0	2	0	move up, or hand it what it needs (escalation, callback)	ends:2
-luminus_terms	1	luminus_terms::block::Block	block	named from below	23	30.7	13	10	0	split the type or its state (factoring)	store:14,builder:5,form:4
-luminus_terms	2	luminus_terms::inferable::Inferable	inferable	named from below	22	60.0	0	22	0	move down (demotion)	form:21,inferable::sealed:1
-luminus_terms	3	luminus_terms::form::Statements::<'t>::read	form	names up	11	74.7	0	1	10	move up, or hand it what it needs (escalation, callback)	store:10,inferable:1
-luminus_terms	4	luminus_terms::inferable::Inferable::term	inferable	named from below	4	80.0	0	4	0	move down (demotion)	form:4
-luminus_terms	5	luminus_terms::inferable::Inferable::known	inferable	named from below	3	84.0	0	3	0	move down (demotion)	form:3
-luminus_terms	6	luminus_terms::store::Node	store	named from below	2	86.7	0	1	1	move down (demotion)	form:2
-luminus_terms	7	luminus_terms::store::Tag	store	named from below	2	89.3	0	0	2	move down (demotion)	form:2
-luminus_terms	8	luminus_terms::levels::Atom	levels	named from below	2	92.0	0	0	2	move down (demotion)	form:2
-luminus_terms	9	luminus_terms::<builder::TermBuilder<'s> as form::Imports<'s>>::imported	form	names up	2	94.7	2	0	0	split the type or its state (factoring)	builder:2
-luminus_terms	10	luminus_terms::form		names up	1	96.0	0	1	0	move up, or hand it what it needs (escalation, callback)	builder:1
+luminus_terms	1	luminus_terms::block::Block	block	named from below	23	31.5	13	10	0	split the type or its state (factoring)	store:14,builder:5,form:4
+luminus_terms	2	luminus_terms::inferable::Inferable	inferable	named from below	20	58.9	0	20	0	move down (demotion)	form:19,inferable::sealed:1
+luminus_terms	3	luminus_terms::form::Statements::<'t>::read	form	names up	11	74.0	0	1	10	move up, or hand it what it needs (escalation, callback)	store:10,inferable:1
+luminus_terms	4	luminus_terms::inferable::Inferable::term	inferable	named from below	4	79.5	0	4	0	move down (demotion)	form:4
+luminus_terms	5	luminus_terms::inferable::Inferable::known	inferable	named from below	3	83.6	0	3	0	move down (demotion)	form:3
+luminus_terms	6	luminus_terms::store::Node	store	named from below	2	86.3	0	1	1	move down (demotion)	form:2
+luminus_terms	7	luminus_terms::store::Tag	store	named from below	2	89.0	0	0	2	move down (demotion)	form:2
+luminus_terms	8	luminus_terms::levels::Atom	levels	named from below	2	91.8	0	0	2	move down (demotion)	form:2
+luminus_terms	9	luminus_terms::<builder::TermBuilder<'s> as form::Imports<'s>>::imported	form	names up	2	94.5	2	0	0	split the type or its state (factoring)	builder:2
+luminus_terms	10	luminus_terms::form		names up	1	95.9	0	1	0	move up, or hand it what it needs (escalation, callback)	builder:1
 luminus_terms	11	luminus_terms::store::unpack_mark_and_default	store	named from below	1	97.3	0	0	1	move down (demotion)	form:1
-luminus_terms	12	luminus_terms::inferable::inferable	inferable	named from below	1	98.7	0	0	1	move down (demotion)	form:1
+luminus_terms	12	luminus_terms::inferable::inferable	inferable	named from below	1	98.6	0	0	1	move down (demotion)	form:1
 luminus_terms	13	luminus_terms::<&'s block::Block as form::Imports<'s>>::imported	form	names up	1	100.0	1	0	0	split the type or its state (factoring)	block:1
 luminus_typing	1	luminus_typing::forms::<impl layer::Typing<'s>>::check_function	forms	names up	15	7.5	1	14	0	move up, or hand it what it needs (escalation, callback)	binders:15
 luminus_typing	2	luminus_typing::forms::<impl layer::Typing<'s>>::statements	forms	names up	14	14.5	2	12	0	move up, or hand it what it needs (escalation, callback)	join:14

@@ -85,12 +85,6 @@ impl Marks {
         self.kept = kept as usize;
     }
 
-    /// How many entries are kept, the ones before the base apart.
-    #[must_use]
-    pub fn kept(&self) -> usize {
-        self.kept
-    }
-
     /// Where an entry stands once the kept ones slid down: its own index
     /// before the base, and otherwise the base and the kept entries
     /// before it. For an entry that is not kept, where the next kept one

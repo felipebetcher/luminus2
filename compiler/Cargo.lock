@@ -141,7 +141,6 @@ dependencies = [
  "luminus_checker_search",
  "luminus_checker_state",
  "luminus_checker_tokens",
- "luminus_decide",
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
@@ -209,7 +208,6 @@ dependencies = [
  "luminus_checker_report",
  "luminus_checker_search",
  "luminus_checker_state",
- "luminus_decide",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_reduced",
@@ -222,7 +220,6 @@ name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
  "luminus_checker",
- "luminus_decide",
  "luminus_diagnostics",
  "luminus_names",
  "luminus_reduced",
@@ -247,7 +244,6 @@ name = "luminus_count"
 version = "0.0.0"
 dependencies = [
  "luminus_conversion",
- "luminus_levels",
  "luminus_structures",
  "luminus_terms",
  "luminus_values",
@@ -336,7 +332,6 @@ version = "0.0.0"
 dependencies = [
  "luminus_conversion",
  "luminus_count",
- "luminus_levels",
  "luminus_structures",
  "luminus_terms",
  "luminus_values",

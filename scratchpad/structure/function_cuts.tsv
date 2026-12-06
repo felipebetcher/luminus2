@@ -1,4 +1,4 @@
-# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
+# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
 unit	component	from	to	places	from_key
 luminus_checker	1	rows::Rows::value	rows::Rows::tree	3	crates/luminus_checker/src/rows.rs:1067:7
 luminus_checker	1	call::argument	front::named	2	crates/luminus_checker/src/call.rs:343:14
@@ -43,23 +43,23 @@ luminus_conversion	1	reading::<impl layer::Converting<'s>>::proposition	reading:
 luminus_conversion	1	reading::<impl layer::Converting<'s>>::read_fraction	reading::<impl layer::Converting<'s>>::fraction_field	3	crates/luminus_conversion/src/reading.rs:2252:7
 luminus_conversion	1	reading::<impl layer::Converting<'s>>::read_number	reading::<impl layer::Converting<'s>>::read_number_once	3	crates/luminus_conversion/src/reading.rs:3708:7
 luminus_conversion	1	telescope::<impl layer::Converting<'s>>::result	equality::<impl layer::Converting<'s>>::part_past_its_binders	3	crates/luminus_conversion/src/telescope.rs:394:11
-luminus_conversion	1	walk::<impl layer::Converting<'s>>::walk	walk::<impl layer::Converting<'s>>::walk_from	3	crates/luminus_conversion/src/walk.rs:606:18
+luminus_conversion	1	walk::<impl layer::Converting<'s>>::walk	walk::<impl layer::Converting<'s>>::walk_from	3	crates/luminus_conversion/src/walk.rs:620:18
 luminus_conversion	1	weak_head::<impl layer::Converting<'s>>::weak_head	spine::<impl layer::Converting<'s>>::compared_step	3	crates/luminus_conversion/src/weak_head.rs:50:11
 luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_local	mentions::<impl layer::Converting<'s>>::mentions	6	crates/luminus_conversion/src/mentions.rs:503:7
 luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_arguments	mentions::<impl layer::Converting<'s>>::mentions	3	crates/luminus_conversion/src/mentions.rs:536:7
 luminus_conversion	2	mentions::<impl layer::Converting<'s>>::mentions_term	mentions::<impl layer::Converting<'s>>::mentions	3	crates/luminus_conversion/src/mentions.rs:554:18
-luminus_conversion	3	judgment::<impl layer::Converting<'s>>::arguments_matched	judgment::<impl layer::Converting<'s>>::matched	3	crates/luminus_conversion/src/judgment.rs:810:7
+luminus_conversion	3	judgment::<impl layer::Converting<'s>>::arguments_matched	judgment::<impl layer::Converting<'s>>::matched	3	crates/luminus_conversion/src/judgment.rs:829:7
 luminus_count	1	action::<impl layer::Counting<'s>>::all_known	action::<impl layer::Counting<'s>>::known	3	crates/luminus_count/src/action.rs:224:7
 luminus_count	2	action::<impl layer::Counting<'s>>::field_held_ghost	action::<impl layer::Counting<'s>>::variable_known	3	crates/luminus_count/src/action.rs:348:7
 luminus_count	3	replay::uses::Slot	replay::uses::Node	3	crates/luminus_count/src/replay/uses.rs:76:5
-luminus_names	1	names::Module	names::Names	2	crates/luminus_names/src/names.rs:1004:11
+luminus_names	1	names::Module	names::Names	2	crates/luminus_names/src/names.rs:992:11
 luminus_rules	1	positive::<impl check::Check<'s>>::strictly	positive::<impl check::Check<'s>>::strictly_applied	3	crates/luminus_rules/src/positive.rs:307:7
 luminus_rules	1	positive::<impl check::Check<'s>>::strictly	positive::<impl check::Check<'s>>::strictly_waiting	3	crates/luminus_rules/src/positive.rs:307:7
 luminus_terms	1	store::Store	block::Block	2	crates/luminus_terms/src/store.rs:254:18
 luminus_typing	1	quote::Quote::value	quote::Quote::of_shape	6	crates/luminus_typing/src/quote.rs:654:7
-luminus_typing	1	forms::<impl layer::Typing<'s>>::infer_written	forms::<impl layer::Typing<'s>>::walk_inferred	3	crates/luminus_typing/src/forms.rs:1870:11
-luminus_typing	1	forms::<impl layer::Typing<'s>>::check_term	forms::<impl layer::Typing<'s>>::walk_checked	3	crates/luminus_typing/src/forms.rs:3278:18
-luminus_typing	1	forms::<impl layer::Typing<'s>>::check_sequence	forms::<impl layer::Typing<'s>>::statements	3	crates/luminus_typing/src/forms.rs:3422:7
+luminus_typing	1	forms::<impl layer::Typing<'s>>::infer_written	forms::<impl layer::Typing<'s>>::walk_inferred	3	crates/luminus_typing/src/forms.rs:1869:11
+luminus_typing	1	forms::<impl layer::Typing<'s>>::check_term	forms::<impl layer::Typing<'s>>::walk_checked	3	crates/luminus_typing/src/forms.rs:3277:18
+luminus_typing	1	forms::<impl layer::Typing<'s>>::check_sequence	forms::<impl layer::Typing<'s>>::statements	3	crates/luminus_typing/src/forms.rs:3421:7
 luminus_typing	1	quote::Quote::body	quote::Quote::sequence	3	crates/luminus_typing/src/quote.rs:1056:7
 luminus_typing	1	quote::Quote::sequence_from	quote::Quote::case_over_variable	3	crates/luminus_typing/src/quote.rs:1112:7
 luminus_typing	2	holds::<impl layer::Typing<'s>>::pending_resolved	holds::<impl layer::Typing<'s>>::holding_taken_at	3	crates/luminus_typing/src/holds.rs:573:7

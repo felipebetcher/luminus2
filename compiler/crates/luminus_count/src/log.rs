@@ -231,8 +231,6 @@ pub struct StatementDepth(
     pub(crate) crate::value::LocalsMade,
 );
 
-impl StatementDepth {}
-
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
     /// It stands for the part of this subject alone, so a rule refuses it
@@ -326,12 +324,6 @@ impl WalkGave {
     #[must_use]
     pub fn verdict(&self) -> Verdict {
         self.verdict
-    }
-
-    /// The members not decided yet it leans on.
-    #[must_use]
-    pub fn members(&self) -> &[Leaned] {
-        &self.members
     }
 
     /// The attempt it was made in (`Attempts`).
@@ -468,10 +460,6 @@ pub enum Position {
     Erased,
     Counted(u32),
 }
-
-impl Began {}
-
-impl StatementDepth {}
 
 /// Whether a subject taken apart is the value in a cell read for its
 /// tag (`Primitive::Tag`). The term of the subject says it, and this is

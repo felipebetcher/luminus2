@@ -1,4 +1,4 @@
-# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	layer	method	module	exported	calling_crates	calling
 luminus_rules	check::Check	errors_said	check	yes	1	luminus_checker
 luminus_rules	check::Check	new	check	yes	1	luminus_checker
@@ -375,7 +375,6 @@ luminus_typing	layer::Typing	written_back	writes	yes	1	luminus_checker_asking
 luminus_work	layer::Work	evaluate	layer	yes	5	luminus_checker,luminus_conversion,luminus_rules,luminus_typing,luminus_writer
 luminus_work	layer::Work	limits	layer	yes	9	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_conversion,luminus_count,luminus_rules,luminus_typing
 luminus_work	layer::Work	sites_made	layer	yes	2	luminus_checker,luminus_rules
-luminus_work	layer::Work	stack	layer	yes	0	
 luminus_work	layer::Work	within	layer	yes	2	luminus_checker,luminus_checker_state
 luminus_writer	layer::Writing	applied	applied	yes	1	luminus_checker_asking
 luminus_writer	layer::Writing	called_on	applied	yes	1	luminus_checker_asking

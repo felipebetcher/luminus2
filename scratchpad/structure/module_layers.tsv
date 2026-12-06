@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -250,10 +250,10 @@ luminus_terms	block	7	0	24
 luminus_terms	builder	6	5	3
 luminus_terms	share	5	0	0
 luminus_terms	store	4	14	15
-luminus_terms	inferable	3	0	31
+luminus_terms	inferable	3	0	29
 luminus_terms	inferable::sealed	2	1	0
 luminus_terms	levels	2	0	2
-luminus_terms	form	1	55	0
+luminus_terms	form	1	53	0
 luminus_terms	scope	0	0	0
 luminus_typing	for_rules	15	0	0
 luminus_typing	declarations	11	0	0

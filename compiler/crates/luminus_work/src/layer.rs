@@ -352,13 +352,6 @@ impl<'s> Work<'s> {
     pub(crate) fn site_made(&mut self, site: Site) {
         self.sites_made.push((site, self.standing));
     }
-
-    /// The stack the walks of the check grow (`Limits::stack`). Whoever
-    /// drives the rules runs a level of its own walk on it
-    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
-    pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.state.stack()
-    }
 }
 
 /// A check at some layer: it holds the layer of work beneath its own
@@ -367,7 +360,9 @@ pub trait Layer<'s>: Sized {
     /// The layer of work beneath.
     fn work_layer(&mut self) -> &mut Work<'s>;
 
-    /// The stack the walks of the check grow (`Work::stack`).
+    /// The stack the walks of the check grow (`Limits::stack`). Whoever
+    /// drives the rules runs a level of its own walk on it
+    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
     fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack;
 }
 

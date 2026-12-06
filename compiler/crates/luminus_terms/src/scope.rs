@@ -150,12 +150,6 @@ impl BinderLevel {
     pub fn outside(self) -> Depth {
         Depth(self.0)
     }
-
-    /// The depth of a place right inside this binder.
-    #[must_use]
-    pub fn inside(self) -> Depth {
-        Depth(self.0 + 1)
-    }
 }
 
 /// Where a walk of a term stands: which variables of the part it reads
@@ -264,12 +258,6 @@ impl<T> Opened<T> {
     pub fn close(&mut self, count: usize) {
         let keep = self.opened.len().saturating_sub(count);
         self.opened.truncate(keep);
-    }
-
-    /// How many binders the reader opened.
-    #[must_use]
-    pub fn count(&self) -> usize {
-        self.opened.len()
     }
 
     /// The binder a variable names.

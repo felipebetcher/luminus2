@@ -976,15 +976,6 @@ impl Arguments {
         })
     }
 
-    /// The last `count` values of the run, as the fields of a
-    /// constructor stand after the parameters of its type; none where
-    /// it holds fewer.
-    #[inline]
-    #[must_use]
-    pub fn last(self, count: u32) -> Option<Self> {
-        self.skipping(self.count.checked_sub(count)?)
-    }
-
     #[inline]
     #[must_use]
     pub fn count(&self) -> u32 {
@@ -1639,16 +1630,6 @@ pub enum Seen {
 }
 
 impl LiteralNode {
-    /// A closed number of a `type` stated `Natural`: the type and the
-    /// number. O(1).
-    #[must_use]
-    pub fn natural(self) -> Option<(Rigid, Magnitude)> {
-        match self {
-            Self::Natural { of, magnitude } => Some((of, magnitude)),
-            Self::Offset { .. } | Self::Word { .. } | Self::List { .. } => None,
-        }
-    }
-
     /// A number above another: its type, by how much, and the rest. O(1).
     #[must_use]
     pub fn offset(self) -> Option<(Rigid, Magnitude, Value)> {

@@ -42,14 +42,6 @@ pub enum Domain {
 }
 
 impl Domain {
-    /// Whether an operator here is an external of the machine, which
-    /// gives a tuple of its result and its equation.
-    pub fn gives_tuple(self) -> bool {
-        matches!(self, Self::Machine | Self::Float)
-    }
-}
-
-impl Domain {
     /// The former of the numbers of the domain, the head of their type.
     pub fn former(self) -> Role {
         match self {

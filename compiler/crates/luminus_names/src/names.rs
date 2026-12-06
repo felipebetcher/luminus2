@@ -86,18 +86,6 @@ pub struct WrittenAt<'file> {
     pub at: At,
 }
 
-impl WrittenAt<'_> {
-    /// The node the place names, where it names one: written as it is,
-    /// its first token, or the token before it.
-    #[must_use]
-    pub fn node(self) -> Option<Node> {
-        match self.at {
-            At::Node(node) | At::First(node) | At::Before(node) => Some(node),
-            At::Text(_) => None,
-        }
-    }
-}
-
 impl Place {
     /// The part `at` of the statement numbered `statement`.
     #[must_use]
@@ -1132,11 +1120,6 @@ pub struct Program {
 }
 
 impl Program {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// The module and the statement of the one declaration of a role,
     /// read from the syntax: there whether or not it stood.
     #[must_use]

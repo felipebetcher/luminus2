@@ -54,14 +54,6 @@ use luminus_checker_report::printer::called_as_it_stands;
 use luminus_checker_state::checker::Stopping;
 use luminus_rules::terms::Read as _;
 
-/// A member called: its block, none for the block in work, the member
-/// and its arguments, none where it is not called.
-pub(crate) type Called<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    luminus_rules::terms::Member,
-    Option<Arguments>,
-);
-
 /// Where a reader reads a value (the top of this module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stands {
@@ -106,42 +98,6 @@ pub fn called<'s>(
     value: Value,
 ) -> Stopping<Option<(Mentioned<'s>, Option<Arguments>)>> {
     read(check, stands, value, called_as_it_stands)
-}
-
-/// The member `value` is a call of at its weak head, rigid, or waiting
-/// as a call of a definition with no value yet (`roles::called`):
-/// its block, none for the block in work, the member and its arguments,
-/// none where it is not called. None for any other value.
-pub fn member_called<'s>(
-    check: &mut Asking<'s>,
-    stands: Stands,
-    value: Value,
-) -> Stopping<Option<Called<'s>>> {
-    read(check, stands, value, |check, value| {
-        let weak = check.weak_head(value)?;
-        Ok({
-            let shape = check.shape(weak)?.0;
-            match shape.member_applied() {
-                Some((mentioned, arguments)) => {
-                    Some((mentioned.block, mentioned.member, arguments))
-                }
-                None => match shape {
-                    Shape::Neutral(neutral) => luminus_checker_state::roles::called(check, neutral)
-                        .map(|(block, member, arguments)| (block, member, Some(arguments))),
-                    Shape::Sort(..)
-                    | Shape::FunctionType
-                    | Shape::Function
-                    | Shape::TupleType
-                    | Shape::Tuple(_)
-                    | Shape::Local(_)
-                    | Shape::Unknown { .. }
-                    | Shape::Literal(_)
-                    | Shape::Rigid(..)
-                    | Shape::Constructed(..) => None,
-                },
-            }
-        })
-    })
 }
 
 /// Whether `value` is a literal at its weak head, a number or a list.

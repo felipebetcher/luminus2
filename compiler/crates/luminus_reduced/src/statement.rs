@@ -61,12 +61,6 @@ impl<'file> Statement<'file> {
         }
     }
 
-    /// The nodes of the subtree of a node, itself first, in preorder.
-    /// O(1) each.
-    pub fn subtree(self, node: Node) -> impl Iterator<Item = Node> + use<'file> {
-        (node.index()..self.nodes.ends[node.index()] as usize).map(Node::from_index)
-    }
-
     /// How many nodes the statement has.
     #[must_use]
     pub fn node_count(self) -> usize {

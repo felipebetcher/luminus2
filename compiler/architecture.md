@@ -11,8 +11,8 @@ no crate depends on one below it.
 | `luminus_values` | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
 | `luminus_work` | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
 | `luminus_conversion` | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
-| `luminus_count` | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, levels, terms, structures |
-| `luminus_typing` | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, levels, terms, structures |
+| `luminus_count` | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, terms, structures |
+| `luminus_typing` | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, terms, structures |
 | `luminus_writer` | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_rules` | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
@@ -24,11 +24,11 @@ no crate depends on one below it.
 | `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
 | `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
 | `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
-| `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
+| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | checker, names, decide, rules, reduced, syntax, diagnostics, structures |
+| `luminus_cli` | the program `luminus` | checker, names, rules, reduced, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
@@ -186,7 +186,7 @@ of the rules is given the check alone, and reaches nothing of the
 checker by its type. Each layer of the checker drives the rules
 (`Driver`), so a bracket of the rules hands its code the layer that
 opened it; a level of the checker's walk that nests runs on the stack
-the check grows (`Nesting::nested`, `Work::stack`), so one bound holds
+the check grows (`Nesting::nested`, `Layer::walk_stack`), so one bound holds
 over the walks of the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
@@ -581,7 +581,7 @@ typing rules under both drivers, quote, and a question conversion asks
 of another rule that compares again (the class of a type, the type of a
 value that waits, a cast opened by its rules, the row of an equality).
 Each level of those goes through `Check::nested`,
-or the checker's `Checker::nested` on the same stack (`Work::stack`),
+or the checker's `Checker::nested` on the same stack (`Layer::walk_stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does

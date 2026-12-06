@@ -3480,8 +3480,6 @@ pub struct Statements {
     pub(crate) bound: u32,
 }
 
-impl Statements {}
-
 /// What a finished term that lacks the branch of an arm a rule offers
 /// refuses: the constructor with no branch.
 fn missing(arm: Arm) -> Wrong {

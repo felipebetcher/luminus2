@@ -44,11 +44,6 @@ impl<S> Waiting<S> {
         self.blocked
     }
 
-    /// The two types compared.
-    pub fn comparison(&self) -> Comparison {
-        self.comparison
-    }
-
     /// The rule goes on, once its driver solved what it could from the
     /// pairs: the rules ask the pairs again. Where they are equal the
     /// rule goes on; where one is apart the rule is refused; where some

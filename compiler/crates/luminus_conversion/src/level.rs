@@ -44,7 +44,8 @@ use crate::layer::Converting;
 use crate::value::{Instance, Mention, Value};
 use luminus_levels::up;
 use luminus_terms::{Member, OneKind, Read, Site};
-pub use luminus_values::levels::*;
+pub use luminus_values::levels::Found;
+use luminus_values::levels::{Level, Parts};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Wrong};
 

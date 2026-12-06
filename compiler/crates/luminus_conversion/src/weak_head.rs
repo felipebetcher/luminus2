@@ -29,8 +29,8 @@
 use crate::computation::OnTheWay;
 use crate::layer::Converting;
 use crate::value::{
-    AsItStands, Blocking, Closure, Constructed, ConstructedNode, Literal, Local, Neutral, Over,
-    ReadingStart, Region, Rigid, RigidNode, Tuple, Value,
+    AsItStands, Blocking, Closure, Constructed, Literal, Local, Neutral, Over, ReadingStart,
+    Region, Rigid, RigidNode, Tuple, Value,
 };
 use luminus_terms::Class;
 use luminus_terms::Unknown;
@@ -286,12 +286,6 @@ impl<O> Settled<O> {
         self.head.into()
     }
 
-    /// Whether it is a type by its form (`AsItStands::type_by_its_form`).
-    #[must_use]
-    pub fn type_by_its_form(self) -> bool {
-        self.value().as_it_stands().type_by_its_form()
-    }
-
     /// The local it is (`AsItStands::local`).
     #[must_use]
     pub fn local(self) -> Option<Local> {
@@ -324,29 +318,11 @@ impl<O> Settled<O> {
         self.value().as_it_stands().function()
     }
 
-    /// The fields of a tuple (`AsItStands::tuple`).
-    #[must_use]
-    pub fn tuple(self) -> Option<Tuple> {
-        self.value().as_it_stands().tuple()
-    }
-
     /// A member at its arguments that is no constructor applied
     /// (`AsItStands::rigid`).
     #[must_use]
     pub fn rigid(self) -> Option<Rigid> {
         self.value().as_it_stands().rigid()
-    }
-
-    /// A literal (`AsItStands::literal`).
-    #[must_use]
-    pub fn literal(self) -> Option<Literal> {
-        self.value().as_it_stands().literal()
-    }
-
-    /// The equality of two types of one shape (`AsItStands::over`).
-    #[must_use]
-    pub fn over(self) -> Option<Over> {
-        self.value().as_it_stands().over()
     }
 
     /// The fields of a tuple type (`AsItStands::tuple_type`).
@@ -360,12 +336,6 @@ impl<O> Settled<O> {
     #[must_use]
     pub fn member_applied(self, region: &Region) -> Option<RigidNode> {
         self.value().as_it_stands().member_applied(region)
-    }
-
-    /// The constructor it is written with (`AsItStands::constructor_applied`).
-    #[must_use]
-    pub fn constructor_applied(self, region: &Region) -> Option<ConstructedNode> {
-        self.value().as_it_stands().constructor_applied(region)
     }
 
     /// The member it applies, of every kind (`AsItStands::application`).

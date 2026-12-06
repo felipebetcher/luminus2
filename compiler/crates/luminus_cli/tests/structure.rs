@@ -821,10 +821,6 @@ const DECIDERS: &[Decider] = &[
                 "the one finder of a call of the member that plays a role",
             ),
             (
-                "luminus_checker_asking/src/shapes.rs free member_called",
-                "the member a value is a call of at its weak head, rigid or waiting",
-            ),
-            (
                 "luminus_checker_asking/src/token_requests.rs free called",
                 "the definition a token type that waits on a `match` is a call of as it stands, the key of its request",
             ),
@@ -2008,10 +2004,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_asking/src/shapes.rs free literal",
                 "the one reader of whether a value is a literal",
-            ),
-            (
-                "luminus_checker_asking/src/shapes.rs free member_called",
-                "the one reader of the member a value is a call of, rigid or waiting",
             ),
             (
                 "luminus_checker_asking/src/shapes.rs free stuck",
@@ -6052,7 +6044,7 @@ const QUESTIONS: &[(&str, &str, &[&str])] = &[
     ),
     (
         "Declaring::",
-        "Declaring::name, or a match that names every group of StatementForm::declaring",
+        "a match that names every group of StatementForm::declaring",
         &["luminus_reduced/"],
     ),
 ];

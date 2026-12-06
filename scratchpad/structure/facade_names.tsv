@@ -1,15 +1,11 @@
-# Each name a facade re-exports, and the packages that name it. Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
 luminus_conversion	judgment::Judgment	luminus_terms::form::Judgment	enum	luminus_terms	3	luminus_count,luminus_rules,luminus_typing	
-luminus_conversion	level::Found	luminus_values::levels::Found	struct	luminus_values	2	luminus_rules,luminus_typing	
-luminus_conversion	level::Level	luminus_values::levels::Level	struct	luminus_values	1	luminus_rules	
-luminus_conversion	level::LevelNode	luminus_values::levels::LevelNode	struct	luminus_values	0		
-luminus_conversion	level::Parts	luminus_values::levels::Parts	type_alias	luminus_values	0		
+luminus_conversion	level::Found	luminus_values::levels::Found	struct	luminus_values	1	luminus_typing	
 luminus_count	records::Told	luminus_conversion::telescope::Told	enum	luminus_conversion	1	luminus_typing	
 luminus_reduced	Mark	luminus_syntax::form::Mark	enum	luminus_syntax	1	luminus_names	luminus_cli
-luminus_reduced	Level	luminus_syntax::form::Level	enum	luminus_syntax	0		luminus_cli
 luminus_rules	terms::ConstructorNumber	luminus_terms::form::ConstructorNumber	struct	luminus_terms	8	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_decide,luminus_names	luminus_decide
 luminus_rules	Value	luminus_values::value::Value	enum	luminus_values	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	
 luminus_rules	terms::Block	luminus_terms::block::Block	struct	luminus_terms	7	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_names	luminus_checker
@@ -258,125 +254,12 @@ luminus_rules	terms::SequenceStatement	luminus_terms::form::SequenceStatement	en
 luminus_rules	terms::Site	luminus_terms::form::Site	struct	luminus_terms	1	luminus_checker	
 luminus_rules	terms::Stating	luminus_terms::form::Stating	enum	luminus_terms	1	luminus_checker_state	
 luminus_rules	waits	luminus_typing::termination::waits	function	luminus_typing	1	luminus_checker_state	
-luminus_rules	Abstracted	luminus_typing::quote::Abstracted	struct	luminus_typing	0		
-luminus_rules	Answered	luminus_conversion::class::Answered	enum	luminus_conversion	0		
-luminus_rules	Ap	luminus_typing::equality::Ap	enum	luminus_typing	0		
-luminus_rules	Application	luminus_typing::shape::Application	type_alias	luminus_typing	0		
-luminus_rules	Arms	luminus_typing::shape::Arms	struct	luminus_typing	0		
-luminus_rules	AskingAgain	luminus_typing::call::AskingAgain	struct	luminus_typing	0		
-luminus_rules	AskingBinder	luminus_typing::binders::AskingBinder	struct	luminus_typing	0		
-luminus_rules	AskingBody	luminus_typing::binders::AskingBody	struct	luminus_typing	0		
-luminus_rules	AskingBranch	luminus_typing::matching::AskingBranch	struct	luminus_typing	0		
-luminus_rules	AskingBranchAt	luminus_typing::matching::AskingBranchAt	struct	luminus_typing	0		
-luminus_rules	AskingDefault	luminus_typing::binders::AskingDefault	struct	luminus_typing	0		
-luminus_rules	AskingFunctionBinder	luminus_typing::binders::AskingFunctionBinder	struct	luminus_typing	0		
-luminus_rules	AskingFunctionDefault	luminus_typing::binders::AskingFunctionDefault	struct	luminus_typing	0		
-luminus_rules	AskingHypothesis	luminus_typing::matching::AskingHypothesis	struct	luminus_typing	0		
-luminus_rules	AskingMotive	luminus_typing::matching::AskingMotive	struct	luminus_typing	0		
-luminus_rules	AskingRespects	luminus_typing::matching::AskingRespects	struct	luminus_typing	0		
-luminus_rules	AskingRest	luminus_typing::matching::AskingRest	struct	luminus_typing	0		
-luminus_rules	AskingResult	luminus_typing::binders::AskingResult	struct	luminus_typing	0		
-luminus_rules	AskingStated	luminus_typing::matching::AskingStated	struct	luminus_typing	0		
-luminus_rules	Assignment	luminus_work::rules_in_force::Assignment	type_alias	luminus_work	0		
-luminus_rules	BinderShape	luminus_typing::shape::BinderShape	struct	luminus_typing	0		
-luminus_rules	Binders	luminus_typing::binders::Binders	struct	luminus_typing	0		
-luminus_rules	BindersWaits	luminus_typing::binders::BindersWaits	struct	luminus_typing	0		
-luminus_rules	Binding	luminus_typing::forms::Binding	struct	luminus_typing	0		
-luminus_rules	Body	luminus_typing::shape::Body	struct	luminus_typing	0		
-luminus_rules	BodyShape	luminus_typing::shape::BodyShape	enum	luminus_typing	0		
-luminus_rules	BranchWaits	luminus_typing::matching::BranchWaits	struct	luminus_typing	0		
-luminus_rules	CType	luminus_conversion::layout::CType	enum	luminus_conversion	0		
-luminus_rules	CallWaits	luminus_typing::call::CallWaits	enum	luminus_typing	0		
-luminus_rules	Cast	luminus_typing::equality::Cast	enum	luminus_typing	0		
-luminus_rules	CheckedWaits	luminus_typing::typed::CheckedWaits	struct	luminus_typing	0		
-luminus_rules	Closure	luminus_values::value::Closure	struct	luminus_values	0		
 luminus_rules	Collection	luminus_work::run::Collection	struct	luminus_work	0		luminus_checker,luminus_cli
-luminus_rules	Computes	luminus_count::log::Computes	enum	luminus_count	0		
-luminus_rules	Converting	luminus_conversion::layer::Converting	struct	luminus_conversion	0		
-luminus_rules	Copy	luminus_count::replay::compiled::Copy	struct	luminus_count	0		
-luminus_rules	Counting	luminus_count::layer::Counting	struct	luminus_count	0		
-luminus_rules	Decided	luminus_typing::decided::Decided	struct	luminus_typing	0		
-luminus_rules	DeclaringBinding	luminus_typing::forms::DeclaringBinding	struct	luminus_typing	0		
-luminus_rules	DeclaringJoin	luminus_typing::join::DeclaringJoin	struct	luminus_typing	0		
-luminus_rules	DeclaringLabel	luminus_typing::join::DeclaringLabel	struct	luminus_typing	0		
-luminus_rules	DeclaringType	luminus_typing::declarations::DeclaringType	struct	luminus_typing	0		
-luminus_rules	DefiningBody	luminus_typing::declarations::DefiningBody	struct	luminus_typing	0		
-luminus_rules	Demanded	luminus_count::replay::compiled::Demanded	type_alias	luminus_count	0		
-luminus_rules	DepthBinder	luminus_conversion::judgment::DepthBinder	enum	luminus_conversion	0		
-luminus_rules	Differ	luminus_work::run::Differ	struct	luminus_work	0		
-luminus_rules	Differs	luminus_conversion::goals::Differs	struct	luminus_conversion	0		
-luminus_rules	Entered	luminus_typing::binders::Entered	type_alias	luminus_typing	0		
-luminus_rules	Faults	luminus_count::log::Faults	type_alias	luminus_count	0		
-luminus_rules	Flexible	luminus_values::value::Flexible	struct	luminus_values	0		
-luminus_rules	Formed	luminus_typing::declarations::Formed	struct	luminus_typing	0		
-luminus_rules	Forming	luminus_typing::declarations::Forming	struct	luminus_typing	0		
-luminus_rules	Found	luminus_values::levels::Found	struct	luminus_values	0		
-luminus_rules	Function	luminus_typing::binders::Function	struct	luminus_typing	0		
-luminus_rules	FunctionTypeStep	luminus_typing::binders::FunctionTypeStep	type_alias	luminus_typing	0		
-luminus_rules	FunctionTyped	luminus_typing::binders::FunctionTyped	type_alias	luminus_typing	0		
-luminus_rules	FunctionWaits	luminus_typing::binders::FunctionWaits	enum	luminus_typing	0		
-luminus_rules	GivenLast	luminus_typing::call::GivenLast	struct	luminus_typing	0		
-luminus_rules	Goal	luminus_typing::decided::Goal	struct	luminus_typing	0		
-luminus_rules	GoalReading	luminus_conversion::goals::GoalReading	struct	luminus_conversion	0		
-luminus_rules	Handed	luminus_typing::termination::Handed	struct	luminus_typing	0		
-luminus_rules	Here	luminus_count::here::Here	struct	luminus_count	0		
-luminus_rules	HoldsWhat	luminus_typing::typed::HoldsWhat	struct	luminus_typing	0		
-luminus_rules	Instance	luminus_values::value::Instance	struct	luminus_values	0		
-luminus_rules	JoinFunction	luminus_typing::join::JoinFunction	struct	luminus_typing	0		
-luminus_rules	LabelEntry	luminus_typing::join::LabelEntry	struct	luminus_typing	0		
-luminus_rules	LabelTyped	luminus_typing::join::LabelTyped	struct	luminus_typing	0		
-luminus_rules	Level	luminus_values::levels::Level	struct	luminus_values	0		
-luminus_rules	Logged	luminus_count::log::Logged	struct	luminus_count	0		
-luminus_rules	Made	luminus_work::entries::Made	struct	luminus_work	0		
-luminus_rules	MetMark	luminus_values::value::MetMark	struct	luminus_values	0		
-luminus_rules	Numbered	luminus_work::entries::Numbered	trait	luminus_work	0		
-luminus_rules	OfFunctionType	luminus_typing::binders::OfFunctionType	struct	luminus_typing	0		
-luminus_rules	OfTake	luminus_typing::matching::OfTake	struct	luminus_typing	0		
-luminus_rules	OfTupleType	luminus_typing::binders::OfTupleType	struct	luminus_typing	0		
-luminus_rules	OthersWalked	luminus_typing::call::OthersWalked	struct	luminus_typing	0		
-luminus_rules	OwedMade	luminus_typing::owed::OwedMade	struct	luminus_typing	0		
-luminus_rules	PartAsking	luminus_typing::parts::PartAsking	struct	luminus_typing	0		
-luminus_rules	PartAt	luminus_typing::parts::PartAt	enum	luminus_typing	0		
-luminus_rules	PartRests	luminus_typing::parts::PartRests	struct	luminus_typing	0		
-luminus_rules	PartWaits	luminus_typing::parts::PartWaits	struct	luminus_typing	0		
-luminus_rules	Ran	luminus_count::action::Ran	enum	luminus_count	0		
-luminus_rules	Rank	luminus_writer::rule_stands::Rank	type_alias	luminus_writer	0		
-luminus_rules	Reached	luminus_conversion::judgment::Bound	enum	luminus_conversion	0		
-luminus_rules	Read	luminus_work::certificate::Read	struct	luminus_work	0		
-luminus_rules	ReadingType	luminus_typing::forms::ReadingType	struct	luminus_typing	0		
-luminus_rules	Related	luminus_conversion::reading::Related	struct	luminus_conversion	0		
-luminus_rules	Rest	luminus_typing::matching::Rest	struct	luminus_typing	0		
-luminus_rules	RestsOn	luminus_conversion::convert::RestsOn	struct	luminus_conversion	0		
-luminus_rules	Rigid	luminus_values::value::Rigid	struct	luminus_values	0		
-luminus_rules	SequenceEnds	luminus_typing::forms::SequenceEnds	struct	luminus_typing	0		
-luminus_rules	SequenceMark	luminus_typing::forms::SequenceMark	struct	luminus_typing	0		
-luminus_rules	SequenceReader	luminus_typing::shape::SequenceReader	struct	luminus_typing	0		
-luminus_rules	Shaped	luminus_typing::shape::Shaped	type_alias	luminus_typing	0		
 luminus_rules	Shortcuts	luminus_work::run::Shortcuts	struct	luminus_work	0		luminus_cli
 luminus_rules	Showing	luminus_typing::entries::Showing	struct	luminus_typing	0		
 luminus_rules	Stacks	luminus_structures::stack::Stacks	struct	luminus_structures	0		luminus_cli
-luminus_rules	StatedWaits	luminus_typing::matching::StatedWaits	struct	luminus_typing	0		
-luminus_rules	StatementShape	luminus_typing::shape::StatementShape	enum	luminus_typing	0		
-luminus_rules	Statements	luminus_typing::forms::Statements	struct	luminus_typing	0		
-luminus_rules	Status	luminus_work::rules_in_force::Status	enum	luminus_work	0		
-luminus_rules	Suspended	luminus_values::value::Suspended	struct	luminus_values	0		
-luminus_rules	Symbol	luminus_work::rules_in_force::Symbol	struct	luminus_work	0		
-luminus_rules	Tag	luminus_typing::tags::Tag	struct	luminus_typing	0		
-luminus_rules	Taking	luminus_typing::matching::Taking	struct	luminus_typing	0		
 luminus_rules	Tuning	luminus_work::run::Tuning	struct	luminus_work	0		luminus_checker,luminus_cli
-luminus_rules	Tuple	luminus_values::value::Tuple	struct	luminus_values	0		
-luminus_rules	TupleTypeStep	luminus_typing::binders::TupleTypeStep	type_alias	luminus_typing	0		
-luminus_rules	Unmet	luminus_typing::owed::Unmet	struct	luminus_typing	0		
-luminus_rules	Valued	luminus_typing::forms::Valued	struct	luminus_typing	0		
-luminus_rules	ValuesOf	luminus_conversion::values_of::ValuesOf	enum	luminus_conversion	0		
-luminus_rules	Writing	luminus_writer::layer::Writing	struct	luminus_writer	0		
-luminus_rules	goes_down	luminus_typing::termination::goes_down	function	luminus_typing	0		
-luminus_rules	quote	luminus_typing::quote::quote	function	luminus_typing	0		
-luminus_rules	quote_settled	luminus_typing::quote::quote_settled	function	luminus_typing	0		
 luminus_rules	terms::Binders	luminus_terms::form::Binders	struct	luminus_terms	0		luminus_checker
-luminus_rules	terms::Case	luminus_terms::form::Case	struct	luminus_terms	0		
-luminus_rules	terms::Checkable	luminus_terms::inferable::Checkable	trait	luminus_terms	0		
-luminus_rules	terms::Polarities	luminus_terms::form::Polarities	struct	luminus_terms	0		
 luminus_terms	Name	luminus_structures::names::Name	type_alias	luminus_structures	5	luminus_rules,luminus_typing,luminus_values,luminus_work,luminus_writer	
 luminus_typing	cells::FieldAt	luminus_values::value::FieldAt	struct	luminus_values	1	luminus_rules	
 luminus_typing	holds::Below	luminus_values::holds::Below	enum	luminus_values	1	luminus_rules	

@@ -7,9 +7,8 @@
 //! answer, in the order they came.
 //!
 //! An answer may also grow stale without being wrong to forget: a class
-//! found for a type before a variable of it was defined. Whoever asks
-//! under such a definition reads only the answers kept since a floor, and
-//! keeps a new one over the stale one (`get_since`, `insert_since`).
+//! found for a type before a variable of it was defined. A new answer is
+//! kept over one kept before a floor (`insert_since`).
 //!
 //! Whoever renames or drops what the keys name asks again about each
 //! answer added since a mark (`keep_since`): O(1) for each.
@@ -35,16 +34,6 @@ impl<K: Copy + Eq + Hash, V: Copy> Memo<K, V> {
     #[must_use]
     pub fn get(&self, key: K) -> Option<V> {
         self.answers.get(&key).map(|(answer, _)| *answer)
-    }
-
-    /// The answer for a key, where it was kept once the memo held `floor`
-    /// answers.
-    #[must_use]
-    pub fn get_since(&self, key: K, floor: usize) -> Option<V> {
-        match self.answers.get(&key) {
-            Some((answer, at)) if *at as usize >= floor => Some(*answer),
-            _ => None,
-        }
     }
 
     /// Keeps the answer for a key, over one kept before the memo held

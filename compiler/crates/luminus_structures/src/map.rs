@@ -85,14 +85,6 @@ impl<K, V> Map<K, V> {
             .map(|bucket| (&bucket.key, &bucket.value))
     }
 
-    pub fn iter_mut(
-        &mut self,
-    ) -> impl DoubleEndedIterator<Item = (&K, &mut V)> + ExactSizeIterator {
-        self.entries
-            .iter_mut()
-            .map(|bucket| (&bucket.key, &mut bucket.value))
-    }
-
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &K> + ExactSizeIterator + Clone {
         self.entries.iter().map(|bucket| &bucket.key)
     }
@@ -107,10 +99,6 @@ impl<K, V> Map<K, V> {
 
     pub fn into_values(self) -> impl DoubleEndedIterator<Item = V> + ExactSizeIterator {
         self.entries.into_iter().map(|bucket| bucket.value)
-    }
-
-    pub fn into_keys(self) -> impl DoubleEndedIterator<Item = K> + ExactSizeIterator {
-        self.entries.into_iter().map(|bucket| bucket.key)
     }
 
     /// Takes every entry, in order.
@@ -275,16 +263,6 @@ impl<K: Hash + Eq, V> Map<K, V> {
         Some(&self.entries[index].value)
     }
 
-    pub fn get_key_value<Q>(&self, key: &Q) -> Option<(&K, &V)>
-    where
-        K: Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        let (_, index) = self.find(hash_of(key), key)?;
-        let bucket = &self.entries[index];
-        Some((&bucket.key, &bucket.value))
-    }
-
     pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
     where
         K: Borrow<Q>,
@@ -355,10 +333,6 @@ impl<K: Hash + Eq, V> Map<K, V> {
             }),
         }
     }
-
-    pub fn reserve(&mut self, additional: usize) {
-        self.entries.reserve(additional);
-    }
 }
 
 /// The entries of a map, in order.
@@ -411,20 +385,9 @@ impl<'a, K: Hash + Eq, V> Entry<'a, K, V> {
         }
         self
     }
-
-    pub fn key(&self) -> &K {
-        match self {
-            Self::Occupied(entry) => entry.key(),
-            Self::Vacant(entry) => &entry.key,
-        }
-    }
 }
 
 impl<'a, K: Hash + Eq, V> OccupiedEntry<'a, K, V> {
-    pub fn key(&self) -> &K {
-        &self.map.entries[self.index].key
-    }
-
     pub fn get(&self) -> &V {
         &self.map.entries[self.index].value
     }
@@ -440,19 +403,9 @@ impl<'a, K: Hash + Eq, V> OccupiedEntry<'a, K, V> {
     pub fn insert(&mut self, value: V) -> V {
         std::mem::replace(self.get_mut(), value)
     }
-
-    pub fn remove(self) -> V {
-        let hash = self.map.entries[self.index].hash;
-        let slot = self.map.slot_of(hash, self.index);
-        self.map.remove_at(slot, self.index).1
-    }
 }
 
 impl<'a, K: Hash + Eq, V> VacantEntry<'a, K, V> {
-    pub fn key(&self) -> &K {
-        &self.key
-    }
-
     pub fn insert(self, value: V) -> &'a mut V {
         let index = self.map.push(self.hash, self.key, value);
         &mut self.map.entries[index].value
@@ -594,20 +547,9 @@ impl<K> Set<K> {
     pub fn drain(&mut self) -> impl DoubleEndedIterator<Item = K> + ExactSizeIterator + '_ {
         self.map.drain().map(|(key, ())| key)
     }
-
-    pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
-        self.map.retain(|key, ()| keep(key));
-    }
 }
 
 impl<K: Hash + Eq> Set<K> {
-    #[must_use]
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            map: Map::with_capacity(capacity),
-        }
-    }
-
     /// Whether the key is new.
     pub fn insert(&mut self, key: K) -> bool {
         self.map.insert(key, ()).is_none()
@@ -621,14 +563,6 @@ impl<K: Hash + Eq> Set<K> {
         self.map.contains_key(key)
     }
 
-    pub fn get<Q>(&self, key: &Q) -> Option<&K>
-    where
-        K: Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        self.map.get_key_value(key).map(|(key, ())| key)
-    }
-
     /// Whether the key was there.
     pub fn remove<Q>(&mut self, key: &Q) -> bool
     where
@@ -636,29 +570,6 @@ impl<K: Hash + Eq> Set<K> {
         Q: Hash + Eq + ?Sized,
     {
         self.map.remove(key).is_some()
-    }
-
-    /// The keys of this set not in the other, in this one's order.
-    pub fn difference<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a K> + 'a {
-        self.iter().filter(move |key| !other.contains(*key))
-    }
-
-    /// The keys of this set and then those of the other not in it.
-    pub fn union<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a K> + 'a {
-        self.iter().chain(other.difference(self))
-    }
-
-    pub fn intersection<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a K> + 'a {
-        self.iter().filter(move |key| other.contains(*key))
-    }
-
-    #[must_use]
-    pub fn is_subset(&self, other: &Self) -> bool {
-        self.iter().all(|key| other.contains(key))
-    }
-
-    pub fn reserve(&mut self, additional: usize) {
-        self.map.reserve(additional);
     }
 }
 

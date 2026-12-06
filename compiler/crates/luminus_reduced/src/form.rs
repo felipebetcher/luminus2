@@ -78,18 +78,6 @@ pub enum Declaring {
     },
 }
 
-impl Declaring {
-    /// The name it declares.
-    #[must_use]
-    pub fn name(self) -> Name {
-        match self {
-            Self::Declaration { name, .. }
-            | Self::Definition { name, .. }
-            | Self::External { name, .. } => name,
-        }
-    }
-}
-
 /// A binding, `pattern = value;`, with the branches after its `else`.
 #[derive(Clone, Copy)]
 pub struct Binding<'file> {
@@ -179,7 +167,8 @@ pub struct Attribute<'file> {
 
 /// A mark before an operand, and the level at which operators bind: the
 /// words of the tree, and how a node holds a mark, are one in both forms.
-pub use luminus_syntax::{Level, Mark};
+use luminus_syntax::Level;
+pub use luminus_syntax::Mark;
 
 /// What a literal is written as.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

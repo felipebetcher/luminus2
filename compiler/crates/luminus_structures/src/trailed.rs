@@ -229,19 +229,18 @@ pub trait Undo<T> {
 }
 
 /// A change of a list of rows, as what undoes it.
-enum RowChange<T, C> {
+enum RowChange<C> {
     Pushed,
-    Popped(T),
     Changed(usize, C),
 }
 
-/// A list of rows, pushed, popped and changed in place, whose changes a
+/// A list of rows, pushed and changed in place, whose changes a
 /// checkpoint takes back. A change in place names what it overwrote
 /// (`Undo`), so going back costs what changed, never the size of a row
 /// or of the list.
 pub struct TrailedRows<T, C> {
     rows: Vec<T>,
-    trail: Trail<RowChange<T, C>>,
+    trail: Trail<RowChange<C>>,
 }
 
 impl<T, C> Default for TrailedRows<T, C> {
@@ -267,16 +266,6 @@ impl<T, C: Undo<T>> TrailedRows<T, C> {
         self.trail.record(|| RowChange::Pushed);
     }
 
-    /// Takes off the rows past the first `length`. O(the rows taken off).
-    pub fn truncate(&mut self, length: usize) {
-        while self.rows.len() > length {
-            let row = self.rows.pop().expect("a row past the length");
-            if self.trail.is_marked() {
-                self.trail.record(|| RowChange::Popped(row));
-            }
-        }
-    }
-
     /// Changes the row at `at` by `change`, which answers what undoes it.
     pub fn change<R>(&mut self, at: usize, change: impl FnOnce(&mut T) -> (R, C)) -> R {
         let (answer, undo) = change(&mut self.rows[at]);
@@ -296,7 +285,6 @@ impl<T, C: Undo<T>> TrailedRows<T, C> {
             RowChange::Pushed => {
                 rows.pop();
             }
-            RowChange::Popped(row) => rows.push(row),
             RowChange::Changed(at, undo) => undo.undo(&mut rows[at]),
         });
     }

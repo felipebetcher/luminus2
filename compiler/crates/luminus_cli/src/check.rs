@@ -429,12 +429,6 @@ impl Base {
         Admissions::over(&self.admitted, self.limits)
     }
 
-    /// The blocks the base admitted.
-    #[must_use]
-    pub fn admitted(&self) -> &AdmittedBlocks {
-        &self.admitted
-    }
-
     /// Checks the files over the base.
     #[must_use]
     pub fn check(&self, sources: &Sources) -> Report {

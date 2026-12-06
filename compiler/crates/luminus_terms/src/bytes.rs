@@ -259,13 +259,6 @@ impl Block {
             path_sites,
         })
     }
-
-    /// The member of the block at an index, where the block has one.
-    /// O(1).
-    #[must_use]
-    pub fn member(&self, index: u32) -> Option<Member> {
-        ((index as usize) < self.store.members.len()).then_some(Member(index))
-    }
 }
 
 /// The words being written: of a whole block, or of what a member is

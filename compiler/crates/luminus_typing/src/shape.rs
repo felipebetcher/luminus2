@@ -297,15 +297,6 @@ impl EliminationShape {
             Self::Apply(_) | Self::Case(..) | Self::Address(..) => None,
         }
     }
-
-    /// The address a primitive makes of a neutral, its type and its step. O(1).
-    #[must_use]
-    pub fn address(self) -> Option<(Closure, crate::value::Addressed)> {
-        match self {
-            Self::Address(type_, step) => Some((type_, step)),
-            Self::Apply(_) | Self::Case(..) | Self::Project(_) => None,
-        }
-    }
 }
 
 /// A number or a list, with its type.

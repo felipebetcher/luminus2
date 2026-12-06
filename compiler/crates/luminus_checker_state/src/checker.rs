@@ -469,11 +469,6 @@ impl Refused {
         self.0
     }
 
-    /// Whether it is a mismatch, with its two types or none.
-    pub fn is_mismatch(&self) -> bool {
-        self.0.is_mismatch()
-    }
-
     /// Whether it is a bound passed (`Wrong::Bound`), which is no answer.
     pub fn is_bound(&self) -> bool {
         matches!(
@@ -2282,16 +2277,6 @@ impl<'s, M> Attempts<'s, M> {
         if let Some(trial) = self.open.pop() {
             give_up(check, trial);
         }
-    }
-
-    /// How many attempts are open.
-    pub fn len(&self) -> usize {
-        self.open.len()
-    }
-
-    /// Whether none is open.
-    pub fn is_empty(&self) -> bool {
-        self.open.is_empty()
     }
 }
 

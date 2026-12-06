@@ -108,15 +108,6 @@ impl Integer {
         !self.is_zero() && !self.is_negative()
     }
 
-    /// The value, where it fits a word.
-    #[must_use]
-    pub fn small(&self) -> Option<i64> {
-        match self {
-            Self::Small(value) => Some(*value),
-            Self::Large { .. } => None,
-        }
-    }
-
     #[must_use]
     pub fn negated(&self) -> Self {
         match self {

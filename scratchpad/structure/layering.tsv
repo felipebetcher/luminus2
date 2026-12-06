@@ -1,25 +1,25 @@
-# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on eacc77d56. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# For each crate: its modules, layers, pairs, pairs that point up in the least order, and the items the greedy pick needs to end half, 80% and all of them, beside the items of the crate (bodies and types). Measured on 808833870+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	modules	layers	pairs	pairs_up	order_is	items_for_half	items_for_80	items_for_all	crate_items
 luminus_cache	3	3	31	0	exact			0	70
 luminus_checker	39	19	2021	235	exact	18	42	79	923
-luminus_checker_asking	16	10	468	33	exact	5	10	16	348
+luminus_checker_asking	16	10	467	33	exact	5	10	16	347
 luminus_checker_report	5	4	30	2	exact	1	1	1	113
 luminus_checker_search	13	8	963	64	exact	6	13	25	483
-luminus_checker_state	14	5	408	55	exact	4	11	21	502
+luminus_checker_state	14	5	408	55	exact	4	11	21	498
 luminus_checker_tokens	25	15	1359	122	exact	9	24	45	591
-luminus_cli	8	6	170	1	exact	1	1	1	138
-luminus_conversion	37	20	2188	142	exact	11	27	50	1194
-luminus_count	20	9	1590	99	exact	3	6	19	703
+luminus_cli	8	6	170	1	exact	1	1	1	137
+luminus_conversion	37	20	2189	142	exact	11	27	50	1194
+luminus_count	20	9	1590	99	exact	3	6	19	702
 luminus_decide	5	3	61	0	exact			0	143
 luminus_diagnostics	6	4	82	0	exact			0	59
 luminus_levels	8	7	130	0	exact			0	100
-luminus_names	7	5	116	5	exact	1	2	2	168
-luminus_reduced	6	4	493	13	exact	2	3	4	175
+luminus_names	7	5	116	5	exact	1	2	2	166
+luminus_reduced	6	4	490	13	exact	2	3	4	173
 luminus_rules	9	4	79	6	exact	1	2	2	282
-luminus_structures	15	4	62	0	exact			0	323
+luminus_structures	15	4	61	0	exact			0	303
 luminus_syntax	8	6	1335	0	exact			0	215
-luminus_terms	11	9	2043	75	exact	2	4	13	657
-luminus_typing	36	16	2379	200	exact	11	29	62	1234
-luminus_values	12	7	2312	73	exact	7	15	26	773
-luminus_work	8	5	120	1	exact	1	1	1	267
+luminus_terms	11	9	2038	73	exact	2	5	13	646
+luminus_typing	36	16	2379	200	exact	11	29	62	1230
+luminus_values	12	7	2312	73	exact	7	15	26	771
+luminus_work	8	5	120	1	exact	1	1	1	266
 luminus_writer	6	3	22	3	exact	2	3	3	135

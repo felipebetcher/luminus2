@@ -160,16 +160,6 @@ impl Form {
         }
         sum
     }
-
-    /// The value at whole values of the unknowns.
-    #[must_use]
-    pub fn at(&self, values: &[Integer]) -> Integer {
-        let mut sum = self.constant.clone();
-        for (unknown, coefficient) in &self.terms {
-            sum = sum.plus(&coefficient.times(&values[*unknown as usize]));
-        }
-        sum
-    }
 }
 
 /// Where every guard is at least zero, every term is.
@@ -418,22 +408,6 @@ pub enum Step {
     /// product, where the problem has none for it, after those of the
     /// problem and of the `Product` steps before it: it derives no fact.
     Product { factors: Vec<u32> },
-}
-
-impl Step {
-    /// How many branches follow it.
-    #[must_use]
-    pub fn branches(&self) -> usize {
-        match self {
-            Self::Split { .. } | Self::Differ { .. } => 2,
-            Self::End { .. } => 0,
-            Self::Add { .. }
-            | Self::Divide { .. }
-            | Self::Use { .. }
-            | Self::Multiply { .. }
-            | Self::Product { .. } => 1,
-        }
-    }
 }
 
 /// A refutation of a problem: its steps in preorder.

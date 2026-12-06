@@ -682,14 +682,6 @@ pub struct Forming {
     former: Member,
 }
 
-impl Forming {
-    /// The former.
-    #[must_use]
-    pub fn former(&self) -> Member {
-        self.former
-    }
-}
-
 impl InAttempt<Forming> {
     /// Declares a constructor of the former, of a type a rule typed, by
     /// the rule of a constructor, with its name where the source names

@@ -2174,32 +2174,6 @@ impl<'t, U> Form<'t, U> {
         }
     }
 
-    /// The class of a sort, and the site of its level. O(1).
-    #[must_use]
-    pub fn sort(self) -> Option<(Option<Class>, Option<Site>)> {
-        match self {
-            Self::Sort(class, site) => Some((class, site)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
-        }
-    }
-
     /// The kind, the binders and the result of a function type. O(1).
     #[must_use]
     pub fn function_type(self) -> Option<(Kinded<U>, Binders<'t>, Term)> {
@@ -2482,37 +2456,6 @@ impl<'t, U> Form<'t, U> {
         }
     }
 
-    /// The two types, the proof and the value of a cast. O(1).
-    #[must_use]
-    pub fn cast(self) -> Option<(Term, Term, Inferable, Term)> {
-        match self {
-            Self::Cast {
-                from,
-                to,
-                proof,
-                value,
-            } => Some((from, to, proof, value)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
-        }
-    }
-
     /// The goal, the locals and the certificate of a decided hole. O(1).
     #[must_use]
     pub fn decided(self) -> Option<(Term, u32, &'t [u32])> {
@@ -2536,37 +2479,6 @@ impl<'t, U> Form<'t, U> {
             | Self::Primitive { .. }
             | Self::Cast { .. }
             | Self::Ap { .. }
-            | Self::Number { .. }
-            | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
-        }
-    }
-
-    /// The family, the two sides and the proof of an `ap`. O(1).
-    #[must_use]
-    pub fn ap(self) -> Option<(Inferable, Term, Term, Inferable)> {
-        match self {
-            Self::Ap {
-                family,
-                left,
-                right,
-                proof,
-            } => Some((family, left, right, proof)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
             | Self::Number { .. }
             | Self::Offset { .. }
             | Self::List { .. }
@@ -2599,32 +2511,6 @@ impl<'t, U> Form<'t, U> {
             | Self::Decided { .. }
             | Self::Ap { .. }
             | Self::Offset { .. }
-            | Self::List { .. }
-            | Self::Unknown { .. } => None,
-        }
-    }
-
-    /// The type of a number above another, by how much, and the rest. O(1).
-    #[must_use]
-    pub fn offset(self) -> Option<(Term, &'t [u32], Term)> {
-        match self {
-            Self::Offset { type_, by, rest } => Some((type_, by, rest)),
-            Self::Variable(..)
-            | Self::Mention(..)
-            | Self::Sort(..)
-            | Self::FunctionType { .. }
-            | Self::Function { .. }
-            | Self::Application { .. }
-            | Self::Sequence { .. }
-            | Self::Match(..)
-            | Self::TupleType { .. }
-            | Self::Tuple { .. }
-            | Self::Projection { .. }
-            | Self::Primitive { .. }
-            | Self::Cast { .. }
-            | Self::Decided { .. }
-            | Self::Ap { .. }
-            | Self::Number { .. }
             | Self::List { .. }
             | Self::Unknown { .. } => None,
         }
@@ -2930,15 +2816,6 @@ impl<'t> Terms<'t> {
 
     pub fn iter(self) -> impl Iterator<Item = Term> + use<'t> {
         (0..self.len()).map(move |index| self.get(index))
-    }
-
-    /// The terms from an index on.
-    #[must_use]
-    pub fn from(self, index: usize) -> Self {
-        Self {
-            words: &self.words[index..],
-            offsets: self.offsets.from(index),
-        }
     }
 }
 
@@ -3394,21 +3271,6 @@ impl<'t> SequenceStatement<'t> {
         match self {
             Self::Case(take) => Some(take),
             Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => None,
-        }
-    }
-
-    /// A join point: its type, its name, its value and where its paths end.
-    /// O(1).
-    #[must_use]
-    pub fn join(self) -> Option<(Term, Option<Name>, Term, Ends<'t>)> {
-        match self {
-            Self::Join {
-                type_,
-                name,
-                value,
-                ends,
-            } => Some((type_, name, value, ends)),
-            Self::Bind { .. } | Self::Open { .. } | Self::Case(..) => None,
         }
     }
 
