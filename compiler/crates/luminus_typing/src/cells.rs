@@ -904,9 +904,9 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         match self.compared_as_it_stands(part, whole)? {
-            luminus_conversion::convert::AsItStands::Equal => Ok(true),
-            luminus_conversion::convert::AsItStands::Apart => Ok(false),
-            luminus_conversion::convert::AsItStands::Waits(on) => match on.first() {
+            luminus_conversion::comparison::questions::AsItStands::Equal => Ok(true),
+            luminus_conversion::comparison::questions::AsItStands::Apart => Ok(false),
+            luminus_conversion::comparison::questions::AsItStands::Waits(on) => match on.first() {
                 Some(&unknown) => Err(Refusal::Stuck(unknown)),
                 None => Ok(false),
             },

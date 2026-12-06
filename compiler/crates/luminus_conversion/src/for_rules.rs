@@ -10,7 +10,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use crate::comparison::convert::AsItStands;
+use crate::comparison::questions::AsItStands;
 use crate::comparison::undecided::Blocked;
 use crate::comparison::undecided::Comparison;
 use crate::comparison::undecided::Conversion;

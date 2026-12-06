@@ -18,4 +18,5 @@ pub mod kinds;
 pub mod known;
 pub mod mentions;
 pub mod telescope;
+pub mod type_of_waiting;
 pub mod walk;

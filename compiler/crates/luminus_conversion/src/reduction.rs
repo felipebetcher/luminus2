@@ -13,6 +13,8 @@ pub mod cast;
 pub mod checked;
 pub mod equation;
 pub mod floats;
+pub mod held;
+pub mod operands;
 pub mod rules_of_computation;
 pub mod spine;
 pub mod weak_head;

@@ -13,7 +13,8 @@
 use luminus_levels::{Keeping, LevelsKept};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::comparison::convert::{Comparing, Comparisons};
+use crate::comparison::machine::Comparisons;
+use crate::comparison::readings::Comparing;
 use crate::memos::{ConversionMemos, ConversionMemosMark};
 use crate::types::class::Answered;
 use crate::types::walk::Walking;
@@ -373,7 +374,7 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
 
     /// Runs a comparison that reads shapes and no level.
     fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        luminus_structures::setting::with(self, crate::comparison::convert::LevelsAside, inside)
+        luminus_structures::setting::with(self, crate::comparison::questions::LevelsAside, inside)
     }
 
     /// Runs a question whoever drives the rules asks for its answer
