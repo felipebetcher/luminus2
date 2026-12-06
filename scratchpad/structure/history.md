@@ -516,10 +516,16 @@ the commits were:
   `called.rs` asks the one of conversion where it asks whether a
   proposition is closed; I did not build a program that tells the two
   apart.
-- The structure tool of the other session has not landed: the branch
-  `tools/structure` holds no commit of its own. This script reads git
-  and a table written by hand, so it would sit beside that tool as a
-  command over history, not inside its checks of the code.
+- The structure tool of the other session landed while I finished
+  (`tools/structure/`, on `main` before this file). Its fact base
+  (`compiler/target/structure/facts.sqlite`, tables `names` and `uses`)
+  holds the compiler's own account of which item names which, through
+  re-exports. That is the exact answer to the "Named" column, which this
+  script guesses from the text and I corrected by eye in 8 pairs. So
+  `history.py` would fit as a measure of that tool that joins the pairs
+  from git with the names of the fact base, as Clio joins change
+  coupling with the design structure. I did not run the tool or change
+  its files.
 
 ## The rows
 
