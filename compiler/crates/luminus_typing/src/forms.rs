@@ -79,6 +79,19 @@
 //! tidy(tests_variant Form): the driver of a finished term, which reads a form by a pattern that
 //! names every part (`the_driver_names_every_part_of_a_form`)
 
+pub mod binders;
+pub mod call;
+pub mod decided;
+pub mod declarations;
+pub mod equality;
+pub mod join;
+pub mod keys;
+pub mod main_type;
+pub mod matching;
+pub mod numbers;
+pub mod proposition;
+pub mod verdict;
+
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::weak_head::SettledHead;
 use luminus_count::for_rules::{CountingForRules, SubjectForRules};
@@ -90,29 +103,29 @@ use luminus_terms::{
 };
 use luminus_work::for_rules::WorkForRules;
 
-use crate::asked::Asked;
-use crate::binders::{BindersStep, Closing, FunctionStep};
-use crate::call::CallStep;
-use crate::cell_views::{ViewPart, ViewedPart};
+use crate::cells::views::{ViewPart, ViewedPart};
 use crate::cells::{Alone, CutPart, CutThroughPart, MendPart, MendThroughPart, SizedPart, Through};
-use crate::equality::ApPart;
-use crate::equality::CastPart;
 use crate::evaluate::Arm;
-use crate::holds::Holding;
-use crate::in_attempt::InAttempt;
-use crate::layer::Typing;
-use crate::matching::{
+use crate::forms::binders::{BindersStep, Closing, FunctionStep};
+use crate::forms::call::CallStep;
+use crate::forms::equality::ApPart;
+use crate::forms::equality::CastPart;
+use crate::forms::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
 };
-use crate::parts::{PartStep, Parts};
-use crate::termination::{AwaitedBody, AwaitedSignature};
-use crate::typed::{Expected, Typed};
+use crate::kernel::asked::Asked;
+use crate::kernel::layer::Typing;
+use crate::kernel::steps::in_attempt::InAttempt;
+use crate::kernel::steps::parts::{PartStep, Parts};
+use crate::kernel::steps::waiting::Compared;
+use crate::kernel::steps::waiting::Fitted;
+use crate::kernel::steps::waiting::GoesOn;
+use crate::kernel::steps::waiting::Next;
+use crate::kernel::steps::waiting::Waiting;
+use crate::kernel::termination::holds::Holding;
+use crate::kernel::termination::{AwaitedBody, AwaitedSignature};
+use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Frame, Local, Value};
-use crate::waiting::Compared;
-use crate::waiting::Fitted;
-use crate::waiting::GoesOn;
-use crate::waiting::Next;
-use crate::waiting::Waiting;
 use luminus_conversion::class::Held;
 use luminus_conversion::level::Found;
 use luminus_conversion::numbers::Numeric;
@@ -234,7 +247,7 @@ pub struct SequenceMark {
 #[derive(Debug)]
 pub enum Opened {
     Taking(Taking),
-    Label(crate::join::LabelFrame),
+    Label(crate::forms::join::LabelFrame),
     /// A variable a statement opened, defined as the constructor of its
     /// names to the end of the sequence: the refinement before it.
     Refined(Option<crate::value::Refinement>),
@@ -673,7 +686,7 @@ impl GoesOn for Valued {
     }
 }
 
-impl crate::waiting::sealed::Sealed for Valued {}
+impl crate::kernel::steps::waiting::sealed::Sealed for Valued {}
 
 /// The first step of the rule of a type read for its value alone
 /// (`Check::read_type`): its position is entered.
@@ -791,7 +804,7 @@ impl GoesOn for SequenceEnds {
     }
 }
 
-impl crate::waiting::sealed::Sealed for SequenceEnds {}
+impl crate::kernel::steps::waiting::sealed::Sealed for SequenceEnds {}
 
 /// The fields of a record type, for whoever reads their names.
 #[derive(Debug)]
@@ -1984,7 +1997,7 @@ impl<'s> Typing<'s> {
         term: Term,
         environment: Environment,
         type_: Value,
-        holding: Option<Box<crate::holds::Holding>>,
+        holding: Option<Box<crate::kernel::termination::holds::Holding>>,
     ) -> Typed {
         self.typed(Self::read_node(term, environment), type_, holding, |_| term)
     }
@@ -2500,9 +2513,9 @@ impl<'s> Typing<'s> {
         let step = self.tag(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, _| {
             let term = match part {
-                crate::tags::TagPart::Type => type_,
-                crate::tags::TagPart::Token => token.term(),
-                crate::tags::TagPart::Value => value.term(),
+                crate::cells::tags::TagPart::Type => type_,
+                crate::cells::tags::TagPart::Token => token.term(),
+                crate::cells::tags::TagPart::Value => value.term(),
             };
             check.infer_written(term, environment)
         })

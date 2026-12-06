@@ -10,29 +10,29 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use crate::decided::Decided;
-use crate::entries::ReadAs;
-use crate::entries::Showing;
 use crate::evaluate::Arm;
 use crate::forms::Names;
 use crate::forms::Sequence;
 use crate::forms::StatementAt;
-use crate::holds::Holding;
-use crate::in_attempt::InAttempt;
-use crate::layer::Typing;
-use crate::owed::Unmet;
-use crate::parts::PartStep;
-use crate::search::Probe;
-use crate::shape::BranchBody;
-use crate::termination::CycleMention;
-use crate::typed::Typed;
+use crate::forms::decided::Decided;
+use crate::kernel::entries::ReadAs;
+use crate::kernel::entries::Showing;
+use crate::kernel::layer::Typing;
+use crate::kernel::readback::shape::BranchBody;
+use crate::kernel::readback::writes::Waits;
+use crate::kernel::search::Probe;
+use crate::kernel::steps::in_attempt::InAttempt;
+use crate::kernel::steps::owed::Unmet;
+use crate::kernel::steps::parts::PartStep;
+use crate::kernel::steps::waiting::Compared;
+use crate::kernel::termination::CycleMention;
+use crate::kernel::termination::holds::Holding;
+use crate::kernel::typed::Typed;
 use crate::value::Closure;
 use crate::value::Environment;
 use crate::value::Local;
 use crate::value::Refinement;
 use crate::value::Value;
-use crate::waiting::Compared;
-use crate::writes::Waits;
 use luminus_conversion::level::Found;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::action::Reason;
@@ -151,7 +151,7 @@ pub trait TypingForRules<'s> {
         environment: Environment,
         read: ReadAs,
         written_back: bool,
-    ) -> Result<crate::typed::Typed, Refusal> {
+    ) -> Result<crate::kernel::typed::Typed, Refusal> {
         TypingForRules::typing_for_rules_mut(self).read_at(term, environment, read, written_back)
     }
     fn operand_read(
@@ -159,7 +159,7 @@ pub trait TypingForRules<'s> {
         term: Term,
         environment: Environment,
         expected: Option<Value>,
-    ) -> Result<crate::typed::Typed, Refusal> {
+    ) -> Result<crate::kernel::typed::Typed, Refusal> {
         TypingForRules::typing_for_rules_mut(self).operand_read(term, environment, expected)
     }
     fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment) {
@@ -353,10 +353,13 @@ pub trait TypingForRules<'s> {
     fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
         TypingForRules::typing_for_rules_mut(self).take_not_ending()
     }
-    fn take_asked(&mut self) -> Vec<crate::holds::HoldsQuestion> {
+    fn take_asked(&mut self) -> Vec<crate::kernel::termination::holds::HoldsQuestion> {
         TypingForRules::typing_for_rules_mut(self).take_asked()
     }
-    fn take_logged_of(&mut self, member: Member) -> Result<crate::termination::Logged, Wrong> {
+    fn take_logged_of(
+        &mut self,
+        member: Member,
+    ) -> Result<crate::kernel::termination::Logged, Wrong> {
         TypingForRules::typing_for_rules_mut(self).take_logged_of(member)
     }
 

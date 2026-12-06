@@ -10,42 +10,25 @@
 //! steps, is made in this crate alone: their fields and their makers are
 //! private to it, so a crate above has one only from a rule.
 //!
+//! Its modules stand in four folders, one for each concept:
+//! `kernel/`, what every rule reads and makes; `cells/`, the rules of
+//! memory cells; `forms/`, the rules of the calculus; and `finished/`, the
+//! driver of a finished term. `for_rules.rs` is the door of the whole
+//! layer.
+//!
 //! tidy(costless): the modules of the crate
 
-pub mod asked;
-pub mod binders;
-pub mod brackets;
-pub mod call;
-pub mod cell_views;
 pub mod cells;
-pub mod decided;
-pub mod declarations;
-pub mod divided;
-pub mod entries;
-pub mod equality;
 pub mod for_rules;
 pub mod forms;
-pub mod holds;
-pub mod in_attempt;
-pub mod join;
-pub mod keys;
-pub mod known;
-pub mod layer;
-pub mod main_type;
-pub mod matching;
-pub mod memos;
-pub mod numbers;
-pub mod owed;
-pub mod parts;
-pub mod proposition;
-pub mod quote;
-pub mod search;
-pub mod shape;
-pub mod tags;
-pub mod termination;
-pub mod typed;
-pub mod verdict;
-pub mod waiting;
-pub mod writes;
+pub mod kernel;
+
+// The paths other crates name a module by.
+pub use cells::{divided, tags, views as cell_views};
+pub use forms::{binders, call, declarations, equality, join, matching};
+pub use kernel::readback::{quote, shape, writes};
+pub use kernel::steps::{brackets, in_attempt, owed, parts, waiting};
+pub use kernel::termination::{self, holds};
+pub use kernel::{entries, layer, search, typed};
 
 pub(crate) use luminus_values::{evaluate, value};

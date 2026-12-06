@@ -45,6 +45,11 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
+pub mod divided;
+pub mod known;
+pub mod tags;
+pub mod views;
+
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::known::TokenHead;
 use luminus_count::for_rules::CountingForRules;
@@ -55,10 +60,10 @@ use luminus_terms::{
 use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::divided::{Divided, Shelled, Whole};
-use crate::layer::Typing;
-use crate::parts::{PartAt, PartStep, Parts};
-use crate::typed::{Expected, Typed};
+use crate::cells::divided::{Divided, Shelled, Whole};
+use crate::kernel::layer::Typing;
+use crate::kernel::steps::parts::{PartAt, PartStep, Parts};
+use crate::kernel::typed::{Expected, Typed};
 use crate::value::{RigidNode, Value};
 use luminus_count::log::{Given, Obligation};
 use luminus_work::builder::Fresh;
@@ -661,7 +666,7 @@ pub struct FieldAddress {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatedType;
 
-impl crate::waiting::sealed::Sealed for FieldAddress {}
+impl crate::kernel::steps::waiting::sealed::Sealed for FieldAddress {}
 
 impl Parts for FieldAddress {
     type Part = StatedType;
@@ -900,7 +905,9 @@ impl<'s> Typing<'s> {
                 .ok_or(Wrong::malformed())?;
             self.give(&mut telescope, given)?;
         }
-        let crate::shape::DefaultShape::Given(whole) = self.default_of(&telescope)? else {
+        let crate::kernel::readback::shape::DefaultShape::Given(whole) =
+            self.default_of(&telescope)?
+        else {
             return Ok(false);
         };
         match self.compared_as_it_stands(part, whole)? {
@@ -1603,7 +1610,7 @@ pub enum MendThroughPart {
 /// and the way says by type which parts it asks, so a driver is asked for
 /// no part the term it walks lacks: a cut alone has no step that asks an
 /// instance (`Asking` is no value).
-pub trait Way: crate::waiting::sealed::Sealed + std::marker::Sized {
+pub trait Way: crate::kernel::steps::waiting::sealed::Sealed + std::marker::Sized {
     type CutPart: Copy;
     type MendPart: Copy;
     /// What a cut that asks its instance holds: none alone.
@@ -1673,9 +1680,9 @@ pub enum Alone {}
 /// A cut or a mend through an instance.
 pub enum Through {}
 
-impl crate::waiting::sealed::Sealed for Alone {}
+impl crate::kernel::steps::waiting::sealed::Sealed for Alone {}
 
-impl crate::waiting::sealed::Sealed for Through {}
+impl crate::kernel::steps::waiting::sealed::Sealed for Through {}
 
 impl Way for Alone {
     type CutPart = CutPart;
@@ -1904,7 +1911,7 @@ pub enum CutThrough {
     Shelled(Shelled),
 }
 
-impl<W: Way> crate::waiting::sealed::Sealed for Cut<W> {}
+impl<W: Way> crate::kernel::steps::waiting::sealed::Sealed for Cut<W> {}
 
 impl<W: Way> Parts for Cut<W> {
     type Part = W::CutPart;
@@ -2039,7 +2046,7 @@ pub enum Mend<W: Way> {
     },
 }
 
-impl<W: Way> crate::waiting::sealed::Sealed for Mend<W> {}
+impl<W: Way> crate::kernel::steps::waiting::sealed::Sealed for Mend<W> {}
 
 impl<W: Way> Parts for Mend<W> {
     type Part = W::MendPart;
@@ -2398,7 +2405,7 @@ pub struct RepeatedItem {
     raised: luminus_count::log::Raised,
 }
 
-impl crate::waiting::sealed::Sealed for RepeatedItem {}
+impl crate::kernel::steps::waiting::sealed::Sealed for RepeatedItem {}
 
 impl Parts for RepeatedItem {
     /// The position of the item, the one.
@@ -2532,7 +2539,7 @@ pub struct Items {
     raised: Option<luminus_count::log::Raised>,
 }
 
-impl crate::waiting::sealed::Sealed for Items {}
+impl crate::kernel::steps::waiting::sealed::Sealed for Items {}
 
 impl Parts for Items {
     /// The position of the item asked.
@@ -2644,7 +2651,7 @@ pub enum Sized {
     },
 }
 
-impl crate::waiting::sealed::Sealed for Sized {}
+impl crate::kernel::steps::waiting::sealed::Sealed for Sized {}
 
 impl Parts for Sized {
     type Part = SizedPart;
