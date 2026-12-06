@@ -81,10 +81,14 @@ pub type RowsByBlock = PersistentMap<usize, Arc<StatedRows>>;
 /// (`InForceForBlock`); none answers a row of a check made with none.
 #[derive(Clone, Copy, Default)]
 pub struct RowsInForce<'s> {
+    // tidy(table): no answer: the rows of the file
     own: Option<&'s StatedRows>,
+    // tidy(table): no answer: the rows of the module of each block of another file
     by_block: Option<&'s RowsByBlock>,
+    // tidy(table): no answer: the rows of each module of roles below
     below: &'s [Arc<StatedRows>],
     /// The rows a role the run declares answers alone.
+    // tidy(table): no answer: the rows the roles the run declares answer alone
     declared: Option<&'s Set<StatedRow>>,
 }
 

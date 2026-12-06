@@ -77,6 +77,7 @@ pub(crate) struct Ended {
     not_ending: Vec<(Member, Holds)>,
     mentions: Vec<CycleMention>,
     /// Every row the rules asked in the block (`take_rows_asked`).
+    // tidy(table): no answer: every row the rules asked in the block, kept until the block ends
     pub(crate) rows_asked: Set<StatedRow>,
     /// How many members the block had when the last statement ended.
     members_before: usize,

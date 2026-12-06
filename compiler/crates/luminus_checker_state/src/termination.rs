@@ -69,17 +69,26 @@ pub(crate) struct Cycles {
     open: Vec<Member>,
     /// The mentions each open definition makes of definitions that were
     /// not whole.
+    // tidy(table): no answer: the mentions each open definition made of definitions not whole,
+    // recorded as it was walked
     mentions: Map<Member, Vec<Mention>>,
     /// The members with no body yet that an open definition mentions.
+    // tidy(table): no answer: the members with no body yet that an open definition mentions
     awaited: Set<Member>,
     /// Where the bodies of the open definitions hold what may not end
     /// (`language/syntax.md`, Termination, In a record), by definition.
+    // tidy(table): no answer: what the body of each open definition holds that may not end,
+    // recorded as it was walked
     pub(crate) not_ending: Map<Member, Vec<Holds>>,
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
+    // tidy(table): no answer: what the body of each open definition held of definitions whose
+    // places were not stated yet
     pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`luminus_checker`, `measure.rs`, `again`).
+    // tidy(table): no answer: the function each definition's statement wrote, which a second walk
+    // reads
     pub(crate) sources: Map<Member, Source>,
     /// The parts whose calls go down by no list, each owed a second
     /// walk, in the order found.

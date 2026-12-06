@@ -1127,6 +1127,8 @@ pub struct Count {
     /// The results of functions that are the value of a definition, by
     /// the serial of their flow: they hold what is written in them
     /// (`holds.rs`).
+    // tidy(table): no answer: the results of functions that are the value of a definition, by the
+    // serial of their flow, as the count logged them
     held: Set<u32>,
     /// How many calls that are no term were typed and are not bound.
     pub new_values: u32,
@@ -1318,6 +1320,7 @@ pub struct CountMark {
     brackets: u32,
     definition: Option<(usize, u32)>,
     branch_fields: (u32, u32),
+    // tidy(table): no answer: `held` of the count as it stood at the mark, to come back to
     held: Set<u32>,
     new_values: u32,
     sequences_holding: u32,

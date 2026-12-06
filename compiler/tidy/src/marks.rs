@@ -245,14 +245,6 @@ impl<'w> Ledger<'w> {
         opts(file) || krate.files.iter().any(|root| root.is_root() && opts(root))
     }
 
-    /// Whether a mark puts the item whose line begins at `item` in the
-    /// scope of a rule.
-    pub fn item_opted_in(&self, file: &File, item: usize, rule: &str) -> bool {
-        file.marks.iter().any(|mark| {
-            !mark.module && mark.item == Some(item) && mark.rule == "scope" && mark.argument == rule
-        })
-    }
-
     /// The refusals of the marks themselves and of their counts, after
     /// every check has run.
     pub fn finish(mut self) -> (Vec<Refusal>, BTreeMap<(String, Group), u32>) {

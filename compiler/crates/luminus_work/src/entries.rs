@@ -114,6 +114,8 @@ pub struct Entries {
     /// What the part of each statement reserved in front gave, by the
     /// entry that stands for the statement's value, given with that value
     /// (`settle_reserved`) and taken back with it.
+    // tidy(table): no answer: what the part of each statement reserved in front gave, given with
+    // that statement's value and taken back with it
     pub verdicts: luminus_structures::Map<Unknown, (Verdict, Vec<Leaned>)>,
     /// The entries made since the driver last took them, in the order
     /// made (`Check::take_made`). No checkpoint takes one back: an entry

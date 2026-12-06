@@ -115,6 +115,8 @@ pub struct InForceForBlock<'s> {
 #[derive(Clone, Copy, Default)]
 pub struct InForce<'s> {
     own: Option<&'s Rules>,
+    // tidy(table): no answer: the rules of the module of each block of another file, a version held
+    // where the driver keeps it
     beyond: Option<&'s RulesByBlock>,
 }
 
@@ -808,11 +810,14 @@ pub type Assignment = Box<[(Symbol, Status)]>;
 /// The rules of computation in force somewhere.
 #[derive(Clone, Default)]
 pub struct Rules {
+    // tidy(table): no answer: the rules of computation in force, by the head of their left side
     heads: PersistentMap<Symbol, Head>,
     /// For each rule of the file whose order compared two calls of a
     /// member of the file, the statuses under which it ends, any of
     /// them: the statuses of the file are some choice that meets one of
     /// each. A member none of them names is `Multiset`.
+    // tidy(table): no answer: the statuses under which each rule of the file ends, as the rule
+    // stood
     orders: PersistentMap<u32, Arc<[Assignment]>>,
     /// How many `orders` there are.
     ordered: u32,

@@ -1117,7 +1117,6 @@ impl Since {
 /// question, each one comparison of two types as they stand. Space: one
 /// entry for each hypothesis entered.
 #[derive(Default)]
-// tidy(scope table): the index of the hypotheses in scope
 pub(crate) struct Hypotheses {
     indexed: Vec<Indexed>,
     /// The places in `indexed` of the binders entered with a type that

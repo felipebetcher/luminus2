@@ -261,14 +261,25 @@ pub(super) struct Reader {
     /// which a value met again is found: exact, for what a value was
     /// read as, and by member for the atoms, among which a value is found
     /// by a comparison as written.
+    // tidy(table): no answer: the shapes of the values a reading met, the numbers a value met again
+    // is found by
     pub(super) shapes: Shapes,
+    // tidy(table): no answer: the shapes of the atoms a reading met, by member
     pub(super) atom_shapes: Shapes,
     /// What each value met was read as, by its shape, at a sort: a
     /// value met again, as a term shared by two places of a sum or a
     /// call written in two hypotheses, is read once.
+    // tidy(table): an answer read again: what each value met was read as, at a sort, in one
+    // reading, which lasts no longer than its question; a value that meets an unknown is not read
+    // (`Unread`), and a reading kept open takes back with its mark what it read since
+    // (`held_reading.rs`, `back`)
     pub(super) read: ByShape<Result<Polynomial, Unread>>,
+    // tidy(table): no answer: the unknown of the problem each product of unknowns was made, taken
+    // back with the reading's mark
     pub(super) products: Map<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
+    // tidy(table): no answer: the unknown of the problem each call read as one was made, taken back
+    // with the reading's mark
     pub(super) made: Map<(u8, Vec<Form>), u32>,
     /// Where what is read now comes from.
     pub(super) source: Source,
@@ -323,6 +334,8 @@ pub(super) struct ByShape<T> {
     /// entry of the same shape and sort before it.
     entries: Vec<ShapeEntry<T>>,
     /// The last entry of each shape and sort.
+    // tidy(table): no answer: the last entry of each shape and sort, which taking back points at
+    // the entry before
     last: Map<(u32, Sort), u32>,
 }
 

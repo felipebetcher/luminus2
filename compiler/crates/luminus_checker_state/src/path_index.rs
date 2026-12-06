@@ -125,22 +125,33 @@ pub(crate) struct Index {
     /// How many events it read, and the stamp of the last.
     read: u32,
     stamp: u32,
+    // tidy(table): an answer read again: the uses of each local, read off the rules' log; it stands
+    // for the part of the log read (`read`, `stamp`), and what the events past what the rules keep
+    // added is undone before any question (`asked`, `Undo`)
     uses: Map<Local, Vec<(u32, u32)>>,
     /// Where the binding of each local the log binds stands
     /// (`Order`).
+    // tidy(table): an answer read again, as `uses`: where the binding of each local stands
     bound: Map<Local, Order>,
+    // tidy(table): an answer read again, as `uses`: the local each local a pattern bound is a field
+    // of
     fields_out_of: Map<Local, (Local, u32, Order)>,
     open: Vec<Open>,
     /// The `match`es open where each part walked later was marked, by
     /// the event that stands for it.
+    // tidy(table): an answer read again, as `uses`: the `match`es open where each part walked later
+    // was marked
     open_at_later: Map<u32, Vec<Open>>,
     /// Where control gets in each record, as the replay reads it
     /// (`luminus_count`, `replay.rs`, Where control never gets).
+    // tidy(table): an answer read again, as `uses`: where control gets in each record
     reach: Map<u32, Reach>,
     /// In each record, the branches of the `match`es that ended whose
     /// path never returned, each from the event that began it to the one
     /// that ended it, in order and apart: a use inside one, or in a
     /// record placed inside one, is no use on the path after its `match`.
+    // tidy(table): an answer read again, as `uses`: the branches whose path never returned, in each
+    // record
     dead: Map<u32, Vec<(u32, u32)>>,
     /// What each event read added, in the order read.
     undo: Vec<(u32, Undo)>,
@@ -161,6 +172,8 @@ struct Reach {
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
+    // tidy(table): an answer read again, as `uses` of the index that holds it: the join points no
+    // path of whose function gets to its end
     never_ending: luminus_structures::Set<Local>,
 }
 

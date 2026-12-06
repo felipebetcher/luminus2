@@ -44,6 +44,8 @@ use luminus_writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
 /// mention of each member stated, by the role it is stated in and the
 /// member it names (`Known::stating`), the lemma of a rule naming itself.
 struct Stated {
+    // tidy(table): no answer: the mention of each member a block states, by its role and the member
+    // it names, read off the block
     mentions: crate::known::StatedReads,
 }
 
@@ -191,15 +193,20 @@ pub struct Lemmas<'a> {
     /// The rules of the lemmas of the file, before the block.
     pub file: &'a Rules,
     /// The rules of the module of each block of another file.
+    // tidy(table): no answer: the rules of the module of each block of another file, as whoever
+    // proposes the block gives them
     pub beyond: &'a RulesByBlock,
     /// The module of the file, as its height and its name.
     pub module: (u32, Arc<str>),
     /// The place of each block of the file before this one, by its
     /// address; this one is next.
+    // tidy(table): no answer: the place of each block of the file before this one
     pub file_blocks: &'a Map<usize, u32>,
     /// The module and the place among its blocks of each block of
     /// another module the block reads, by its address. A block of no
     /// module, the block of a shape, is first in none.
+    // tidy(table): no answer: the module and the place of each block of another module the block
+    // reads
     pub elsewhere: Map<usize, ((u32, Arc<str>), u32)>,
 }
 
@@ -271,7 +278,9 @@ impl Lemmas<'_> {
 /// (`Admissions::over`).
 #[derive(Clone, Default)]
 pub struct AdmittedBlocks {
+    // tidy(table): no answer: the blocks a run admitted, frozen
     blocks: Arc<Map<usize, Arc<Block>>>,
+    // tidy(table): no answer: the block of each shape a run admitted, frozen
     shapes: Arc<Shapes>,
 }
 
@@ -293,9 +302,11 @@ impl AdmittedBlocks {
 pub struct Admissions {
     /// The blocks admitted, by their address, which each entry keeps
     /// alive and so its own. Every thread of a run shares them.
+    // tidy(table): no answer: the blocks admitted in the run, by their address
     admitted: Arc<Mutex<Map<usize, Arc<Block>>>>,
     /// The block of each shape admitted in the run, shared as the blocks
     /// are.
+    // tidy(table): no answer: the block of each shape admitted in the run
     shapes: Arc<Mutex<Shapes>>,
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
@@ -311,7 +322,9 @@ pub struct Admissions {
 /// from the run.
 #[derive(Default)]
 struct Own {
+    // tidy(table): no answer: the blocks one admissions of a run admitted
     blocks: Map<usize, Arc<Block>>,
+    // tidy(table): no answer: the shapes one admissions of a run admitted or took from the run
     shapes: Shapes,
 }
 

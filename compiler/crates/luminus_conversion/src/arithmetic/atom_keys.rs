@@ -100,9 +100,16 @@ use luminus_work::run::{Refusal, Wrong};
 /// and what each position of a callee is to the key.
 #[derive(Default)]
 pub struct AtomKeys {
+    // tidy(table): no answer: the number given each part of a key, once in a reading
     numbers: Map<KeyPart, u32>,
+    // tidy(table): an answer read again: the key of each value keyed, in one reading, which lasts
+    // no longer than its question; a key that met an unknown not solved says so
+    // (`AtomKey::MetAnUnknown`) and its atom is compared with every atom of its sort
     of: Map<Value, AtomKey>,
+    // tidy(table): an answer read again, as `of`: the key of each spine keyed
     spines: Map<Neutral, Option<u32>>,
+    // tidy(table): an answer read again: what each position of a callee is to the key, read off its
+    // declared type once in a reading, over which the position does not move
     positions: Map<(usize, Member, u32), Vec<Position>>,
 }
 

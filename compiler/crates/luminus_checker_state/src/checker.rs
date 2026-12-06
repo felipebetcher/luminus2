@@ -318,7 +318,6 @@ pub(crate) struct InStatement {
 /// and a walk that waits comes back to it. A version shares its map of
 /// names with the one before.
 #[derive(Clone, Default)]
-// tidy(scope table): what the walk stands under, kept across its steps
 struct Surrounding<'s> {
     // tidy(table): no answer: the names a block binds to a module, in a version of what the walk
     // stands under, one for each change
@@ -793,7 +792,6 @@ pub struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The checker's own state over one block (the module's header, Lifetimes).
-// tidy(scope table): the checker's state over a block, kept across the steps of the walk
 pub struct CheckerState<'s> {
     /// The roles a decider of the search answers a goal of, which the
     /// askers read (`luminus_checker_asking`, `unify.rs`, `answers`): data the search
@@ -891,7 +889,6 @@ pub struct CheckerState<'s> {
 /// attributes it is written with and the name with no type it mentions.
 /// `start` makes it anew, so nothing of it outlives its statement.
 #[derive(Default)]
-// tidy(scope table): what the state reads of the statement in work
 pub struct StatementFacts<'s> {
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
@@ -2064,6 +2061,8 @@ pub struct Ended<'s> {
     pub diagnostics: Vec<Diagnostic<Place>>,
     /// The symbols of the externals the block kept.
     pub symbols: Vec<luminus_names::names::ExternalSymbol>,
+    // tidy(table): no answer: the constructors of each `type` of the block, as the state left them
+    // where the block ends
     pub own_types: Map<Member, Vec<Constructor>>,
 }
 

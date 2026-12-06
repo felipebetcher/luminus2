@@ -32,7 +32,6 @@ use luminus_names::names::{At, NotChecked};
 /// The walk over the source at work over one block, which `check_block`
 /// (`definition.rs`) makes, walks the block with and takes apart to
 /// freeze the check once the walk is done.
-// tidy(scope table): a layer of the checker, kept across the steps of the walk
 // tidy(layer): the top layer of the checker, the walk over the source, which reaches `Tokens` by
 // dereference
 pub(crate) struct Walking<'s> {
@@ -57,6 +56,8 @@ pub(crate) struct Walking<'s> {
     pub(crate) closed: Vec<Closed<'s>>,
     pub(crate) local_members: Vec<LocalMember<'s>>,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
+    // tidy(table): no answer: the meetings of the definition in work, each changed in place as its
+    // ends are walked; an attempt given up takes back what it changed
     pub(crate) meetings: Meetings<'s>,
     /// The role whose expected type the walk reads, where it reads one
     /// (`expected_types.rs`, `fits_expected`): its names are roles.
@@ -85,7 +86,6 @@ luminus_checker_state::frames! { WalkFrame<'s>;
     4 Body(crate::loops::FunctionBody),
 }
 
-// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// The definitions that failed and gave no type.
@@ -126,6 +126,7 @@ luminus_checker_state::logs! {
 pub(crate) struct Walked {
     pub(crate) shapes: Vec<(Vec<Member>, Arc<Block>)>,
     pub(crate) logs: Logs,
+    // tidy(table): no answer: where each constructor of the block was written, as the walk left it
     pub(crate) fields: TrailedMap<Member, Written>,
 }
 
@@ -134,7 +135,6 @@ pub(crate) struct Walked {
 /// `statement_starts_own` makes it anew, so nothing of it outlives its
 /// statement.
 #[derive(Default)]
-// tidy(scope table): what the walk holds of the statement in work
 pub(crate) struct StatementWalk<'s> {
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one, and
@@ -174,6 +174,9 @@ pub(crate) struct StatementWalk<'s> {
     body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
     /// of its token, read when first asked (`writes.rs`, `read_after`).
+    // tidy(table): an answer read again: where each name is written in the statement in work and
+    // the parent of each node, read off the statement as written, which no step of the walk
+    // changes; dropped when the walk stands in another statement (`measure.rs`, `in_statement`)
     pub(crate) name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,

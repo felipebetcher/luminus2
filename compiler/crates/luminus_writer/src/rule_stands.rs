@@ -261,7 +261,11 @@ struct Shapes<'f> {
     /// Each node, its head and its children, these in the order the
     /// lexicographic status reads them (`argument_order`).
     nodes: Vec<(Symbolic, Vec<u32>)>,
+    // tidy(table): an answer read again: whether one node of the sides is above another in the
+    // order, under the one assignment of statuses this walk is made for; a walk stopped keeps
+    // nothing
     greater: Map<(u32, u32), bool>,
+    // tidy(table): an answer read again, as `greater`: whether two nodes of the sides are one
     equal: Map<(u32, u32), bool>,
     stack: GrowingStack,
     /// The status of a member another file chose; none for one of the

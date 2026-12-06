@@ -50,6 +50,8 @@ use luminus_structures::Map;
 /// part, by its role and its constructor.
 struct Texts {
     file: ReducedFile,
+    // tidy(table): an answer read again: the statement of the expected type of each part, parsed
+    // once in a process from the texts the compiler holds, which nothing changes
     statements: Map<(Role, Option<luminus_rules::terms::ConstructorNumber>), usize>,
 }
 

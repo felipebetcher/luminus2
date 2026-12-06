@@ -50,6 +50,9 @@ pub struct Typing<'s> {
     /// a rule typed for a block being written, by its term: the rule of
     /// the constructor reads it where the constructor is declared
     /// (`declare_constructor`).
+    // tidy(table): no answer: the levels a rule typed for the binders of each type of a
+    // constructor, by its term, handed to the rule that declares the constructor; each typing
+    // writes them anew
     pub(crate) field_levels: Map<Term, Vec<Found>>,
     /// Whether the driver of a finished term reads a term written back
     /// from values, whose parts the rules that made the values compared

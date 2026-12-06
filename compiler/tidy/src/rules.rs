@@ -153,7 +153,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "table",
         places: ITEM,
-        opt_in: Some(Place::Item),
+        opt_in: None,
         counted: Counted::Marks,
     },
     // `layers.rs`

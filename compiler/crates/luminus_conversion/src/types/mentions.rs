@@ -92,7 +92,9 @@ pub struct Walk<'a> {
     /// The locals with a value not walked through: each is itself, and
     /// what its value names is not named.
     opaque: &'a [Local],
+    // tidy(table): no answer: the values one walk visited, so each is visited once
     values: Set<(Value, bool)>,
+    // tidy(table): no answer: the terms one walk visited, so each is visited once
     terms: Set<(Instance, Term, Environment, Inside)>,
 }
 

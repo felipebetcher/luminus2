@@ -289,11 +289,14 @@ pub(crate) struct Reader {
     nodes: Vec<Read>,
     /// The head of each member, and of a constructor of a `type` with an
     /// index one for each run of the nodes of the indices it is read at.
+    // tidy(table): an answer read again: the head of a member and the nodes it is read at, read off
+    // its declaration, which the search does not change; one reader lives for one search
     heads: Map<(usize, Member), Vec<ReadAt>>,
     callees: Vec<Callee>,
     /// The leaves of each variable, one for each type it is read at that
     /// converts with no other: an equation at `List(Content(T))` says
     /// nothing of an array read at `Array(T, n)`.
+    // tidy(table): no answer: the leaves made for each variable in the reader of one search
     locals: Map<Local, Vec<Node>>,
     /// The leaves that are no variable, told apart by conversion.
     others: Vec<Node>,
@@ -314,11 +317,17 @@ pub(crate) struct Reader {
     /// read at, where its reading met no record being expanded: a value
     /// two places share, as both operands of `self(w1) + self(w1)`, is
     /// read once, inside the expansion of a record as outside.
+    // tidy(table): an answer read again: the node of a value read, by the value and whether it is
+    // read plain, kept only where the reading met no record being expanded, which is what made the
+    // node; one reader lives for one search, over which no unknown is solved
     interned: Map<(Value, bool), (Value, Node)>,
     /// The values as written whose calls were looked at for a rule with a
     /// condition (`written_calls`).
+    // tidy(table): no answer: the values as written whose calls were looked at, so each is looked
+    // at once
     written: Set<Value>,
     /// Each former whose constructors were met, numbered.
+    // tidy(table): no answer: the number given each former whose constructors were met
     formers: Map<(usize, Member), u32>,
     /// The proof and the type of each equation given, by its place.
     equations: Vec<Given>,
@@ -1416,13 +1425,20 @@ pub(crate) struct Exchange {
     /// of it: with what it interprets, the terms the two share
     /// (`read_by_the_arithmetic`). None where nothing read the atoms,
     /// and every number is one.
+    // tidy(table): no answer: the nodes the arithmetic read as atoms, or a number asked of it, in
+    // one search
     atoms: Option<Set<Node>>,
     /// Whether the arithmetic reads each node as more than an atom
     /// (`Check::read_as_more_than_an_atom`).
+    // tidy(table): an answer read again: whether the arithmetic reads a node as more than an atom,
+    // by the node of the one reader of the search, whose value and type the search does not change
     interpreted: Map<Node, bool>,
     /// Each pair of numbers asked of the arithmetic, with how many
     /// equations had been stated when it was asked: asked again only once
     /// more are.
+    // tidy(table): an answer read again: a pair asked of the arithmetic, with how many equations
+    // were stated when it was asked: asked again once more are, so the answer stands only over what
+    // it read
     asked: Map<(Node, Node), usize>,
     /// The pairs of calls asked cast.
     cast: Vec<(Node, Node)>,
@@ -1430,11 +1446,16 @@ pub(crate) struct Exchange {
     undecided: Vec<(Node, Node)>,
     /// Each call made equal to what it computes to, with the nodes put
     /// in place of its arguments (`reduced`).
+    // tidy(table): no answer: the calls made equal to what they compute to, so each is made once
     reduced: Set<Vec<u32>>,
     /// Whether each node is of a number type the arithmetic reads.
+    // tidy(table): an answer read again: whether a node is of a number type the arithmetic reads,
+    // by the node of the one reader of the search, whose type the search does not change
     numbers: Map<Node, bool>,
     /// The view of the type of each node that is no number, where it has
     /// one: the arithmetic reads a value of it by its number.
+    // tidy(table): an answer read again: the view of the type of a node, by the node of the one
+    // reader of the search, whose type the search does not change
     views: Map<Node, Option<luminus_checker_asking::views::ViewOf>>,
 }
 
@@ -3463,6 +3484,7 @@ fn numbers_apart(
 /// explanation was written at.
 struct Writing {
     steps: Vec<ProofStep>,
+    // tidy(table): no answer: the place each step of the closure's explanation was written at
     placed: Map<u32, usize>,
 }
 

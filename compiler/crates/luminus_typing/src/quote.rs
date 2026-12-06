@@ -191,6 +191,7 @@ struct Quote {
     /// read so on its way to the scrutinee abstracted, each with the weak
     /// head it read, so that the scrutinee is written where it was found
     /// (`quote_abstracting`).
+    // tidy(table): no answer: the values one quote wrote as a weak head of theirs, with that head
     through: Map<Value, Value>,
     /// Whether a local with a value that is not bound is written as its
     /// value where it is mentioned: a term closed over its locals
@@ -202,6 +203,8 @@ struct Quote {
     in_place: bool,
     /// The neutrals found not to be written in the scope, opened as far
     /// as they open: what the quote meets again of them escapes at once.
+    // tidy(table): an answer read again: the neutrals one quote found not written in its scope,
+    // opened as far as they open, read in the one scope the quote writes in
     escaped: Set<Value>,
     /// How many definitions stand opened one inside another.
     unfolding: u32,
@@ -232,6 +235,7 @@ struct Quote {
 /// gives one before it writes again what met them.
 #[derive(Default)]
 pub struct LiftedProofs {
+    // tidy(table): no answer: the number of the shape of each call a term lifts to a binder
     shapes: luminus_values::shape::Shapes,
     bound: Vec<(u32, BinderLevel)>,
     met: Vec<(u32, Value)>,

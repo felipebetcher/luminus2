@@ -47,6 +47,7 @@ pub(super) struct Runs {
     ghost_match: Option<(usize, Spot)>,
     /// The subjects, by their event, that are a constant: a `match` on
     /// one is decided in each copy, whatever the class of its type.
+    // tidy(table): no answer: the subjects that are a constant, in one replay of a log
     decided: Set<u32>,
 }
 

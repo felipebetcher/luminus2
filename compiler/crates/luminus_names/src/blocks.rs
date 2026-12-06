@@ -134,9 +134,13 @@ struct Hidden<'a, 's> {
     /// The names followed that a local binds, innermost last.
     bound: Vec<&'s str>,
     /// How many locals hide each.
+    // tidy(table): no answer: how many locals hide each name followed, where the walk of the syntax
+    // stands
     times: Map<&'s str, u32>,
     /// Where writes are followed: the place in `bound` of each local of
     /// each name, innermost last.
+    // tidy(table): no answer: where each local of each name followed was bound, where the walk of
+    // the syntax stands
     places: Option<Map<&'s str, Vec<u32>>>,
     /// Where writes are followed: the name of the binder of each local
     /// of `bound`, none for `self`.
@@ -202,12 +206,18 @@ struct Writes<'s> {
     uses: Uses<'s>,
     /// The value each binder that names a whole value stands for, and
     /// the binders it was followed through, itself last.
+    // tidy(table): no answer: the value each binder that names a whole value stands for, as the
+    // walk of the syntax followed it
     stands: Map<Name, (Node, Vec<Name>)>,
     /// What `Uses::stands_for` holds before the writes are known: each
     /// value taken apart, the value it stands for and the binders that
     /// gave it.
+    // tidy(table): no answer: each value taken apart, with what it stands for, as the walk of the
+    // syntax followed it
     taken: Map<Node, (Node, Vec<Name>)>,
     /// The binders some write gives a whole new value.
+    // tidy(table): no answer: the binders some write gives a whole new value, as the walk of the
+    // syntax found them
     rewritten: Set<Name>,
 }
 
@@ -217,18 +227,24 @@ pub struct Uses<'s> {
     /// The names each block, `match`, `loop`, lambda and function of the
     /// statement writes and does not bind, in the order of their first
     /// write.
+    // tidy(table): an answer read again: the names each part of the statement writes and does not
+    // bind, read off the statement as written, which nothing changes
     pub written: Map<Node, Vec<Written<'s>>>,
     /// For each binder, by its name as written, the paths from it that
     /// take an address (`language/memory.md`, A local with an address):
     /// fields, then `.pointer` or an index. Whether one goes through a
     /// `Pointer`, and so takes no address of the binder, is told by the
     /// types where the binder is bound (`luminus_checker`, `places.rs`, `has_cell`).
+    // tidy(table): an answer read again: the paths from each binder that take an address, read off
+    // the statement as written, which nothing changes
     pub addressed: Map<Name, Vec<Addressing>>,
     /// For each value a `match` or a binding with `else` takes apart that
     /// is a name, the value the name stands for where no write changes
     /// it: a name bound to a value is that value, and the name of a row
     /// that names its whole value is the scrutinee (`language/syntax.md`,
     /// Refinement, Usage), followed through each such name.
+    // tidy(table): an answer read again: the value each name taken apart stands for, read off the
+    // statement as written, which nothing changes
     pub stands_for: Map<Node, Node>,
 }
 

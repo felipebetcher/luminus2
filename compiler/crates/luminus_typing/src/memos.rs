@@ -24,11 +24,18 @@ use luminus_work::entries::Leaned;
 /// What the rules of typing keep beside the values, for one check.
 pub struct TypingMemos {
     /// What may not end the value of each binding holds.
+    // tidy(table): no answer: what may not end the value of each binding holds, by its local; a
+    // checkpoint given up takes it back
     holdings: TrailedMap<Local, Holding>,
     /// The members each provisional binding leans on.
+    // tidy(table): no answer: the members each provisional binding leans on, by its local; a
+    // checkpoint given up takes them back
     leaned: TrailedMap<Local, Vec<Leaned>>,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
+    // tidy(table): an answer read again: the binders a function type calls through, read off its
+    // term as written; a term is one id for its shape and is never taken back, so its key holds all
+    // it read
     pub(crate) called: Map<(Source, Term), (u32, u32)>,
     pub(crate) called_positions: Vec<u32>,
 }

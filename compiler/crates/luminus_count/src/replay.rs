@@ -231,8 +231,11 @@ struct Paths {
     fronts: Vec<(Vec<Entered>, Vec<SetAside>)>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
+    // tidy(table): no answer: how many positions stood where each statement began, in one replay of
+    // a log
     begun: Map<u32, u32>,
     binders: Vec<Binder>,
+    // tidy(table): no answer: the binder of each local, in one replay of a log
     of_local: Map<Local, u32>,
     functions: Vec<Frame>,
     /// The position among `functions` of each that is no join point,
@@ -253,12 +256,17 @@ struct Paths {
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
+    // tidy(table): no answer: the join points no path of whose function gets to its end, in one
+    // replay of a log
     never_ending: Set<Local>,
     constant: Option<Computing>,
     /// How each subject taken apart or opened is held, by its event: as
     /// the local taken is held where one is, else by the class of its
     /// type, and then where it stands, which its fields are bound
     /// inside (`Check::subject_held`).
+    // tidy(table): an answer read again: how each subject taken apart or opened is held, asked of
+    // the check once in one replay of a finished statement's log, which solves nothing the class of
+    // a type reads
     subjects: Map<u32, (Held, Held)>,
 }
 

@@ -226,10 +226,13 @@ pub(crate) struct Rows {
     /// The place each place is a field of, with the name of the field,
     /// and how each place that was split is taken apart: what the value
     /// no row takes is written from (`witness`).
+    // tidy(table): no answer: the place each place of the rows is a field of, as the rows split it
     from: Map<usize, (usize, Option<String>)>,
+    // tidy(table): no answer: how each place the rows split is taken apart
     taken: Map<usize, Taken>,
     /// The join point of each body that more than one leaf takes, by the
     /// node of the body (`join_row`).
+    // tidy(table): no answer: the join point made for each body more than one leaf takes
     joins: Map<Node, Join>,
     /// The label the sides of a binding with `else` call, whose body is
     /// the rest of the block (`sides`).

@@ -161,6 +161,9 @@ struct Reading {
     matches: Vec<(ClosureNode, u32)>,
     /// The parameters each `type` and each definition uses only
     /// positively, once found.
+    // tidy(table): an answer read again: the parameters each `type` and definition uses only
+    // positively, in one check of positivity; an answer found while it leaned on an assumption of
+    // an outer one is not kept (`leaned`)
     positive: Map<Key, Vec<bool>>,
     /// Those being found, outermost first, with what is assumed of each.
     assumed: Vec<(Key, Vec<bool>)>,
@@ -169,6 +172,9 @@ struct Reading {
     leaned: usize,
     /// Whether the body of a definition, with each parameter a variable,
     /// holds what is looked for only strictly positively.
+    // tidy(table): an answer read again: whether the body of a definition holds what is sought only
+    // strictly positively, in one check of positivity; a call met while its body is read is assumed
+    // to, and the answer of the read replaces it
     bodies: Map<(Key, Sought), bool>,
 }
 

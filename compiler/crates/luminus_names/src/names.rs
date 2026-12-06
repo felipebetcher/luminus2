@@ -415,6 +415,8 @@ pub struct Below {
     /// The members of each module of roles below by the row a rule asks
     /// them by (`luminus_rules`, `stated.rs`), each module once, and
     /// the number of each.
+    // tidy(table): no answer: the members of each module of roles below, by the row a rule asks
+    // them by
     rows: Vec<Arc<StatedRows>>,
     rows_of: Vec<u32>,
     /// A module below that writes each shape, by the address of its
@@ -423,6 +425,7 @@ pub struct Below {
     /// (`Admissions::admit_shape`), so the block of a shape a file writes may
     /// be first written by a module it does not reach, which it never
     /// reads.
+    // tidy(table): no answer: a module below that writes each shape, by the address of its block
     shapes: PersistentMap<usize, Arc<Module>>,
     /// The cells of static memory the modules below declare
     /// (`language/values.md`, `memory.static`), each once: the program
@@ -542,9 +545,11 @@ fn header_cells(module: &Module) -> Vec<(Arc<Block>, Member)> {
 /// and an addition are O(1) expected.
 pub struct Names {
     pub(crate) header: Header,
+    // tidy(table): no answer: what each name of the file stands for, as the blocks added give it
     pub(crate) entries: Map<String, Named>,
     /// The constructors of each `type`, by the address of its block and
     /// its member.
+    // tidy(table): no answer: the constructors of each `type` of the blocks added
     pub(crate) types: Map<(usize, Member), Vec<Constructor>>,
     /// The rules of computation in force after the blocks added: those
     /// of the lemmas of each block that stands before, in the order
@@ -556,42 +561,53 @@ pub struct Names {
     /// head of the file, and no rule on any other.
     pub(crate) rules: Rules,
     /// The roles the blocks added play, each with its block and member.
+    // tidy(table): no answer: the roles the blocks added play
     pub(crate) roles: Map<Role, (Arc<Block>, Member)>,
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
+    // tidy(table): no answer: the role each member plays, the other way of `roles`
     played: Map<(usize, Member), Role>,
     /// The operations of numbers the blocks added read
     /// (`NumberOperation`), and the operation each member is, by the
     /// address of its block.
+    // tidy(table): no answer: the operations of numbers the blocks added read
     pub(crate) numbers: Map<(Role, crate::operations::Operation), Option<(usize, Member)>>,
+    // tidy(table): no answer: the operation each member of the blocks added is
     pub(crate) operations: Map<(usize, Member), crate::operations::Operation>,
     /// The members of the blocks added by the row a rule asks them by
     /// (`luminus_rules`, `stated.rs`): each that plays a role a rule
     /// asks by the member it names (`Known::stating`), or that is stated
     /// `Content` or `List`, and each instance the rules read.
+    // tidy(table): no answer: the members of the blocks added by the row a rule asks them by
     pub(crate) rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
     /// (`luminus_checker_report`, `copies.rs`).
+    // tidy(table): no answer: the symbol of each declared function of the blocks added
     pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
     /// instances of the file (`luminus_checker`, `operators.rs`).
+    // tidy(table): no answer: the instances the blocks added declare, by their slot
     pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
     pub(crate) instances_failed: Vec<(String, Failure)>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
+    // tidy(table): no answer: the place of each block added among them
     pub(crate) order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
     pub(crate) blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module below that writes them (`Below`).
+    // tidy(table): no answer: the blocks of the shapes the file writes that belong to no module
     shapes: Map<usize, Arc<Block>>,
     /// How the file writes each member a name of it reaches, made the
     /// first time a message asks and forgotten when a block is added
     /// (`written`).
+    // tidy(table): an answer read again: how the file writes each member a name of it reaches, made
+    // the first time a message asks; `add`, the one change of the names, forgets it
     written: OnceLock<Written>,
 }
 
@@ -1094,28 +1110,40 @@ pub enum Reached {
 /// costs nothing (`PersistentMap`).
 #[derive(Clone, Default)]
 pub struct Program {
+    // tidy(table): no answer: the roots of the paths of the run, fixed before any file is checked
     roots: Arc<Set<String>>,
+    // tidy(table): no answer: what each path written reaches, fixed before any file is checked
     paths: Arc<Map<String, Reached>>,
     /// Each module as a path that ends in its file holds it.
+    // tidy(table): no answer: each module, by the path that ends in its file, added when its file
+    // is checked
     modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.
+    // tidy(table): no answer: the module of each block, added when its file is checked
     homes: PersistentMap<usize, Arc<Module>>,
     /// Each module, by its name.
+    // tidy(table): no answer: each module by its name, added when its file is checked
     named: PersistentMap<String, Arc<Module>>,
     /// The rules of the module of each block of a module that states a
     /// rule, by the address of the block: what the rules read on a head
     /// of another file (`luminus_rules`, `InForce`).
+    // tidy(table): no answer: the rules of the module of each block that states one, added when its
+    // file is checked
     rules: RulesByBlock,
     /// The members of the module of each block of a module that has any
     /// a rule asks by row, by the address of the block (`luminus_rules`,
     /// `RowsInForce`).
+    // tidy(table): no answer: the members by row of the module of each block, added when its file
+    // is checked
     rows: RowsByBlock,
     /// The one declaration of each role (`luminus_checker_state`, `roles.rs`).
     pub roles: Arc<Roles>,
     /// The operations of numbers the modules of the run read
     /// (`NumberOperation`), and the operation each member is, by the
     /// address of its block.
+    // tidy(table): no answer: the operations of numbers the modules of the run read
     numbers: PersistentMap<(Role, crate::operations::Operation), Option<(usize, Member)>>,
+    // tidy(table): no answer: the operation each member of the modules of the run is
     operations: PersistentMap<(usize, Member), crate::operations::Operation>,
 }
 

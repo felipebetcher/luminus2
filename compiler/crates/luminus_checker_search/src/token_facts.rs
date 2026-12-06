@@ -85,6 +85,7 @@ pub(crate) struct Facts {
     /// The accesses at the nodes of a `Pointer` type, each with its node.
     at_nodes: Vec<(Node, Found)>,
     /// Each fact tried: its role and the places of its tokens.
+    // tidy(table): no answer: the facts of one search tried, so each is tried once
     tried: Set<(Role, Vec<Place>)>,
 }
 

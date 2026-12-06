@@ -56,6 +56,8 @@ pub(super) struct Closed {
     opens_at: Vec<u32>,
     /// Whether the part entered at an event was closed, once it is left,
     /// for the statements that bind its value or its fields.
+    // tidy(table): no answer: whether the part entered at each event was closed, in one replay of a
+    // log
     closed_parts: Map<u32, bool>,
     /// Whether each binder is closed, and whether it is a constant whose
     /// value was refused.

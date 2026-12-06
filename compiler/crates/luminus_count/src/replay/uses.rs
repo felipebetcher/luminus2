@@ -112,6 +112,7 @@ struct Branches {
 }
 
 pub(super) struct Uses {
+    // tidy(table): no answer: the nodes of the uses, in one replay of a log
     nodes: luminus_structures::Table<Node>,
     /// The slot of each binder.
     slots: Vec<Slot>,
@@ -120,9 +121,11 @@ pub(super) struct Uses {
     /// The binders in scope that are checked where their scope ends.
     bound: Vec<u32>,
     /// The slot each subject that was taken apart filled, by its event.
+    // tidy(table): no answer: the slot each subject taken apart filled, in one replay of a log
     taken: Map<u32, Slot>,
     /// The slot of each record a pattern opened, by the event of its
     /// subject: its fields stay in it.
+    // tidy(table): no answer: the slot of each record a pattern opened, in one replay of a log
     opened: Map<u32, Slot>,
     branches: Vec<Branches>,
     /// Where `bound` stood where each function around began.

@@ -50,6 +50,7 @@ pub struct Work<'s> {
     in_force: crate::rules_in_force::InForceForBlock<'s>,
     /// Each row a rule asked since the driver last took them, once, in
     /// the order asked (`take_rows_asked`).
+    // tidy(table): no answer: each row a rule asked since the driver last took them
     rows_asked: Set<StatedRow>,
     /// The identity of the check, one for each made in the run
     /// (`Identity`): what a bracket lends and a part was made in is this

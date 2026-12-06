@@ -1151,6 +1151,7 @@ impl<'s> Check<'s> {
 /// (`luminus_structures::strongly_connected`). Space: the same.
 #[derive(Debug)]
 pub struct Cycles<P> {
+    // tidy(table): no answer: the place of each binder among the nodes of the graph of copies
     binders: Map<(luminus_terms::Member, u32), usize>,
     edges: Vec<(usize, usize, bool, P)>,
 }

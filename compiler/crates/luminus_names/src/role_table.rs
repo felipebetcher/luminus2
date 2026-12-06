@@ -659,11 +659,13 @@ pub struct Roles {
     /// The file and the name of each module of roles, by its number
     /// among them.
     modules: Vec<(u32, String)>,
+    // tidy(table): no answer: the one declaration of each role, made before any file is checked
     declared: Map<Role, (u32, u32)>,
     /// The row each role declared answers alone, where a rule asks its
     /// member by one (`Role::known_alone`): a row of these that no member
     /// answers where a rule asks it is refused, not read as none
     /// (`luminus_rules`, `RowsInForce::member`).
+    // tidy(table): no answer: the rows the roles declared answer alone, made with the declarations
     rows: luminus_structures::Set<luminus_rules::StatedRow>,
 }
 

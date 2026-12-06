@@ -81,6 +81,7 @@ pub(crate) struct Held {
     /// then what the checker made of them, in the order read.
     hypotheses: Vec<(Value, Value)>,
     /// The hypotheses read, each once.
+    // tidy(table): no answer: the hypotheses the problem read, so each is read once
     read: Set<(Value, Value)>,
     /// How many unknowns were given what the checker states of their
     /// atoms: those before this.
@@ -106,6 +107,9 @@ pub(crate) struct Held {
     solution: Option<(Size, Option<Vec<Rational>>)>,
     /// Each number a pair was asked of, by its type and value, as a form
     /// of the problem.
+    // tidy(table): an answer read again: the form of a number asked of, by its type and value, read
+    // once into the problem of one question; no unknown is solved while the question is asked, so
+    // the form found stays the one the number reads as
     numbers: Map<(Value, Value), Option<Form>>,
 }
 

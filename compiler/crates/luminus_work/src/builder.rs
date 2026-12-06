@@ -24,6 +24,8 @@ pub struct Writer<'s> {
     environment: Environment,
     /// The mention the block states it read of each member it imports
     /// so, by its slot: an index of what the builder states.
+    // tidy(table): no answer: the mention the block states it read of each member it imports, by
+    // its slot: an index of what the builder states
     stated: luminus_structures::Map<Target, Term>,
     /// The members a statement that failed left (`fail`).
     failed: Vec<Member>,

@@ -92,6 +92,8 @@ type Leaf<'s> = (&'s [Arc<Rule>], Vec<Value>);
 /// is read as it stands.
 #[derive(Default)]
 pub struct Classes {
+    // tidy(table): no answer: the class of each value a matcher reads through, as whoever matches
+    // gives it
     class: luminus_structures::Map<Value, u32>,
     members: Vec<Vec<Value>>,
 }

@@ -23,7 +23,6 @@ use luminus_checker_state::logs::Appended;
 
 /// The search for tokens and the stages at work over one block.
 // tidy(layer): the layer of the search for tokens and of the stages, which reaches `Searching`
-// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Tokens<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
@@ -96,7 +95,6 @@ impl<'s, L: luminus_checker_search::layer::ReachesSearching<'s> + Reaches<Tokens
     }
 }
 
-// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each access a `Frozen` gave for a call that gives it back, by the

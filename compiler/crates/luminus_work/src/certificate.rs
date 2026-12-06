@@ -352,6 +352,7 @@ struct Reading<'c> {
     problem: &'c Problem,
     products: &'c Products,
     derived: &'c [Derived],
+    // tidy(table): no answer: the place of each fact of the certificate among those it derives
     numbered: &'c Map<u32, usize>,
     steps: Vec<Origin>,
     read: &'c mut Read,

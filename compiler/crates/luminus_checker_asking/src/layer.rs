@@ -20,12 +20,13 @@ use luminus_checker_state::logs::Appended;
 
 /// The readers and askers of the rules at work over one block.
 // tidy(layer): the layer of the readers and askers of the rules, which reaches `Checker`
-// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Asking<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
     pub(crate) below: Checker<'s>,
     /// The heads of the loops, in work or decided (`heads.rs`).
+    // tidy(table): no answer: the heads of the loops of the definition in work, each changed in
+    // place as its calls are walked; an attempt given up takes back what it changed
     pub(crate) heads: Heads<'s>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
@@ -88,7 +89,6 @@ impl<'s, L: CheckerLayer<'s> + Reaches<Asking<'s>>> ReachesAsking<'s> for L {
     }
 }
 
-// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// The bindings whose values wait for the end of the block, which

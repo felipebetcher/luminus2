@@ -18,7 +18,6 @@ use luminus_checker_state::layer::Reaches;
 
 /// The search for proofs at work over one block.
 // tidy(layer): the layer of the search for proofs, which reaches `Asking`
-// tidy(scope table): a layer of the checker, kept across the steps of the walk
 pub struct Searching<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
@@ -58,7 +57,6 @@ impl<'s, L: luminus_checker_asking::layer::ReachesAsking<'s> + Reaches<Searching
     }
 }
 
-// tidy(scope table): the logs of a layer, kept across the steps of the walk
 luminus_checker_state::logs! {
     Logs, LogsMark;
     /// Each decided hole that waits, with the hypotheses of its scope it

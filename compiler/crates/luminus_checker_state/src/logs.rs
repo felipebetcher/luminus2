@@ -192,7 +192,6 @@ macro_rules! logs {
     };
 }
 
-// tidy(scope table): the logs of the state, kept across the steps of the walk
 logs! {
     Logs, Mark;
     diagnostics: Appended<Diagnostic<Place>>,
