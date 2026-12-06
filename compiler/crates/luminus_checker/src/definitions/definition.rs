@@ -218,7 +218,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     // The rules write the body where the statement ends.
     check.logs.bodies.push(body);
     if let Some(source) =
-        crate::termination::measure::source_of(run.statement(), run.statement_index(), value)
+        crate::termination::walked_again::source_of(run.statement(), run.statement_index(), value)
     {
         run.keep_source(member, source);
     }
@@ -364,9 +364,11 @@ fn definition_of<'s>(
         let defined = check.rules.body_at_declared(reserved, written.typed)?;
         check.logs.bodies.push(defined);
         let run = &mut check.below.state;
-        if let Some(source) =
-            crate::termination::measure::source_of(run.statement(), run.statement_index(), value)
-        {
+        if let Some(source) = crate::termination::walked_again::source_of(
+            run.statement(),
+            run.statement_index(),
+            value,
+        ) {
             run.keep_source(reserved, source);
         }
         return top_level_class(check, type_, false, None, value);

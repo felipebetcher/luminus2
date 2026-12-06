@@ -125,14 +125,14 @@ fn recursive_join<'s>(
     let interned = label.map(|label| check.rules.name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
-    let fueled = crate::termination::measure::available(check);
+    let fueled = crate::termination::fuel::available(check);
     let mut made = None;
     let declaring = check.join_begins(Fresh::NEW, interned);
     let written = match fueled {
         false => check.written_typed(type_)?,
         true => {
             let (typed, fuel, _) =
-                crate::termination::measure::fueled_type(check, node, type_, names)?;
+                crate::termination::fuel::fueled_type(check, node, type_, names)?;
             made = Some(fuel);
             typed
         }

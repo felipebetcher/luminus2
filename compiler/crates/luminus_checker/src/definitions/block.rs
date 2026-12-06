@@ -113,7 +113,7 @@ pub fn check_block<'s>(
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
         // its function as one that calls itself (`measure.rs`, `again`).
-        crate::termination::measure::again_owed(&mut check, statements);
+        crate::termination::walked_again::again_owed(&mut check, statements);
     }
     undefined(&mut check);
     // What the checker searches where the block ends, which the rules

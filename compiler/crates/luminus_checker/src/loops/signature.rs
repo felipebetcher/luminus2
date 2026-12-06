@@ -519,7 +519,7 @@ pub(super) fn signature<'s>(
                     .map(|entry| (entry.name, entry.local))
                     .collect();
                 let (type_, made) =
-                    crate::termination::measure::binder(check, node, &binders, written.len())?;
+                    crate::termination::fuel::binder(check, node, &binders, written.len())?;
                 if let Some(slot) = fuel.as_deref_mut() {
                     *slot = Some(made);
                 }

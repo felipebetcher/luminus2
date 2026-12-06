@@ -245,7 +245,7 @@ fn join_in<'s>(
 ) -> Stopping<InWork<'s>> {
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`measure.rs`).
-    let fueled = !unbounded && crate::termination::measure::available(check);
+    let fueled = !unbounded && crate::termination::fuel::available(check);
     let result = check.frames.get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
