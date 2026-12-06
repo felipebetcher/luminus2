@@ -1639,7 +1639,7 @@ impl Quote {
         builder.attach(detached);
         // An entry made at the unknown's own type, read in a scope inside
         // its own, shows the solution's type.
-        check.give_entry(
+        check.fill_entry(
             unknown,
             solution,
             crate::kernel::entries::Showing::of_type(type_),

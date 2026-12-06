@@ -4,7 +4,7 @@
 use luminus_levels::LeastRanks;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,
-    Region, Showing, Value, Work, Wrong,
+    Region, Value, Work, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -166,9 +166,7 @@ fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion 
             .and_then(|(_, _, other)| terms.get(&other).copied());
         match (pair.headed(), solution) {
             (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
-                check
-                    .give_entry(unknown, solution, Showing::nothing())
-                    .unwrap();
+                check.give_checked(unknown, solution).unwrap();
             }
             _ => left.push(pair),
         }
@@ -336,7 +334,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
             .neutral()
             .is_some()
     );
-    check.give_entry(unknown, zero, Showing::nothing()).unwrap();
+    check.give_checked(unknown, zero).unwrap();
     let opened = check.weak_head(chosen).unwrap();
     assert!(check.settled_head(opened).unwrap().neutral().is_none());
     assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
@@ -377,7 +375,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = value_of(&mut check, held);
 
     let checkpoint = check.checkpoint();
-    check.give_entry(unknown, one, Showing::nothing()).unwrap();
+    check.give_checked(unknown, one).unwrap();
     let inside = value_of(&mut check, unknown_term.term());
     assert_eq!(
         check.conversion_asked(inside, one_value),
@@ -389,7 +387,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     );
     check.rollback(checkpoint);
 
-    check.give_entry(unknown, zero, Showing::nothing()).unwrap();
+    check.give_checked(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term.term());
     assert_eq!(
         check.conversion_asked(after, zero_value),
@@ -431,7 +429,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 
     // An unknown with no row is no open entry; a row is made once.
     let not_open = Err(Wrong::Given(Given::NotOpen).into());
-    assert_eq!(check.give_entry(no_row, zero, Showing::nothing()), not_open);
+    assert_eq!(check.give_checked(no_row, zero), not_open);
     assert!(matches!(
         check.declare_entry(entry, natural_value),
         Err(Wrong::Malformed(_))
@@ -440,20 +438,20 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     // A value of another type, and one that reads a binder opened after
     // the entry, are refused, and the entry stays open.
     assert_eq!(
-        check.give_entry(entry, natural, Showing::nothing()),
+        check.give_checked(entry, natural),
         Err(Wrong::Given(Given::Type).into())
     );
     assert_eq!(
-        check.give_entry(entry, deeper, Showing::nothing()),
+        check.give_checked(entry, deeper),
         Err(Wrong::Given(Given::OutOfScope).into())
     );
     assert_eq!(check.entries_open(), 2);
 
     // Given once, and refused a second value.
-    assert_eq!(check.give_entry(entry, zero, Showing::nothing()), Ok(()));
+    assert_eq!(check.give_checked(entry, zero), Ok(()));
     assert_eq!(check.writer().solution(entry), Some(zero.term()));
     assert_eq!(
-        check.give_entry(entry, one, Showing::nothing()),
+        check.give_checked(entry, one),
         Err(Wrong::Given(Given::Twice).into())
     );
     assert_eq!(check.entries_open(), 1);
@@ -461,23 +459,20 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     // A checkpoint given up takes back what it gave, and gives up the
     // entries it made, which nothing may give a value then.
     let checkpoint = check.checkpoint();
-    assert_eq!(check.give_entry(other, one, Showing::nothing()), Ok(()));
+    assert_eq!(check.give_checked(other, one), Ok(()));
     check.declare_entry(made_given_up, natural_value).unwrap();
     assert_eq!(check.entries_open(), 1);
     check.rollback(checkpoint);
     assert_eq!(check.writer().solution(other), None);
     assert_eq!(check.entries_open(), 1);
-    assert_eq!(
-        check.give_entry(made_given_up, zero, Showing::nothing()),
-        not_open
-    );
+    assert_eq!(check.give_checked(made_given_up, zero), not_open);
 
     // An entry given up outside an attempt is open no more, and may be
     // given nothing; one with a value is not given up.
     assert_eq!(check.give_up_entry(entry), Err(Wrong::Given(Given::Twice)));
     assert_eq!(check.give_up_entry(other), Ok(()));
     assert_eq!(check.entries_open(), 0);
-    assert_eq!(check.give_entry(other, zero, Showing::nothing()), not_open);
+    assert_eq!(check.give_checked(other, zero), not_open);
 
     // A value whose type is not known while another entry is open is
     // given nothing: the answer is what its check waits on.
@@ -487,16 +482,13 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     check.declare_entry(waiting, open_type).unwrap();
     assert_eq!(check.entries_open(), 2);
     assert_eq!(
-        check.give_entry(waiting, zero, Showing::nothing()),
+        check.give_checked(waiting, zero),
         Err(Refusal::Stuck(of_a_type))
     );
     assert_eq!(check.writer().solution(waiting), None);
     assert_eq!(check.entries_open(), 2);
-    assert_eq!(
-        check.give_entry(of_a_type, natural, Showing::nothing()),
-        Ok(())
-    );
-    assert_eq!(check.give_entry(waiting, zero, Showing::nothing()), Ok(()));
+    assert_eq!(check.give_checked(of_a_type, natural), Ok(()));
+    assert_eq!(check.give_checked(waiting, zero), Ok(()));
     assert_eq!(check.entries_open(), 0);
 }
 
@@ -760,14 +752,14 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
         // An attempt that solves the entry to `0` discharges it, and
         // given up, owes it again.
         let checkpoint = check.checkpoint();
-        check.give_entry(entry, zero, Showing::nothing()).unwrap();
+        check.give_checked(entry, zero).unwrap();
         let asked = check.owed_asked(owed).unwrap();
         assert!(asked.waiting().is_empty());
         assert!(!check.still_owed(&owed));
         check.rollback(checkpoint);
         assert!(check.still_owed(&owed));
         // Given a value and never asked again: the end of the block asks.
-        check.give_entry(entry, given, Showing::nothing()).unwrap();
+        check.give_checked(entry, given).unwrap();
         let said = check.errors_said().unwrap();
         (check.block_ends(), said)
     };

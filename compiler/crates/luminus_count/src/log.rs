@@ -3907,7 +3907,7 @@ impl<'s> Counting<'s> {
     /// Judges now what a term read aside owed of classes since `mark`,
     /// before the reading is taken back: the term is given to an open
     /// entry, so it stands in the block, and what its rules ask holds of
-    /// it as the facts about levels it asked do (`give_entry`). A fault
+    /// it as the facts about levels it asked do (`give_checked`). A fault
     /// logged since refuses, and so does an obligation that judges one
     /// now, or that reads a `type` lacking constructors, since nothing
     /// keeps it past the reading. The answer is an unknown one of them

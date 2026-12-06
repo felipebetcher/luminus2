@@ -130,7 +130,7 @@ impl<'s> Writing<'s> {
     /// writing did on the way is given up where the value cannot be
     /// written, and the answer then says why. Conversion is untyped, so
     /// nothing shows that the value has the type of the unknown: the
-    /// term is checked against it (`Check::give_entry`), and where that
+    /// term is checked against it (`Check::give_checked`), and where that
     /// check waits on another unknown nothing is given and the answer
     /// says what it waits on.
     ///
@@ -201,7 +201,7 @@ impl<'s> Writing<'s> {
     /// Gives an unknown a term written back in its scope: bound with the
     /// unknown's type where the driver of a finished term only checks it, what it
     /// mentions of the block in work logged, and given through the check
-    /// of its type (`Check::give_entry`). `mentions` is how many
+    /// of its type (`Check::give_checked`). `mentions` is how many
     /// mentions of the block in work quote had written before it. A term
     /// of another type is `Escape::OtherType`, which whoever offered it
     /// weighs: a pair of unification at two types solves nothing, and a
@@ -216,7 +216,7 @@ impl<'s> Writing<'s> {
             let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
             self.written_read(term.term(), home)?;
         }
-        match self.give_entry(unknown, term, Showing::nothing()) {
+        match self.give_checked(unknown, term) {
             Ok(()) => Ok(()),
             Err(Refusal::Wrong(Wrong::Given(Given::Type))) => Err(Escape::OtherType),
             Err(refusal) => Err(refusal.into()),
@@ -569,7 +569,7 @@ impl<'s> Writing<'s> {
         let term = self
             .solution_of(unknown, part.term(), type_)
             .map_err(escaped)?;
-        self.give_entry(unknown, term, Showing::of_type(type_))?;
+        self.fill_entry(unknown, term, Showing::of_type(type_))?;
         // What the part holds is taken where the unknown was.
         let holding = part.holding_taken();
         self.pending_given(unknown, holding)?;
@@ -1008,7 +1008,7 @@ impl<'s> Writing<'s> {
         if verdict == Verdict::Undecided {
             self.lean_binding(local, members);
         }
-        self.give_entry(reserved.value, term, Showing::of_type(shown))?;
+        self.fill_entry(reserved.value, term, Showing::of_type(shown))?;
         self.reserved_gave(reserved.value, verdict, members);
         Ok(held)
     }
@@ -1062,7 +1062,7 @@ impl<'s> Writing<'s> {
     ///
     /// # Errors
     ///
-    /// What giving the entry its value refuses (`Check::give_entry`).
+    /// What giving the entry its value refuses (`Check::fill_entry`).
     pub fn settle_late(&mut self, late: Late, acts: &[bool]) -> Result<(), Refusal> {
         let new_value = late
             .members
@@ -1080,7 +1080,7 @@ impl<'s> Writing<'s> {
                 .solution_of(late.unknown, late.value, shown)
                 .map_err(escaped)?,
         };
-        self.give_entry(late.unknown, term, Showing::of_type(shown))
+        self.fill_entry(late.unknown, term, Showing::of_type(shown))
     }
 }
 

@@ -370,7 +370,7 @@ impl<'s> Writing<'s> {
         match read {
             Ok(read) => {
                 self.commit(trial);
-                self.give_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
+                self.fill_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
                 Ok(Ok(()))
             }
             Err(refusal) => {

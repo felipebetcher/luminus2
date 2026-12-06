@@ -12,8 +12,8 @@
 
 use crate::evaluate::Arm;
 use crate::forms::decided::Decided;
-use crate::kernel::entries::ReadAs;
 use crate::kernel::entries::Showing;
+use crate::kernel::entries::{ReadAs, ReadsBack};
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::shape::BranchBody;
 use crate::kernel::readback::writes::Waits;
@@ -137,13 +137,20 @@ pub trait TypingForRules<'s> {
     fn entries_open(&self) -> usize {
         TypingForRules::typing_for_rules(self).entries_open()
     }
-    fn give_entry(
+    fn fill_entry(
         &mut self,
         unknown: Unknown,
         value: luminus_terms::Inferable,
         showing: Showing<'_>,
     ) -> Result<(), Refusal> {
-        TypingForRules::typing_for_rules_mut(self).give_entry(unknown, value, showing)
+        TypingForRules::typing_for_rules_mut(self).fill_entry(unknown, value, showing)
+    }
+    fn give_checked(
+        &mut self,
+        unknown: Unknown,
+        value: luminus_terms::Inferable,
+    ) -> Result<(), Refusal> {
+        TypingForRules::typing_for_rules_mut(self).give_checked(unknown, value)
     }
     fn read_at(
         &mut self,
@@ -152,7 +159,13 @@ pub trait TypingForRules<'s> {
         read: ReadAs,
         written_back: bool,
     ) -> Result<crate::kernel::typed::Typed, Refusal> {
-        TypingForRules::typing_for_rules_mut(self).read_at(term, environment, read, written_back)
+        ReadsBack::read_at(
+            TypingForRules::typing_for_rules_mut(self),
+            term,
+            environment,
+            read,
+            written_back,
+        )
     }
     fn operand_read(
         &mut self,

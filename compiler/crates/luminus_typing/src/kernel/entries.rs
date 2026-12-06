@@ -20,12 +20,14 @@
 //! only grows. Ours is read in its scope's own environment, so its type
 //! is not closed over the locals.
 //!
-//! An open entry is given its value once, by one function
-//! (`Check::give_entry`). The value's type is shown where a rule typed it: a
-//! part, the binding of a statement, an entry made at the same type
-//! (`Showing`), read in O(1). Where nothing did, as for a value
-//! conversion met and quote wrote, the driver of a finished term checks it against
-//! the entry's type in the entry's scope, asked aside; a check that waits
+//! An open entry is given its value once, by one of two functions. Where
+//! a rule typed the value, what shows its type is read in O(1): a part,
+//! the binding of a statement, an entry made at the same type (`Showing`,
+//! `Check::fill_entry`). Where nothing did, as for a value conversion met
+//! and a writer wrote, the driver of a finished term checks it against the
+//! entry's type in the entry's scope, asked aside (`Check::give_checked`):
+//! the one need the kernel has of the driver, stated here (`ReadsBack`)
+//! and met by it (`finished/given.rs`); a check that waits
 //! on another open entry gives nothing and says what it waits on, so no
 //! value stands whose type no rule showed. What its rules ask of classes,
 //! as the class of a type given for a `proposition Type` binder, is
@@ -103,16 +105,44 @@ pub enum ReadAs {
     Signature(crate::kernel::termination::bodies::AwaitedSignature),
 }
 
+/// What the kernel asks of the driver of a finished term: to read a term
+/// written back, as `read` says. The entries ask it to check a value no
+/// rule typed (`shown`), and read-back to log what a value written back
+/// mentions (`written_read`). One implementation (`finished/given.rs`),
+/// so each call is static, and the kernel names no module of the driver.
+pub(crate) trait ReadsBack {
+    /// Reads a term written back by the driver of a finished term, where
+    /// nothing is counted, as `read` says. A function in it is no body in
+    /// work, since no rule of it is given the body awaited (`bodies.rs`,
+    /// `AwaitedBody`), and a function type in it is no signature unless
+    /// it is the term, read as one. It is no position of the program: a
+    /// call there of a member not decided yet leans on nothing
+    /// (`Count::read_back`). The term stands in the block where it is
+    /// written, so it is taken where it is read: nothing of it is
+    /// counted, and what its walk owes is judged there. O(the term).
+    ///
+    /// `written_back` says whether the term was written back from values
+    /// rules made, which compared their parts already: a comparison its
+    /// reading leaves blocked is then handed back (`Waiting::handed_back`),
+    /// and otherwise it says what it waits on. The driver keeps it for the
+    /// walk it runs, and this and `operand_read` alone set it.
+    fn read_at(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        read: ReadAs,
+        written_back: bool,
+    ) -> Result<crate::kernel::typed::Typed, Refusal>;
+}
+
 /// What shows that a term given to an entry is of the entry's type
-/// (`Check::give_entry`). Anyone may show nothing, or a part, which only
-/// a rule makes; only the rules say a type a rule gave the term.
+/// (`Check::fill_entry`): a part, which only a rule makes, or a type a
+/// rule gave the term, which only the rules say.
 #[derive(Clone, Copy)]
 pub struct Showing<'a>(Shows<'a>);
 
 #[derive(Clone, Copy)]
 enum Shows<'a> {
-    /// Nothing: the driver of a finished term checks the term.
-    Nothing,
     /// A part a rule typed, at the entry's type in the entry's scope.
     Part(&'a crate::kernel::typed::Typed),
     /// The type a rule gave the term, which the entry was made at: the
@@ -121,12 +151,6 @@ enum Shows<'a> {
 }
 
 impl<'a> Showing<'a> {
-    /// Nothing shows the type: the term is checked.
-    #[must_use]
-    pub fn nothing() -> Self {
-        Self(Shows::Nothing)
-    }
-
     /// A part a rule typed at the entry's type, in the entry's scope.
     #[must_use]
     pub fn part(part: &'a crate::kernel::typed::Typed) -> Self {
@@ -351,26 +375,17 @@ impl<'s> Typing<'s> {
         self.entries().environment(unknown)
     }
 
-    /// Gives an open entry its value, a term of its scope: the one way an
-    /// entry gets one but the raise, which makes its entry given
-    /// (`give_part`). Where a rule showed the term's type, `showing`
-    /// says what showed it, read in O(1). Where none did, the term is
-    /// checked against the entry's type in the entry's scope by the
-    /// driver of a finished term, as a question asked for its answer alone, so what
-    /// the check made and logged is taken back (`shown`) and whoever
-    /// found the value is trusted for nothing; a check that waits on
-    /// another open entry gives nothing, and the answer is what it waits
-    /// on. A checkpoint given up takes the value back. O(1) past checking
-    /// the term.
+    /// Gives an open entry its value, a term of its scope, where a rule
+    /// showed the term's type: `showing` says what showed it, read in
+    /// O(1). It reaches no driver: what no rule typed is given by
+    /// `give_checked`. A checkpoint given up takes the value back.
     ///
     /// # Errors
     ///
     /// `Given` where the entry is no open entry of a type, has a value
     /// already, or the value reads a binder opened after it was made;
-    /// `Given::Type` where what showed the type showed another, or what
-    /// checking the term against the entry's type refuses; the bound of
-    /// the check; and the unknown the check waits on.
-    pub(crate) fn give_entry(
+    /// `Given::Type` where what showed the type showed another.
+    pub(crate) fn fill_entry(
         &mut self,
         unknown: Unknown,
         value: Inferable,
@@ -378,17 +393,6 @@ impl<'s> Typing<'s> {
     ) -> Result<(), Refusal> {
         let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
         let shown = match showing.0 {
-            Shows::Nothing => {
-                self.refined_as(refined, |check| {
-                    check.checked_given(unknown, value, type_, environment)
-                })?;
-                return self.read_where_it_stood(
-                    unknown,
-                    value.term(),
-                    type_,
-                    (environment, refined),
-                );
-            }
             // A part made under a refinement the entry was not made under
             // may be of its type only where that refinement holds.
             Shows::Part(part) => {
@@ -403,6 +407,32 @@ impl<'s> Typing<'s> {
         }
         self.filled(unknown, value);
         Ok(())
+    }
+
+    /// Gives an open entry its value, a term of its scope, where no rule
+    /// showed its type: the term is checked against the entry's type in
+    /// the entry's scope by the driver of a finished term, as a question
+    /// asked for its answer alone, so what the check made and logged is
+    /// taken back (`shown`) and whoever found the value is trusted for
+    /// nothing; a check that waits on another open entry gives nothing,
+    /// and the answer is what it waits on. A checkpoint given up takes the
+    /// value back. O(1) past checking the term.
+    ///
+    /// # Errors
+    ///
+    /// `Given` as `fill_entry`; `Given::Type` where checking the term
+    /// against the entry's type refuses it; what else that check refuses;
+    /// the bound of the check; and the unknown the check waits on.
+    pub(crate) fn give_checked(
+        &mut self,
+        unknown: Unknown,
+        value: Inferable,
+    ) -> Result<(), Refusal> {
+        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
+        self.refined_as(refined, |check| {
+            check.checked_given(unknown, value, type_, environment)
+        })?;
+        self.read_where_it_stood(unknown, value.term(), type_, (environment, refined))
     }
 
     /// The solution of an entry made under a lambda, read where its hole
@@ -537,8 +567,8 @@ impl<'s> Typing<'s> {
     }
 
     /// Writes the value of an entry and notes it given, for a checkpoint
-    /// to take back: the one writer of a value, behind `give_entry` and
-    /// `give_part`. O(1).
+    /// to take back: the one writer of a value, behind `fill_entry` and
+    /// `give_checked`. O(1).
     fn filled(&mut self, unknown: Unknown, value: Inferable) {
         self.work_mut().fill(unknown, value);
         self.noted_given(unknown);
@@ -548,70 +578,6 @@ impl<'s> Typing<'s> {
     fn noted_given(&mut self, unknown: Unknown) {
         let attempts = self.attempts();
         self.entries_mut().note_given(unknown, attempts);
-    }
-
-    /// Reads a term written back by the driver of a finished term, where nothing is
-    /// counted, as `read` says. A function in it is no body in work, since
-    /// no rule of it is given the body awaited (`bodies.rs`,
-    /// `AwaitedBody`), and a function type in it is no signature unless
-    /// it is the term, read as one. It is no position of the
-    /// program: a call there of a member not decided yet leans on nothing
-    /// (`Count::read_back`). The term stands in the block where it is
-    /// written, so it is taken where it is read: nothing of it is
-    /// counted, and what its walk owes is judged there. O(the term).
-    ///
-    /// `written_back` says whether the term was written back from values
-    /// rules made, which compared their parts already: a comparison its
-    /// reading leaves blocked is then handed back (`Waiting::handed_back`),
-    /// and otherwise it says what it waits on. The driver keeps it for the
-    /// walk it runs, and this and `operand_read` alone set it.
-    pub(crate) fn read_at(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        read: ReadAs,
-        written_back: bool,
-    ) -> Result<crate::kernel::typed::Typed, Refusal> {
-        let around = std::mem::replace(&mut self.reading_back, written_back);
-        self.enter_erased();
-        self.reading_back(true);
-        let typed = match read {
-            ReadAs::Checked(expected) => self.check_term(term, environment, expected),
-            ReadAs::Inferred => self.infer_written(term, environment),
-            ReadAs::Operand(expected) => self.operand_read(term, environment, Some(expected)),
-            ReadAs::Signature(signature) => self.infer_signature(term, environment, signature),
-        };
-        if let Ok(typed) = &typed {
-            self.stands_inside(typed);
-        }
-        self.reading_back(false);
-        self.leave();
-        self.reading_back = around;
-        typed
-    }
-
-    /// Reads a value written back as an operand where the part stands:
-    /// inferred where its class is that of a term whose type the rules
-    /// find, and checked against the type expected otherwise: what its
-    /// comparisons leave blocked is handed back, as `read_at` says.
-    // tidy(decides inferable): how a term written back as an operand is read, inferred or checked,
-    // which writes nothing
-    pub(crate) fn operand_read(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Option<Value>,
-    ) -> Result<crate::kernel::typed::Typed, Refusal> {
-        let around = std::mem::replace(&mut self.reading_back, true);
-        let typed = match (self.work().inferable(term), expected) {
-            (Ok(inferable), _) => self
-                .infer(inferable, environment)
-                .map(crate::kernel::typed::Typed::from),
-            (Err(term), Some(expected)) => self.check_term(term, environment, expected),
-            (Err(term), None) => self.infer_written(term, environment),
-        };
-        self.reading_back = around;
-        typed
     }
 
     /// Gives an entry the writer made to stand for a term under fewer

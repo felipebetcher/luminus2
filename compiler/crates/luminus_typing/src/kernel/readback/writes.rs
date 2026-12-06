@@ -5,7 +5,7 @@
 //! Time: O(the binders named) beside what quote costs. Space: the terms
 //! written.
 
-use crate::kernel::entries::ReadAs;
+use crate::kernel::entries::{ReadAs, ReadsBack};
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::quote::Escape;
 use crate::kernel::readback::quote::Target;
@@ -297,7 +297,7 @@ impl<'s> Typing<'s> {
         let type_ = self.asked_at(expected)?;
         let (unknown, term) = self.unknown_here(type_)?;
         // Under a lambda, its solution is read here for what it captures
-        // (`Check::give_entry`).
+        // (`Check::give_checked`).
         self.entry_made_here(unknown);
         Ok((unknown, self.written_here(term, type_)))
     }

@@ -274,13 +274,15 @@ pub enum Wrong {
     /// cycle, or the block does not state it (`level.rs`,
     /// `luminus_levels`).
     Level,
-    /// An open entry was not given a value (`entries.rs`, `Check::give_entry`).
+    /// An open entry was not given a value (`entries.rs`, `Check::fill_entry`,
+    /// `give_checked`).
     Given(Given),
     /// The classes or the count of uses refuse (`log.rs`).
     Fault(FaultKind),
 }
 
-/// Why an open entry is not given a value (`Check::give_entry`).
+/// Why an open entry is not given a value (`Check::fill_entry`,
+/// `give_checked`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Given {
     /// It is no open entry of a type: none was made, it is the kind of a
