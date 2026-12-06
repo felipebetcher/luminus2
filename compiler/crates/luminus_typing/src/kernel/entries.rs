@@ -100,7 +100,7 @@ pub enum ReadAs {
     /// found where its term infers, checked against the type otherwise.
     Operand(Value),
     /// Found, as the declared type of the member in work.
-    Signature(crate::kernel::termination::AwaitedSignature),
+    Signature(crate::kernel::termination::bodies::AwaitedSignature),
 }
 
 /// What shows that a term given to an entry is of the entry's type

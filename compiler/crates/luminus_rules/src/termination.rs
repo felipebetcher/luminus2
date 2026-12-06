@@ -9,8 +9,8 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
-use luminus_typing::termination::CycleMention;
-use luminus_typing::termination::goes_down;
+use luminus_typing::termination::arguments::goes_down;
+use luminus_typing::termination::recursion::CycleMention;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 

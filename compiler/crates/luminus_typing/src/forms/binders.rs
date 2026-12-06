@@ -74,7 +74,7 @@ use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Waiting;
-use crate::kernel::termination::{AwaitedBody, AwaitedSignature};
+use crate::kernel::termination::bodies::{AwaitedBody, AwaitedSignature};
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Frame, Local, Value};
 use luminus_conversion::class::Held;

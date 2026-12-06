@@ -44,7 +44,7 @@ use crate::kernel::steps::parts::{PartStep, Parts};
 use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Next;
 use crate::kernel::steps::waiting::Waiting;
-use crate::kernel::termination::{AwaitedBody, AwaitedSignature};
+use crate::kernel::termination::bodies::{AwaitedBody, AwaitedSignature};
 use crate::kernel::typed::{Expected, Typed};
 use crate::value::{Environment, Value};
 use luminus_conversion::for_rules::ConvertingForRules;

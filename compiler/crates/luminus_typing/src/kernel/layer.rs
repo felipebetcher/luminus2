@@ -28,7 +28,7 @@ use luminus_work::layer::CheckpointPart;
 
 use crate::kernel::memos::{TypingMemos, TypingMemosMark};
 use crate::kernel::steps::owed::{Owing, OwingMark};
-use crate::kernel::termination::{Recursion, RecursionMark};
+use crate::kernel::termination::recursion::{Recursion, RecursionMark};
 use luminus_conversion::level::Found;
 use luminus_count::layer::{Counting, CountingMark};
 use luminus_work::layer::{Layer, Work};

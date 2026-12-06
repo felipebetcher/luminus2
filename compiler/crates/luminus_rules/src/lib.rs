@@ -113,9 +113,9 @@ pub use luminus_typing::shape::{
     DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned, NeutralShape, Shape, Step,
 };
 pub use luminus_typing::tags::TagPart;
-pub use luminus_typing::termination::{
-    AwaitedBody, AwaitedSignature, CycleMention, Passed, progresses, waits,
-};
+pub use luminus_typing::termination::arguments::{Passed, progresses, waits};
+pub use luminus_typing::termination::bodies::{AwaitedBody, AwaitedSignature};
+pub use luminus_typing::termination::recursion::CycleMention;
 pub use luminus_typing::typed::{Checked, Expected, Mismatched, Typed};
 pub use luminus_typing::waiting::Fitted;
 pub use luminus_typing::waiting::GoesOn;

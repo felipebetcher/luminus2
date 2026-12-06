@@ -91,7 +91,8 @@ use crate::kernel::steps::waiting::Compared;
 use crate::kernel::steps::waiting::GoesOn;
 use crate::kernel::steps::waiting::Next;
 use crate::kernel::steps::waiting::Waiting;
-use crate::kernel::termination::{AwaitedBody, goes_down, progresses, waits};
+use crate::kernel::termination::arguments::{goes_down, progresses, waits};
+use crate::kernel::termination::bodies::AwaitedBody;
 use crate::kernel::typed::Typed;
 use crate::value::{Environment, Local, Origin, Value};
 use luminus_count::log::{Given, Raised};
@@ -699,7 +700,9 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn join_calls(&mut self) -> Result<Vec<Box<[crate::kernel::termination::Passed]>>, Wrong> {
+    pub fn join_calls(
+        &mut self,
+    ) -> Result<Vec<Box<[crate::kernel::termination::arguments::Passed]>>, Wrong> {
         self.join_body_calls(false)
     }
 

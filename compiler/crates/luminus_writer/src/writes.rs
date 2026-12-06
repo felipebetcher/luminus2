@@ -29,7 +29,7 @@ use luminus_typing::quote::{
     ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_over_locals,
     quote_renamed, quote_within,
 };
-use luminus_typing::termination::AwaitedSignature;
+use luminus_typing::termination::bodies::AwaitedSignature;
 use luminus_typing::typed::{Expected, Typed};
 use luminus_typing::waiting::Fitted;
 use luminus_work::entries::Verdict;

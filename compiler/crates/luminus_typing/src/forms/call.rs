@@ -1386,7 +1386,7 @@ impl<'s> Typing<'s> {
         &mut self,
         function_type: Value,
         arguments: crate::value::Arguments,
-    ) -> Result<crate::kernel::termination::Instances, Wrong> {
+    ) -> Result<crate::kernel::termination::recursion::Instances, Wrong> {
         let mut telescope = match self.telescope(function_type) {
             Ok(telescope) => telescope,
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),

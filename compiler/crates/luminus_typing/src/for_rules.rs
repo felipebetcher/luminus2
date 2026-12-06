@@ -25,8 +25,8 @@ use crate::kernel::steps::in_attempt::InAttempt;
 use crate::kernel::steps::owed::Unmet;
 use crate::kernel::steps::parts::PartStep;
 use crate::kernel::steps::waiting::Compared;
-use crate::kernel::termination::CycleMention;
 use crate::kernel::termination::holds::Holding;
+use crate::kernel::termination::recursion::CycleMention;
 use crate::kernel::typed::Typed;
 use crate::value::Closure;
 use crate::value::Environment;
@@ -359,7 +359,7 @@ pub trait TypingForRules<'s> {
     fn take_logged_of(
         &mut self,
         member: Member,
-    ) -> Result<crate::kernel::termination::Logged, Wrong> {
+    ) -> Result<crate::kernel::termination::recursion::Logged, Wrong> {
         TypingForRules::typing_for_rules_mut(self).take_logged_of(member)
     }
 

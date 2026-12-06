@@ -10,9 +10,9 @@
 //! Space: one mark for each bracket open.
 
 use crate::kernel::layer::Typing;
-use crate::kernel::termination::AwaitedBody;
-use crate::kernel::termination::AwaitedSignature;
-use crate::kernel::termination::Body;
+use crate::kernel::termination::bodies::AwaitedBody;
+use crate::kernel::termination::bodies::AwaitedSignature;
+use crate::kernel::termination::bodies::Body;
 use crate::kernel::typed::Typed;
 use crate::value::Environment;
 use crate::value::Value;
@@ -492,8 +492,8 @@ impl<'s> Typing<'s> {
         member: Member,
         walk: impl FnOnce(
             &mut D,
-            crate::kernel::termination::AwaitedBody,
-            crate::kernel::termination::AwaitedSignature,
+            crate::kernel::termination::bodies::AwaitedBody,
+            crate::kernel::termination::bodies::AwaitedSignature,
         ) -> T,
     ) -> T {
         let check = driver.check();
@@ -607,7 +607,7 @@ impl<'s> Typing<'s> {
 pub struct Resuming {
     pub(crate) count: luminus_count::log::CountResumed,
     pub(crate) around: Raised,
-    pub(crate) aside: crate::kernel::termination::SetAside,
+    pub(crate) aside: crate::kernel::termination::bodies::SetAside,
     pub(crate) refined: Option<crate::value::Refinement>,
     pub(crate) opened: Opened,
 }
@@ -629,7 +629,7 @@ pub struct Resuming {
 pub struct Later {
     /// Where the count stood at the part (`CountStood`).
     pub(crate) count: luminus_count::log::CountStood,
-    pub(crate) stood: crate::kernel::termination::Stood,
+    pub(crate) stood: crate::kernel::termination::bodies::Stood,
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.
     pub(crate) refined: Option<crate::value::Refinement>,

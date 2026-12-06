@@ -63,7 +63,7 @@ use luminus_typing::holds::HoldsQuestion;
 use luminus_typing::kernel::types::Fields;
 use luminus_typing::owed::Unmet;
 use luminus_typing::quote::{Escape, Target};
-use luminus_typing::termination::CycleMention;
+use luminus_typing::termination::recursion::CycleMention;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
