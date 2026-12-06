@@ -2,9 +2,11 @@
 //! and by the group of the crate they stand in: the ratchet. A count
 //! counted that differs from the one pinned here is refused, so a mark
 //! added, or moved into another group, is an edit of this file, a diff
-//! keyed by rule and group that a reviewer reads; a move or a rename inside
-//! a group changes nothing here. A count that goes down is lowered here;
-//! one that goes up says why beside the mark that raised it.
+//! keyed by rule and group that a reviewer reads. A move or a rename
+//! inside a group changes nothing here, and neither does the split of a
+//! module whose marks are counted by what they excuse (`Counted`). A
+//! count that goes down is lowered here; one that goes up says why beside
+//! the mark that raised it.
 //!
 //! Cost: none, a table.
 
@@ -14,7 +16,7 @@ use crate::workspace::Group;
 /// `tidy(`, after `//! ` for a mark of a module.
 #[rustfmt::skip]
 pub const COUNTS: &[(&str, Group, u32)] = &[
-    ("//! as_it_stands", Group::Rules, 30),
+    ("//! as_it_stands", Group::Rules, 139),
     ("//! costless", Group::Base, 15),
     ("//! costless", Group::Syntax, 1),
     ("//! costless", Group::Source, 2),

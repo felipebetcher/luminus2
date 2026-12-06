@@ -14,6 +14,9 @@ it and what it needs. The tables it writes are `scratchpad/structure/`.
   the driver where it no longer builds.
 - The tables are what the tool writes. Change the tool and run it again;
   do not edit a table by hand.
+- The pins (`pins.py`) are the one table kept by hand: run it when a
+  phase closes, on a fact base just built. A pin that went down is
+  lowered; one goes up only in the commit that raised it, with why.
 - Each table says on its first line how exact its numbers are. A measure
   added says it too. Read a number by the source it comes from: the
   compiler's names are exact, and rust-analyzer's index is the check on

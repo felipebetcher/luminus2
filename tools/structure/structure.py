@@ -33,7 +33,8 @@ What it does, in under a minute at four jobs:
 `--measures` skips steps 1 to 4 and measures the fact base as it is.
 
 `propose.py` tests an assignment of modules and items to crates against
-the fact base this builds (its first lines say how).
+the fact base this builds (its first lines say how), and `pins.py` holds
+the measures an organising step brought down at their pins.
 """
 
 import datetime
@@ -128,6 +129,8 @@ def main():
             "rust-analyzer": output(["rust-analyzer", "--version"], cwd=COMPILER).strip(),
         }
         folder = compiler_facts(metadata)
+        # Of the files as compiled: the build may write `Cargo.lock`.
+        meta["sources"] = facts.sources_digest(COMPILER)
         index_path = index()
         print("+ loading the fact base", flush=True)
         facts.build(database, metadata, COMPILER, folder, index_path, meta).close()

@@ -1,0 +1,283 @@
+"""The pins: the measures an organising step brought down, or will, and
+that a careless change can raise, each held at its count for each crate.
+The counts of the tidy's marks are the ratchet of every commit
+(`compiler/tidy/src/counts.rs`); these need the fact base, too heavy for
+every commit, and are held when a phase closes.
+
+Run, from the root of the repository, once `structure.py` has built the
+fact base of the tree as it is:
+
+    python3 tools/structure/structure.py
+    python3 tools/structure/pins.py
+
+It refuses a fact base not built from the files as they are, and each
+measure that differs from its pin. A measure that went down is lowered
+here; one that went up is raised here with its reason, in the same edit,
+which a reviewer reads. A crate with no row is pinned at 0. With
+`--print` it prints the rows as measured, to copy.
+
+The measures, each counted per crate (a unit for the graphs: a library
+or a binary):
+
+- `unused_dependencies`: dependencies its code never names
+  (`dependencies.tsv`, `unused`);
+- `reexports_no_source_names`: names a facade re-exports that the source
+  of no crate names, a test's at most (`facade_names.tsv`);
+- `items_nobody_names`: items more visible than their module that
+  nothing names, a module apart (`public_items.tsv`, `nobody`);
+- `pub_items_only_own_crate`: `pub` items no other crate names, which
+  could be private or `pub(crate)`, a `pub mod` no path names among them
+  (`public_items.tsv`);
+- `modules_in_cycles`: the modules in a cycle of modules of the crate
+  (`module_cycles.tsv`);
+- `item_knot`: the items of the largest cycle of items of the crate
+  (`item_components.tsv`);
+- `files_over_1500_lines`: the files of its sources longer than that.
+
+Left out, because they move for honest reasons on most commits: the
+cuts of the cycles, which weigh each pair of items a module adds; the
+reach of a change (`reach.tsv`), which each new name moves; and the
+crates' own cycles, which Cargo refuses.
+
+Cost: reading the fact base, about 15 s and the 1.8 GB of `structure.py`
+less its build; the components of each crate's graphs, O(nodes + edges);
+no cut.
+"""
+
+import collections
+import os
+import sqlite3
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+
+import facts  # noqa: E402
+import measures  # noqa: E402
+
+REPOSITORY = os.path.dirname(os.path.dirname(HERE))
+COMPILER = os.path.join(REPOSITORY, "compiler")
+DATABASE = os.path.join(COMPILER, "target", "structure", "facts.sqlite")
+LONG_FILE = 1500
+
+MEASURES = (
+    "unused_dependencies",
+    "reexports_no_source_names",
+    "items_nobody_names",
+    "pub_items_only_own_crate",
+    "modules_in_cycles",
+    "item_knot",
+    "files_over_1500_lines",
+)
+
+# Each pin: the measure, the crate (or unit), the count held, and why it
+# is not lower. A count of `None` holds nothing and says why.
+PINS = [
+    ("files_over_1500_lines", "luminus_checker", 7,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_asking", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_report", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_search", 3,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_state", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_checker_tokens", 2,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_conversion", 3,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_count", 2,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_reduced", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_rules", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_syntax", 1,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_terms", 2,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("files_over_1500_lines", "luminus_typing", 7,
+     "not split yet; a file is split along its sections when its concern is organised"),
+    ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker_asking", 22,
+     "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker_search", 82,
+     "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker_tokens", 102,
+     "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_cli", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_conversion", None,
+     "the theory's own recursion (`luminus_conversion/CLAUDE.md`): a rule added grows it, so it is "
+     "measured and not held"),
+    ("item_knot", "luminus_count", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_names", 6, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_typing", 103, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_values", 21, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("items_nobody_names", "luminus_conversion", 1,
+     "what the constructors! macro writes for each call, which another call reads"),
+    ("items_nobody_names", "luminus_structures", 2,
+     "`is_empty` beside a public `len`, which clippy asks for"),
+    ("items_nobody_names", "luminus_terms", 5, "`is_empty` beside a public `len`, which clippy asks for"),
+    ("items_nobody_names", "luminus_values", 18,
+     "what the enumeration! and constructors! macros write for each call, which another call reads"),
+    ("modules_in_cycles", "luminus_checker", 39,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_asking", 12,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_report", 3,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_search", 13,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_state", 10,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_tokens", 25,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_cli", 3,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_conversion", 56,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_count", 18,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_names", 3,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_reduced", 4,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_rules", 9,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_terms", 13,
+     "cycles of modules not cut yet; the split of form.rs put its modules in the cycle it was in"),
+    ("modules_in_cycles", "luminus_tidy", 4,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_typing", 32,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_values", 17,
+     "cycles of modules not cut yet; the split of value.rs and evaluate.rs put their modules in "
+     "the cycle they were in"),
+    ("modules_in_cycles", "luminus_work", 2,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_writer", 2,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("pub_items_only_own_crate", "luminus_cache", 26, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker", 14, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_asking", 13, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_report", 5, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_search", 8, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_state", 14, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_checker_tokens", 14, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_cli", 43, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_conversion", 145, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_count", 102, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_decide", 1, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_diagnostics", 10, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_levels", 5, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_names", 6, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_reduced", 1, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_rules", 13, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_structures", 13, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_syntax", 5, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_terms", 31, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_tidy", 105, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_typing", 132, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_values", 32,
+     "not narrowed yet to what other crates name; the split of value.rs and evaluate.rs into "
+     "modules raised it from 22"),
+    ("pub_items_only_own_crate", "luminus_work", 14, "not narrowed yet to what other crates name"),
+    ("pub_items_only_own_crate", "luminus_writer", 2, "not narrowed yet to what other crates name"),
+    ("reexports_no_source_names", "luminus_rules", 6, "re-exports only tests name"),
+]
+
+
+def measured(base):
+    """Each measure of each crate, as counted on the fact base and the
+    files of the compiler."""
+    counts = collections.Counter()
+    for row in measures.dependencies(base, None):
+        if row[8] == "unused":
+            counts[("unused_dependencies", row[0])] += 1
+    _, names = measures.facade(base, None)
+    for row in names:
+        if row[5] == 0:
+            counts[("reexports_no_source_names", row[0])] += 1
+    for row in measures.public_surface(base, None):
+        package, kind, visibility, who, could_be = row[0], row[2], row[3], row[5], row[6]
+        if who == "nobody" and kind != "module":
+            counts[("items_nobody_names", package)] += 1
+        elif visibility == "pub" and could_be in ("private", "pub(crate)"):
+            counts[("pub_items_only_own_crate", package)] += 1
+    modules, functions, _ = measures.crate_graphs(base)
+    for unit, edges in modules.items():
+        weights = {edge: len(pairs) for edge, pairs in edges.items()}
+        in_cycles = sum(len(component) for component in measures.cyclic_components(weights))
+        if in_cycles:
+            counts[("modules_in_cycles", unit)] = in_cycles
+    for unit, weights in functions.items():
+        components = measures.cyclic_components(dict(weights))
+        if components:
+            counts[("item_knot", unit)] = len(components[0])
+    crates = os.path.join(COMPILER, "crates")
+    for crate in sorted(os.listdir(crates)):
+        for folder, _, files in os.walk(os.path.join(crates, crate, "src")):
+            for name in files:
+                if not name.endswith(".rs"):
+                    continue
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    if sum(1 for _ in handle) > LONG_FILE:
+                        counts[("files_over_1500_lines", crate)] += 1
+    return counts
+
+
+def refusals(counts):
+    """What differs from the pins, and what is wrong with a pin."""
+    found = []
+    pinned = {}
+    for measure, crate, count, why in PINS:
+        if measure not in MEASURES:
+            found.append(f"({measure!r}, {crate!r}): no measure of that name")
+        if not why.strip():
+            found.append(f"({measure!r}, {crate!r}): a pin says why it is not lower")
+        if (measure, crate) in pinned:
+            found.append(f"({measure!r}, {crate!r}): pinned twice")
+        pinned[(measure, crate)] = count
+    for key in sorted(set(counts) | set(pinned)):
+        pin = pinned.get(key, 0)
+        count = counts.get(key, 0)
+        if pin is None or pin == count:
+            continue
+        if count > pin:
+            found.append(f"({key[0]!r}, {key[1]!r}): {count}, above its pin {pin}: what raised it "
+                         f"goes, or the pin is raised in `pins.py` with its reason")
+        else:
+            found.append(f"({key[0]!r}, {key[1]!r}): {count}, below its pin {pin}: lower the pin "
+                         f"in `pins.py`")
+    return found
+
+
+def main():
+    if not os.path.exists(DATABASE):
+        raise SystemExit("no fact base: run `python3 tools/structure/structure.py` first")
+    connection = sqlite3.connect(DATABASE)
+    base = measures.Base(connection, COMPILER)
+    connection.close()
+    if base.meta.get("sources") != facts.sources_digest(COMPILER):
+        raise SystemExit(f"the fact base is of {base.commit}, not of the files as they are: run "
+                         "`python3 tools/structure/structure.py` first")
+    counts = measured(base)
+    if "--print" in sys.argv[1:]:
+        for (measure, crate), count in sorted(counts.items()):
+            print(f'    ("{measure}", "{crate}", {count}, ""),')
+    found = refusals(counts)
+    for refusal in found:
+        print("pins:", refusal)
+    held = sum(1 for _, _, count, _ in PINS if count is not None)
+    print(f"the pins: {held} held, {len(found)} refused")
+    if found:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

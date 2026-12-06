@@ -124,13 +124,7 @@ def module_causes(base, types, modules, folder):
     for unit in sorted(modules):
         pairs_by_edge = modules[unit]
         weights = {edge: len(pairs) for edge, pairs in pairs_by_edge.items()}
-        successors = collections.defaultdict(list)
-        for source, target in weights:
-            successors[source].append(target)
-        nodes = sorted({node for edge in weights for node in edge})
-        found = sorted((sorted(component) for component in graphs.components(nodes, successors)
-                        if len(component) > 1), key=lambda component: (-len(component), component))
-        for number, component in enumerate(found, start=1):
+        for number, component in enumerate(measures.cyclic_components(weights), start=1):
             members = set(component)
             inner_pairs = {edge: pairs for edge, pairs in pairs_by_edge.items()
                            if edge[0] in members and edge[1] in members}
@@ -354,13 +348,7 @@ def item_components(base, functions, folder):
     step_rows = []
     for unit in sorted(functions):
         weights = dict(functions[unit])
-        successors = collections.defaultdict(list)
-        for source, target in weights:
-            successors[source].append(target)
-        nodes = sorted({node for edge in weights for node in edge})
-        found = sorted((sorted(component) for component in graphs.components(nodes, successors)
-                        if len(component) > 1), key=lambda component: (-len(component), component))
-        for number, component in enumerate(found, start=1):
+        for number, component in enumerate(measures.cyclic_components(weights), start=1):
             members = set(component)
             inner = {edge: weight for edge, weight in weights.items()
                      if edge[0] in members and edge[1] in members}

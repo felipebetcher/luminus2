@@ -23,7 +23,10 @@ impl Place {
 
 /// What a count of a rule counts: its marks, each once, or what they
 /// excuse, each thing once (as each constant under a mark of a module of
-/// constants).
+/// constants, or each item under a mark of a module that reads values as
+/// they stand). A count of what is excused moves where the reach of a
+/// mark does, and not where a module is split into several, each with
+/// its mark.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Counted {
     Marks,
@@ -74,7 +77,7 @@ pub const RULES: &[Rule] = &[
         name: "as_it_stands",
         places: &[Place::Item, Place::Module],
         opt_in: None,
-        counted: Counted::Marks,
+        counted: Counted::Excused,
     },
     // `waits.rs`
     Rule {

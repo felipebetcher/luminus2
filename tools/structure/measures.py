@@ -81,6 +81,10 @@ USES = ("`unwritten`: items the MIR of the bodies uses and no name writes (a typ
 
 
 def write_table(folder, name, title, exactness, columns, rows, commit):
+    """Writes a table into `folder`; with no folder, nothing: whoever asks
+    only for the rows (`pins.py`) writes no table."""
+    if folder is None:
+        return
     with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
         handle.write(f"# {title}. Measured on {commit}. {exactness}\n")
         handle.write("\t".join(columns) + "\n")
@@ -492,6 +496,17 @@ def crate_graphs(base):
     return modules, functions, recursive
 
 
+def cyclic_components(weights):
+    """The strongly connected components of more than one node of a graph
+    given by its weighted edges, each sorted, the largest first."""
+    successors = collections.defaultdict(list)
+    for source, target in weights:
+        successors[source].append(target)
+    nodes = sorted({node for edge in weights for node in edge})
+    return sorted((sorted(component) for component in graphs.components(nodes, successors)
+                   if len(component) > 1), key=lambda component: (-len(component), component))
+
+
 def cycles(base, folder):
     modules, functions, recursive = crate_graphs(base)
     module_rows = []
@@ -500,13 +515,7 @@ def cycles(base, folder):
     function_cut_rows = []
     for unit in sorted(set(modules) | set(functions)):
         weights = {edge: len(pairs) for edge, pairs in modules[unit].items()}
-        successors = collections.defaultdict(list)
-        for source, target in weights:
-            successors[source].append(target)
-        nodes = sorted({node for edge in weights for node in edge})
-        found = sorted((sorted(component) for component in graphs.components(nodes, successors)
-                        if len(component) > 1), key=lambda component: (-len(component), component))
-        for number, component in enumerate(found, start=1):
+        for number, component in enumerate(cyclic_components(weights), start=1):
             members = set(component)
             inner = {edge: weight for edge, weight in weights.items()
                      if edge[0] in members and edge[1] in members}
@@ -521,13 +530,7 @@ def cycles(base, folder):
                                                   for owner, item in examples)])
 
         weights = dict(functions[unit])
-        successors = collections.defaultdict(list)
-        for source, target in weights:
-            successors[source].append(target)
-        nodes = sorted({node for edge in weights for node in edge})
-        found = sorted((sorted(component) for component in graphs.components(nodes, successors)
-                        if len(component) > 1), key=lambda component: (-len(component), component))
-        for number, component in enumerate(found, start=1):
+        for number, component in enumerate(cyclic_components(weights), start=1):
             members = set(component)
             inner = {edge: weight for edge, weight in weights.items()
                      if edge[0] in members and edge[1] in members}

@@ -15,7 +15,9 @@ under `cfg(test)`, an integration test).
 
 Tables:
 
-- `meta(key, value)`: the commit and the tools the facts come from.
+- `meta(key, value)`: the commit and the tools the facts come from, and
+  `sources`, the digest of the files of the compiler they were read from
+  (`sources_digest`).
 - `packages(name, folder, workspace)`; `dependencies(package, dependency,
   kind)`: what each package declares, `normal`, `dev` or `build`.
 - `units(unit, package, kind, root)`: a unit is named by its package for
@@ -56,8 +58,10 @@ where they start, then a walk back past those that end before it.
 
 import bisect
 import collections
+import hashlib
 import os
 import sqlite3
+import subprocess
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -458,6 +462,23 @@ def scip_names(documents, items):
                 entry[1] = f"{file}:{place[0] + 1}:{place[1]}"
     result = [(view, owner, target, entry[0], entry[1]) for (view, owner, target), entry in rows.items()]
     return result, matched, unresolved
+
+
+def sources_digest(compiler):
+    """A digest of every file of the compiler git sees, tracked or not and
+    not ignored, by its path and its bytes: two trees with one digest gave
+    the same facts. O(the bytes of the files)."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            cwd=compiler, check=True, capture_output=True).stdout
+    digest = hashlib.blake2b(digest_size=16)
+    for path in sorted(set(listed.split(b"\0")) - {b""}):
+        full = os.path.join(compiler, os.fsdecode(path))
+        if not os.path.isfile(full):
+            continue
+        digest.update(path + b"\0")
+        with open(full, "rb") as handle:
+            digest.update(hashlib.blake2b(handle.read(), digest_size=16).digest())
+    return digest.hexdigest()
 
 
 def build(database_path, metadata, compiler, facts_folder, index_path, meta):
