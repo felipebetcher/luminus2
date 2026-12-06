@@ -223,16 +223,3 @@ pub trait Imports<'s> {
     /// The block and the member a slot of the imports names.
     fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member);
 }
-
-impl<'s> Imports<'s> for &'s crate::Block {
-    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
-        let block: &'s crate::Block = self;
-        block.imported(import)
-    }
-}
-
-impl<'s> Imports<'s> for crate::TermBuilder<'s> {
-    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
-        crate::TermBuilder::imported(self, import)
-    }
-}

@@ -30,7 +30,7 @@ use crate::form::{BranchForm, Form};
 use crate::handles::{Branch, ConstructorNumber, Import, Member, Site, Target, Term, Unknown};
 use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
 use crate::known::{Known, WrittenPrimitive};
-use crate::read::Read;
+use crate::read::{Imports, Read};
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
     CASE, Entry, Node, OPEN, Store, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -1689,6 +1689,12 @@ impl Read for TermBuilder<'_> {
 
     fn defined(&self, _site: Site) -> Option<&[crate::levels::Atom]> {
         None
+    }
+}
+
+impl<'s> Imports<'s> for crate::TermBuilder<'s> {
+    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
+        crate::TermBuilder::imported(self, import)
     }
 }
 

@@ -84,6 +84,7 @@ use std::sync::Arc;
 
 use luminus_structures::{Id, Names, Table};
 
+use crate::Import;
 use crate::block::Block;
 use crate::declaration::{Class, Declaration, Default, Kind, Kinded};
 use crate::form::{BranchForm, Form, Inferables, Terms};
@@ -91,7 +92,6 @@ use crate::handles::{Branch, ConstructorNumber, Member, Offsets, Site, Target, T
 use crate::inferable::Inferable;
 use crate::known::Primitive;
 use crate::statements::{Binders, BranchNames, Case, Statements};
-use crate::{Import, Read};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Node {
@@ -918,27 +918,3 @@ macro_rules! read_store {
 }
 
 pub(crate) use read_store;
-
-impl Read for Block {
-    type Unknown = crate::Never;
-
-    fn solution(&self, unknown: crate::Never) -> Option<Term> {
-        match unknown {}
-    }
-
-    fn form(&self, term: Term) -> Form<'_, crate::Never> {
-        self.store
-            .form(term)
-            .with_unknown(|_| unreachable!("freezing refuses an unknown"))
-    }
-
-    read_store!();
-
-    fn height(&self, member: Member) -> u32 {
-        self.store.entry(member).map_or(0, |entry| entry.height)
-    }
-
-    fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]> {
-        self.levels.defined(site)
-    }
-}

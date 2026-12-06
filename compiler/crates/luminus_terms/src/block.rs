@@ -46,9 +46,11 @@ use luminus_structures::{Id, Name};
 use crate::builder::TermBuilder;
 
 use crate::declaration::{Declaration, Kind, Termination};
-use crate::handles::{Import, Member, Site, Target, Term, Unknown};
+use crate::form::{BranchForm, Form};
+use crate::handles::{Branch, Import, Member, Site, Target, Term, Unknown};
 use crate::levels::Levels;
-use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
+use crate::read::{Imports, Read};
+use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind, read_store};
 use luminus_structures::Map;
 
 pub struct Block {
@@ -263,6 +265,37 @@ impl fmt::Debug for Block {
             .field("members", &self.store.members.len())
             .field("terms", &self.store.nodes.len())
             .finish()
+    }
+}
+
+impl Read for Block {
+    type Unknown = crate::Never;
+
+    fn solution(&self, unknown: crate::Never) -> Option<Term> {
+        match unknown {}
+    }
+
+    fn form(&self, term: Term) -> Form<'_, crate::Never> {
+        self.store
+            .form(term)
+            .with_unknown(|_| unreachable!("freezing refuses an unknown"))
+    }
+
+    read_store!();
+
+    fn height(&self, member: Member) -> u32 {
+        self.store.entry(member).map_or(0, |entry| entry.height)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]> {
+        self.levels.defined(site)
+    }
+}
+
+impl<'s> Imports<'s> for &'s crate::Block {
+    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
+        let block: &'s crate::Block = self;
+        block.imported(import)
     }
 }
 
