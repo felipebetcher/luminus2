@@ -2,6 +2,65 @@
 //! the unknowns, the logs, the frames around the walk, what an answer
 //! kept, the index of what the path used, and the lookups of names, roles
 //! and instances.
+//!
+//! A driver hands on what only the rules make and makes none of it: the
+//! type a part is asked at (`Expected`) and a comparison asked
+//! (`Comparison`). Each block below is a line this crate cannot write,
+//! and the code of what the compiler says of it.
+//!
+//! An `Expected` has no maker outside the rules:
+//!
+//! ```compile_fail,E0599
+//! fn forge(value: luminus_rules::Value) -> luminus_rules::Expected {
+//!     luminus_rules::Expected::made(value, 0)
+//! }
+//! ```
+//!
+//! Nor a literal:
+//!
+//! ```compile_fail,E0451
+//! fn forge(value: luminus_rules::Value) -> luminus_rules::Expected {
+//!     luminus_rules::Expected { type_: value, attempt: 0 }
+//! }
+//! ```
+//!
+//! A `Comparison` has no maker on its type:
+//!
+//! ```compile_fail,E0599
+//! fn forge(check: &luminus_rules::Converting<'_>, value: luminus_rules::Value) {
+//!     let _ = luminus_rules::Comparison::new(check, value, value);
+//! }
+//! ```
+//!
+//! Nor one a driver can call on the layer it is lent:
+//!
+//! ```compile_fail,E0624
+//! fn forge(check: &luminus_rules::Typing<'_>, value: luminus_rules::Value) {
+//!     let _ = check.comparison_to_fit(value, value);
+//! }
+//! ```
+//!
+//! Nor through the door of the layer, which it cannot name:
+//!
+//! ```compile_fail,E0433
+//! use luminus_conversion::for_rules::ConvertingForRules;
+//! ```
+//!
+//! Nor a literal:
+//!
+//! ```compile_fail,E0451
+//! fn forge(value: luminus_rules::Value) -> luminus_rules::Comparison {
+//!     luminus_rules::Comparison { found: value, expected: value, refined: None, attempt: 0, fit: true }
+//! }
+//! ```
+//!
+//! And a driver changes nothing of one it holds:
+//!
+//! ```compile_fail,E0616
+//! fn forge(mut held: luminus_rules::Comparison) {
+//!     held.attempt = 0;
+//! }
+//! ```
 
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).

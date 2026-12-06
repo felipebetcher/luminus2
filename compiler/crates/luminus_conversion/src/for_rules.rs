@@ -554,6 +554,12 @@ pub trait ConvertingForRules<'s> {
     }
 
     // undecided.rs
+    fn comparison_to_fit(&self, found: Value, expected: Value) -> Comparison {
+        ConvertingForRules::converting_for_rules(self).comparison_to_fit(found, expected)
+    }
+    fn comparison_to_be_one(&self, found: Value, expected: Value) -> Comparison {
+        ConvertingForRules::converting_for_rules(self).comparison_to_be_one(found, expected)
+    }
     fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
         ConvertingForRules::converting_for_rules(self).answered_where_asked(comparison)
     }

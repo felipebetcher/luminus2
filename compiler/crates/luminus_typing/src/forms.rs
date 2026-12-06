@@ -113,7 +113,6 @@ use luminus_conversion::level::Found;
 use luminus_conversion::numbers::Numeric;
 use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
-use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Conversion;
 use luminus_count::log::{Given, Obligation, Raised, Subject, SubjectKind};
 use luminus_count::records::Told;
@@ -968,7 +967,7 @@ impl<'s> Typing<'s> {
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
         let levels = self.levels_mark();
-        let comparison = Comparison::new(self, found, expected);
+        let comparison = self.comparison_to_fit(found, expected);
         match self.conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer @ (Conversion::Equal | Conversion::Apart(_)) => {

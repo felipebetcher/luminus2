@@ -356,11 +356,13 @@ impl GoesOn for CheckedWaits {
 
 impl crate::waiting::sealed::Sealed for CheckedWaits {}
 
-/// The type a rule asks a part at. Only a rule makes one, so a driver
-/// hands down the type the rule wanted there and no other. It holds the
-/// attempt it was made in, as a part does: a rule that takes it reads
-/// its type through `Check::asked_at`, which refuses one made in an
-/// attempt given up, whose type was taken back.
+/// A type, in a live attempt: what a part is asked at. Only a rule of
+/// this crate makes one (`expected`), in the attempt now. It does not
+/// carry the type a rule wanted there: a driver has one made for a goal
+/// it picks (`as_type`, `any_type`). What it guards is the attempt. A
+/// driver cannot choose it, and a rule that takes one reads its type
+/// through `Check::asked_at`, which refuses one made in an attempt given
+/// up, whose type was taken back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Expected {
     type_: Value,
@@ -368,12 +370,6 @@ pub struct Expected {
 }
 
 impl Expected {
-    /// The type a rule asks a part at, made in the attempt of that
-    /// serial (`Attempts`).
-    pub fn made(type_: Value, attempt: u32) -> Self {
-        Self { type_, attempt }
-    }
-
     /// The type.
     #[must_use]
     pub fn type_(&self) -> Value {
@@ -437,7 +433,10 @@ impl<'s> Typing<'s> {
 
     /// The type a rule asks a part at, made here.
     pub(crate) fn expected(&self, type_: Value) -> Expected {
-        Expected::made(type_, self.attempt_now())
+        Expected {
+            type_,
+            attempt: self.attempt_now(),
+        }
     }
 
     /// The type a part is asked at, as a rule takes it from its driver.

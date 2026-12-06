@@ -221,41 +221,25 @@ pub enum BlockedNode {
 /// A comparison of a type found with a type expected, which a rule that
 /// asks a part at a type, or a question that compares one, answers with
 /// what conversion left blocked (`Waiting`, `Fitted`), so that whoever
-/// can wait keeps it. Only the rules make one: it holds the refinement
-/// in force where it was asked, where alone its answer holds, so it is
-/// answered only where that refinement is in force and asked again
-/// under it (`Check::where_asked`).
+/// can wait keeps it. Only the rules make one (`comparison_to_fit`,
+/// `comparison_to_be_one`, which the layers above reach through
+/// `ConvertingForRules`), and nothing changes one: it holds the
+/// refinement in force and the attempt where it was asked, where alone
+/// its answer holds, so it is answered only where that refinement is in
+/// force and asked again under it (`Check::where_asked`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Comparison {
     found: Value,
     expected: Value,
-    pub refined: Option<crate::value::Refinement>,
+    refined: Option<crate::value::Refinement>,
     /// The attempt it was asked in (`Attempts`).
-    pub attempt: u32,
+    attempt: u32,
     /// Whether the found type is to fit the expected one, as a part fits
     /// the type asked of it; the two are to be one where not.
     fit: bool,
 }
 
 impl Comparison {
-    pub fn new(check: &Converting<'_>, found: Value, expected: Value) -> Self {
-        Self {
-            found,
-            expected,
-            refined: check.refinement(),
-            attempt: check.attempt_now(),
-            fit: true,
-        }
-    }
-
-    /// A comparison of two values that are to be one.
-    pub fn exact(check: &Converting<'_>, found: Value, expected: Value) -> Self {
-        Self {
-            fit: false,
-            ..Self::new(check, found, expected)
-        }
-    }
-
     /// The type found.
     #[must_use]
     pub fn found(&self) -> Value {
@@ -282,6 +266,26 @@ impl Comparison {
 }
 
 impl<'s> Converting<'s> {
+    /// A comparison of a type found that is to fit the type expected,
+    /// asked here.
+    pub(crate) fn comparison_to_fit(&self, found: Value, expected: Value) -> Comparison {
+        Comparison {
+            found,
+            expected,
+            refined: self.refinement(),
+            attempt: self.attempt_now(),
+            fit: true,
+        }
+    }
+
+    /// A comparison of two values that are to be one, asked here.
+    pub(crate) fn comparison_to_be_one(&self, found: Value, expected: Value) -> Comparison {
+        Comparison {
+            fit: false,
+            ..self.comparison_to_fit(found, expected)
+        }
+    }
+
     /// Refuses to answer a comparison where the refinement it was asked
     /// under is not in force: what came of its pairs is known there
     /// alone.

@@ -81,6 +81,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::Aside;
 use luminus_work::entries::Entry;
 use luminus_work::entries::KindWaits;
@@ -181,7 +182,7 @@ impl<'s> Typing<'s> {
         value: Value,
         on: Unknown,
     ) {
-        let comparison = luminus_conversion::undecided::Comparison::new(self, written, value);
+        let comparison = self.comparison_to_fit(written, value);
         self.owe_told(comparison, Some(on), Some(entry));
     }
 

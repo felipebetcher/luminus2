@@ -589,9 +589,9 @@ impl<'s> Typing<'s> {
         inside: impl FnOnce(&mut D) -> T,
     ) -> Result<T, Wrong> {
         let check = driver.check();
-        check.alive(comparison.attempt)?;
+        check.alive(comparison.attempt())?;
         let around = check.refinement();
-        check.refine_to(comparison.refined);
+        check.refine_to(comparison.refined());
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();

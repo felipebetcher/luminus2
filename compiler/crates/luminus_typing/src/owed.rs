@@ -268,7 +268,7 @@ impl<'s> Typing<'s> {
             true => self.fit_or_waits(found, expected)?,
             false => {
                 let levels = self.levels_mark();
-                let asked = Comparison::exact(self, found, expected);
+                let asked = self.comparison_to_be_one(found, expected);
                 match self.conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
                     answer @ (Conversion::Equal | Conversion::Apart(_)) => {

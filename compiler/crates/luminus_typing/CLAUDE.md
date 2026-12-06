@@ -16,7 +16,7 @@ block, or of admission: those are `luminus_rules`'.
 **The seal.** A part a rule typed is a `Typed`, a type a rule asks a
 part at an `Expected`, and each rule that is a value has its steps.
 Their fields and their makers (`Typing::typed`, `part_now`,
-`given_back`, `expected`, `Expected::of`) are private to this crate,
+`given_back`, `expected`) are private to this crate,
 and the trait a rule goes on by (`GoesOn`) is sealed: a crate above has
 one only from a rule of this crate, and reads it through accessors
 that make nothing (`Typed::term`, `type_`, `attempt`, `refined`,
