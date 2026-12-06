@@ -1,15 +1,18 @@
 //! The constructors of a `type` as conversion and the walk read them: the
 //! fields of a constructor at its arguments, the one a type leaves by its
 //! indices, whether a constructor fits by the unification of indices, and
-//! whether a `type` needs a tag; and the refinement in force.
+//! whether a `type` needs a tag, how its constructors lie in memory at
+//! its arguments (`constructors_laid`), the one decision the layout and
+//! the judgments that read memory take; and the refinement in force.
 //!
 //! Time: O(the fields) for the fields; O(the constructors squared) for
-//! whether a type needs a tag, once for each former. Space: the answer of
-//! each former.
+//! whether a type needs a tag, once for each former; O(the constructors)
+//! for how they lie in memory. Space: the answer of each former.
 
 use crate::comparison::unify::Equation;
 use crate::comparison::unify::Fit;
 use crate::layer::{Converting, Refined};
+use crate::types::built::Built;
 use crate::types::telescope::Telescope;
 use crate::value::Environment;
 use crate::value::Global;
@@ -377,6 +380,54 @@ impl<'s> Converting<'s> {
     pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
         self.state().region().in_force(refinement)
     }
+
+    /// How the constructors of a `type` lie in memory at its arguments
+    /// (`language/compilation.md`, Layout): the one decision the layout
+    /// lays a `type` out by, and the judgments that read what a value
+    /// holds in memory read it by (`judgment.rs`, `NoSize`, `Plain`), so no
+    /// judgment says of a shape what its layout does not. None where it
+    /// waits on a variable, read as `waiting` says. O(the constructors),
+    /// each asked whether it can be built (`built.rs`), and whether the
+    /// type needs a tag, kept for each former (`needs_tag`).
+    ///
+    /// # Errors
+    ///
+    /// The unknown what it reads waits on, and the bound.
+    pub(crate) fn constructors_laid(
+        &mut self,
+        node: RigidNode,
+        waiting: Waiting,
+    ) -> Result<Option<ConstructorsLaid>, Refusal> {
+        let count = self
+            .state()
+            .constructor_mentions(self.work(), node.mention())
+            .len();
+        match count {
+            0 => return Ok(Some(ConstructorsLaid::Empty)),
+            1 => return Ok(Some(ConstructorsLaid::Alone(0))),
+            _ => {}
+        }
+        let built = self.constructors_built(node)?;
+        let counted = |which: Built| built.iter().filter(|&&each| each == which).count();
+        let (yes, waits) = match waiting {
+            Waiting::MayBeBuilt => (counted(Built::Yes) + counted(Built::Waits), 0),
+            Waiting::Waits => (counted(Built::Yes), counted(Built::Waits)),
+        };
+        Ok(match (yes, waits) {
+            (0, 0) => Some(ConstructorsLaid::Empty),
+            (1, 0) => {
+                let alone = built.iter().position(|&each| each != Built::Never);
+                Some(ConstructorsLaid::Alone(alone.ok_or(Wrong::malformed())?))
+            }
+            (2.., _) => match self.needs_tag(node.global())? {
+                true => Some(ConstructorsLaid::Tagged),
+                false => Some(ConstructorsLaid::Untagged(
+                    built.iter().map(|&each| each != Built::Never).collect(),
+                )),
+            },
+            _ => None,
+        })
+    }
 }
 
 /// A constructor over variables for its fields.
@@ -407,4 +458,34 @@ impl Fitted {
     pub fn left(&self) -> &[Equation] {
         &self.left
     }
+}
+
+/// How the constructors of a `type` lie in memory at its arguments
+/// (`Converting::constructors_laid`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum ConstructorsLaid {
+    /// None can be built: a record of no field.
+    Empty,
+    /// One is laid out alone, as its record with no tag: the one
+    /// constructor of the `type`, or the one of several that can be
+    /// built, by its place.
+    Alone(usize),
+    /// Several can be built, which the indices tell apart at each
+    /// instance: each record at offset 0, with no tag; whether each can
+    /// be built, by its place.
+    Untagged(Vec<bool>),
+    /// Several can be built that may meet: a tag, in the tag shape or the
+    /// niche shape.
+    Tagged,
+}
+
+/// How a constructor whose building waits on a variable is read where
+/// the constructors of a `type` are laid out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Waiting {
+    /// It leaves the decision waiting.
+    Waits,
+    /// It may be built, as wherever the type is used: a judgment over
+    /// every instance reads it so.
+    MayBeBuilt,
 }

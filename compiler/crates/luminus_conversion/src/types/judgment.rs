@@ -74,7 +74,7 @@
 //! `ghost`, `tracked` or `proposition`, and a field held at one. A
 //! function type that runs is a code address, which has a byte and is no
 //! number. A `type` is read as its layout lays it out, by the one
-//! decision the layout takes (`layout.rs`, `constructors_laid`), a
+//! decision the layout takes (`constructors.rs`, `constructors_laid`), a
 //! constructor whose building waits read as one that may be built: for
 //! `NoSize`, none built holds, a tag fails, and each constructor built is
 //! read; for `Plain`, the one constructor laid out alone is read, and a
@@ -157,7 +157,7 @@ use crate::enumerations::{Bool, BoundForm};
 use crate::types::class::Answer;
 
 use crate::layer::Converting;
-use crate::layout::{ConstructorsLaid, Waiting};
+use crate::types::constructors::{ConstructorsLaid, Waiting};
 use crate::types::goals::GoalHead;
 use crate::types::known::Premise;
 use crate::types::walk::{Kept, Part, Property, Shape};
