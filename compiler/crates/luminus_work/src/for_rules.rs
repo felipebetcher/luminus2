@@ -149,9 +149,11 @@ pub trait WorkForRules<'s> {
 }
 
 impl<'s> WorkForRules<'s> for Work<'s> {
+    #[inline]
     fn work_for_rules(&self) -> &Work<'s> {
         self
     }
+    #[inline]
     fn work_for_rules_mut(&mut self) -> &mut Work<'s> {
         self
     }
