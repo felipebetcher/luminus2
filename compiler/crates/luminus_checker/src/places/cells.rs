@@ -43,19 +43,25 @@
 //! The address of a field of the record in a cell is `field_address`,
 //! read off the record of the frame of the cell.
 //!
+//! A `T` where a `Content(T)` is expected is its `.Initialized`: a
+//! constructor or a literal is walked at `T` and a name or a call whose
+//! type is `T` is wrapped (`initialized`).
+//!
 //! Time: O(1) calls for each binding, read, write and end beside their
 //! walks.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node};
-use luminus_rules::{Fresh, Local, Value};
-
-use crate::expression::call_written;
+use crate::calls::written::call_written;
+use crate::construction::constructors::construct_numbered;
+use crate::walk::entries::{check_against, infer};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::cell_type;
+use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
+use luminus_reduced::{Name, Node, TypeSource};
+use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 
 /// The cell of a local with an address, kept beside its address.
 #[derive(Clone, Copy, Debug)]
@@ -223,7 +229,7 @@ pub(crate) fn frame_array_call<'s>(
             Some(subject) => subject,
             None => check.subject(),
         };
-        crate::expression::call(check, node, callee, subject, (entries, None))
+        crate::calls::call::call(check, node, callee, subject, (entries, None))
     }
 }
 
@@ -721,4 +727,141 @@ pub(crate) fn content_field(
         Some(held) => luminus_checker_tokens::moves::written(check, &held),
         None => Err(no_access(check)),
     }
+}
+
+/// A read of the cell at the address `at`, walked: `read` or `move_out`
+/// by the class of what the cell holds, bound in front from `began` and
+/// opened, its equation taken apart so that the value read is the
+/// content.
+pub(crate) fn read_at(
+    check: &mut Walking<'_>,
+    node: Node,
+    began: luminus_rules::Began,
+    at: Operand,
+) -> Stopping<Typed> {
+    let Operand::Walked { part, .. } = &at else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let pointer = match luminus_checker_asking::shapes::called(
+        check,
+        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
+        part.type_(),
+    )? {
+        Some((of, Some(arguments)))
+            if arguments.count() == 1
+                && of.block.is_some_and(|block| {
+                    luminus_checker_state::roles::plays(check, block, of.member, Role::Pointer)
+                }) =>
+        {
+            Some(check.argument_at(arguments, 0))
+        }
+        _ => None,
+    };
+    let Some(held) = pointer else {
+        return Err(check.state.error_found_by(
+            Code::NoSuchField,
+            "memory.md",
+            at_node(node),
+            Message::new(
+                "`.dereference` names the cell an address points to, and this is no `Pointer`",
+            ),
+        ));
+    };
+    let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
+    let name = if free { Role::Read } else { Role::MoveOut };
+    let Some((block, member)) = check.state.role(name) else {
+        return Err(luminus_checker_asking::library::missing(
+            check,
+            node,
+            name,
+            "a read of a cell",
+        ));
+    };
+    let function = luminus_checker_state::resolve::member(check, block, member)?;
+    let depth = check.state.scope().len();
+    let made = luminus_checker_state::checker::unknowns(check).made();
+    let read = call_written(check, node, function, vec![(Some("at"), at)])?;
+    crate::places::place::known_read(check, node, (began, depth, made), read)
+}
+
+/// A `T` where a `Content(T)` is expected is its `.Initialized`
+/// (`language/memory.md`, A cell and its content): a value of `T`, and a
+/// constructor of `T`, a literal or a call whose type only that place
+/// fixes, each taken at `T`. None where no `Content` is expected, where
+/// the part names a constructor of `Content`, and where it is a value of
+/// the `Content` expected.
+pub(crate) fn initialized(
+    check: &mut Walking<'_>,
+    node: Node,
+    expected: Expected,
+) -> Stopping<Option<Typed>> {
+    let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        expected.type_(),
+    )?
+    else {
+        return Ok(None);
+    };
+    if arguments.count() != 1 {
+        return Ok(None);
+    }
+    let Some((block, member)) = check.state.role(Role::Content) else {
+        return Ok(None);
+    };
+    let is_content = |of: luminus_rules::Mentioned<'_>| {
+        of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+    };
+    if !is_content(asked) {
+        return Ok(None);
+    }
+    let statement = check.state.statement();
+    // A name and a call have a type of their own: a value of the
+    // `Content` expected stands as it is. Any other form, as a `match`
+    // or a block, is checked against the `Content`, and what gives its
+    // value meets it there.
+    let takes_its_type = match statement.type_source(node) {
+        // `.Uninitialized` and `.Initialized(v)` are of `Content`.
+        TypeSource::Constructor {
+            name: Some(name), ..
+        } if luminus_rules::enumerations::ContentForm::NAMES.contains(&statement.text(name)) => {
+            return Ok(None);
+        }
+        TypeSource::Constructor { .. }
+        | TypeSource::Literal { .. }
+        | TypeSource::Tuple
+        | TypeSource::List
+        | TypeSource::Array => true,
+        TypeSource::Named => false,
+        TypeSource::Own
+        | TypeSource::Lambda
+        | TypeSource::Hole
+        | TypeSource::EndsIn
+        | TypeSource::Arithmetic(_) => return Ok(None),
+    };
+    let initialized = luminus_rules::enumerations::ContentForm::Initialized.number();
+    if takes_its_type {
+        return construct_numbered(check, node, expected, initialized, move |check, asked| {
+            check_against(check, node, asked)
+        })
+        .map(Some);
+    }
+    let part = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
+    if let Some((of, _)) = luminus_checker_asking::shapes::called(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        part.type_(),
+    )? && is_content(of)
+    {
+        return checked(check, node, part, expected).map(Some);
+    }
+    // A value of the full type is packed where the content is of some
+    // value of it.
+    construct_numbered(check, node, expected, initialized, move |check, asked| {
+        if crate::construction::some::packs(check, part.type_(), asked.type_())? {
+            return crate::construction::some::packed(check, node, part, asked);
+        }
+        checked(check, node, part, asked)
+    })
+    .map(Some)
 }

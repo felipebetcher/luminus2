@@ -10,16 +10,14 @@
 //! nothing else names it, and as `luminus_checker_tokens`,
 //! `proof_casts.rs`, beside the walk of the branch.
 
-use luminus_checker_state::checker::Reading as _;
-use luminus_reduced::{Branch, Node};
-use luminus_rules::{Expected, Typed, Value};
-
-use crate::expression::check_against;
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::proof_casts::cast_over;
+use luminus_reduced::{Branch, Node};
+use luminus_rules::{Expected, Typed, Value};
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where

@@ -13,20 +13,20 @@
 //! Time: forming one costs the binders of its former, and packing and
 //! going through cost the fields of the tuple.
 
-use luminus_checker_state::checker::{Answered as _, Reading as _};
-use luminus_reduced::{Children, Node};
-use luminus_rules::terms::Class;
-use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-
 use crate::calls::entries::{Callee, Entries, One, read_entries};
-use crate::expression::{check_against, infer};
+use crate::walk::entries::{check_against, infer};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{
+    Answered as _, Reading as _, Stop, Stopping, node as at_node,
+};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::through;
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::pieces::fields;
+use luminus_reduced::{Children, Node};
+use luminus_rules::terms::Class;
+use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
@@ -148,7 +148,7 @@ pub(crate) fn formed<'s>(
         // A bare former whose parameters each have a default is the type
         // at them: with no parameter left out it is the type itself.
         if entries.is_none() && !signs.is_empty() {
-            return crate::expression::call_with(check, node, head, subject, Vec::new(), None)
+            return crate::calls::written::call_with(check, node, head, subject, Vec::new(), None)
                 .map(Some);
         }
         return Ok(given_up(check, head));

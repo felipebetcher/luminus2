@@ -34,24 +34,19 @@
 //! one for each declared value of the module to tell an address. At each
 //! exit, one request of the search for each token `main` may leave.
 
-use luminus_checker_state::checker::Reading as _;
+use crate::calls::written::call_written;
+use crate::walk::layer::Walking;
+use luminus_checker_asking::function_drivers::Item;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_state::checker::{Reading as _, Stopping, Tried};
+use luminus_checker_state::layer::CheckerLayer;
+pub use luminus_checker_state::main_of_build::MAIN;
 use luminus_diagnostics::{Code, Message};
+use luminus_names::names::At;
+use luminus_names::role_table::Role;
 use luminus_reduced::{FunctionWritten, Name, Node};
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
-
-use crate::expression::call_written;
-use luminus_checker_asking::function_drivers::Item;
-use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::Tried;
-use luminus_checker_state::layer::CheckerLayer;
-use luminus_names::role_table::Role;
-
-use crate::walk::layer::Walking;
-use luminus_checker_state::checker::Stopping;
-use luminus_names::names::At;
-
-pub use luminus_checker_state::main_of_build::MAIN;
 
 /// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.

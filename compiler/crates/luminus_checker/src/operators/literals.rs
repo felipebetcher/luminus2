@@ -70,23 +70,21 @@
 //! below the count, each computed, and a count of lanes found among the
 //! constructors of the lanes.
 
-use luminus_checker_state::checker::Answered as _;
-use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Children, Literal, LiteralKind, Node};
-use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
-use luminus_structures::natural;
-
+use crate::calls::written::call_written;
 use crate::construction::constructors::construct_numbered;
-use crate::expression::{call_written, check_against};
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
-use crate::walk::steps::Step;
-use crate::walk::steps::postpone;
+use crate::walk::steps::{Step, postpone};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_search::deciders::{fits_a_word, read};
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
+use luminus_reduced::{Children, Literal, LiteralKind, Node};
+use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
+use luminus_structures::natural;
 
 /// A type of the library as a value.
 fn library_type(
@@ -223,7 +221,7 @@ pub(crate) fn number(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::expression::unknown_expected(check, node)?,
+        None => crate::walk::entries::unknown_expected(check, node)?,
     };
     let (negative, words) = read(check, literal);
     // A number waits on the type expected of it, and at an integer
@@ -312,7 +310,7 @@ pub(crate) fn float(
 ) -> Stopping<Typed> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::expression::unknown_expected(check, node)?,
+        None => crate::walk::entries::unknown_expected(check, node)?,
     };
     if let Some(on) = check.waits_on(expected.type_())? {
         let step = Step::Check { node, expected };

@@ -43,18 +43,18 @@
 //! and by a map where the binders are many. Space: one slot for each
 //! binder.
 
-use luminus_checker_state::checker::Reading as _;
+use crate::walk::entries::check_against;
+use crate::walk::layer::Walking;
+use luminus_checker_state::checker::{
+    Reading as _, Stop, Stopping, name as at_name, node as at_node,
+};
+use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_tokens::called::{left_out, one_token};
+use luminus_checker_tokens::checked::Answer;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
-
-use crate::expression::check_against;
-use crate::walk::layer::Walking;
-use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
-use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::called::{left_out, one_token};
-use luminus_checker_tokens::checked::Answer;
 use luminus_structures::Map;
 
 /// What the entries are applied to, for whether they are named.

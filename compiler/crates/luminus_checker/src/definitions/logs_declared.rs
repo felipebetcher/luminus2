@@ -60,7 +60,7 @@ pub(crate) fn monoid_member(
     check.state.leave(depth);
     let signature = signature?;
     let asked = check.as_expected(&signature)?;
-    crate::expression::lifted_member(check, value, |check, awaited, written| {
+    crate::definitions::lifted::lifted_member(check, value, |check, awaited, written| {
         let written = check.written_signature(asked.type_(), written)?;
         let depth = check.state.scope().len();
         let function = luminus_checker_asking::function_drivers::function_driven(
@@ -70,7 +70,7 @@ pub(crate) fn monoid_member(
             binder + 1,
             |_, _| None,
             |check, _, local, mark| check.state.enter_marked(None, local, mark),
-            |check, _, result| crate::expression::check_against(check, value, result),
+            |check, _, result| crate::walk::entries::check_against(check, value, result),
         );
         check.state.leave(depth);
         Ok((written, asked.type_(), function?))

@@ -71,29 +71,25 @@
 //! Time: for a loop, its body once, and O(its binders) at each call.
 //! Space: one entry for each loop in work.
 
-use luminus_checker_asking::heads::Handed;
-use luminus_checker_state::checker::CheckAsked;
-use luminus_checker_state::checker::Reading as _;
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
-
-use crate::expression::{call_with, check_against};
+use crate::calls::written::call_with;
 use crate::functions::signatures::SourceBinders;
 use crate::paths::labels::label;
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
 use crate::writes::{
     Ends, carried_operand, current, end_ends, ends_at, exit, hand_on, handed_out, mark_of, opened,
     places_of, read_after, type_of, under_binders, written_by, written_locals,
 };
 use luminus_checker_asking::function_drivers::Item;
-use luminus_checker_asking::heads::Rebinding;
-use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::local_of;
-use luminus_checker_asking::heads::{standing, standing_for};
+use luminus_checker_asking::heads::{
+    Handed, Rebinding, WriterLevel, local_of, standing, standing_for,
+};
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{CheckAsked, Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
 
 /// A loop in work.
 pub(crate) struct InWork<'s> {

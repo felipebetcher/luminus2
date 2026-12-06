@@ -19,22 +19,19 @@
 //! Time: one step of computing for each head read, beside the walk of
 //! `P`, and one application for each decision.
 
-use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::Node;
-use luminus_rules::Nesting;
-use luminus_rules::{Expected, Typed, Value};
-
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_search::decisions::Head;
-use luminus_checker_search::decisions::{decision_value, head};
+use luminus_checker_search::decisions::{Head, decision_value, head};
 use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
+use luminus_rules::{Expected, Nesting, Typed, Value};
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) -> Stopping<Typed> {
     let reading = check.read_type();
-    let proposition = crate::expression::type_form(check, proposition)?;
+    let proposition = crate::walk::entries::type_form(check, proposition)?;
     let proposition = reading.answer(check, proposition)?;
     decided_of(check, node, proposition)
 }
@@ -131,7 +128,7 @@ pub(crate) fn decision(
     let function =
         luminus_checker_asking::library::library(check, node, Role::DecideNot, "`decide`")?;
     let decided = Operand::Walked { node, part };
-    Ok(Some(crate::expression::call_written(
+    Ok(Some(crate::calls::written::call_written(
         check,
         node,
         function,

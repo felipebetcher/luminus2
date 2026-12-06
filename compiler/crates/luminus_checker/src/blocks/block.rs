@@ -39,33 +39,32 @@
 //! tidy(mentions_role): `Unit` and `Empty` as types, each taken by `as_expected` or the rule of a
 //! type
 
-use luminus_checker_state::checker::{Answered as _, Reading as _};
+use crate::construction::constructors::marked_type;
+use crate::paths::path_end::{Closing, Leaves, leave};
+use crate::places::operand::operand;
+use crate::statement_end::ends::ended;
+use crate::walk::entries::{check_against, infer, not_built, written_type};
+use crate::walk::layer::Walking;
+use luminus_checker_asking::unify::unknown_at;
+use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::{
+    Answered as _, Reading as _, Refused, Stop, Stopping, name as at_name, node as at_node,
+};
+use luminus_checker_state::roles::role_mention;
+use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_tokens::called::{no_value, refuted_body};
+use luminus_checker_tokens::checked::{checked, stand_at};
+use luminus_checker_tokens::in_front::{Front, Writing};
+use luminus_checker_tokens::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
-
+use luminus_names::marks::{Marking, marking};
+use luminus_names::names::Stands;
+use luminus_names::role_table::Role;
 use luminus_reduced::{
     Binding, Children, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
     StatementForm, TypeSource,
 };
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
-
-use crate::construction::constructors::marked_type;
-use crate::expression::{check_against, infer, not_built, operand, written_type};
-use crate::paths::path_end::{Closing, Leaves, leave};
-use crate::statement_end::ends::ended;
-use crate::walk::layer::Walking;
-use luminus_checker_asking::unify::unknown_at;
-use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{Refused, Stop, Stopping, name as at_name, node as at_node};
-use luminus_checker_state::roles::role_mention;
-use luminus_checker_state::unknowns::Purpose;
-use luminus_checker_tokens::called::{no_value, refuted_body};
-use luminus_checker_tokens::checked::{checked, stand_at};
-use luminus_checker_tokens::in_front::Front;
-use luminus_checker_tokens::in_front::Writing;
-use luminus_checker_tokens::stages::settled_in_scope;
-use luminus_names::marks::{Marking, marking};
-use luminus_names::names::Stands;
-use luminus_names::role_table::Role;
 
 /// A block: its statements in a loop, each by the rule of a statement of
 /// a sequence, then its value, against the type expected where there is
@@ -531,7 +530,7 @@ fn member_or_function(
             let mut signature = Some(signature);
             let mut walk = |check: &mut Walking<'_>| {
                 let signature = signature.take().ok_or(luminus_rules::Wrong::malformed())?;
-                crate::expression::infer_function(check, value, signature.in_body())
+                crate::functions::function::infer_function(check, value, signature.in_body())
             };
             let (_, binding) = bind_with(check, Some(name), None, value, Some(&mut walk))?;
             addressed(check, item, name, binding)
@@ -594,7 +593,8 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 false => {
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
-                    let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
+                    let walked =
+                        crate::patterns::matches::scrutinee_walked(check, value, Some(pattern))?;
                     // How the binding takes its value apart is decided for
                     // the rest of the block: what its split reads is read
                     // where its statement ends.
@@ -615,7 +615,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                         writing.new_statement();
                         Ok(())
                     })?;
-                    crate::expression::case_on(
+                    crate::patterns::matches::case_on(
                         check,
                         (item, value),
                         &others,
@@ -769,7 +769,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     // value of a definition (`language/values.md`, `memory.static`).
     if pattern.answer().is_none() && matches!(stands, Stands::Member(..)) {
         let walked = luminus_rules::Typing::part_apart(check, |check| {
-            crate::expression::infer(check, value)
+            crate::walk::entries::infer(check, value)
         })?;
         check.given_up(walked);
     }

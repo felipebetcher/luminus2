@@ -47,16 +47,15 @@
 //! Time: O(1) for each part asked, and for one that is bound its type
 //! written back. Space: one statement for each part bound.
 
-use luminus_checker_tokens::in_front::Front;
-use luminus_checker_tokens::in_front::Reservation;
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::Node;
-use luminus_rules::{Began, Fresh, Typed, Verdict};
-
 use crate::walk::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
-use luminus_checker_tokens::in_front::{InFront, bind, decided_late, with_sequence};
+use luminus_checker_tokens::in_front::{
+    Front, InFront, Reservation, bind, decided_late, with_sequence,
+};
+use luminus_diagnostics::{Code, Message};
+use luminus_reduced::Node;
+use luminus_rules::{Began, Fresh, Typed, Verdict};
 
 /// Walks a part with no front around it: one whose walk is taken up
 /// late where nothing ran, which has no place.
@@ -194,7 +193,7 @@ pub(crate) fn no_statement_takes(
                 .with("what", luminus_diagnostics::Value::Text(what.to_owned())),
         );
     }
-    crate::expression::not_built(check, node, what, section)
+    crate::walk::entries::not_built(check, node, what, section)
 }
 
 /// Binds a part in front of the statement in work under a name of the

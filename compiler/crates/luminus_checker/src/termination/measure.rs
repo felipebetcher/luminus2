@@ -103,23 +103,21 @@
 //! tidy(reads_origin): the tests a measure is read from are tried in the order the source writes
 //! them
 
-use luminus_checker_state::checker::Reading as _;
-use luminus_checker_state::context::PushedFrame;
-use luminus_checker_state::layer::CheckerLayer;
-use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::{Member, Read as _, Unknown};
-use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
-
 use crate::walk::layer::Walking;
 use luminus_checker_search::deciders::Quietly;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::{Reading as _, Stop, Stopping};
+use luminus_checker_state::context::PushedFrame;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{
     Call, Callee, Candidate, Fuel, Made, Measured, library_applied, library_value, measure_of,
     type_argument,
 };
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
+use luminus_rules::terms::{Member, Read as _, Unknown};
+use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
@@ -490,9 +488,9 @@ fn operand(
                 Some(type_) => {
                     let written = check.written_typed(type_)?;
                     let expected = check.as_expected(&written)?;
-                    crate::expression::check_against(check, node, expected)
+                    crate::walk::entries::check_against(check, node, expected)
                 }
-                None => crate::expression::infer(check, node),
+                None => crate::walk::entries::infer(check, node),
             }?;
             let value = check.value(&typed)?;
             Ok::<_, luminus_checker_state::checker::Stop>((value, typed.type_()))

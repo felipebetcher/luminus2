@@ -29,24 +29,23 @@
 //!
 //! Time: O(the binders) beside the walks of the signature and the body.
 
-use luminus_diagnostics::{Code, Message};
-
-use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
-use luminus_rules::terms::{Kind, Unknown};
-use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
-
 use crate::blocks::block::unit_typed;
 use crate::calls::entries::{Callee, Entries, One, read_entries};
-use crate::expression::written_type;
 use crate::functions::signatures::binders_to;
 use crate::statement_end::ends::Unsettled;
+use crate::walk::entries::written_type;
 use crate::walk::layer::Walking;
-use luminus_checker_asking::function_drivers::Item;
-use luminus_checker_asking::function_drivers::{argument_holes, driven, of_signature};
-use luminus_checker_report::blame::text;
+use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_signature};
+use luminus_checker_report::blame::{blame, text};
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
+use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::{Marking, marking};
+use luminus_reduced::{Children, FunctionWritten, Node, Pattern};
+use luminus_rules::terms::{Kind, Unknown};
+use luminus_rules::{
+    Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Nesting, Refusal, Typed, Value,
+};
 
 /// What is told the type of a function before its body is read.
 pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>, &Typed) -> Stopping<()>;
@@ -745,4 +744,66 @@ pub(crate) fn warn_defaults(
         run.say(diagnostic);
     }
     Ok(())
+}
+
+/// A `function` a block binds by name, whose signature was read where
+/// the statement began (`local.rs`), walked as `infer` walks it.
+pub(crate) fn infer_function<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    signature: crate::functions::function::Signature,
+) -> Stopping<Typed> {
+    stand_at(check, at_node(node));
+    luminus_rules::Typing::part(check, |check| {
+        check.nested(|check| {
+            crate::functions::function::function_read(
+                check,
+                node,
+                (Before::Nothing, None),
+                signature,
+            )
+            .map(|written| written.typed)
+        })
+    })
+    .map_err(|stop| blame(check, stop, at_node(node)))
+}
+
+/// Where a function written with a kind mark stands where a function type
+/// of another kind is expected, the comparison of the two is the mark's
+/// (`language/theory.md`, Where marks are written): the setting that
+/// names it at the function (`CheckAsked`), none elsewhere. O(1)
+/// beside the kind of the type expected.
+pub(crate) fn kind_asked(
+    check: &mut Walking<'_>,
+    node: Node,
+    kind: Option<Kind>,
+    expected: Expected,
+) -> Stopping<luminus_checker_state::checker::CheckAsked> {
+    let section = match (kind, expected_kind(check, expected)?) {
+        (Some(stated), Some(asked)) if stated != asked => Some("theory.md#where-marks-are-written"),
+        (Some(_) | None, _) => None,
+    };
+    let place = check.state.place(at_node(node));
+    Ok(luminus_checker_state::checker::CheckAsked(
+        section.map(|section| (place, section)),
+    ))
+}
+
+/// The kind of the function type expected, where one is and its kind is
+/// found: what a function that writes no kind takes.
+// tidy(as_it_stands): the type a function is walked against, where it is a function type: an
+// unknown expected is none, and the function's own type solves it, as the rule of a function does
+// not wait (`luminus_rules`, a function type holds its kind)
+pub(crate) fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option<Kind>> {
+    // As it stands: an unknown expected is no function type, and the
+    // function's own type solves it.
+    if check
+        .weak_head(expected.type_())?
+        .as_it_stands()
+        .function_type()
+        .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(check.telescope(expected.type_())?.kind())
 }

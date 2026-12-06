@@ -66,14 +66,11 @@
 //! from (`CheckerState::move_to`), nothing where it stood in a scope still
 //! open around that one. Space: one entry for each walk kept.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, TypeSource};
-use luminus_rules::Nesting;
-use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{Expected, Refusal, Subject, Typed};
-
+use crate::calls::call::call;
 use crate::construction::tuples::tuple_of_its_fields;
-use crate::expression::{call, check_against, match_on, project};
+use crate::patterns::matches::match_on;
+use crate::places::operand::project;
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
@@ -81,7 +78,11 @@ use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::layer::ReachesTokens;
 use luminus_checker_tokens::waiting::TokensStep;
+use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
+use luminus_reduced::{Children, FunctionWritten, LiteralKind, Name, Node, TypeSource};
+use luminus_rules::terms::{Read as _, Unknown};
+use luminus_rules::{Expected, Nesting, Refusal, Subject, Typed};
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -107,7 +108,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
-        value: crate::statement_end::ends::Settled<crate::expression::Scrutinee>,
+        value: crate::statement_end::ends::Settled<crate::patterns::matches::Scrutinee>,
         expected: Expected,
     },
     /// An end of a `match` whose ends meet, which gives its value or its
@@ -520,7 +521,7 @@ impl<'s> Step<'s> {
                         return Err(luminus_rules::Wrong::malformed().into());
                     }
                 };
-                crate::expression::walked_lambda(check, node, parameters, body, expected)
+                crate::definitions::lifted::walked_lambda(check, node, parameters, body, expected)
             }
             (Self::Check { node, expected }, Choice::Number) => {
                 let (kind, token) = statement

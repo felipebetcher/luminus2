@@ -60,12 +60,7 @@
 //! run the facts about levels the check kept so far. Space: one entry for each local
 //! closed over.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, FunctionWritten, Name, Node};
-use luminus_rules::terms::Member;
-use luminus_rules::{Fresh, Local, Subject, Typed, Value};
-
-use crate::expression::call_with;
+use crate::calls::written::call_with;
 use crate::functions::function::SettledSignature;
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
@@ -74,7 +69,11 @@ use luminus_checker_state::checker::{
 };
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::roles::own;
+use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
+use luminus_reduced::{Children, FunctionWritten, Name, Node};
+use luminus_rules::terms::Member;
+use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 /// A local of the scope a member closes over, which is a binder of the
 /// member: its name, the local, its type there, whether it is a
@@ -693,7 +692,7 @@ fn callee_at_locals<'s>(
     let written = match entries {
         Some(entries) => Some((
             entries,
-            crate::expression::callee_of(check, function.type_())?,
+            crate::calls::call::callee_of(check, function.type_())?,
         )),
         None => None,
     };
@@ -793,7 +792,7 @@ pub(crate) fn member_at<'s>(
     let written = match entries {
         Some(entries) => Some((
             entries,
-            crate::expression::callee_of(check, function.type_())?,
+            crate::calls::call::callee_of(check, function.type_())?,
         )),
         None => None,
     };

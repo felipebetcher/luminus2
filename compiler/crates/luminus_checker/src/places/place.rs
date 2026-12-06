@@ -72,17 +72,14 @@
 //! Time: O(the steps) calls of the rules for a path, each step once;
 //! O(the fields of each addressing path) for a binder.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
-use luminus_rules::{Fresh, Local, Subject, Typed, Value};
-
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_diagnostics::{Code, Message};
 use luminus_names::role_table::Role;
-
-/// A step of a path, as written.
 pub(crate) use luminus_reduced::Step;
+use luminus_reduced::{FunctionWritten, Name, Node, PartWithEnds};
+use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 /// Where a place starts.
 pub(crate) enum Root {
@@ -244,7 +241,7 @@ fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Sto
     let function = crate::places::cells::role(check, node, role)?.clone_walked(check)?;
     let value = check.value(&value)?;
     let item = luminus_checker_tokens::moves::value_operand(check, node, value)?;
-    crate::expression::call_written(check, node, function, vec![(Some("item"), item)])
+    crate::calls::written::call_written(check, node, function, vec![(Some("item"), item)])
 }
 
 /// The address where a walk stands, `.pointer` (LUS2038 where it is no
@@ -377,7 +374,7 @@ fn walked_from(
         if named
             && let Some(name) = step.field()
             && let At::Value(value) | At::Constant { value, .. } = &at
-            && crate::expression::stands_for_a_type(check, value)?
+            && crate::places::operand::stands_for_a_type(check, value)?
         {
             let (At::Value(value) | At::Constant { value, .. }) = at else {
                 return Err(luminus_rules::Wrong::malformed().into());
@@ -468,7 +465,7 @@ fn taken(
                 }
                 return match step {
                     Step::Field(field) => {
-                        let value = crate::expression::project(check, value, subject, field)?;
+                        let value = crate::places::operand::project(check, value, subject, field)?;
                         fields.push(field);
                         Ok(At::Constant {
                             value,
@@ -542,7 +539,7 @@ fn taken(
                     }
                 }
                 return match step {
-                    Step::Field(name) => Ok(At::Value(crate::expression::project(
+                    Step::Field(name) => Ok(At::Value(crate::places::operand::project(
                         check, value, subject, name,
                     )?)),
                     Step::Index(index) => {
@@ -707,7 +704,7 @@ pub(crate) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
     let began = check.began();
     let value = check.value(&at)?;
     let at = luminus_checker_tokens::moves::value_operand(check, node, value)?;
-    let mut typed = crate::expression::read_at(check, node, began, at)?;
+    let mut typed = crate::places::cells::read_at(check, node, began, at)?;
     if let Some(count) = some {
         let whole = luminus_checker_tokens::checked::inferred_here(check, typed)?;
         let through = check.subject();
@@ -801,7 +798,7 @@ fn element_address(
     let walked = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;
-        crate::expression::check_against(check, index, expected)
+        crate::walk::entries::check_against(check, index, expected)
     })?;
     let index = Operand::Walked {
         node: index,
@@ -850,9 +847,9 @@ fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) 
     let at_cell = at_cell.clone_walked(check)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
         let natural = natural.clone_walked(check)?;
-        crate::expression::call_written(check, node, natural, vec![(Some("x"), index)])
+        crate::calls::written::call_written(check, node, natural, vec![(Some("x"), index)])
     })?;
-    crate::expression::call_written(
+    crate::calls::written::call_written(
         check,
         node,
         at_cell,
@@ -904,7 +901,7 @@ fn element_written(
         let write = write.clone_walked(check)?;
         let at = luminus_checker_tokens::moves::value_operand(check, item, array)?;
         let value = held_at(check, value, held)?;
-        crate::expression::call_written(
+        crate::calls::written::call_written(
             check,
             item,
             write,
@@ -947,7 +944,7 @@ pub(crate) fn write_cell(
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let pack = crate::places::cells::role(check, value, Role::Pack)?
                         .clone_walked(check)?;
-                    let typed = crate::expression::call_written(
+                    let typed = crate::calls::written::call_written(
                         check,
                         value,
                         pack,
@@ -960,7 +957,7 @@ pub(crate) fn write_cell(
                 Operand::Walked { node: value, part }
             }
         };
-        crate::expression::call_written(
+        crate::calls::written::call_written(
             check,
             item,
             write,
@@ -974,7 +971,7 @@ fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operan
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(held)?;
         let expected = check.as_expected(&type_)?;
-        crate::expression::check_against(check, value, expected)
+        crate::walk::entries::check_against(check, value, expected)
     })?;
     Ok(Operand::Walked { node: value, part })
 }
@@ -991,7 +988,7 @@ fn element_call(
     pointer(check, node, &array)?;
     let function = crate::places::cells::role(check, node, name)?.clone_walked(check)?;
     let array = operand(check, node, &array)?;
-    crate::expression::call_written(
+    crate::calls::written::call_written(
         check,
         node,
         function,

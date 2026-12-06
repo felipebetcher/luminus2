@@ -37,14 +37,13 @@
 //!
 //! Time: O(the entries of the write), each field one write.
 
+use crate::walk::layer::Walking;
+use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
 use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
-
-use crate::walk::layer::Walking;
-use luminus_checker_state::checker::{Stopping, node as at_node};
 
 /// The start of a constructor where the value written to the cell at
 /// `at` is a constructor with an entry `.Uninitialized`: true where it
@@ -190,7 +189,7 @@ pub(crate) fn binding(
         return Ok(false);
     }
     let typed = luminus_rules::Typing::part_apart(check, |check| {
-        crate::expression::written_type(check, type_node)
+        crate::walk::entries::written_type(check, type_node)
     })?;
     let held = check.value(&typed)?;
     check.given_up(typed);

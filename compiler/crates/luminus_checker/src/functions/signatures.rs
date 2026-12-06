@@ -7,21 +7,18 @@
 //!
 //! Time: O(the binders and the nodes of their types).
 
-use luminus_checker_asking::function_drivers::Item;
-use luminus_diagnostics::{Code, Message};
-
-use luminus_reduced::{BinderForm, Node};
-use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
-use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
-
 use crate::construction::constructors::marked_type;
-use crate::expression::{check_against, not_built, written_type};
+use crate::walk::entries::{check_against, not_built, written_type};
 use crate::walk::layer::Walking;
-use luminus_checker_asking::function_drivers::of_signature;
+use luminus_checker_asking::function_drivers::{Item, of_signature};
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::stages::settled_in_scope;
+use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{BinderForm, Node};
+use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
+use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
 
 /// The binders of a list as they are written, with none added.
 pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {

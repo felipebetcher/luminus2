@@ -211,7 +211,7 @@ pub(crate) fn compared(
 ) -> Stopping<Fit> {
     // A text that does not check is not read; a wait passes up.
     let typed = match crate::definitions::definition::declared_driven(check, |check| {
-        crate::expression::type_form(check, node)
+        crate::walk::entries::type_form(check, node)
     }) {
         Ok(typed) => typed,
         Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),

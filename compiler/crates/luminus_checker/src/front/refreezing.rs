@@ -7,12 +7,9 @@
 //! Time: one call written for each fact thawed.
 
 use crate::walk::layer::Walking;
-use luminus_checker_asking::token_requests::Asked;
-use luminus_checker_asking::token_requests::Head;
-use luminus_checker_asking::token_requests::Roles;
+use luminus_checker_asking::token_requests::{Asked, Head, Roles};
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_tokens::moves::value_operand;
-use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of};
+use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of, value_operand};
 use luminus_names::Role;
 use luminus_reduced::Node;
 use luminus_rules::{Typed, Value};
@@ -43,5 +40,5 @@ pub(crate) fn frozen_again(
     };
     let freeze = luminus_checker_tokens::checked::field_written(check, freezes, index as u32)?;
     let at = value_operand(check, node, address)?;
-    crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])
+    crate::calls::written::call_written(check, node, freeze, vec![(Some("at"), at)])
 }

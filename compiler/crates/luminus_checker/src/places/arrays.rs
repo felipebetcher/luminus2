@@ -26,18 +26,15 @@
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 
-use luminus_checker_state::checker::Answered as _;
+use crate::walk::entries::check_against;
+use crate::walk::layer::Walking;
+use luminus_checker_asking::library::{ArrayType, array_type, natural_expected, natural_value};
+use luminus_checker_state::checker::{Answered as _, Stop, Stopping};
+use luminus_checker_tokens::checked::sized;
+use luminus_names::role_table::Role;
 use luminus_reduced::{Children, Node};
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
-
-use crate::expression::check_against;
-use crate::walk::layer::Walking;
-use luminus_checker_asking::library::ArrayType;
-use luminus_checker_asking::library::{array_type, natural_expected, natural_value};
-use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_tokens::checked::sized;
-use luminus_names::role_table::Role;
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Walking<'_>) -> bool {

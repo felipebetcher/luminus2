@@ -40,12 +40,11 @@
 //! Time: O(the binders since the depth left) beside the walks of the
 //! value, of each freeze and of each end of a cell.
 
+use crate::walk::layer::Walking;
+use luminus_checker_state::checker::Stopping;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Node, PartWithEnds};
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
-
-use crate::walk::layer::Walking;
-use luminus_checker_state::checker::Stopping;
 
 /// What a path leaves where it gives its value.
 #[derive(Clone, Copy)]
@@ -178,7 +177,7 @@ pub(crate) fn leave<'s>(
                 && hands_on(check, value)
             {
                 crate::writes::hand_on(check, value, ends);
-                return crate::expression::check_against(check, value, expected);
+                return crate::walk::entries::check_against(check, value, expected);
             }
             if check
                 .frames

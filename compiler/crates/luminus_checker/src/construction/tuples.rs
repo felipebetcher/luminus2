@@ -5,24 +5,24 @@
 //!
 //! Time: O(the fields), each walked once.
 
-use luminus_checker_state::checker::{Answered as _, Reading as _};
+use crate::calls::call::builds;
+use crate::calls::entries::{Entries, One, argument, read_entries};
+use crate::front::bound_in_front::named;
+use crate::functions::signatures::{SourceBinders, as_written};
+use crate::walk::entries::infer;
+use crate::walk::layer::Walking;
+use luminus_checker_asking::function_drivers::of_signature;
+use luminus_checker_state::checker::{
+    Answered as _, Reading as _, Stop, Stopping, escaped, node as at_node,
+};
+use luminus_checker_tokens::checked::checked;
 use luminus_diagnostics::{Code, Message};
-
 use luminus_reduced::Node;
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
     quote_naming,
 };
-
-use crate::calls::entries::{Entries, One, argument, read_entries};
-use crate::expression::{builds, infer};
-use crate::front::bound_in_front::named;
-use crate::functions::signatures::{SourceBinders, as_written};
-use crate::walk::layer::Walking;
-use luminus_checker_asking::function_drivers::of_signature;
-use luminus_checker_state::checker::{Stop, Stopping, escaped, node as at_node};
-use luminus_checker_tokens::checked::checked;
 
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an

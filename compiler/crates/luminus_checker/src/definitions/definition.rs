@@ -66,35 +66,22 @@
 //! module the block reads, one lookup each. Space: the builder and the
 //! region of the check, which the next block uses again.
 
-use luminus_checker_state::checker::{Answered as _, Reading as _};
-use std::sync::Arc;
-
-use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{
-    Declaring, FunctionWritten, InductiveType, Name, Naming, Node, Statement, StatementForm,
-};
-use luminus_rules::terms::{
-    Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
-};
-use luminus_rules::{
-    Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, RuleRefused, Typed, Value, Wrong,
-};
-
-use crate::expression::{check_against, infer, not_built};
-use crate::functions::function::function;
+use crate::functions::function::{Awaited, Before, expected_kind, function, lambda};
 use crate::functions::signatures::{as_written, binders_to};
 use crate::statement_end::ends::finish;
+use crate::walk::entries::{check_against, infer, not_built};
 use crate::walk::layer::Walking;
 use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
-    CheckAsked, Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name,
-    node as at_node,
+    Answered as _, CheckAsked, Checker, CheckerState, Own, Reading as _, Stop, Stopping, Written,
+    name as at_name, node as at_node,
 };
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
 use luminus_checker_state::roles::own;
-use luminus_checker_tokens::checked::{checked, unknown_type};
+use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
+use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::blocks::BlockSource;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::{
@@ -102,7 +89,18 @@ use luminus_names::names::{
     Program, Standing, Stands,
 };
 use luminus_names::role_table::Role;
+use luminus_reduced::{
+    Declaring, FunctionWritten, InductiveType, Name, Naming, Node, Statement, StatementForm,
+};
+use luminus_rules::terms::{
+    Acts, Block, Declaration, FreezeError, Kind, Known, Member, Read, Site, TagWidth,
+};
+use luminus_rules::{
+    Admissions, AwaitedSignature, Check, Expected, Fresh, Limits, Nesting, NotFrozen, Refused,
+    Region, RuleRefused, Typed, Value, Wrong,
+};
 use luminus_structures::{Map, Set, TrailedMap};
+use std::sync::Arc;
 
 /// The end of a statement of the block: the rules end it with the bodies
 /// it wrote (`Check::statement_ends`), or as failed; what the count of
@@ -1738,9 +1736,9 @@ fn declared(
     let unsettled = crate::statement_end::ends::Unsettled::begin(check);
     let typed = declared_driven(check, |check| match signature {
         Some((function, awaited)) => {
-            crate::expression::own_signature(check, (node, function), awaited)
+            crate::definitions::definition::own_signature(check, (node, function), awaited)
         }
-        None => crate::expression::written_type(check, node),
+        None => crate::walk::entries::written_type(check, node),
     })
     .map_err(|stop| blame(check, stop, at_node(node)))?;
     let type_ = check.value(&typed)?;
@@ -1858,7 +1856,12 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
                     body: Some(body),
                     signature: Some(signature),
                 };
-                crate::expression::own_body(check, (value, function), expected, awaited)
+                crate::definitions::definition::own_body(
+                    check,
+                    (value, function),
+                    expected,
+                    awaited,
+                )
             }
             None => check_against(check, value, expected),
         })
@@ -2695,4 +2698,104 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
 /// What a declaration is by its type, for the place of its attributes.
 fn declared_kind(check: &mut Walking<'_>, type_: Value) -> Stopping<luminus_rules::Declared> {
     Ok(check.declared_class(type_, false, None)?)
+}
+
+/// The function a member's value is (`function`, under its mark, a
+/// `function` written with its body or a lambda) against the type the
+/// member declares, walked as `check_form` walks it, with its rules given
+/// the body the member awaits and, where it writes its signature, the
+/// signature (`luminus_rules`, `AwaitedBody`, `AwaitedSignature`). A
+/// type a member declares leaves nothing open, so the walk waits on
+/// nothing.
+/// The type a member declares where it is a function type as written
+/// (`function` with no body, under its mark), walked as `infer` walks it,
+/// with its rule given the signature of the member in work
+/// (`luminus_rules`, `AwaitedSignature`).
+pub(crate) fn own_signature(
+    check: &mut Walking<'_>,
+    (value, function): (Node, Node),
+    awaited: AwaitedSignature,
+) -> Stopping<Typed> {
+    stand_at(check, at_node(value));
+    luminus_rules::Typing::part(check, |check| {
+        check.nested(|check| {
+            let kind = match marking(check.state.statement(), value) {
+                Marking::Kind(kind, _) => Some(kind),
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Type(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => None,
+            };
+            let awaited = Awaited {
+                body: None,
+                signature: Some(awaited),
+            };
+            self::function(check, function, kind, Before::Nothing, awaited)
+                .map(|written| written.typed)
+        })
+    })
+    .map_err(|stop| blame(check, stop, at_node(value)))
+}
+
+pub(crate) fn own_body<'s>(
+    check: &mut Walking<'s>,
+    (value, function): (Node, Node),
+    expected: Expected,
+    awaited: Awaited,
+) -> Stopping<Typed> {
+    stand_at(check, at_node(value));
+    luminus_rules::Typing::part(check, |check| {
+        check.nested(|check| {
+            let statement = check.state.statement();
+            let kind = match marking(statement, value) {
+                Marking::Kind(kind, _) => Some(kind),
+                Marking::Plain
+                | Marking::Sort(..)
+                | Marking::Type(..)
+                | Marking::Constant(_)
+                | Marking::Holding { .. } => None,
+            };
+            match (kind, statement.expression(function).function()) {
+                // As `infer_other` walks a function under its kind.
+                (Some(kind), _) => {
+                    let kind = Some(kind);
+                    let written = self::function(check, function, kind, Before::Nothing, awaited)?;
+                    against_declared(check, value, written.typed, expected)
+                }
+                // A lambda writes no signature.
+                (None, Some(FunctionWritten::Lambda { parameters, body })) => {
+                    lambda(check, function, (parameters, body), expected, awaited.body)
+                }
+                (None, Some(FunctionWritten::Function { .. })) => {
+                    let kind = expected_kind(check, expected)?;
+                    let before = Before::Expected(expected.type_());
+                    let written = self::function(check, function, kind, before, awaited)?;
+                    against_declared(check, value, written.typed, expected)
+                }
+                (None, Some(FunctionWritten::Type { .. }) | None) => {
+                    Err(luminus_rules::Wrong::malformed().into())
+                }
+            }
+        })
+    })
+    .map_err(|stop| blame(check, stop, at_node(value)))
+}
+
+/// The function a member's value writes, with its signature, against the
+/// type the member declares: Definitions asks that comparison
+/// (`language/syntax.md`, Definitions), and a mismatch said at the value
+/// names it (`CheckAsked`). O(1) beside the comparison.
+fn against_declared(
+    check: &mut Walking<'_>,
+    value: Node,
+    written: Typed,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let at = at_node(value);
+    let place = check.state.place(at);
+    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#definitions")));
+    luminus_structures::setting::with(check, asked, |check| {
+        checked(check, value, written, expected).map_err(|stop| blame(check, stop, at))
+    })
 }

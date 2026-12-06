@@ -62,6 +62,7 @@
 //! `Obligations` at `.Nil`, O(what it carries), and two quiet decisions
 //! for each `Effects` until one holds; the taking off is the head's.
 
+use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::Answered;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::deciders::Quietly;
@@ -69,8 +70,6 @@ use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::{Typed, Value};
-
-use crate::walk::layer::Walking;
 
 /// What a call of a loop is to a server loop.
 pub(crate) enum Turn {
@@ -175,7 +174,7 @@ pub(crate) fn given(
         Operand::Walked { node, part: token },
         Operand::LeftOut(node),
     ];
-    crate::expression::call_with(check, node, function, subject, operands, None)
+    crate::calls::written::call_with(check, node, function, subject, operands, None)
 }
 
 /// What the decision of a goal of `progressed` answers.

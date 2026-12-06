@@ -7,21 +7,19 @@
 //!
 //! Time: O(the fields and the parameters of the type).
 
-use luminus_reduced::{Children, Node};
-use luminus_rules::Nesting;
-use luminus_rules::terms::Class;
-use luminus_rules::{Expected, Fresh, Typed, Value};
-
+use crate::calls::call::builds;
 use crate::calls::entries::{Entries, One, argument, read_entries};
-use crate::expression::{builds, call_with};
+use crate::calls::written::call_with;
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_tokens::called::entries_left_out;
-use luminus_checker_tokens::called::{Constructing, Which, constructing};
-use luminus_checker_tokens::checked::Answer;
-use luminus_checker_tokens::checked::{checked, stand_at};
+use luminus_checker_tokens::called::{Constructing, Which, constructing, entries_left_out};
+use luminus_checker_tokens::checked::{Answer, checked, stand_at};
+use luminus_diagnostics::{Code, Message};
 use luminus_names::marks::marking;
+use luminus_reduced::{Children, Node};
+use luminus_rules::terms::Class;
+use luminus_rules::{Expected, Fresh, Nesting, Typed, Value};
 
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
@@ -270,4 +268,36 @@ pub(crate) fn record_of(
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
 pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
     marking(check.state.statement(), declared_type).of_binder(declared_type)
+}
+
+/// A constructor called on its entries, against the type expected: an
+/// operand whose primary is the constructor.
+#[inline(never)]
+pub(crate) fn construct_called<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (primary, mut postfixes): (Node, Children<'s>),
+    expected: Expected,
+) -> Stopping<Typed> {
+    let statement = check.state.statement();
+    let name = statement
+        .expression(primary)
+        .constructor()
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    match (
+        postfixes.next().map(|node| statement.postfix(node).call()),
+        postfixes.next(),
+    ) {
+        (Some(Some(entries)), None) => {
+            construct(check, node, expected, Which::Name(name), Some(entries))
+        }
+        // What follows reads the constructor's value, which takes its type
+        // from nothing around it (`language/syntax.md`, Application,
+        // Constructors).
+        _ => Err(check.state.error(
+            Code::ConstructorWithoutType,
+            at_node(node),
+            Message::new(""),
+        )),
+    }
 }

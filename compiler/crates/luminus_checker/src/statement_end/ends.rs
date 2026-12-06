@@ -92,8 +92,7 @@
 //! beside what each solution wakes.
 
 use crate::walk::layer::Walking;
-use crate::walk::steps::drain;
-use crate::walk::steps::take_up_chosen;
+use crate::walk::steps::{drain, take_up_chosen};
 use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_asking::unify::{Since, at_an_end};
 use luminus_checker_report::blame::{open_message, open_section};
@@ -210,7 +209,7 @@ impl Settled<luminus_rules::Typed> {
         check: &mut Walking<'_>,
         scrutinee: luminus_reduced::Node,
         began: luminus_rules::Began,
-    ) -> Stopping<Settled<crate::expression::Scrutinee>> {
+    ) -> Stopping<Settled<crate::patterns::matches::Scrutinee>> {
         let unsettled = Unsettled::begin(check);
         let named =
             crate::front::bound_in_front::named_with_its_type(check, scrutinee, began, self.0)?;
@@ -219,7 +218,7 @@ impl Settled<luminus_rules::Typed> {
     }
 }
 
-impl Settled<crate::expression::Scrutinee> {
+impl Settled<crate::patterns::matches::Scrutinee> {
     /// The scrutinee of a `match` on an address, read in the cell it
     /// points at, in place of the address: `tag`, the value there read
     /// for its tag, and that value (`tags.rs`, `in_cell`), which the rows

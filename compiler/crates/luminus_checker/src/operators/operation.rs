@@ -97,27 +97,25 @@
 //! an operation is three lookups of the table and, the first time in a
 //! run, one read of the instance's field; whatever the program holds.
 
-use luminus_checker_state::checker::Answered as _;
-use luminus_checker_state::operations::Domain;
-use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
-use luminus_rules::Nesting;
-use luminus_rules::terms::{Kind, Unknown};
-use luminus_rules::{Expected, Numeric, Typed, Value};
-
+use crate::calls::call::walked;
+use crate::calls::written::call_written;
 use crate::construction::constructors::construct_numbered;
-use crate::expression::{call_written, check_against, not_built, walked};
+use crate::walk::entries::{check_against, not_built};
 use crate::walk::layer::Walking;
 use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::decisions::{Decides, Field, Written, decision_at, held, operation_at};
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::operations::{Spelling, form};
+use luminus_checker_state::checker::{Answered as _, Stop, Stopping, node as at_node};
+use luminus_checker_state::operations::{Domain, Spelling, form};
 use luminus_checker_tokens::checked::{checked, field_written};
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Key;
 use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
+use luminus_reduced::{Node, Operands, OperationForm, Operator, TypeSource};
+use luminus_rules::terms::{Kind, Unknown};
+use luminus_rules::{Expected, Nesting, Numeric, Typed, Value};
 
 /// How an operation is read where nothing is expected of it.
 #[derive(Clone, Copy, PartialEq, Eq)]

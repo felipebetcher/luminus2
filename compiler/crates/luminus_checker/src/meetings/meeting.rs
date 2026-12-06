@@ -121,18 +121,14 @@
 //! opened parts squared times the ends) to share them. Space: for each
 //! end, one token for each that crosses, and the entries of each log.
 
-use luminus_checker_asking::heads::Most;
-use luminus_checker_state::checker::Reading as _;
+use crate::walk::layer::Walking;
+use luminus_checker_asking::heads::{Most, argument_types, arguments, covering, differing, most};
+use luminus_checker_asking::token_requests::Held;
+use luminus_checker_state::checker::{Reading as _, Stop, Stopping, Tried, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::Node;
-use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-
-use crate::walk::layer::Walking;
-use luminus_checker_asking::heads::{argument_types, arguments, covering, differing, most};
-use luminus_checker_asking::token_requests::Held;
-use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Nesting, Typed, Value};
 
 /// A `match` whose ends meet, in work or decided.
 pub(crate) struct Meeting<'s> {
@@ -380,7 +376,7 @@ pub(crate) fn begin<'s>(
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
     value: Expected,
 ) -> Stopping<(usize, Expected)> {
-    let result = crate::expression::unknown_expected(check, node)?;
+    let result = crate::walk::entries::unknown_expected(check, node)?;
     let depth = check.state.scope().len();
     let begun_unreached =
         check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some();

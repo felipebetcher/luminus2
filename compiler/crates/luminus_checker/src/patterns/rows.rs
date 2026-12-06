@@ -103,30 +103,32 @@
 //! `n`, as any decision tree does (Maranget 2008, section 9). Space: the
 //! rows of the splits on the way.
 
-use luminus_checker_state::checker::{Answered as _, Reading as _};
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
-use luminus_rules::Nesting;
-use luminus_rules::terms::{ConstructorNumber, Inferable};
-use luminus_rules::{
-    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
-    Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
-};
-
+use crate::calls::call::builds;
 use crate::calls::entries::{Entries, One, read_entries};
-use crate::expression::{Scrutinee, builds, call_with, check_against};
+use crate::calls::written::call_with;
+use crate::patterns::matches::Scrutinee;
 use crate::statement_end::ends::Settled;
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::field_signs;
-use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::checker::{
+    Answered as _, Reading as _, Stop, Stopping, name as at_name, node as at_node,
+};
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, empty, equal_of, motive_read_off, stated};
+use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
+use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
+use luminus_rules::terms::{ConstructorNumber, Inferable};
+use luminus_rules::{
+    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Nesting, Next,
+    Offer, Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
+};
 use luminus_structures::Map;
 
 /// A value a pattern may look at.

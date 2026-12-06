@@ -21,14 +21,12 @@
 //! whole after writes, and for a read of a field, the writes and the
 //! locals used whole of the statement's scope.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node};
-use luminus_rules::Nesting;
-use luminus_rules::{Fresh, Local, Typed, Value};
-
 use crate::walk::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
+use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Name, Node};
+use luminus_rules::{Fresh, Local, Nesting, Typed, Value};
 
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its
@@ -250,7 +248,7 @@ fn rebuilt(
             luminus_rules::Typing::part_apart(check, |check| {
                 let type_ = check.written_typed(field_type)?;
                 let expected = check.as_expected(&type_)?;
-                crate::expression::check_against(check, value, expected)
+                crate::walk::entries::check_against(check, value, expected)
             })?
         } else {
             let mut inner = path.to_vec();

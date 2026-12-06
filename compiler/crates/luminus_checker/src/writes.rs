@@ -56,25 +56,21 @@
 //! tidy(reads_origin): which names a part's way out reads is told by the names written after it in
 //! the order of the source (`places_of`, `end`): the walk does not yet read it from the forms
 
-use luminus_checker_asking::heads::Rebinding;
-use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::local_of;
-use luminus_checker_state::checker::Reading as _;
-use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
-
-use crate::expression::call_with;
+use crate::calls::written::call_with;
 use crate::front::bound_in_front;
 use crate::loops::join_point::{InWork, current_standing, handed_type, of_a_cell, used_once};
 use crate::paths::labels::{jumps_out, label};
 use crate::walk::layer::Walking;
-use luminus_checker_asking::heads::Handed;
-use luminus_checker_asking::heads::standing;
+use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, local_of, standing};
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::checker::{
+    Reading as _, Stop, Stopping, name as at_name, node as at_node,
+};
 use luminus_checker_state::context::PushedFrame;
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_structures::Map;
 
 /// A part in work whose ends give what it writes.
@@ -1130,7 +1126,7 @@ fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
         | luminus_checker_state::resolve::Resolved::Stands(_) => true,
     };
     if !named && crate::definitions::local::find(check, text).is_none() {
-        return crate::expression::unknown_name(&mut check.state, name);
+        return crate::names::unknown_name(&mut check.state, name);
     }
     check.state.error(
         Code::WriteToTopLevelDefinition,

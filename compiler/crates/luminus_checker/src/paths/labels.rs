@@ -19,19 +19,15 @@
 //! Time: O(the names handed to the label) for its signature, and one
 //! statement in front. Space: one entry for the entry's ends.
 
-use luminus_reduced::Node;
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-
-use crate::expression::check_against;
 use crate::loops::join_point::{InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
+use crate::walk::entries::check_against;
 use crate::walk::layer::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};
-use luminus_checker_asking::heads::Handed;
-use luminus_checker_asking::heads::Rebinding;
-use luminus_checker_asking::heads::WriterLevel;
-use luminus_checker_asking::heads::standing;
+use luminus_checker_asking::heads::{Handed, Rebinding, WriterLevel, standing};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
+use luminus_reduced::Node;
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
 /// The rule of a statement that binds a label, from its type to its name
 /// bound, driven: `written` walks the type in the position the rule
