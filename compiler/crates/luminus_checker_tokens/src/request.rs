@@ -158,8 +158,7 @@ pub(super) fn sorted(
             path: token.path,
             type_: token.type_,
         };
-        match luminus_checker_asking::unify::spent_whole(check, held.local, &held.path, held.type_)?
-        {
+        match luminus_checker_asking::unify::spent_whole(check, held.local, &held.path)? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }

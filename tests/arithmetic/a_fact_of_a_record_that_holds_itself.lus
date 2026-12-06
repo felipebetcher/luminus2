@@ -1,0 +1,9 @@
+//~ RULE proofs.md#decided-arithmetic/hypotheses
+// proofs.md, Hypotheses: the erased fields of a record in scope, at any
+// depth. `Again` holds an `Again` at the same parameter, in the result of
+// `rest`, which says again what `small` said over new variables: it is
+// read once (theory.md, What a type is made of, Cycles), and `n < 3`
+// proves the first goal and not the second.
+Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
+below_three = function (n: Natural, again: Again(n)) -> n <= 2 { _ };
+below_two = function (n: Natural, again: Again(n)) -> n <= 1 { _ }; //~ ERROR LUS3001

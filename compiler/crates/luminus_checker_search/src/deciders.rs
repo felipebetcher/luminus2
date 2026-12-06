@@ -1703,6 +1703,11 @@ fn asked(
 /// two types is a part of the goal too, which decided equality proves of
 /// the equations of the indices, and the constructor is cast along it.
 /// What deciding a field did is given up where a field is not proved.
+/// The goal is in work while its fields are asked, so a field that asks
+/// it again in its scope is answered by none (`conditional.rs`,
+/// `asked_further_out`): a `type` met again inside its own fields is
+/// built no deeper. O(the hypotheses) to state the scope, beside the
+/// fields.
 fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let former = match luminus_checker_asking::shapes::called(
@@ -1732,17 +1737,25 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
         _ => return Ok(Answer::NotMine),
     };
     use luminus_checker_state::checker::Tried;
-    Ok(
-        match luminus_checker_state::checker::attempt(check, |check| {
-            Ok(match one_constructor_built(check, goal, type_, former)? {
-                Ok(proof) => Tried::Kept(proof),
-                Err(answer) => Tried::GivenUp(answer.unproved(check)),
-            })
-        })? {
-            Tried::Kept(proof) => Answer::Proved(proof),
-            Tried::GivenUp(unproved) => unproved.into(),
-        },
-    )
+    // The goal is in work while its fields are asked: a field that asks
+    // it again in its scope is that question (`conditional.rs`,
+    // `asked_further_out`), so a `type` met again inside its own fields
+    // is not built again.
+    let scope = crate::conditional::Scope::of(check, goal)?;
+    check
+        .in_work
+        .push((type_, crate::conditional::InWork::Fields(scope)));
+    let built = luminus_checker_state::checker::attempt(check, |check| {
+        Ok(match one_constructor_built(check, goal, type_, former)? {
+            Ok(proof) => Tried::Kept(proof),
+            Err(answer) => Tried::GivenUp(answer.unproved(check)),
+        })
+    });
+    check.in_work.pop();
+    Ok(match built? {
+        Tried::Kept(proof) => Answer::Proved(proof),
+        Tried::GivenUp(unproved) => unproved.into(),
+    })
 }
 
 /// The constructor of a goal of one constructor at its fields, each a part

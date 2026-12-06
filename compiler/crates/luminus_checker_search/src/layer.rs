@@ -8,8 +8,6 @@
 //! value a question sets by what it was, a stack by its length, a table
 //! by its trail. O(the fields) to mark and O(what changed) to take back.
 
-use std::rc::Rc;
-
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_structures::TrailedMap;
@@ -31,11 +29,13 @@ pub struct Searching<'s> {
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
     pub(crate) question_budget: Option<QuestionBudget>,
-    /// The calls whose rules' conditions are being decided
-    /// (`conditional.rs`), each a goal with the scope it is asked in or
-    /// a call the closure read: a condition asked again under itself,
-    /// through the hypotheses that read the same call, is not taken up.
-    pub(crate) conditions_asked: Vec<(Value, Option<Rc<crate::conditional::Scope>>)>,
+    /// The goals and calls in work on the path of the search, the
+    /// outermost first, each with what is being decided of it
+    /// (`conditional.rs`, `InWork`): a condition asked again under
+    /// itself, through the hypotheses that read the same call, is not
+    /// taken up, and a goal asked again in the scope of one in work is
+    /// that question.
+    pub(crate) in_work: Vec<(Value, crate::conditional::InWork)>,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
 }
@@ -106,7 +106,7 @@ impl QuestionBudget {
 pub struct Mark {
     closing: bool,
     question_budget: Option<QuestionBudget>,
-    conditions_asked: usize,
+    in_work: usize,
     logs: LogsMark,
 }
 
@@ -122,7 +122,7 @@ impl<'s> Searching<'s> {
             below,
             closing: false,
             question_budget: None,
-            conditions_asked: Vec::new(),
+            in_work: Vec::new(),
             logs: Logs::default(),
         }
     }
@@ -145,13 +145,13 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Searching<'s> {
             below: _,
             closing,
             question_budget,
-            conditions_asked,
+            in_work,
             logs,
         } = self;
         Mark {
             closing: *closing,
             question_budget: *question_budget,
-            conditions_asked: conditions_asked.len(),
+            in_work: in_work.len(),
             logs: logs.mark(),
         }
     }
@@ -163,7 +163,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Searching<'s> {
     fn back_own(&mut self, mark: Self::OwnMark) {
         self.closing = mark.closing;
         self.question_budget = mark.question_budget;
-        self.conditions_asked.truncate(mark.conditions_asked);
+        self.in_work.truncate(mark.in_work);
         self.logs.truncate(mark.logs);
     }
 

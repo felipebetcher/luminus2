@@ -1,0 +1,10 @@
+//~ RULE proofs.md#decided-holes/one-constructor
+// proofs.md, One constructor: each field of the constructor is a hole.
+// The field `rest` of `Twice(n)` is a hole of `Twice(n)` in the scope of
+// the goal in work, the same question, which no constructor builds
+// (theory.md, Rules, rule 5): the hole fails. `Pair`, whose fields end,
+// is built.
+Twice = ghost type (n: Natural) { (small: n < 3, rest: Self(n)) };
+Pair = ghost type (n: Natural) { (small: n < 3, rest: (below: n < 4)) };
+built = function (n: Natural, small: n < 2) -> Pair(n) { _ };
+not_built = function (n: Natural, small: n < 2) -> Twice(n) { _ }; //~ ERROR LUS2002

@@ -116,6 +116,31 @@ instance, so the proof term holds the projection. What is known of it:
   the lambda's body, binding the proof of `Capturable(P)`, which the rule
   of capture finds among the lambda's own statements and nowhere else.
 
+**A bound of the space outside a machine run.** The budget `space` is
+asked only inside a run of the machine, after a collection
+(`luminus_values/src/evaluate.rs`, `collect_at`), and of the size of a
+number (`numbers.rs`). The region grows outside a run too, by every
+value conversion, the readers and the deciders make, and no bound sees
+it: a walk that grows there runs until `steps` or `stack` refuses, and
+holds what it made meanwhile. A hole of `Again(n)`, whose field `rest`
+asks `Again(n)` again under one more hypothesis, so that the loop check
+of the deciders (`conditional.rs`, `asked_further_out`) never meets it,
+is LUS9002 at `steps`, holding about 700 MB at the default limits:
+
+```
+Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
+again = function (n: Natural, small: n < 2) -> Again(n) { _ };
+```
+
+Outside a run nothing knows the roots, so the region cannot be collected
+there, and a bound on the bytes it holds uncollected would refuse at a
+point that depends on when the last collection ran, which `Tuning`
+forbids. What would hold is a count no tuning moves: the bytes the
+region made since the definition began, against the budget, at each
+node made (`Region`, `luminus_values/src/value.rs`), which counts what a
+collection would drop too. The defaults then need measuring, since
+`space` is 16 GB.
+
 **One walk of a definition that calls itself.** A definition of a cycle is
 walked once with no fuel, and walked again from its source with a fuel
 binder where its lists do not go down (`luminus_checker`, `measure.rs`,

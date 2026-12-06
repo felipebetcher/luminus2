@@ -1686,6 +1686,30 @@ Run as written here, each at `8053e4ee6`.
   };
   ```
 
+- A value of a record that holds itself, as `Twin` holding a `Twin` in
+  its field `rest`, is of a type no constructor of which is built
+  (theory.md, Rules, rule 5): the path that holds it has ended. A request
+  there is answered by the contradiction, and the end of the path leaves
+  no token (tokens.md, Where the hypotheses contradict). The search reads
+  the scope as ended (`never_built_here`), but the contradiction is
+  written as a refutation, and `refutation`
+  (`luminus_checker_search/src/equality.rs`) finds none for a type met
+  again on the way down: `match c { }` is LUS2014, since coverage reads
+  the indices alone (syntax.md, `match`). So the request is LUS2002, and a
+  body that leaves the token is LUS4001. The text holds two readings
+  here, a path ended by rule 5 and no `match` of finite depth that
+  refutes it; which one gives way is a decision of the language.
+  `tokens/a_token_of_a_record_that_holds_itself.lus` passes because each
+  of its definitions fails elsewhere first. Read, at the commit that
+  added that program.
+
+  ```
+  Twin = tracked type (T: tracked Type) { (rest: Self(Small(1)), left: T, right: T) };
+  external take: function (T: tracked Type, c: Twin(T) = _) -> Natural;
+  taken = function (c: Twin(Small(5))) -> Natural { take(T = Small(5)) };   // LUS2002
+  left = function (c: Twin(Small(5))) -> Unit { .() };                     // LUS4001
+  ```
+
 ## Accepted where the text refuses
 
 - A request mended from pieces while another token, at an address of

@@ -1,0 +1,26 @@
+//~ RULE tokens.md#the-search-for-tokens/candidates
+// tokens.md, Candidates: the tokens of a local that holds a record, at
+// any depth. `Twin` holds a `Twin` in its field `rest`, so its paths have
+// no end: whether `c` is still in hand reads the uses written, never the
+// paths of its type, and `take` finds it. A hypothesis of `Twin` is read
+// once where it is met again inside itself (proofs.md, Decided arithmetic,
+// Hypotheses), and a hole of it is built no deeper than the goal in work
+// (proofs.md, Decided holes, One constructor).
+external Any: function (T: Type, value: T) -> ghost Type;
+external Small: function (n: Natural) -> tracked Type;
+#[instance]
+external one_value_of_small: function (n: Natural, small: n < 3) -> OneValue(Small(n));
+#[instance]
+external no_mask_of_small: function (n: Natural) -> NoMask(Small(n));
+
+Twin = tracked type (T: tracked Type) { (rest: Self(Small(1)), left: T, right: T) };
+external take: function (T: tracked Type, c: Twin(T) = _) -> Natural;
+
+// Small(5) has one value only where 5 < 3: conversion reads no fact, so it has not.
+taken = function (c: Twin(Small(5)), other: Any(Small(5), c.left)) -> Any(Small(5), c.right) {
+    n = take(T = Small(5));
+    other //~ ERROR LUS2001
+};
+kept = function (c: ghost Twin(Small(5)), other: Any(Small(5), c.left)) -> Any(Small(5), c.right) {
+    other //~ ERROR LUS2001
+};

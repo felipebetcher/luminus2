@@ -1929,7 +1929,7 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
         if read_through_names(check, token.local, &token.path) {
             continue;
         }
-        if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
+        if spent_whole(check, token.local, &token.path)?.is_some() {
             continue;
         }
         live.push((
@@ -1945,15 +1945,18 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
     Ok(live)
 }
 
-/// Where the path to here used a token: a use of it, or of a field read
-/// of it on the way; of a record, a use of each field used once, or a
-/// statement that opened it into names, which hold its fields.
-/// O(the uses of the local, and the fields of a record).
+/// Where the path to here used a token: a use of it, of a whole above
+/// it, or of a part below it held once, as the count reads a use
+/// (`luminus_checker_state`, `path_index.rs`, `spent`); or, of a local
+/// whole, a statement that opened it into names, which hold its fields.
+/// No field of the type is walked: where no use spends the path, none
+/// spends a field under it, since a use under the field is under the
+/// path, so the answer reads the uses alone, and a record that holds
+/// itself costs no more than another. O(the uses of the local).
 pub fn spent_whole(
     check: &mut Asking<'_>,
     local: luminus_rules::Local,
     path: &[u32],
-    type_: Value,
 ) -> Stopping<Option<Option<luminus_names::names::Place>>> {
     if let Some(place) = luminus_checker_state::path_index::spent(check, local, path)? {
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
@@ -1962,38 +1965,7 @@ pub fn spent_whole(
     if path.is_empty() && luminus_checker_state::path_index::opened_into_names(check, local) {
         return Ok(Some(None));
     }
-    let Some(fields) = check.fields(type_)? else {
-        return Ok(None);
-    };
-    let Some(mut telescope) = fields.telescope else {
-        return Ok(None);
-    };
-    let mut value = Value::Local(local);
-    for &field in path {
-        value = check.field_of(value, field)?;
-    }
-    let mut last = None;
-    for field in 0..fields.count as u32 {
-        if telescope.given() >= telescope.count() {
-            break;
-        }
-        let field_type = check.parameter(&telescope)?;
-        let held = check.held(None, field_type, luminus_rules::Held::Linear);
-        if matches!(
-            held.refused_as_none()?,
-            Some(luminus_rules::Held::Linear | luminus_rules::Held::Tracked)
-        ) {
-            let mut deeper = path.to_vec();
-            deeper.push(field);
-            match check.nested(|check| spent_whole(check, local, &deeper, field_type))? {
-                Some(place) => last = Some(place),
-                None => return Ok(None),
-            }
-        }
-        let field_value = check.field_of(value, field)?;
-        crate::unify::give_fitted(check, &mut telescope, field_value)?;
-    }
-    Ok(last)
+    Ok(None)
 }
 
 /// Whether the token at `path` of `local` is a field of a record a

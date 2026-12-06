@@ -28,8 +28,13 @@
 //! the negation, and a negation of one `Equal` a difference. Where the
 //! head is none of those it is opened one step and read again, so
 //! `a < b` is read through its definition as `.Successor(a) <= b`, and
-//! `Not(P)` as the function type it is. A proposition that comes to none
-//! states nothing.
+//! `Not(P)` as the function type it is. A record says what its fields
+//! say, each read under a new variable for those before it, so a `type`
+//! met again inside its own fields at the same parameters, as they
+//! stand, says again what it said over new variables: it counts once
+//! (`language/theory.md`, What a type is made of, Cycles), and a record
+//! that holds itself is read to its first return. A proposition that
+//! comes to none states nothing.
 //!
 //! **A number** is read the same way into a polynomial over atoms: a
 //! closed number is its value, `.Successor` one more, the sum and the
@@ -164,9 +169,11 @@
 //! sort met before, once in a reading; a product O(the monomials of
 //! one times those of the other), a truncated difference O(the facts
 //! made), and a function read by cases at most four cases. `linear_one`
-//! reads each value twice where their sums agree. Taking back is O(what
-//! was read since the mark). Space: the problem, the atoms, the shapes
-//! and the keys.
+//! reads each value twice where their sums agree. A record of a `type`
+//! is compared as it stands with each record of its constructor whose
+//! fields are being read around it. Taking back is O(what was read
+//! since the mark). Space: the problem, the atoms, the shapes, the keys,
+//! and the records whose fields are being read.
 
 use crate::enumerations::{IntegerForm, NaturalForm};
 use luminus_structures::{Integer, Rational};
@@ -575,6 +582,11 @@ struct Reader {
     depth_sources: Vec<Source>,
     /// How many readings of a number are open (`read_number`).
     level: u32,
+    /// The `type` records whose fields are being read, each by its
+    /// constructor and its type as it stands, the outermost first: one
+    /// met again among them is not read again (`said_at`). Empty
+    /// between two readings of a proposition.
+    records: Vec<(Global, Value)>,
     /// What a fact proves of a `depth` read as an atom, at the level of
     /// the reading that makes the atom, which states it once the atom
     /// is made.
@@ -680,6 +692,7 @@ impl Reader {
             depth_facts: Vec::new(),
             depth_sources: Vec::new(),
             level: 0,
+            records: Vec::new(),
             bounded: Vec::new(),
         }
     }
@@ -1860,20 +1873,36 @@ impl<'s> Converting<'s> {
             | Value::Over(_)
             | Value::Literal(_) => {}
         }
-        if (value.as_it_stands().tuple_type().is_some()
+        if !(value.as_it_stands().tuple_type().is_some()
             || value
                 .as_it_stands()
                 .member_applied(self.state().region())
                 .is_some())
-            && let Some(record) = {
-                let read = self.weak_head(value)?.as_it_stands();
-                self.record_read(read)?
-            }
-            && let Some(mut telescope) = record.telescope
         {
-            return self.read_fields(reader, &mut telescope).map(Some);
+            return Ok(None);
         }
-        Ok(None)
+        let type_ = self.weak_head(value)?;
+        let Some(record) = self.record_read(type_.as_it_stands())? else {
+            return Ok(None);
+        };
+        let Some(mut telescope) = record.telescope else {
+            return Ok(None);
+        };
+        let Some(constructor) = record.constructor else {
+            return self.read_fields(reader, &mut telescope).map(Some);
+        };
+        let constructor = constructor.global();
+        for &(other, before) in &reader.records {
+            if self.state().same_global(other, constructor)
+                && self.converts_as_it_stands(before, type_)?
+            {
+                return Ok(Some(Ok(Said::Nothing)));
+            }
+        }
+        reader.records.push((constructor, type_));
+        let said = self.read_fields(reader, &mut telescope);
+        reader.records.pop();
+        said.map(Some)
     }
 
     /// What the fields of a record of propositions say, each under a new
