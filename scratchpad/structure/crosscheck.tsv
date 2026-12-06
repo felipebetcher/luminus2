@@ -1,4 +1,4 @@
-# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on a214fa1b9. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
+# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on 0b93c5ebf. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
 package	compiler_pairs	index_misses	index_miss_percent	index_pairs	compiler_misses	compiler_miss_percent
 (all)	120498	4902	4.07	116688	484	0.41
 luminus_cache	513	25	4.87	496	8	1.61

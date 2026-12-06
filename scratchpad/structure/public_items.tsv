@@ -1,4 +1,4 @@
-# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused`. `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on a214fa1b9. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
+# Every item and field more visible than its module, by who names or uses it: nobody, only its module (with the modules under it), only its crate, one other crate, several; and what it could be. `could_be` is `private`, `pub(crate)`, `pub(crate) but for tests` (integration tests or other crates' tests name it), `move to <crate>` (named by that crate alone) or `unused` (a module no path names could be private). `unwritten_only` is `yes` where only a use no name writes keeps it visible outside its crate. `leans_on`, for an item that could move: the items of its own crate it and its impls name, and how many of them are not `pub`. A name in a `use` counts: a re-export needs what it re-exports visible where it is. Measured on 0b93c5ebf. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `unwritten`: items the MIR of the bodies uses and no name writes (a type inferred, a trait impl a call reaches, an operator), exact for the same code.
 package	item	kind	visibility	exported	who	could_be	users_in_module	users_in_crate	other_crates	tests_outside	unwritten_only	leans_on	key
 luminus_cache	luminus_cache::store::DELETE	constant	pub(crate)	0	module	private	1	0					crates/luminus_cache/src/store.rs:105:17
 luminus_checker	luminus_checker::cells::Cell::mark	field	pub(crate)	0	module	private	2	0					crates/luminus_checker/src/cells.rs:64:15
@@ -257,6 +257,8 @@ luminus_conversion	luminus_conversion::addresses::AT_OFFSET_FROM	constant	pub	1	
 luminus_conversion	luminus_conversion::addresses::RETYPE_ADDRESS	constant	pub	1	module	private	1	0					crates/luminus_conversion/src/addresses.rs:510:10
 luminus_conversion	luminus_conversion::addresses::RETYPE_TO	constant	pub	1	module	private	1	0					crates/luminus_conversion/src/addresses.rs:503:10
 luminus_conversion	luminus_conversion::built::CanBeBuilt	struct	pub	1	module	private	14	0					crates/luminus_conversion/src/built.rs:51:11
+luminus_conversion	luminus_conversion::calls	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:16:8
+luminus_conversion	luminus_conversion::cast	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:17:8
 luminus_conversion	luminus_conversion::class::<impl layer::Converting<'s>>::counted_class	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/class.rs:709:18
 luminus_conversion	luminus_conversion::class::BinderAt	type_alias	pub	1	module	private	1	0					crates/luminus_conversion/src/class.rs:348:9
 luminus_conversion	luminus_conversion::class::ClassOf	struct	pub	1	module	private	17	0					crates/luminus_conversion/src/class.rs:880:11
@@ -275,17 +277,23 @@ luminus_conversion	luminus_conversion::convert::Mode	enum	pub	1	module	private	6
 luminus_conversion	luminus_conversion::convert::TelescopesRest::left	field	pub	0	module	private	3	0					crates/luminus_conversion/src/convert.rs:569:8
 luminus_conversion	luminus_conversion::convert::TelescopesRest::right	field	pub	0	module	private	3	0					crates/luminus_conversion/src/convert.rs:570:8
 luminus_conversion	luminus_conversion::equality::<impl layer::Converting<'s>>::side_binders	method	pub(crate)	0	module	private	2	0					crates/luminus_conversion/src/equality.rs:690:18
+luminus_conversion	luminus_conversion::equation	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:24:8
+luminus_conversion	luminus_conversion::floats	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:25:8
 luminus_conversion	luminus_conversion::judgment::<impl layer::Converting<'s>>::depth_bound	method	pub(crate)	0	module	private	3	0					crates/luminus_conversion/src/judgment.rs:703:18
 luminus_conversion	luminus_conversion::judgment::<impl layer::Converting<'s>>::mentions_of_its_thread	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/judgment.rs:901:18
 luminus_conversion	luminus_conversion::judgment::Asked	type_alias	pub	1	module	private	3	0					crates/luminus_conversion/src/judgment.rs:172:9
 luminus_conversion	luminus_conversion::judgment::FactAsked	enum	pub	1	module	private	4	0					crates/luminus_conversion/src/judgment.rs:212:9
+luminus_conversion	luminus_conversion::kinds	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:29:8
 luminus_conversion	luminus_conversion::known::<impl layer::Converting<'s>>::known_constructed	method	pub	1	module	private	1	0					crates/luminus_conversion/src/known.rs:611:11
 luminus_conversion	luminus_conversion::known::<impl layer::Converting<'s>>::known_member	method	pub	1	module	private	1	0					crates/luminus_conversion/src/known.rs:572:11
 luminus_conversion	luminus_conversion::known::KnownApplied	type_alias	pub	1	module	private	1	0					crates/luminus_conversion/src/known.rs:718:9
 luminus_conversion	luminus_conversion::known::StatedMention	type_alias	pub	1	module	private	1	0					crates/luminus_conversion/src/known.rs:722:9
 luminus_conversion	luminus_conversion::layer::Converting::<'s>::put_in_force	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/layer.rs:149:18
 luminus_conversion	luminus_conversion::level::<impl layer::Converting<'s>>::instance_sites	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/level.rs:62:18
+luminus_conversion	luminus_conversion::proposition	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:38:8
 luminus_conversion	luminus_conversion::reading::Unread	struct	pub	1	module	private	40	0					crates/luminus_conversion/src/reading.rs:424:11
+luminus_conversion	luminus_conversion::rep	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:40:8
+luminus_conversion	luminus_conversion::sites	module	pub	1	nobody	private	0	0					crates/luminus_conversion/src/lib.rs:41:8
 luminus_conversion	luminus_conversion::telescope::Record::parameters	field	pub	1	module	private	4	0					crates/luminus_conversion/src/telescope.rs:551:8
 luminus_conversion	luminus_conversion::unify::<impl layer::Converting<'s>>::telescope_again	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/unify.rs:376:18
 luminus_conversion	luminus_conversion::walk::<impl layer::Converting<'s>>::each_part	method	pub(crate)	0	module	private	1	0					crates/luminus_conversion/src/walk.rs:458:18
@@ -295,6 +303,9 @@ luminus_conversion	luminus_conversion::walk::Inside	enum	pub	1	module	private	5	
 luminus_conversion	luminus_conversion::walk::Part::place	field	pub	1	module	private	3	0					crates/luminus_conversion/src/walk.rs:153:8
 luminus_conversion	luminus_conversion::walk::Walking::chosen	field	pub	1	module	private	5	0					crates/luminus_conversion/src/walk.rs:201:8
 luminus_conversion	luminus_conversion::walk::Walking::inside	field	pub	1	module	private	4	0					crates/luminus_conversion/src/walk.rs:197:8
+luminus_count	luminus_count::constant	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:12:8
+luminus_count	luminus_count::entries	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:13:8
+luminus_count	luminus_count::frames	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:15:8
 luminus_count	luminus_count::here::<impl log::Computes>::at_the_top_level	method	pub	1	module	private	1	0					crates/luminus_count/src/here.rs:631:11
 luminus_count	luminus_count::here::Here::computes	method	pub	1	module	private	3	0					crates/luminus_count/src/here.rs:240:11
 luminus_count	luminus_count::log::<impl layer::Counting<'s>>::count_standing	method	pub(crate)	0	module	private	1	0					crates/luminus_count/src/log.rs:1905:18
@@ -323,7 +334,9 @@ luminus_count	luminus_count::log::Record::where_asked	field	pub	1	module	private
 luminus_count	luminus_count::log::StatementDepth::1	field	pub(crate)	0	module	private	2	0					crates/luminus_count/src/log.rs:230:4
 luminus_count	luminus_count::log::StatementDepth::2	field	pub(crate)	0	module	private	1	0					crates/luminus_count/src/log.rs:231:4
 luminus_count	luminus_count::log::WalkGave::new	method	pub(crate)	0	module	private	1	0					crates/luminus_count/src/log.rs:302:18
+luminus_count	luminus_count::looks	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:20:8
 luminus_count	luminus_count::looks::Place	type_alias	pub	1	module	private	1	0					crates/luminus_count/src/looks.rs:56:9
+luminus_count	luminus_count::matching	module	pub	1	nobody	private	0	0					crates/luminus_count/src/lib.rs:21:8
 luminus_count	luminus_count::replay::Computing	struct	pub(crate)	0	module	private	15	0					crates/luminus_count/src/replay.rs:217:18
 luminus_decide	luminus_decide::simplex::Delta	struct	pub(crate)	0	module	private	22	0					crates/luminus_decide/src/simplex.rs:50:18
 luminus_decide	luminus_decide::simplex::Delta::ZERO	assoc_constant	pub(crate)	0	module	private	2	0					crates/luminus_decide/src/simplex.rs:56:21
@@ -444,12 +457,17 @@ luminus_typing	luminus_typing::forms::Sequence::written	field	pub(crate)	0	modul
 luminus_typing	luminus_typing::forms::Statements::bound	field	pub(crate)	0	module	private	4	0					crates/luminus_typing/src/forms.rs:3481:15
 luminus_typing	luminus_typing::forms::Statements::statements	field	pub(crate)	0	module	private	4	0					crates/luminus_typing/src/forms.rs:3480:15
 luminus_typing	luminus_typing::forms::refusal	function	pub	1	module	private	1	0					crates/luminus_typing/src/forms.rs:866:7
+luminus_typing	luminus_typing::keys	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:29:8
+luminus_typing	luminus_typing::known	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:30:8
 luminus_typing	luminus_typing::layer::Typing::declaration_refused	field	pub(crate)	0	module	private	4	0					crates/luminus_typing/src/layer.rs:73:15
+luminus_typing	luminus_typing::main_type	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:32:8
 luminus_typing	luminus_typing::matching::IndexedExclusion	type_alias	pub	1	module	private	1	0					crates/luminus_typing/src/matching.rs:238:9
 luminus_typing	luminus_typing::matching::Respecting	struct	pub	1	module	private	11	0					crates/luminus_typing/src/matching.rs:497:11
 luminus_typing	luminus_typing::matching::Split	struct	pub	1	module	private	38	0					crates/luminus_typing/src/matching.rs:315:11
 luminus_typing	luminus_typing::matching::Stating	struct	pub	1	module	private	8	0					crates/luminus_typing/src/matching.rs:288:11
+luminus_typing	luminus_typing::numbers	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:35:8
 luminus_typing	luminus_typing::owed::<impl layer::Typing<'s>>::owed_row	method	pub(crate)	0	module	private	2	0					crates/luminus_typing/src/owed.rs:228:18
+luminus_typing	luminus_typing::proposition	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:38:8
 luminus_typing	luminus_typing::quote::<impl layer::Typing<'_>>::judged_at_its_site	method	pub(crate)	0	module	private	1	0					crates/luminus_typing/src/quote.rs:2233:18
 luminus_typing	luminus_typing::quote::SiteJudgment	enum	pub(crate)	0	module	private	2	0					crates/luminus_typing/src/quote.rs:2213:16
 luminus_typing	luminus_typing::termination::<impl layer::Typing<'s>>::passed	method	pub(crate)	0	module	private	5	0					crates/luminus_typing/src/termination.rs:1011:18
@@ -475,6 +493,7 @@ luminus_typing	luminus_typing::typed::Made::binder	field	pub(crate)	0	module	pri
 luminus_typing	luminus_typing::typed::Made::check	field	pub(crate)	0	module	private	4	0					crates/luminus_typing/src/typed.rs:146:15
 luminus_typing	luminus_typing::typed::Made::position	field	pub(crate)	0	module	private	6	0					crates/luminus_typing/src/typed.rs:141:15
 luminus_typing	luminus_typing::typed::Mismatched::1	field	pub	1	module	private	3	0					crates/luminus_typing/src/typed.rs:291:33
+luminus_typing	luminus_typing::verdict	module	pub	1	nobody	private	0	0					crates/luminus_typing/src/lib.rs:45:8
 luminus_typing	luminus_typing::verdict::calls_through	function	pub	1	module	private	1	0					crates/luminus_typing/src/verdict.rs:202:7
 luminus_typing	luminus_typing::waiting::<impl layer::Typing<'s>>::pairs_again	method	pub(crate)	0	module	private	3	0					crates/luminus_typing/src/waiting.rs:372:18
 luminus_typing	luminus_typing::writes::<impl layer::Typing<'s>>::environment_naming	method	pub(crate)	0	module	private	1	0					crates/luminus_typing/src/writes.rs:60:18
@@ -490,6 +509,7 @@ luminus_values	luminus_values::evaluate::State::<'s>::is_action	method	pub(crate
 luminus_values	luminus_values::evaluate::State::stack	field	pub(crate)	0	module	private	6	0					crates/luminus_values/src/evaluate.rs:166:15
 luminus_values	luminus_values::evaluate::State::standing	field	pub(crate)	0	module	private	5	0					crates/luminus_values/src/evaluate.rs:188:15
 luminus_values	luminus_values::evaluate::State::steps	field	pub(crate)	0	module	private	7	0					crates/luminus_values/src/evaluate.rs:164:15
+luminus_values	luminus_values::floats	module	pub	1	nobody	private	0	0					crates/luminus_values/src/lib.rs:8:8
 luminus_values	luminus_values::floats::Call::arguments	field	pub(crate)	0	module	private	3	0					crates/luminus_values/src/floats.rs:119:15
 luminus_values	luminus_values::floats::Call::member	field	pub(crate)	0	module	private	3	0					crates/luminus_values/src/floats.rs:118:15
 luminus_values	luminus_values::floats::Call::value	field	pub(crate)	0	module	private	2	0					crates/luminus_values/src/floats.rs:121:15
@@ -1153,25 +1173,12 @@ luminus_checker_state	luminus_checker_state::checker::Attempts::<'s, M>::len	met
 luminus_checker_state	luminus_checker_state::checker::Refused::is_mismatch	method	pub	1	nobody	unused	0	0					crates/luminus_checker_state/src/checker.rs:473:11
 luminus_checker_state	luminus_checker_state::operations::Domain::gives_tuple	method	pub	1	nobody	unused	0	0					crates/luminus_checker_state/src/operations.rs:47:11
 luminus_cli	luminus_cli::check::Base::admitted	method	pub	1	nobody	unused	0	0					crates/luminus_cli/src/check.rs:434:11
-luminus_conversion	luminus_conversion::calls	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:16:8
-luminus_conversion	luminus_conversion::cast	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:17:8
-luminus_conversion	luminus_conversion::equation	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:24:8
-luminus_conversion	luminus_conversion::floats	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:25:8
-luminus_conversion	luminus_conversion::kinds	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:29:8
-luminus_conversion	luminus_conversion::proposition	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:38:8
-luminus_conversion	luminus_conversion::rep	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:40:8
-luminus_conversion	luminus_conversion::sites	module	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/lib.rs:41:8
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::constructor_applied	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:367:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::literal	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:342:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::over	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:348:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::tuple	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:329:11
 luminus_conversion	luminus_conversion::weak_head::Settled::<O>::type_by_its_form	method	pub	1	nobody	unused	0	0					crates/luminus_conversion/src/weak_head.rs:291:11
-luminus_count	luminus_count::constant	module	pub	1	nobody	unused	0	0					crates/luminus_count/src/lib.rs:12:8
-luminus_count	luminus_count::entries	module	pub	1	nobody	unused	0	0					crates/luminus_count/src/lib.rs:13:8
-luminus_count	luminus_count::frames	module	pub	1	nobody	unused	0	0					crates/luminus_count/src/lib.rs:15:8
 luminus_count	luminus_count::log::WalkGave::members	method	pub	1	nobody	unused	0	0					crates/luminus_count/src/log.rs:333:11
-luminus_count	luminus_count::looks	module	pub	1	nobody	unused	0	0					crates/luminus_count/src/lib.rs:20:8
-luminus_count	luminus_count::matching	module	pub	1	nobody	unused	0	0					crates/luminus_count/src/lib.rs:21:8
 luminus_names	luminus_names::names::Program::new	method	pub	1	nobody	unused	0	0					crates/luminus_names/src/names.rs:1136:11
 luminus_names	luminus_names::names::WrittenAt::<'_>::node	method	pub	1	nobody	unused	0	0					crates/luminus_names/src/names.rs:93:11
 luminus_reduced	luminus_reduced::form::Declaring::name	method	pub	1	nobody	unused	0	0					crates/luminus_reduced/src/form.rs:84:11
@@ -1211,15 +1218,8 @@ luminus_terms	luminus_terms::form::Terms::<'t>::from	method	pub	1	nobody	unused	
 luminus_terms	luminus_terms::scope::BinderLevel::inside	method	pub	1	nobody	unused	0	0					crates/luminus_terms/src/scope.rs:156:11
 luminus_terms	luminus_terms::scope::Opened::<T>::count	method	pub	1	nobody	unused	0	0					crates/luminus_terms/src/scope.rs:271:11
 luminus_typing	luminus_typing::declarations::Forming::former	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/declarations.rs:688:11
-luminus_typing	luminus_typing::keys	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:29:8
-luminus_typing	luminus_typing::known	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:30:8
-luminus_typing	luminus_typing::main_type	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:32:8
-luminus_typing	luminus_typing::numbers	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:35:8
-luminus_typing	luminus_typing::proposition	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:38:8
 luminus_typing	luminus_typing::shape::EliminationShape::address	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/shape.rs:303:11
-luminus_typing	luminus_typing::verdict	module	pub	1	nobody	unused	0	0					crates/luminus_typing/src/lib.rs:45:8
 luminus_typing	luminus_typing::waiting::Waiting::<S>::comparison	method	pub	1	nobody	unused	0	0					crates/luminus_typing/src/waiting.rs:48:11
-luminus_values	luminus_values::floats	module	pub	1	nobody	unused	0	0					crates/luminus_values/src/lib.rs:8:8
 luminus_values	luminus_values::value::Arguments::last	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/value.rs:984:11
 luminus_values	luminus_values::value::LiteralNode::natural	method	pub	1	nobody	unused	0	0					crates/luminus_values/src/value.rs:1645:11
 luminus_work	luminus_work::layer::Work::<'s>::stack	method	pub	1	nobody	unused	0	0					crates/luminus_work/src/layer.rs:359:11
