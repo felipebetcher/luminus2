@@ -445,7 +445,7 @@ impl Admissions {
     /// with every fact; and each lemma it holds states a rule
     /// (`Lemmas::stand`). It is admitted from here on. Nothing is walked
     /// again.
-    pub(crate) fn admit_block(
+    pub(in crate::admission) fn admit_block(
         &mut self,
         block: Block,
         (rows, asked): (RowsInForce<'_>, &[StatedRow]),
@@ -473,7 +473,7 @@ impl Admissions {
     /// names of its constructors among it: the block that is the shape's.
     /// O(the words of the block), to read and compare its shape.
     #[must_use]
-    pub(crate) fn held_shape(&mut self, block: &Block) -> Option<Shown> {
+    pub(in crate::admission) fn held_shape(&mut self, block: &Block) -> Option<Shown> {
         let key = block.shape();
         let held = match self.beneath.shapes.get(&key) {
             Some(held) => Arc::clone(held),
@@ -507,7 +507,7 @@ impl Admissions {
     /// block's that wrote it, held against what that block states
     /// (`luminus_terms`, `freeze_group`). O(the words of the block), and
     /// the check of the table.
-    pub(crate) fn admit_shape(
+    pub(in crate::admission) fn admit_shape(
         &mut self,
         block: Block,
         levels: LevelsKept,

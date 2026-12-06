@@ -104,7 +104,7 @@ use luminus_conversion::layer::{Aside, Gives};
 use luminus_terms::{Branch, ConstructorNumber, Declaration, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::check::Check;
+use crate::admission::check::Check;
 use crate::value::{
     ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral, RigidNode,
     Value,

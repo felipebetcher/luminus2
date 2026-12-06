@@ -38,7 +38,7 @@ use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Class, Kind};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::check::Check;
+use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
 use luminus_conversion::class::Answer;
 use luminus_conversion::layout::CType;

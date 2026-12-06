@@ -29,7 +29,7 @@ use luminus_terms::{
     Stating, Table, Target, Term,
 };
 
-use crate::check::Check;
+use crate::admission::check::Check;
 use luminus_conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// The mention a block states it read beside its terms, by the role a

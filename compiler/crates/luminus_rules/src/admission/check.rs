@@ -27,7 +27,7 @@ pub struct Check<'s> {
     /// What the statements that ended logged, held against what the
     /// block states where it ends (`ends.rs`). Kept where a statement
     /// ends, which no attempt cuts.
-    pub(crate) ended: crate::ends::Ended,
+    pub(in crate::admission) ended: crate::admission::ends::Ended,
 }
 
 impl<'s> Check<'s> {
@@ -56,7 +56,7 @@ impl<'s> Check<'s> {
         let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
         Self {
             below: Writing::with(work, Some(Box::new(keeping))),
-            ended: crate::ends::Ended::default(),
+            ended: crate::admission::ends::Ended::default(),
         }
     }
 
@@ -75,11 +75,11 @@ impl<'s> Check<'s> {
 
     /// The note of the errors whoever drives the check says of its
     /// block (`ErrorsSaid`), lent once: none after the first. O(1).
-    pub fn errors_said(&mut self) -> Option<crate::ends::ErrorsSaid> {
+    pub fn errors_said(&mut self) -> Option<crate::admission::ends::ErrorsSaid> {
         if std::mem::replace(&mut self.ended.errors_lent, true) {
             return None;
         }
-        Some(crate::ends::ErrorsSaid::of(self.identity()))
+        Some(crate::admission::ends::ErrorsSaid::of(self.identity()))
     }
 
     /// The rows the rules asked since this was last asked, each once, in

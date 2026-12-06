@@ -50,8 +50,8 @@ use std::sync::Arc;
 use luminus_structures::Set;
 use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
 
-use crate::admitted::{Admissions, Refused, Shown};
-use crate::check::Check;
+use crate::admission::admitted::{Admissions, Refused, Shown};
+use crate::admission::check::Check;
 use crate::copies::{CopiesWalked, Cycles};
 use crate::value::{Environment, Local, Region, Value};
 use luminus_conversion::class::TypeClass;
@@ -72,13 +72,13 @@ use luminus_work::stated::StatedRow;
 
 /// What the statements that ended logged, kept until the block ends.
 #[derive(Default)]
-pub(crate) struct Ended {
+pub(in crate::admission) struct Ended {
     reasons: Vec<(Member, Reason)>,
     not_ending: Vec<(Member, Holds)>,
     mentions: Vec<CycleMention>,
     /// Every row the rules asked in the block (`take_rows_asked`).
     // tidy(table): no answer: every row the rules asked in the block, kept until the block ends
-    pub(crate) rows_asked: Set<StatedRow>,
+    pub(in crate::admission) rows_asked: Set<StatedRow>,
     /// How many members the block had when the last statement ended.
     members_before: usize,
     /// The first refusal of the count of a statement that stood: a
@@ -88,7 +88,7 @@ pub(crate) struct Ended {
     statement_failed: bool,
     /// Whether the check lent its note of the errors said
     /// (`Check::errors_said`).
-    pub(crate) errors_lent: bool,
+    pub(in crate::admission) errors_lent: bool,
 }
 
 /// The errors whoever writes a block said of it, noted as each is said:
@@ -113,7 +113,7 @@ pub struct ErrorsSaidMark(u32);
 
 impl ErrorsSaid {
     /// The note of a check, of no error yet.
-    pub(crate) fn of(check: luminus_work::layer::Identity) -> Self {
+    pub(in crate::admission) fn of(check: luminus_work::layer::Identity) -> Self {
         Self { check, errors: 0 }
     }
 
@@ -750,7 +750,7 @@ impl<'s> Judged<'s> {
         admissions: &mut Admissions,
         apart: &[(Vec<Member>, Arc<Block>)],
         said: ErrorsSaid,
-        lemmas: &crate::admitted::Lemmas<'_>,
+        lemmas: &crate::admission::admitted::Lemmas<'_>,
     ) -> (Result<Frozen, NotFrozen>, Region) {
         let Self {
             mut check,

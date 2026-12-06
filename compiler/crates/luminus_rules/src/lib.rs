@@ -5,12 +5,10 @@
 // The questions of the head of a value asked as it stands, until this
 // crate asks them of `Settled` (`luminus_conversion`, `weak_head.rs`).
 
-mod admitted;
-mod check;
+mod admission;
 mod copies;
 mod crossing;
 mod declaring;
-mod ends;
 mod known;
 mod positive;
 mod termination;
@@ -34,15 +32,15 @@ pub mod terms {
 pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{evaluate, value};
 
-pub use admitted::{Admissions, Admitted, AdmittedBlocks, Lemmas, Refused, Shown};
-pub use check::Check;
-pub use copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
-pub use crossing::{Crossing, CrossingRefused, Place, Prototype};
-pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
-pub use ends::{
+pub use admission::admitted::{Admissions, Admitted, AdmittedBlocks, Lemmas, Refused, Shown};
+pub use admission::check::Check;
+pub use admission::ends::{
     BlockEnd, ErrorsSaid, ErrorsSaidMark, Frozen, Judged, MemberEnd, MemberEnded, MemberOwed,
     Reads, StatementEnded,
 };
+pub use copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
+pub use crossing::{Crossing, CrossingRefused, Place, Prototype};
+pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
 pub use evaluate::Arm;
 pub use luminus_conversion::addresses::AddressStep;
 pub use luminus_conversion::arithmetic::held_reading::{HeldGoal, HeldReading};

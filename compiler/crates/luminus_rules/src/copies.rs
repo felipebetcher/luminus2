@@ -60,7 +60,7 @@ use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::check::Check;
+use crate::admission::check::Check;
 use crate::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use luminus_conversion::class::Held;
