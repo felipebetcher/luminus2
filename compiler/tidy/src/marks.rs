@@ -25,25 +25,25 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A mark as written.
 #[derive(Clone, Debug)]
-pub struct Mark {
-    pub rule: String,
-    pub argument: String,
-    pub reason: String,
+pub(crate) struct Mark {
+    pub(crate) rule: String,
+    argument: String,
+    pub(crate) reason: String,
     /// The line of `tidy(`, from 1.
-    pub line: usize,
+    line: usize,
     /// Whether the mark is of its module (`//!`).
-    pub module: bool,
+    module: bool,
     /// Where the line it stands above begins, for a mark of an item: the
     /// first line below its comment that is code.
-    pub item: Option<usize>,
+    pub(crate) item: Option<usize>,
     /// What is wrong with how it is written.
-    pub malformed: Option<&'static str>,
+    malformed: Option<&'static str>,
 }
 
 impl Mark {
     /// The mark as its count is keyed: what stands between the brackets
     /// of `tidy(`, after `//! ` for a mark of a module.
-    pub fn key(&self) -> String {
+    fn key(&self) -> String {
         let head = if self.argument.is_empty() {
             self.rule.clone()
         } else {
@@ -58,7 +58,7 @@ impl Mark {
 }
 
 /// The marks of a text.
-pub fn read(text: &str) -> Vec<Mark> {
+pub(crate) fn read(text: &str) -> Vec<Mark> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut starts = Vec::with_capacity(lines.len());
     let mut at = 0;
@@ -145,15 +145,15 @@ pub struct Refusal {
 }
 
 /// What the checks found, the marks that answered them, and the counts.
-pub struct Ledger<'w> {
+pub(crate) struct Ledger<'w> {
     workspace: &'w Workspace,
     used: BTreeSet<(String, usize)>,
     counted: BTreeMap<(String, Group), u32>,
-    pub refusals: Vec<Refusal>,
+    refusals: Vec<Refusal>,
 }
 
 impl<'w> Ledger<'w> {
-    pub fn new(workspace: &'w Workspace) -> Ledger<'w> {
+    pub(crate) fn new(workspace: &'w Workspace) -> Ledger<'w> {
         let refusals = workspace
             .refusals
             .iter()
@@ -171,7 +171,7 @@ impl<'w> Ledger<'w> {
     }
 
     /// Refuses what a rule found.
-    pub fn refuse(&mut self, rule: &str, found: String) {
+    pub(crate) fn refuse(&mut self, rule: &str, found: String) {
         self.refusals.push(Refusal {
             rule: rule.to_owned(),
             found,
@@ -189,7 +189,7 @@ impl<'w> Ledger<'w> {
     /// Whether a mark of the rule, with the argument, stands above the
     /// item whose line begins at `item`; the mark is taken, and counted
     /// once for each question it answers.
-    pub fn excused(
+    pub(crate) fn excused(
         &mut self,
         krate: &Crate,
         file: &File,
@@ -214,7 +214,7 @@ impl<'w> Ledger<'w> {
 
     /// Whether a mark of the rule, with the argument, stands at the top of
     /// the module.
-    pub fn module_excused(
+    pub(crate) fn module_excused(
         &mut self,
         krate: &Crate,
         file: &File,
@@ -236,7 +236,7 @@ impl<'w> Ledger<'w> {
 
     /// Whether the module, or its crate at the root, opts into the scope of
     /// a rule.
-    pub fn opted_in(&self, krate: &Crate, file: &File, rule: &str) -> bool {
+    pub(crate) fn opted_in(&self, krate: &Crate, file: &File, rule: &str) -> bool {
         let opts = |file: &File| {
             file.marks
                 .iter()
@@ -247,7 +247,7 @@ impl<'w> Ledger<'w> {
 
     /// The refusals of the marks themselves and of their counts, after
     /// every check has run.
-    pub fn finish(mut self) -> (Vec<Refusal>, BTreeMap<(String, Group), u32>) {
+    pub(crate) fn finish(mut self) -> (Vec<Refusal>, BTreeMap<(String, Group), u32>) {
         let workspace = self.workspace;
         for (krate, file) in workspace.files() {
             for mark in &file.marks {

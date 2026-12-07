@@ -18,7 +18,7 @@
 use crate::marks::Ledger;
 use crate::workspace::{Group, Workspace};
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (krate, file) in workspace.files() {
         let reads_the_source = krate.group != Group::Source
             && krate.dependencies.iter().any(|dependency| {

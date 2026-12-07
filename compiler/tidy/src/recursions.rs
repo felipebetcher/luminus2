@@ -21,7 +21,7 @@ use crate::text::{self, Kind, closing, is_word};
 use crate::workspace::{Group, Workspace};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (krate, file) in workspace.files() {
         let rules = krate.group == Group::Rules && krate.facade;
         let functions = text::functions(&file.code);

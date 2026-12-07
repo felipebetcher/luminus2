@@ -38,7 +38,7 @@ use crate::text::{self, closing};
 use crate::workspace::{Group, Workspace};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     let driven = given_to_drivers(workspace);
     let layers: BTreeSet<String> = layers::layers(workspace)
         .into_iter()

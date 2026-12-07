@@ -60,7 +60,7 @@ const TABLES: &[&str] = &[
     "BTreeSet",
 ];
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     let aliases = table_aliases(workspace);
     for (krate, file) in workspace.files() {
         if !SCOPE.contains(&krate.group) {

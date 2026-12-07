@@ -60,7 +60,7 @@ fn allowed(from: Group, to: Group, facade: bool) -> bool {
     }
 }
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for group in [Group::Rules, Group::Checker] {
         let facades = workspace
             .crates

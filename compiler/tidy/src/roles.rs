@@ -25,7 +25,7 @@ use crate::workspace::Workspace;
 /// the rules, and a former the search would handle by its name is refused
 /// until it is a line.
 #[rustfmt::skip]
-pub const TOKEN_ROLES: &[(&str, &str)] = &[
+const TOKEN_ROLES: &[(&str, &str)] = &[
     ("EveryNaturalIsAccessible", "the fuel a call of a join point passes from outside its body (`fuel.rs`, `at_call`)"),
     ("Contents", "a list of cells seen as the array expected where a part meets its type (`checked.rs`, `cells_where_array`)"),
     ("ArrayLength", "the length of the array a list of cells is seen as where a part meets its type (`checked.rs`, `sized`)"),
@@ -81,7 +81,7 @@ pub const TOKEN_ROLES: &[(&str, &str)] = &[
 /// fact the hole needs is a rule of the library the decided procedures
 /// read, so a lemma named anew is refused until it is a line.
 #[rustfmt::skip]
-pub const VALID_ROLES: &[(&str, &str)] = &[
+const VALID_ROLES: &[(&str, &str)] = &[
     ("Valid", "the goal, and the constructor the proof is made with"),
     ("Kept", "the goal, and its two constructors"),
     ("Bounded", "the goal of the bound of a value"),
@@ -107,7 +107,7 @@ pub const VALID_ROLES: &[(&str, &str)] = &[
     ("NumberAtReadsAsByte", "a lemma: a `Byte` read from the stretch at an index"),
 ];
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (scope, listed) in [("token_roles", TOKEN_ROLES), ("valid_roles", VALID_ROLES)] {
         let mut named: Vec<String> = Vec::new();
         for (krate, file) in workspace.files() {

@@ -53,16 +53,16 @@ use std::collections::BTreeSet;
 
 /// A question: the rule it is of, its name, the texts that ask it and the
 /// groups they are looked for in.
-pub struct Question {
-    pub rule: &'static str,
-    pub name: &'static str,
-    pub texts: &'static [&'static str],
-    pub scope: &'static [Group],
+pub(crate) struct Question {
+    pub(crate) rule: &'static str,
+    pub(crate) name: &'static str,
+    texts: &'static [&'static str],
+    scope: &'static [Group],
 }
 
 /// Each question, by its rule.
 #[rustfmt::skip]
-pub const QUESTIONS: &[Question] = &[
+pub(crate) const QUESTIONS: &[Question] = &[
     // What a position is has one answer, which the rules make as they
     // enter it and everyone reads (`luminus_count`, `here.rs`, `Here`).
     // Fifteen places once read it each their own way: the class of a
@@ -356,7 +356,7 @@ pub const QUESTIONS: &[Question] = &[
 ];
 
 /// Each place a question is asked that no mark excuses.
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for question in QUESTIONS {
         let module_marks =
             rules::rule(question.rule).is_some_and(|rule| rule.places.contains(&Place::Module));

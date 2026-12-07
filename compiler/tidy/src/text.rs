@@ -12,12 +12,12 @@
 //! question of where a byte stands, over the items of its file.
 
 /// Whether a byte can be part of a name.
-pub fn is_word(byte: u8) -> bool {
+pub(crate) fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 /// The name that starts at `at`, empty where none does.
-pub fn word_at(text: &str, at: usize) -> &str {
+pub(crate) fn word_at(text: &str, at: usize) -> &str {
     let end = text[at..]
         .bytes()
         .position(|byte| !is_word(byte))
@@ -27,7 +27,7 @@ pub fn word_at(text: &str, at: usize) -> &str {
 
 /// The places of `pattern` in `text`, each not preceded by a part of a
 /// name.
-pub fn starts(text: &str, pattern: &str) -> Vec<usize> {
+pub(crate) fn starts(text: &str, pattern: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
     text.match_indices(pattern)
         .map(|(at, _)| at)
@@ -36,14 +36,14 @@ pub fn starts(text: &str, pattern: &str) -> Vec<usize> {
 }
 
 /// The line of a byte, from 1.
-pub fn line_of(text: &str, at: usize) -> usize {
+pub(crate) fn line_of(text: &str, at: usize) -> usize {
     text[..at].matches('\n').count() + 1
 }
 
 /// The text with every comment, string and character literal written as
 /// spaces, so that braces and names are read where they are code. Each
 /// byte keeps its place.
-pub fn strip(text: &str) -> String {
+pub(crate) fn strip(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = bytes.to_vec();
     let mut at = 0;
@@ -141,7 +141,7 @@ pub fn closing(bytes: &[u8], open: usize) -> usize {
 
 /// Whether a function stands in an `impl` or a `trait`, or alone.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Kind {
+pub(crate) enum Kind {
     Free,
     Method,
 }
@@ -149,17 +149,17 @@ pub enum Kind {
 /// A function of a text: its name, where its line begins, and the range
 /// of its body between its braces.
 #[derive(Clone, Debug)]
-pub struct Function {
-    pub name: String,
-    pub kind: Kind,
-    pub line_start: usize,
-    pub open: usize,
-    pub close: usize,
+pub(crate) struct Function {
+    pub(crate) name: String,
+    pub(crate) kind: Kind,
+    pub(crate) line_start: usize,
+    pub(crate) open: usize,
+    pub(crate) close: usize,
 }
 
 /// The ranges of the bodies of the `impl`s of a text, each with the name
 /// of the type it is for.
-pub fn impl_types(text: &str) -> Vec<(usize, usize, String)> {
+pub(crate) fn impl_types(text: &str) -> Vec<(usize, usize, String)> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     for start in starts(text, "impl") {
@@ -203,12 +203,12 @@ pub fn impl_types(text: &str) -> Vec<(usize, usize, String)> {
 }
 
 /// The start of the line that holds a byte.
-pub fn line_start(text: &str, at: usize) -> usize {
+pub(crate) fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind('\n').map_or(0, |end| end + 1)
 }
 
 /// Each function of a text with the range of its body.
-pub fn functions(text: &str) -> Vec<Function> {
+pub(crate) fn functions(text: &str) -> Vec<Function> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     for start in starts(text, "fn ") {
@@ -265,15 +265,15 @@ pub fn functions(text: &str) -> Vec<Function> {
 /// An item of a text: where the line of its keyword begins, the byte past
 /// its end, and whether it is a function.
 #[derive(Clone, Copy, Debug)]
-pub struct Item {
-    pub line_start: usize,
-    pub end: usize,
-    pub function: bool,
+pub(crate) struct Item {
+    pub(crate) line_start: usize,
+    pub(crate) end: usize,
+    pub(crate) function: bool,
 }
 
 /// The keyword a line of code begins an item with, past its visibility
 /// and its qualifiers, and where that keyword stands in the line.
-pub fn item_keyword(line: &str) -> Option<(&str, usize)> {
+pub(crate) fn item_keyword(line: &str) -> Option<(&str, usize)> {
     let indent = line.len() - line.trim_start().len();
     let mut rest = &line[indent..];
     let mut at = indent;
@@ -326,7 +326,7 @@ pub fn item_keyword(line: &str) -> Option<(&str, usize)> {
 
 /// Each item of a text, in the order of their lines. A field of a struct
 /// is no item.
-pub fn items(text: &str) -> Vec<Item> {
+pub(crate) fn items(text: &str) -> Vec<Item> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     let mut line_start = 0;
@@ -368,7 +368,7 @@ pub fn items(text: &str) -> Vec<Item> {
 
 /// The item a byte is said to stand in: the innermost function around
 /// it, its signature with it, and where none is, the innermost item.
-pub fn standing_in(items: &[Item], at: usize) -> Option<Item> {
+pub(crate) fn standing_in(items: &[Item], at: usize) -> Option<Item> {
     let around = items
         .iter()
         .filter(|item| item.line_start <= at && at < item.end);

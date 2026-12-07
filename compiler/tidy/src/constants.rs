@@ -15,7 +15,7 @@ use crate::marks::Ledger;
 use crate::text;
 use crate::workspace::Workspace;
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (krate, file) in workspace.files() {
         for (name, at) in integer_constants(&file.code) {
             let mut around: Vec<text::Item> = file

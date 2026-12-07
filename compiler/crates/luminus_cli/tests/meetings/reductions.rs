@@ -222,7 +222,12 @@ fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
 /// meeting of its ends, where nothing the branch bound is in scope: a
 /// token the branch moved to an address it proves the same as the cell's
 /// is not found at the cell's end.
-pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bool) -> Vec<Site> {
+pub(super) fn bindings(
+    tree: &SyntaxTree,
+    roots: &[&str],
+    exits_wanted: bool,
+    names: bool,
+) -> Vec<Site> {
     let mut sites = Vec::new();
     let file_modules = modules(tree, roots);
     for (index, statement) in tree.statements().enumerate() {
@@ -465,13 +470,13 @@ fn ends_a_cell_around(
 /// the word names it too (`language/syntax.md`, Definitions, Functions):
 /// each `self` in the body of a function is its label, given one where
 /// it has none. A site for each function whose body says `self`.
-pub fn self_values(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn self_values(tree: &SyntaxTree) -> Vec<Site> {
     labels(tree, NodeKind::SelfValue, "meeting_self")
 }
 
 /// `Self` names the `type` around it, and a label after the word names
 /// it too (`language/syntax.md`, Definitions, Inductive types).
-pub fn self_types(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn self_types(tree: &SyntaxTree) -> Vec<Site> {
     labels(tree, NodeKind::SelfType, "meeting_type")
 }
 
@@ -600,7 +605,7 @@ fn is_row(statement: Statement<'_>, parents: &[Option<Node>], node: Node) -> boo
 /// A row `p | q { body }` is the rows `p { body } q { body }`: rows are
 /// tried in order, and `p | q` binds the same names in both
 /// (`language/syntax.md`, `match`, Rows).
-pub fn alternatives(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn alternatives(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
@@ -691,7 +696,7 @@ fn alone(statement: Statement<'_>, rows: &[Node], row: Node) -> bool {
 /// core sees one level (`language/syntax.md`, `match`, Rows; Blocks,
 /// Patterns in a binding). In a binding, and in a row that alone takes
 /// its constructor, so that the inner pattern covers what the row did.
-pub fn nested(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn nested(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
@@ -842,7 +847,7 @@ pub fn nested(tree: &SyntaxTree) -> Vec<Site> {
 /// (`language/syntax.md`, `match`, `as`): in a binding, `p as n = e;` is
 /// `n = e; p = n;`, and in a row of a `match` on a name `s`, `p as n {
 /// body }` is `p { n = s; body }`, the name refined there.
-pub fn as_patterns(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn as_patterns(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
@@ -1080,7 +1085,7 @@ fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<(Node, bo
 /// `match`, Rows): a name the program writes for it is a name the other
 /// side does not bind, and the syntax has no name the program cannot
 /// write.
-pub fn holes(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn holes(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
@@ -1105,7 +1110,7 @@ pub fn holes(tree: &SyntaxTree) -> Vec<Site> {
 /// `p.dereference.x` is `p.x`, and so before an index: a field or index
 /// step goes through any number of `Pointer`s (`language/memory.md`,
 /// Paths). In an operand and in the path of a write.
-pub fn dereferences(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn dereferences(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         for node in nodes(statement) {
@@ -1190,7 +1195,7 @@ pub fn dereferences(tree: &SyntaxTree) -> Vec<Site> {
 /// `mutable x = e;` is `x: T = e;`. The binding found is the last
 /// statement of the block before the write that binds `x`; a local with
 /// an address (`has_a_cell`) is left.
-pub fn writes(tree: &SyntaxTree) -> Vec<Site> {
+pub(super) fn writes(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);

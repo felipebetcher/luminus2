@@ -7,13 +7,13 @@
 
 /// Where a mark stands: above an item, or at the top of a module.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
+pub(crate) enum Place {
     Item,
     Module,
 }
 
 impl Place {
-    pub fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Place::Item => "item",
             Place::Module => "module",
@@ -28,25 +28,25 @@ impl Place {
 /// mark does, and not where a module is split into several, each with
 /// its mark.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Counted {
+pub(crate) enum Counted {
     Marks,
     Excused,
 }
 
 /// A rule.
-pub struct Rule {
-    pub name: &'static str,
-    pub places: &'static [Place],
+pub(crate) struct Rule {
+    name: &'static str,
+    pub(crate) places: &'static [Place],
     /// Where a mark `tidy(scope <rule>)` may put code in the rule's scope.
-    pub opt_in: Option<Place>,
-    pub counted: Counted,
+    pub(crate) opt_in: Option<Place>,
+    pub(crate) counted: Counted,
 }
 
 const ITEM: &[Place] = &[Place::Item];
 const MODULE: &[Place] = &[Place::Module];
 
 /// The rules, by name.
-pub const RULES: &[Rule] = &[
+const RULES: &[Rule] = &[
     // `recursions.rs`
     Rule {
         name: "bounded",
@@ -188,6 +188,6 @@ pub const RULES: &[Rule] = &[
 ];
 
 /// The rule of a name.
-pub fn rule(name: &str) -> Option<&'static Rule> {
+pub(crate) fn rule(name: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.name == name)
 }

@@ -29,7 +29,7 @@ fn declared(line: &str, keyword: &str) -> Option<String> {
 }
 
 /// Each layer, by the group of its crate and its name.
-pub fn layers(workspace: &Workspace) -> Vec<(Group, String)> {
+pub(crate) fn layers(workspace: &Workspace) -> Vec<(Group, String)> {
     marked(workspace, "layer", "struct ")
         .into_iter()
         .map(|(group, _, name)| (group, name))
@@ -54,7 +54,7 @@ fn marked(workspace: &Workspace, rule: &str, keyword: &str) -> Vec<(Group, Strin
     found
 }
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     // The marks are taken where they stand above what they name.
     for (rule, keyword) in [("layer", "struct "), ("mirror", "trait ")] {
         for (krate, file) in workspace.files() {

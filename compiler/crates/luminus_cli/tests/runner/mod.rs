@@ -29,18 +29,18 @@ use luminus_rules::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Wok
 use luminus_structures::Map;
 
 /// The folder of the programs.
-pub fn tests() -> PathBuf {
+pub(crate) fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests")
 }
 
 /// The folder of the library, the root `std` of every program that has
 /// none of its own.
-pub fn library() -> PathBuf {
+pub(crate) fn library() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library")
 }
 
 /// The folder of the examples, each a whole program.
-pub fn examples() -> PathBuf {
+fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples")
 }
 
@@ -48,16 +48,16 @@ pub fn examples() -> PathBuf {
 /// suite, checked whole, under the name of the folder: each file of the
 /// library, and each example, which is built (`tests/CLAUDE.md`, The
 /// library and the examples).
-pub const BESIDE: [&str; 2] = ["library/", "examples/"];
+const BESIDE: [&str; 2] = ["library/", "examples/"];
 
 /// Whether a program is a file of the library or an example.
-pub fn beside(program: &str) -> bool {
+pub(crate) fn beside(program: &str) -> bool {
     BESIDE.iter().any(|folder| program.starts_with(folder))
 }
 
 /// How a run takes a program it owes.
 #[derive(Clone, Copy)]
-pub enum Taken {
+pub(crate) enum Taken {
     /// Checked as any program, where what the compiler says differs
     /// from its marks at exactly these lines.
     Failing(&'static [Differs]),
@@ -70,7 +70,7 @@ pub enum Taken {
 /// A line where a program owed differs from its marks: a file, named as
 /// a program is, a line and a code, as a mark names them.
 #[derive(Clone, Copy)]
-pub enum Differs {
+pub(crate) enum Differs {
     /// Said there, and no mark says it.
     Said(&'static str, u32, &'static str),
     /// Marked there, and not said.
@@ -79,7 +79,7 @@ pub enum Differs {
 
 impl Differs {
     /// Whether the compiler says it, and where, as a mark stands.
-    pub fn at(self) -> Result<(bool, Expected), String> {
+    pub(crate) fn at(self) -> Result<(bool, Expected), String> {
         let (said, (file, line, code)) = match self {
             Self::Said(file, line, code) => (true, (file, line, code)),
             Self::NotSaid(file, line, code) => (false, (file, line, code)),
@@ -101,10 +101,10 @@ impl Differs {
 /// of programs passes where exactly these fail, each that is checked at
 /// exactly the lines it lists: one that passes, or says one more or one
 /// fewer, fails it. A line goes in the commit that closes its cause.
-pub const OWED: [(&str, Taken, &str); 0] = [];
+pub(crate) const OWED: [(&str, Taken, &str); 0] = [];
 
 /// How a run takes a program owed, and its cause, where `OWED` lists it.
-pub fn owed(program: &str) -> Option<(Taken, &'static str)> {
+pub(crate) fn owed(program: &str) -> Option<(Taken, &'static str)> {
     OWED.iter()
         .find(|(name, _, _)| *name == program)
         .map(|&(_, taken, cause)| (taken, cause))
@@ -112,7 +112,7 @@ pub fn owed(program: &str) -> Option<(Taken, &'static str)> {
 
 /// Whether a run leaves a program out: it is kept out (`Taken::KeptOut`)
 /// and no filter of the run is a part of its path.
-pub fn kept_out(program: &str, filters: &[String]) -> bool {
+pub(crate) fn kept_out(program: &str, filters: &[String]) -> bool {
     OWED.iter()
         .any(|(name, taken, _)| *name == program && matches!(taken, Taken::KeptOut))
         && !filters
@@ -123,7 +123,7 @@ pub fn kept_out(program: &str, filters: &[String]) -> bool {
 /// The programs under `tests/`, and the files of the library and the
 /// examples, whose path holds one of the filters, or all of them with no
 /// filter, in the order of their paths.
-pub fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
+pub(crate) fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
     let mut programs = Vec::new();
     collect(&tests(), "", &mut programs);
     for (folder, directory) in BESIDE.into_iter().zip([library(), examples()]) {
@@ -148,7 +148,7 @@ pub fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
 /// Runs a piece of work, and gives the message of its panic where it has
 /// one. The caller sets the hook that keeps a panic from being written
 /// when it happens.
-pub fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {
         panic
             .downcast_ref::<&str>()
@@ -160,7 +160,7 @@ pub fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
 
 /// Runs a piece of work on a thread with the stack a walk of the tests
 /// needs: a walk of a term nests as the term does.
-pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(1 << 30)
@@ -181,7 +181,7 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// library beyond those is checked by the first program that reaches
 /// it and kept in the base for the programs after it. A program with a
 /// library of its own takes none.
-pub fn base(limits: Limits) -> Arc<Base> {
+pub(crate) fn base(limits: Limits) -> Arc<Base> {
     type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Arc<Base>>>)>>;
     static BASES: Bases = Mutex::new(Vec::new());
     let cell = {
@@ -215,7 +215,7 @@ pub fn base(limits: Limits) -> Arc<Base> {
 /// (`base`), and counts each module of the library the run checked
 /// itself and reached through its roots (`Costs`), where the program's
 /// `std` is the library.
-pub fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
+pub(crate) fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
     let report = base(limits).check(sources);
     if program
         .roots
@@ -233,7 +233,7 @@ pub fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Repor
 /// set of limits, and the costliest pieces of work. The count of checks
 /// is exact; a time only ranks. Each count is O(1) under a lock, once a
 /// module checked.
-pub struct Costs {
+pub(crate) struct Costs {
     /// Each set of limits the run checked under, in the order first met.
     limits: Mutex<Vec<Limits>>,
     /// Each module of `std` a run checked through its roots, by its name,
@@ -245,7 +245,7 @@ pub struct Costs {
 }
 
 /// The costs of the run of this process.
-pub static COSTS: LazyLock<Costs> = LazyLock::new(|| Costs {
+pub(crate) static COSTS: LazyLock<Costs> = LazyLock::new(|| Costs {
     limits: Mutex::default(),
     modules: Mutex::default(),
     work: Mutex::default(),
@@ -281,7 +281,7 @@ impl Costs {
     }
 
     /// Notes a piece of work and how long it took.
-    pub fn took(&self, took: Duration, named: String) {
+    pub(crate) fn took(&self, took: Duration, named: String) {
         let mut work = self.work.lock().expect("no count panics");
         work.push((took, named));
     }
@@ -291,7 +291,7 @@ impl Costs {
     /// pieces of work, with the time of all of them. Gives each module a
     /// run checked more than once within one set of limits, which a base
     /// keeps once checked (`luminus_cli::Base`): each is a failure.
-    pub fn write(&self) -> Vec<String> {
+    pub(crate) fn write(&self) -> Vec<String> {
         let counted = self.modules.lock().expect("no count panics");
         let mut modules: Vec<(&String, usize)> = counted
             .iter()
@@ -335,16 +335,16 @@ impl Costs {
 
 /// One mark, or one diagnostic, as the two are compared: the file, the
 /// line, and the code, which tells an error from a warning.
-pub type Expected = (PathBuf, u32, Code);
+type Expected = (PathBuf, u32, Code);
 
 /// The target every program is checked for, on every machine, so that a
 /// program says the same wherever it runs.
-pub const TARGET: Target = Target::Arm64Apple;
+pub(crate) const TARGET: Target = Target::Arm64Apple;
 
 /// The file of a program that says what its folder is to the run.
-pub const MAIN: &str = "main.lus";
+pub(crate) const MAIN: &str = "main.lus";
 /// The root every program has, and its folder under `tests/`.
-pub const LIBRARY: &str = "std";
+pub(crate) const LIBRARY: &str = "std";
 
 /// Adds every program under a directory, with its path under `tests/`:
 /// a `.lus` file, or a folder that holds a `main.lus`.
@@ -385,17 +385,17 @@ fn files_under(directory: &Path, files: &mut Vec<PathBuf>) {
 /// What a program is to the run: its roots, the paths the run names, and
 /// every file whose marks count.
 #[derive(Clone)]
-pub struct Program {
-    pub name: String,
-    pub roots: Vec<(String, PathBuf)>,
+pub(crate) struct Program {
+    pub(crate) name: String,
+    pub(crate) roots: Vec<(String, PathBuf)>,
     /// Where each root was listed, where the program lists its roots: the
     /// file and the line of its `//~ ROOT`.
-    pub listed: Vec<(PathBuf, u32)>,
-    pub paths: Vec<PathBuf>,
-    pub files: Vec<PathBuf>,
+    pub(crate) listed: Vec<(PathBuf, u32)>,
+    pub(crate) paths: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
     /// The path the program is built from, the root module whose `main`
     /// runs, where it is marked `//~ BUILD`.
-    pub built: Option<PathBuf>,
+    pub(crate) built: Option<PathBuf>,
 }
 
 /// Whether a text marks its file the root module of a build.
@@ -408,7 +408,7 @@ fn marks_build(text: &str) -> bool {
 const BUILD: &str = "BUILD";
 
 impl Program {
-    pub fn new(name: &str, path: &Path) -> Result<Self, String> {
+    pub(crate) fn new(name: &str, path: &Path) -> Result<Self, String> {
         let library = library();
         if !path.is_dir() {
             let text = read_text(path)?;
@@ -477,7 +477,7 @@ impl Program {
     /// The files of the program, with the text of a file, by its path as
     /// the file system names it, where it is not the one on disk; a
     /// build where the program is marked one.
-    pub fn sources(&self, texts: &Map<PathBuf, String>) -> Result<Sources, String> {
+    pub(crate) fn sources(&self, texts: &Map<PathBuf, String>) -> Result<Sources, String> {
         let mut sources =
             Sources::load(&self.roots, &self.paths, texts, TARGET, available_threads())
                 .map_err(|error| format!("  {error}\n"))?;
@@ -496,28 +496,31 @@ impl Program {
 /// The text of a file of a program, read as the compiler reads one: its
 /// bytes, a byte that is no UTF-8 standing as a character that starts no
 /// token (`language/syntax.md`, Tokens).
-pub fn read_text(path: &Path) -> Result<String, String> {
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("  {error}\n"))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// A path as the file system names it, so that one file is one key
 /// however it was reached.
-pub fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
 /// A program and what the compiler says of it.
-pub struct Checked<'program> {
-    pub program: &'program Program,
-    pub sources: Sources,
-    pub report: Report,
+pub(crate) struct Checked<'program> {
+    pub(crate) program: &'program Program,
+    pub(crate) sources: Sources,
+    pub(crate) report: Report,
 }
 
 impl<'program> Checked<'program> {
     /// Checks a program once, with the text of a file, by its path as the
     /// file system names it, where it is not the one on disk.
-    pub fn once(program: &'program Program, texts: &Map<PathBuf, String>) -> Result<Self, String> {
+    pub(crate) fn once(
+        program: &'program Program,
+        texts: &Map<PathBuf, String>,
+    ) -> Result<Self, String> {
         let failed = |error| format!("  {error}\n");
         // A program of `syntax/` is about what the parser says of it.
         let (sources, report) = if program.name.starts_with("syntax/") {
@@ -544,7 +547,7 @@ impl<'program> Checked<'program> {
 
     /// Checks a program as `once` does, and again under each tuning of
     /// `tunings` the run takes (`tuning_holds`).
-    pub fn new(
+    pub(crate) fn new(
         program: &'program Program,
         texts: &Map<PathBuf, String>,
         run: Tunings,
@@ -561,7 +564,7 @@ impl<'program> Checked<'program> {
 
     /// The file and the line a place is marked at: its own, or for a
     /// root, where the program lists it.
-    pub fn marked_at(&self, place: Location) -> (PathBuf, u32) {
+    fn marked_at(&self, place: Location) -> (PathBuf, u32) {
         let source = self.sources.source(place.file);
         let line = source.line_column(place.start).line;
         if place.file.index() == self.sources.files().len()
@@ -572,19 +575,19 @@ impl<'program> Checked<'program> {
         (real(Path::new(source.path)), line)
     }
 
-    pub fn expected(&self, diagnostic: &Diagnostic<Location>) -> Expected {
+    pub(crate) fn expected(&self, diagnostic: &Diagnostic<Location>) -> Expected {
         let (file, line) = self.marked_at(diagnostic.place);
         (file, line, diagnostic.code)
     }
 
     /// Writes a diagnostic in its text form, under a failure.
-    pub fn write(&self, diagnostic: &Diagnostic<Location>, how: &mut String) {
+    pub(crate) fn write(&self, diagnostic: &Diagnostic<Location>, how: &mut String) {
         write(&self.sources, diagnostic, how);
     }
 }
 
 /// Writes a diagnostic of a run in its text form, under a failure.
-pub fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &mut String) {
+pub(crate) fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &mut String) {
     let mut written = String::new();
     write_text(diagnostic, sources, &mut written);
     for line in written.lines() {
@@ -597,7 +600,7 @@ pub fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &mut Str
 /// no answer depends on how a check runs, so the report is the same.
 /// Where the tuning runs within a smaller bound, a budget passed may
 /// stand for an answer: a bound only refuses.
-pub fn tuning_holds(
+pub(crate) fn tuning_holds(
     program: &Program,
     sources: &Sources,
     report: &Report,
@@ -637,16 +640,16 @@ pub fn tuning_holds(
 
 /// One mark: where it stands and its code, and the fields of `data` it
 /// names, each with the text its value writes.
-pub struct Mark {
-    pub at: Expected,
-    pub data: Vec<(String, String)>,
+pub(crate) struct Mark {
+    pub(crate) at: Expected,
+    pub(crate) data: Vec<(String, String)>,
 }
 
 impl Mark {
     /// Whether each field the mark names is a field of the diagnostic's
     /// `data` whose value writes the text marked. A field the mark does
     /// not name is not compared.
-    pub fn holds(&self, diagnostic: &Diagnostic<Location>) -> bool {
+    pub(crate) fn holds(&self, diagnostic: &Diagnostic<Location>) -> bool {
         self.data.iter().all(|(name, text)| {
             diagnostic
                 .message
@@ -661,7 +664,7 @@ impl Mark {
 /// `data` as `name="text"`, where `\"` and `\\` stand for `"` and `\`.
 /// A mark is read from the text of the line, whatever the tokens are, and
 /// several may stand on one line.
-pub fn marks(file: &Path, text: &str) -> Result<Vec<Mark>, String> {
+pub(crate) fn marks(file: &Path, text: &str) -> Result<Vec<Mark>, String> {
     let mut marks = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let number = index as u32 + 1;
@@ -736,7 +739,7 @@ fn fields(rest: &str) -> Option<Vec<(String, String)>> {
     Some(fields)
 }
 
-pub fn severity_word(severity: Severity) -> &'static str {
+pub(crate) fn severity_word(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => "ERROR",
         Severity::Warning => "WARNING",
@@ -745,7 +748,7 @@ pub fn severity_word(severity: Severity) -> &'static str {
 
 /// Which tunings a run checks a program again under.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tunings {
+pub(crate) enum Tunings {
     /// The run before each commit: every tuning, but a collection at
     /// every turn only on the programs about computing.
     Commit,
@@ -756,7 +759,7 @@ pub enum Tunings {
 impl Tunings {
     /// The tunings a run asks for among its arguments, which it takes
     /// out: `tunings=all`, or none for those of a commit.
-    pub fn take(arguments: &mut Vec<String>) -> Self {
+    pub(crate) fn take(arguments: &mut Vec<String>) -> Self {
         let before = arguments.len();
         arguments.retain(|argument| argument != "tunings=all");
         if arguments.len() < before {
@@ -786,7 +789,7 @@ fn about_computing(program: &str) -> bool {
 /// example is tuned only in the run that closes a phase: a definition of
 /// the library that passes a budget runs it out at each tuning, about a
 /// minute each.
-pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
+pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     let Tuning {
         collection: _,
         shortcuts:

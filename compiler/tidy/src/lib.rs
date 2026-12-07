@@ -19,23 +19,23 @@
 //! Time: O(the bytes of the sources), read once; each check states its
 //! own.
 
-pub mod constants;
-pub mod constructors;
-pub mod costs;
-pub mod counts;
-pub mod drivers;
-pub mod layers;
-pub mod marks;
-pub mod questions;
-pub mod recursions;
-pub mod roles;
-pub mod rules;
-pub mod source;
-pub mod tables;
+mod constants;
+mod constructors;
+mod costs;
+mod counts;
+mod drivers;
+mod layers;
+mod marks;
+mod questions;
+mod recursions;
+mod roles;
+mod rules;
+mod source;
+mod tables;
 pub mod text;
-pub mod variants;
-pub mod waits;
-pub mod walls;
+mod variants;
+mod waits;
+mod walls;
 pub mod workspace;
 
 use marks::{Ledger, Refusal};

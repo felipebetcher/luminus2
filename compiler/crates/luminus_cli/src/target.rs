@@ -24,11 +24,11 @@ pub enum Target {
 impl Target {
     /// Every target, in the order of the constructors of `Target` in the
     /// module the compiler writes.
-    pub const ALL: [Self; 2] = [Self::Arm64Apple, Self::X86_64Linux];
+    const ALL: [Self; 2] = [Self::Arm64Apple, Self::X86_64Linux];
 
     /// The name the command reads it by: `--target arm64-apple`.
     #[must_use]
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::Arm64Apple => "arm64-apple",
             Self::X86_64Linux => "x86_64-linux",
@@ -37,13 +37,13 @@ impl Target {
 
     /// The target of a name, where it names one.
     #[must_use]
-    pub fn named(name: &str) -> Option<Self> {
+    pub(crate) fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|target| target.name() == name)
     }
 
     /// The machine the compiler was built for, where it is a target.
     #[must_use]
-    pub fn host() -> Option<Self> {
+    pub(crate) fn host() -> Option<Self> {
         if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) {
             Some(Self::Arm64Apple)
         } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
@@ -63,7 +63,7 @@ impl Target {
 
     /// The text of the module `std.target` for it.
     #[must_use]
-    pub fn module(self) -> String {
+    pub(crate) fn module(self) -> String {
         let constructors: Vec<String> = Self::ALL
             .iter()
             .map(|target| format!("public {}", target.constructor()))

@@ -25,7 +25,7 @@ use super::rewrites::name_of;
 
 /// A feature of the language.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Feature {
+pub(super) enum Feature {
     Match,
     DefaultBranch,
     OrPattern,
@@ -60,7 +60,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 31] = [
+    pub(super) const ALL: [Self; 31] = [
         Self::Match,
         Self::DefaultBranch,
         Self::OrPattern,
@@ -95,7 +95,7 @@ impl Feature {
     ];
 
     /// The name of its row and of its column.
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::Match => "match",
             Self::DefaultBranch => "default-branch",
@@ -132,7 +132,7 @@ impl Feature {
     }
 
     /// The folders of `tests/` whose programs are about it.
-    pub fn folders(self) -> &'static [&'static str] {
+    pub(super) fn folders(self) -> &'static [&'static str] {
         match self {
             Self::Match | Self::DefaultBranch | Self::OrPattern | Self::BindingWithElse => {
                 &["matching"]
@@ -168,7 +168,7 @@ impl Feature {
 
 /// The folders of `tests/` that are about no feature: what the parser
 /// says, and the programs written for a meeting.
-pub const NO_FEATURE: [&str; 2] = ["syntax", "meetings"];
+pub(super) const NO_FEATURE: [&str; 2] = ["syntax", "meetings"];
 
 /// The feature a kind of node shows wherever it stands, or none for a
 /// kind that is plain or told by more than its kind (`of`).
@@ -227,26 +227,26 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
 
 /// A set of features.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct Features(u32);
+pub(super) struct Features(u32);
 
 impl Features {
     fn add(&mut self, feature: Feature) {
         self.0 |= 1 << feature as u32;
     }
 
-    pub fn has(self, feature: Feature) -> bool {
+    pub(super) fn has(self, feature: Feature) -> bool {
         self.0 & (1 << feature as u32) != 0
     }
 
     /// The features of either set.
-    pub fn with(self, other: Self) -> Self {
+    pub(super) fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 }
 
 /// What a file declares, which tells a feature of a statement that
 /// names it.
-pub struct Declared<'tree> {
+pub(super) struct Declared<'tree> {
     /// The names declared ahead.
     ahead: Vec<&'tree str>,
     /// The types whose constructors write their result.
@@ -272,7 +272,7 @@ pub struct Declared<'tree> {
 impl<'tree> Declared<'tree> {
     /// What a file declares, in a run with the given roots and the names
     /// of the declarations that play the roles of propositions.
-    pub fn new(
+    pub(super) fn new(
         tree: &'tree SyntaxTree,
         roots: &[String],
         (propositions, absurd): (&'tree [String], Option<&'tree str>),
@@ -407,7 +407,7 @@ impl<'tree> Declared<'tree> {
     }
 
     /// The features of a top-level statement.
-    pub fn of(&self, statement: Statement<'tree>) -> Features {
+    pub(super) fn of(&self, statement: Statement<'tree>) -> Features {
         let mut features = Features::default();
         let root = statement.root();
         let own = name_of(statement);
@@ -692,7 +692,7 @@ fn has_key(statement: Statement<'_>) -> bool {
 
 /// The name an operand applies and how many entries it gives it, where
 /// it is a name followed by a call.
-pub fn applied<'tree>(statement: Statement<'tree>, operand: Node) -> Option<(&'tree str, usize)> {
+fn applied<'tree>(statement: Statement<'tree>, operand: Node) -> Option<(&'tree str, usize)> {
     let Expression::Operand {
         primary,
         mut postfixes,
@@ -712,14 +712,14 @@ pub fn applied<'tree>(statement: Statement<'tree>, operand: Node) -> Option<(&'t
 /// Which pairs of features have an accepted statement, and whether the
 /// statement is of a program as written or only of one a rewrite gave.
 #[derive(Clone)]
-pub struct Table {
+pub(super) struct Table {
     cells: Vec<u8>,
 }
 
 /// A statement of a program as it is written.
-pub const WRITTEN: u8 = 1;
+pub(super) const WRITTEN: u8 = 1;
 /// A statement of a program a rewrite gave.
-pub const REWRITTEN: u8 = 2;
+pub(super) const REWRITTEN: u8 = 2;
 
 impl Default for Table {
     fn default() -> Self {
@@ -731,7 +731,7 @@ impl Default for Table {
 
 impl Table {
     /// Adds a statement that has the features.
-    pub fn add(&mut self, features: Features, how: u8) {
+    pub(super) fn add(&mut self, features: Features, how: u8) {
         for (row, first) in Feature::ALL.iter().enumerate() {
             if !features.has(*first) {
                 continue;
@@ -744,7 +744,7 @@ impl Table {
         }
     }
 
-    pub fn join(&mut self, other: &Self) {
+    pub(super) fn join(&mut self, other: &Self) {
         for (cell, other) in self.cells.iter_mut().zip(&other.cells) {
             *cell |= other;
         }
@@ -754,7 +754,7 @@ impl Table {
     /// feature, with one letter for each feature before it. `p` says a
     /// program as written has a statement with both, `r` that only a
     /// program a rewrite gave has one, and `.` that none has.
-    pub fn written(&self) -> String {
+    pub(super) fn written(&self) -> String {
         let width = Feature::ALL
             .iter()
             .map(|feature| feature.name().len())
@@ -779,7 +779,7 @@ impl Table {
 
     /// How many pairs have no statement, and how many only a rewritten
     /// one.
-    pub fn counts(&self) -> (usize, usize) {
+    pub(super) fn counts(&self) -> (usize, usize) {
         let mut counts = (0, 0);
         for row in 0..Feature::ALL.len() {
             for column in 0..row {

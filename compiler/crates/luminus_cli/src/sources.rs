@@ -435,7 +435,7 @@ impl Sources {
 
     /// The threads a run of these files is checked on.
     #[must_use]
-    pub fn threads(&self) -> usize {
+    pub(crate) fn threads(&self) -> usize {
         self.threads
     }
 
@@ -446,13 +446,13 @@ impl Sources {
 
     /// A file whose statements the checker reads, with its syntax tree.
     #[must_use]
-    pub fn reduced(&self, file: File) -> &ReducedFile {
+    pub(crate) fn reduced(&self, file: File) -> &ReducedFile {
         &self.files[file.index()].file
     }
 
     /// The path a file is shown by.
     #[must_use]
-    pub fn path(&self, file: File) -> &str {
+    pub(crate) fn path(&self, file: File) -> &str {
         &self.files[file.index()].path
     }
 
@@ -461,14 +461,14 @@ impl Sources {
     /// other: a file only reached, the module the compiler writes, and
     /// the roots.
     #[must_use]
-    pub fn written_at(&self, file: File) -> Option<&Path> {
+    pub(crate) fn written_at(&self, file: File) -> Option<&Path> {
         let file = self.files.get(file.index())?;
         file.real.as_deref().filter(|_| file.named)
     }
 
     /// The name of the module a file is.
     #[must_use]
-    pub fn module(&self, file: File) -> &str {
+    pub(crate) fn module(&self, file: File) -> &str {
         &self.files[file.index()].module
     }
 
@@ -492,7 +492,7 @@ impl Sources {
 
     /// Whether the file is the root module of a build.
     #[must_use]
-    pub fn root_module(&self, file: File) -> bool {
+    pub(crate) fn root_module(&self, file: File) -> bool {
         self.files
             .get(file.index())
             .is_some_and(|file| file.root_module)
@@ -500,7 +500,7 @@ impl Sources {
 
     /// Whether a path of the run names the file.
     #[must_use]
-    pub fn named(&self, file: File) -> bool {
+    pub(crate) fn named(&self, file: File) -> bool {
         self.files.get(file.index()).is_none_or(|file| file.named)
     }
 

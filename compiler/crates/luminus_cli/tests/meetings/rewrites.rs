@@ -32,7 +32,7 @@ use super::reductions;
 
 /// What the compiler must say of a rewritten program.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Expectation {
+pub(super) enum Expectation {
     /// What it said of the program before: the rewrite keeps the
     /// meaning, and each message says the same of the values it names,
     /// since a message is a function of the value and not of how a
@@ -48,7 +48,7 @@ impl Expectation {
     /// What a rewrite applied to what another gave keeps: the less of
     /// the two.
     #[must_use]
-    pub fn and(self, other: Self) -> Self {
+    pub(super) fn and(self, other: Self) -> Self {
         match (self, other) {
             (Self::Same, Self::Same) => Self::Same,
             _ => Self::SameCodes,
@@ -58,7 +58,7 @@ impl Expectation {
 
 /// A rewrite, named by the feature it makes a program pass through.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub enum Rewrite {
+pub(crate) enum Rewrite {
     /// The value is the one row of a `match` on a closed scrutinee, which
     /// computes: the row of the other constructor is left out, since a
     /// row that does not fit is no code and a call that runs is refused
@@ -186,7 +186,7 @@ const PROOF: &str = "meeting_same";
 /// a program whose library plays `Equal` under another name is rewritten
 /// in its own names (`language/library.md`, Roles).
 #[derive(Clone)]
-pub struct Equality {
+pub(super) struct Equality {
     type_: String,
     constructor: String,
 }
@@ -194,7 +194,7 @@ pub struct Equality {
 impl Equality {
     /// The `Equal` of a run, where a declaration plays it and is a `type`
     /// whose first constructor has a name.
-    pub fn of(sources: &luminus_cli::Sources) -> Option<Self> {
+    pub(super) fn of(sources: &luminus_cli::Sources) -> Option<Self> {
         let (module, statement) = sources.role_declaration(luminus_names::Role::Equal)?;
         let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
         else {
@@ -249,7 +249,7 @@ impl Equality {
 }
 
 impl Rewrite {
-    pub const ALL: [Self; 34] = [
+    pub(super) const ALL: [Self; 34] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -287,7 +287,7 @@ impl Rewrite {
     ];
 
     /// The name a run is given it by.
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::UnderMatch => "under-match",
             Self::UnderWaitingMatch => "under-waiting-match",
@@ -329,7 +329,7 @@ impl Rewrite {
     /// What the compiler must say of the program it gives. A rewrite
     /// that breaks the meaning says the code it must be refused with
     /// here, and the rest of the test does not change.
-    pub fn expects(self) -> Expectation {
+    pub(super) fn expects(self) -> Expectation {
         match self {
             Self::TypeNamed | Self::RowsBehindName => Expectation::SameCodes,
             Self::UnderMatch
@@ -370,7 +370,7 @@ impl Rewrite {
     /// The site that declares what it needs in a file it has a site in,
     /// but for what the file declares already: at the top of the file,
     /// or after the type where the file declares that.
-    pub fn preamble(self, tree: &SyntaxTree, equality: Option<&Equality>) -> Option<Site> {
+    pub(super) fn preamble(self, tree: &SyntaxTree, equality: Option<&Equality>) -> Option<Site> {
         let proof = equality.map(|equality| (PROOF, equality.proof()));
         let proof = proof.as_ref().map(|(name, text)| (*name, text.as_str()));
         let declarations: Vec<(&str, &str)> = match self {
@@ -434,31 +434,31 @@ impl Rewrite {
 
     /// Whether its sites are taken one at a time, each a program of its
     /// own, and not all together.
-    pub fn one_at_a_time(self) -> bool {
+    pub(super) fn one_at_a_time(self) -> bool {
         self == Self::AnotherModule
     }
 }
 
 /// A part of what an edit writes.
-pub enum Piece {
+pub(super) enum Piece {
     Text(String),
     /// A range of the source, written with the sites inside it.
     Source(Range<u32>),
 }
 
 /// A range of the text and what stands in its place.
-pub struct Edit {
-    pub range: Range<u32>,
-    pub pieces: Vec<Piece>,
+pub(super) struct Edit {
+    pub(super) range: Range<u32>,
+    pub(super) pieces: Vec<Piece>,
 }
 
 /// One place where a rewrite applies.
-pub struct Site {
+pub(super) struct Site {
     /// The top-level statement it is in.
-    pub statement: usize,
+    pub(super) statement: usize,
     /// How many statements after that one it writes in too.
-    pub more: usize,
-    pub edits: Vec<Edit>,
+    pub(super) more: usize,
+    pub(super) edits: Vec<Edit>,
 }
 
 fn text(text: &str) -> Piece {
@@ -1138,7 +1138,7 @@ impl Place {
 
 /// The sites of a rewrite in a file, in the order of the source. `roots`
 /// are the names of the roots of the run, the library's among them.
-pub fn sites(
+pub(super) fn sites(
     rewrite: Rewrite,
     tree: &SyntaxTree,
     roots: &[&str],
@@ -1599,7 +1599,7 @@ fn source<'tree>(tree: &'tree SyntaxTree, range: &Range<u32>) -> &'tree str {
 }
 
 /// The name a top-level statement defines or declares.
-pub fn name_of<'tree>(statement: Statement<'tree>) -> Option<&'tree str> {
+pub(super) fn name_of<'tree>(statement: Statement<'tree>) -> Option<&'tree str> {
     match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. }
         | StatementForm::Declaration { name, .. }
@@ -2069,7 +2069,7 @@ fn declared_ahead(tree: &SyntaxTree) -> Vec<Site> {
 }
 
 /// Whether a name is written in a range of a statement.
-pub fn mentions(statement: Statement<'_>, range: &Range<u32>, name: &str) -> bool {
+pub(super) fn mentions(statement: Statement<'_>, range: &Range<u32>, name: &str) -> bool {
     statement.tokens(statement.root()).any(|token| {
         let bytes = statement.token_bytes(token);
         bytes.start >= range.start && bytes.end <= range.end && statement.token_text(token) == name
@@ -2117,17 +2117,17 @@ fn declared_together(tree: &SyntaxTree) -> Vec<Site> {
 /// What `another_module` cuts a file into: the statement the second
 /// module starts at, and the line that brings the names of the first
 /// into it.
-pub struct Cut {
-    pub at: u32,
-    pub import: String,
+pub(super) struct Cut {
+    pub(super) at: u32,
+    pub(super) import: String,
 }
 
 /// The module the first statements of a file become, as the second
 /// reads it.
-pub const FIRST_MODULE: &str = "meeting.first";
+pub(super) const FIRST_MODULE: &str = "meeting.first";
 
 /// The cut of a site of `another_module`.
-pub fn cut_of(tree: &SyntaxTree, site: &Site) -> Cut {
+pub(super) fn cut_of(tree: &SyntaxTree, site: &Site) -> Cut {
     let statements: Vec<_> = tree.statements().collect();
     let mut names: Vec<&str> = Vec::new();
     for statement in &statements[..site.statement] {
@@ -2293,14 +2293,14 @@ struct Segment {
 /// The map from a rendered text back to the text it was rendered from.
 /// O(edits) in space, and O(log edits) for a place.
 #[derive(Default, Clone)]
-pub struct Moved {
+pub(super) struct Moved {
     segments: Vec<Segment>,
 }
 
 impl Moved {
     /// A text that starts with `added` bytes, all from `at`, and goes on
     /// as the text it came from does at `at`.
-    pub fn after(added: u32, at: u32) -> Self {
+    pub(super) fn after(added: u32, at: u32) -> Self {
         Self {
             segments: vec![
                 Segment {
@@ -2319,7 +2319,7 @@ impl Moved {
 
     /// The place of the text before that a place of the rendered text
     /// comes from.
-    pub fn original(&self, place: u32) -> u32 {
+    pub(super) fn original(&self, place: u32) -> u32 {
         let after = self
             .segments
             .partition_point(|segment| segment.new <= place);
@@ -2335,9 +2335,9 @@ impl Moved {
 }
 
 /// A text with sites applied.
-pub struct Rendered {
-    pub text: String,
-    pub moved: Moved,
+pub(super) struct Rendered {
+    pub(super) text: String,
+    pub(super) moved: Moved,
 }
 
 struct Renderer<'run> {
@@ -2393,7 +2393,7 @@ impl Renderer<'_> {
 }
 
 /// The text with the sites applied.
-pub fn render(text: &str, sites: &[&Site]) -> Rendered {
+pub(super) fn render(text: &str, sites: &[&Site]) -> Rendered {
     let mut edits: Vec<(usize, &Edit)> = sites
         .iter()
         .enumerate()

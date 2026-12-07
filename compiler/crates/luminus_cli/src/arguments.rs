@@ -17,7 +17,7 @@ const ROUNDS: u32 = 100;
 
 /// How the command is used. A command to come, as `build` or `run`, is one
 /// more line here and one more variant of `Command`.
-pub const USAGE: &str = "\
+pub(crate) const USAGE: &str = "\
 usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
                      [--deny-warnings] [--fix] PATH...
@@ -45,7 +45,7 @@ exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
 ";
 
 /// What a run was asked to do.
-pub enum Command {
+pub(crate) enum Command {
     Check(Check),
     /// `dump core`, with the arguments of `check`, but `--fix` and its
     /// rounds.
@@ -54,34 +54,34 @@ pub enum Command {
 }
 
 /// The arguments of `check`.
-pub struct Check {
-    pub format: Format,
-    pub deny_warnings: bool,
+pub(crate) struct Check {
+    pub(crate) format: Format,
+    pub(crate) deny_warnings: bool,
     /// The roots, each a name and a directory, in the order given.
-    pub roots: Vec<(String, PathBuf)>,
+    pub(crate) roots: Vec<(String, PathBuf)>,
     /// The machine the run is for.
-    pub target: Target,
+    pub(crate) target: Target,
     /// The budgets of the run: the default of each, but those given.
-    pub limits: Limits,
+    pub(crate) limits: Limits,
     /// Whether the fixes are applied, and in how many rounds at most.
-    pub fix: bool,
-    pub rounds: u32,
-    pub paths: Vec<PathBuf>,
+    pub(crate) fix: bool,
+    pub(crate) rounds: u32,
+    pub(crate) paths: Vec<PathBuf>,
 }
 
 /// The form the diagnostics are written in.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Format {
+pub(crate) enum Format {
     Text,
     Json,
 }
 
 /// A wrong use of the command, in words.
-pub struct WrongUse(pub String);
+pub(crate) struct WrongUse(pub(crate) String);
 
 /// Reads the arguments after the name of the program. An option may stand
 /// before or after the paths.
-pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
+pub(crate) fn read(arguments: &[String]) -> Result<Command, WrongUse> {
     let wrong = |text: String| Err(WrongUse(text));
     let Some((command, rest)) = arguments.split_first() else {
         return wrong("no command".to_owned());

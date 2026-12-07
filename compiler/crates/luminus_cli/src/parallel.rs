@@ -245,7 +245,7 @@ struct Queue<Shared> {
 /// `waits_on` lists, for each thing, the things it waits on, each once,
 /// and has no cycle. Time: O(the things and their waits) besides the
 /// work, and O(log of the ready things) for each. Space: O(the things).
-pub fn in_order<Shared: Send, Taken, Done>(
+pub(crate) fn in_order<Shared: Send, Taken, Done>(
     waits_on: &[Vec<usize>],
     rank: &[u32],
     threads: usize,

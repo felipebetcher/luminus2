@@ -12,11 +12,11 @@ mod parallel;
 mod sources;
 mod target;
 
-pub use check::{
-    Base, NotChecked, Report, check, check_syntax, check_with, check_within, dump_core,
-};
+pub use check::{Base, NotChecked, Report, check, check_syntax, check_with};
 pub use command::run;
-pub use fix::{Checked, Ended, Fixed, Judged, Round, fix, round};
-pub use parallel::{available_threads, in_order, in_parallel};
+pub(crate) use fix::Ended;
+pub(crate) use fix::fix;
+pub use fix::{Checked, Judged, Round, round};
+pub use parallel::{available_threads, in_parallel};
 pub use sources::{ReadError, Sources};
 pub use target::Target;

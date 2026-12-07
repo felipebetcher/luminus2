@@ -54,13 +54,13 @@ use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTE
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_structures::Map;
 use luminus_syntax::{SyntaxTree, parse};
-pub use rewrites::name_of;
+use rewrites::name_of;
 use rewrites::{
     Equality, Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, render, sites,
 };
 
 /// What a run asks of the test of meetings.
-pub struct Options {
+pub(crate) struct Options {
     /// The parts of names of rewrites the run names.
     named: Vec<String>,
     rewrites: Vec<Rewrite>,
@@ -80,7 +80,7 @@ pub struct Options {
 impl Options {
     /// The options of the test among the arguments, which it takes out:
     /// each `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table`.
-    pub fn take(arguments: &mut Vec<String>) -> Self {
+    pub(crate) fn take(arguments: &mut Vec<String>) -> Self {
         let mut options = Self {
             named: Vec::new(),
             rewrites: Vec::new(),
@@ -112,13 +112,13 @@ impl Options {
     }
 
     /// Whether the run asks the test anything.
-    pub fn asked(&self) -> bool {
+    pub(crate) fn asked(&self) -> bool {
         !self.named.is_empty() || self.pairs || self.brief || self.write_table
     }
 
     /// Settles what the run takes, once its filters are known, and reads
     /// the waits.
-    pub fn settle(&mut self, filters: &[String]) -> Result<(), String> {
+    pub(crate) fn settle(&mut self, filters: &[String]) -> Result<(), String> {
         let named = &self.named;
         self.rewrites = Rewrite::ALL
             .into_iter()
@@ -141,7 +141,7 @@ impl Options {
 /// changes no answer. With them, what reading the programs found, and
 /// how many checks of rewrites and pairs the run makes of how many it
 /// could.
-pub fn jobs(
+pub(crate) fn jobs(
     programs: Vec<Result<(Original, Outcome), Outcome>>,
     options: &Options,
 ) -> (Vec<Original>, Vec<(Job, Duration)>, Outcome, Made) {
@@ -207,7 +207,7 @@ pub fn jobs(
 
 /// How many checks of rewrites and pairs a run makes, of how many it
 /// could.
-pub struct Made {
+pub(crate) struct Made {
     made: usize,
     possible: usize,
 }
@@ -296,7 +296,7 @@ fn select(
 }
 
 /// Runs one check of the run, and says what it found.
-pub fn job(originals: &[Original], job: &Job, options: &Options) -> Outcome {
+pub(crate) fn job(originals: &[Original], job: &Job, options: &Options) -> Outcome {
     let original = &originals[job.program()];
     caught(|| original.run(job, options)).unwrap_or_else(|message| Outcome {
         failures: vec![format!(
@@ -310,7 +310,7 @@ pub fn job(originals: &[Original], job: &Job, options: &Options) -> Outcome {
 /// Writes what the test found over a run, and says whether it passed.
 /// Where the run is whole, the waits, the folders and the table are held
 /// against it.
-pub fn finish(
+pub(crate) fn finish(
     mut total: Outcome,
     programs: usize,
     Made { made, possible }: Made,
@@ -350,7 +350,7 @@ pub fn finish(
 
 /// What a program gave the run.
 #[derive(Default)]
-pub struct Outcome {
+pub(crate) struct Outcome {
     checks: usize,
     failures: Vec<String>,
     /// The lines of the waits that stood for a failure.
@@ -364,7 +364,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    pub fn join(&mut self, other: Self) {
+    pub(crate) fn join(&mut self, other: Self) {
         self.checks += other.checks;
         self.failures.extend(other.failures);
         self.waited.extend(other.waited);
@@ -1214,7 +1214,7 @@ impl Met<'_> {
 
 /// A program as written, with what the compiler says of it and the
 /// sites of each rewrite of the run in it.
-pub struct Original {
+pub(crate) struct Original {
     name: String,
     stage: Stage,
     statements: Statements,
@@ -1231,7 +1231,7 @@ pub struct Original {
 /// rewrite of a program at some of its sites, or a pair of rewrites.
 /// Or a rewrite the run does not check, whose statements are counted in
 /// the table.
-pub enum Job {
+pub(crate) enum Job {
     /// The program, the rewrite by its place in the run, and the sites.
     Rewrite(usize, usize, Vec<usize>),
     Pair(usize, (Rewrite, Rewrite)),
@@ -1241,7 +1241,7 @@ pub enum Job {
 impl Job {
     /// The job in a few words, as the costs of a run name it: its
     /// program and its rewrite, or its pair.
-    pub fn named(&self, originals: &[Original], options: &Options) -> String {
+    pub(crate) fn named(&self, originals: &[Original], options: &Options) -> String {
         let name = &originals[self.program()].name;
         match self.rewrites(options) {
             (rewrite, None) => format!("{name}, rewrite={}", rewrite.name()),
@@ -1286,7 +1286,7 @@ impl Original {
     /// A program with what its check as written says of it, and the
     /// sites of the rewrites of the run in it and the pairs of rewrites
     /// it has a site for.
-    pub fn read(
+    pub(crate) fn read(
         name: &str,
         path: &Path,
         checked: &Checked<'_>,

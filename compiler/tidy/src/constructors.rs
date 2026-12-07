@@ -25,7 +25,7 @@ use crate::marks::Ledger;
 use crate::text::{self, closing, is_word};
 use crate::workspace::Workspace;
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     let mut tables = Vec::new();
     let mut checked = None;
     for (krate, file) in workspace.files() {

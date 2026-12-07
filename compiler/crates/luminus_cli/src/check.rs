@@ -80,9 +80,9 @@ use luminus_structures::{Map, Set};
 /// and the module it imports that is not checked.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NotChecked {
-    pub file: File,
+    file: File,
     pub name: String,
-    pub because: String,
+    pub(crate) because: String,
     /// Whether it is a module, which imports; a definition mentions.
     pub imports: bool,
 }
@@ -132,7 +132,7 @@ impl Report {
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one.
     #[must_use]
-    pub fn fails(&self, deny_warnings: bool) -> bool {
+    pub(crate) fn fails(&self, deny_warnings: bool) -> bool {
         self.diagnostics
             .iter()
             .any(|diagnostic| deny_warnings || diagnostic.code.severity() == Severity::Error)
@@ -242,7 +242,7 @@ pub fn check(sources: &Sources) -> Report {
 
 /// Checks the files, each check within the bounds given.
 #[must_use]
-pub fn check_within(sources: &Sources, limits: Limits) -> Report {
+fn check_within(sources: &Sources, limits: Limits) -> Report {
     Base::none(limits).check(sources)
 }
 
@@ -428,7 +428,7 @@ impl Base {
     /// A admissions that stands on the base: a run over it admits into a
     /// set of its own.
     #[must_use]
-    pub fn admissions(&self) -> Admissions {
+    fn admissions(&self) -> Admissions {
         Admissions::over(&self.admitted, self.limits)
     }
 
@@ -802,7 +802,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
 /// the run names written as the core holds it (`language/errors.md`,
 /// Terms), in the order of the run, each after a line with its module.
 #[must_use]
-pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
+pub(crate) fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
     let run = run(sources, &base.admissions(), &base);
     let mut out = String::new();

@@ -15,7 +15,7 @@ use crate::workspace::Group;
 /// Each count, keyed by what a mark writes between the brackets of
 /// `tidy(`, after `//! ` for a mark of a module.
 #[rustfmt::skip]
-pub const COUNTS: &[(&str, Group, u32)] = &[
+pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! as_it_stands", Group::Rules, 139),
     ("//! costless", Group::Base, 15),
     ("//! costless", Group::Syntax, 1),

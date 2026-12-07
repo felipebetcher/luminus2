@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 /// The lints each crate of the checker turns on at its root.
 const LINTS: &str = "#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]";
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (krate, file) in workspace.files() {
         if krate.group != Group::Checker {
             continue;

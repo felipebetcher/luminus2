@@ -29,7 +29,7 @@ use crate::workspace::{File, Workspace};
 /// Each variant tested for, as a part of a pattern, and the question that
 /// answers it.
 #[rustfmt::skip]
-pub const VARIANTS: &[(&str, &str)] = &[
+const VARIANTS: &[(&str, &str)] = &[
     ("Head::Local(", "Head::local"),
     ("Head::Unknown(", "Head::unknown"),
     ("Head::Definition(", "Head::definition"),
@@ -88,7 +88,7 @@ fn declares(file: &File, pattern: &str) -> bool {
         })
 }
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     // The enums asked whole: the file of each, its name, its question and
     // its variants.
     let mut whole: Vec<(String, String, String, Vec<String>)> = Vec::new();

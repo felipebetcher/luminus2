@@ -37,7 +37,7 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub(crate) const ALL: [Group; 8] = [
         Group::Base,
         Group::Syntax,
         Group::Source,
@@ -49,7 +49,7 @@ impl Group {
     ];
 
     /// The word of the group in a manifest.
-    pub fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Group::Base => "base",
             Group::Syntax => "syntax",
@@ -72,15 +72,15 @@ impl Group {
 /// and literals, its items and its marks.
 pub struct File {
     pub name: String,
-    pub text: String,
+    pub(crate) text: String,
     pub code: String,
-    pub items: Vec<text::Item>,
-    pub marks: Vec<Mark>,
+    pub(crate) items: Vec<text::Item>,
+    pub(crate) marks: Vec<Mark>,
 }
 
 impl File {
     /// Whether the file is the root of its crate.
-    pub fn is_root(&self) -> bool {
+    pub(crate) fn is_root(&self) -> bool {
         self.name.ends_with("/src/lib.rs") || self.name.ends_with("/src/main.rs")
     }
 }
@@ -88,11 +88,11 @@ impl File {
 /// A crate: its name, its group, whether it is the facade of its group,
 /// the crates it depends on, and its files.
 pub struct Crate {
-    pub name: String,
-    pub group: Group,
-    pub facade: bool,
-    pub dependencies: Vec<String>,
-    pub files: Vec<File>,
+    pub(crate) name: String,
+    pub(crate) group: Group,
+    pub(crate) facade: bool,
+    pub(crate) dependencies: Vec<String>,
+    pub(crate) files: Vec<File>,
 }
 
 /// The crates under `crates/`, by name, and what reading them refused.
@@ -100,8 +100,8 @@ pub struct Workspace {
     pub crates: Vec<Crate>,
     /// The text of `architecture.md`, whose table of crates is read
     /// against the manifests.
-    pub architecture: String,
-    pub refusals: Vec<String>,
+    pub(crate) architecture: String,
+    pub(crate) refusals: Vec<String>,
 }
 
 impl Workspace {
@@ -189,12 +189,12 @@ impl Workspace {
     }
 
     /// The crate of a name.
-    pub fn crate_named(&self, name: &str) -> Option<&Crate> {
+    pub(crate) fn crate_named(&self, name: &str) -> Option<&Crate> {
         self.crates.iter().find(|krate| krate.name == name)
     }
 
     /// The facade of a group.
-    pub fn facade_of(&self, group: Group) -> Option<&Crate> {
+    pub(crate) fn facade_of(&self, group: Group) -> Option<&Crate> {
         self.crates
             .iter()
             .find(|krate| krate.group == group && krate.facade)

@@ -48,7 +48,7 @@ pub struct Checked {
 }
 
 /// Why the rounds ended.
-pub enum Ended {
+pub(crate) enum Ended {
     /// The last check has no fix a round can take.
     Done,
     /// The last round brought these errors, with no edit, and was taken
@@ -62,16 +62,16 @@ pub enum Ended {
 }
 
 /// What the rounds made.
-pub struct Fixed {
+pub(crate) struct Fixed {
     /// The text of each file a round changed, by where the file system
     /// holds it.
-    pub texts: Map<PathBuf, String>,
+    pub(crate) texts: Map<PathBuf, String>,
     /// The check of those texts.
-    pub last: Checked,
+    pub(crate) last: Checked,
     /// The rounds kept, and the diagnostics they fixed.
-    pub rounds: u32,
-    pub fixed: usize,
-    pub ended: Ended,
+    pub(crate) rounds: u32,
+    pub(crate) fixed: usize,
+    pub(crate) ended: Ended,
 }
 
 /// What a round did, as the check after it says.
@@ -91,7 +91,7 @@ pub struct Judged {
 pub struct Round {
     pub texts: Map<PathBuf, String>,
     pub after: Checked,
-    pub fixed: usize,
+    fixed: usize,
     pub judged: Judged,
 }
 
@@ -101,7 +101,7 @@ pub struct Round {
 /// # Errors
 ///
 /// Where `check` fails.
-pub fn fix<E>(
+pub(crate) fn fix<E>(
     first: Checked,
     rounds: u32,
     mut check: impl FnMut(&Map<PathBuf, String>) -> Result<Checked, E>,

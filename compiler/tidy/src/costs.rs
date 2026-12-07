@@ -9,7 +9,7 @@
 use crate::marks::Ledger;
 use crate::workspace::Workspace;
 
-pub fn check(workspace: &Workspace, ledger: &mut Ledger) {
+pub(crate) fn check(workspace: &Workspace, ledger: &mut Ledger) {
     for (krate, file) in workspace.files() {
         let states = file
             .text
