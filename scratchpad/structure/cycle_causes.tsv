@@ -1,4 +1,4 @@
-# What holds each module cycle: its pairs by cause (`one type`: both ends parts of one struct, enum or union; `through a type`: one end a part of a type whose methods sit in several modules; `separate`: the rest), its least cut, and the modules left in cycles with their cut once the `one type` pairs, then those and the `through a type` pairs, are set aside. Measured on aaed28076. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget.
+# What holds each module cycle: its pairs by cause (`one type`: both ends parts of one struct, enum or union; `through a type`: one end a part of a type whose methods sit in several modules; `separate`: the rest), its least cut, and the modules left in cycles with their cut once the `one type` pairs, then those and the `through a type` pairs, are set aside. Measured on 188642e6b. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget.
 unit	component	modules	pairs	one_type	through_a_type	separate	cut	cut_is	modules_without_one_type	cut_without_one_type	is	modules_only_separate	cut_only_separate	is
 luminus_checker	1	76	2992	150	434	2408	176	exact	76	171	exact	74	155	exact
 luminus_checker_asking	1	12	525	3	277	245	33	exact	12	33	exact	12	27	exact
@@ -16,10 +16,10 @@ luminus_layout	1	2	53	0	0	53	11	exact	2	11	exact	2	11	exact
 luminus_names	1	3	52	0	0	52	5	exact	3	5	exact	3	5	exact
 luminus_reduced	1	4	450	36	319	95	13	exact	4	13	exact	3	6	exact
 luminus_rules	1	9	262	189	60	13	6	exact	7	6	exact	0	0	exact
-luminus_terms	1	13	1718	12	836	870	66	exact	13	64	exact	8	30	exact
+luminus_terms	1	13	1716	12	836	868	66	exact	13	64	exact	8	30	exact
 luminus_tidy	1	4	56	0	0	56	5	exact	4	5	exact	4	5	exact
 luminus_typing	1	43	2943	703	1595	645	97	exact	26	82	exact	7	5	exact
-luminus_values	1	10	1447	61	710	676	77	exact	10	62	exact	10	17	exact
+luminus_values	1	10	1438	61	701	676	77	exact	10	62	exact	10	17	exact
 luminus_values	2	9	386	278	108	0	34	exact	3	1	exact	0	0	exact
 luminus_work	1	2	5	0	0	5	1	exact	2	1	exact	2	1	exact
 luminus_writer	1	2	11	2	8	1	4	exact	2	4	exact	0	0	exact

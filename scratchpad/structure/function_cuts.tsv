@@ -1,4 +1,4 @@
-# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on aaed28076. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
+# The edges of each item cut: the caller, the item it names, and the places it names it. Measured on 188642e6b. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges are the names an item's code writes (types as well as calls), with the calls the MIR makes to an impl's method through a trait at function grain. A cut is exact where `cut` says so: up to 16 nodes by the program over subsets, above by Baharev et al.'s lazy covers when they end in budget. Where it says `heuristic` (Eades-Lin-Smyth then sifting), `lower_bound` bounds any cut, so the least cut lies between the two.
 unit	component	from	to	places	from_key
 luminus_checker	1	patterns::tree::<impl patterns::rows::Rows>::value	patterns::tree::<impl patterns::rows::Rows>::tree	4	crates/luminus_checker/src/patterns/tree.rs:93:18
 luminus_checker	1	calls::entries::argument	front::bound_in_front::named	3	crates/luminus_checker/src/calls/entries.rs:363:14
@@ -49,24 +49,24 @@ luminus_conversion	4	types::judgment::<impl layer::Converting<'_, 's>>::argument
 luminus_count	1	action::<impl layer::Counting<'_, 's>>::all_known	<layer::Counting<'_, 's> as action::ActionForRules<'s>>::known	1	crates/luminus_count/src/action.rs:112:7
 luminus_count	2	action::<impl layer::Counting<'_, 's>>::field_held_ghost	action::<impl layer::Counting<'_, 's>>::variable_known	3	crates/luminus_count/src/action.rs:244:7
 luminus_count	3	replay::uses::Slot	replay::uses::Node	3	crates/luminus_count/src/replay/uses.rs:79:5
-luminus_layout	1	layout::laid_former	<luminus_conversion::layer::Converting<'_, 's> as layout::LayoutForRules<'s>>::laid	1	crates/luminus_layout/src/layout.rs:688:3
+luminus_layout	1	layout::laid_former	<luminus_conversion::layer::Converting<'_, 's> as layout::LayoutForRules<'s>>::laid	1	crates/luminus_layout/src/layout.rs:674:3
 luminus_layout	1	records::laid_record	<luminus_conversion::layer::Converting<'_, 's> as layout::LayoutForRules<'s>>::laid	1	crates/luminus_layout/src/records.rs:543:14
 luminus_names	1	names::Module	names::Names	2	crates/luminus_names/src/names.rs:1008:11
 luminus_rules	1	positive::<impl admission::check::Check<'s>>::strictly	positive::<impl admission::check::Check<'s>>::strictly_applied	3	crates/luminus_rules/src/positive.rs:320:7
 luminus_rules	1	positive::<impl admission::check::Check<'s>>::strictly	positive::<impl admission::check::Check<'s>>::strictly_waiting	3	crates/luminus_rules/src/positive.rs:320:7
 luminus_terms	1	store::Store	block::Block	2	crates/luminus_terms/src/store.rs:261:18
-luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::walk_checked	finished::walk::<impl kernel::layer::Typing<'_, 's>>::check_sequence	4	crates/luminus_typing/src/finished/walk.rs:1497:7
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::walk_checked	finished::walk::<impl kernel::layer::Typing<'_, 's>>::check_sequence	4	crates/luminus_typing/src/finished/walk.rs:1432:7
 luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::infer_written	finished::walk::<impl kernel::layer::Typing<'_, 's>>::walk_inferred	4	crates/luminus_typing/src/finished/walk.rs:150:11
-luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::default	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:1461:7
-luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::check_function	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:1549:7
-luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::driven	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:846:7
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::default	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:1396:7
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::check_function	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:1484:7
+luminus_typing	1	finished::walk::<impl kernel::layer::Typing<'_, 's>>::driven	<kernel::layer::Typing<'_, 's> as finished::walk::WalkForRules<'s>>::check_term	1	crates/luminus_typing/src/finished/walk.rs:798:7
 luminus_typing	2	kernel::readback::quote::Quote::value	kernel::readback::quote::Quote::of_shape	10	crates/luminus_typing/src/kernel/readback/quote.rs:688:7
 luminus_typing	2	kernel::readback::quote::Quote::sequence	kernel::readback::quote::Quote::sequence_from	5	crates/luminus_typing/src/kernel/readback/quote.rs:1142:7
 luminus_typing	2	kernel::readback::quote::Quote::case_over_variable	kernel::readback::quote::Quote::sequence_from	5	crates/luminus_typing/src/kernel/readback/quote.rs:2218:7
 luminus_typing	3	kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::pending_resolved	kernel::termination::holds::<impl kernel::layer::Typing<'_, 's>>::holding_taken_at	5	crates/luminus_typing/src/kernel/termination/holds.rs:682:7
 luminus_typing	4	kernel::termination::arguments::<impl kernel::layer::Typing<'_, 's>>::passed	kernel::termination::arguments::<impl kernel::layer::Typing<'_, 's>>::waited_of	5	crates/luminus_typing/src/kernel/termination/arguments.rs:47:18
+luminus_values	1	nodes::NeutralNode	nodes::Neutral	2	crates/luminus_values/src/nodes.rs:1048:11
 luminus_values	1	nodes::Suspended	nodes::SuspensionNode	2	crates/luminus_values/src/nodes.rs:104:4
-luminus_values	1	nodes::NeutralNode	nodes::Neutral	2	crates/luminus_values/src/nodes.rs:1082:11
 luminus_values	1	nodes::Flexible	nodes::FlexibleNode	2	crates/luminus_values/src/nodes.rs:110:4
 luminus_values	1	value::Value	value::ValueForm	2	crates/luminus_values/src/value.rs:94:11
 luminus_values	2	evaluate::machine::<impl evaluate::state::State<'s>>::argument	evaluate::machine::<impl evaluate::state::State<'s>>::evaluate	4	crates/luminus_values/src/evaluate/machine.rs:1289:11

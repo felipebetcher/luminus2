@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on aaed28076. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 188642e6b. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_checker	1	416	walk::entries	dispatch::forms	65	2	0	0	2	yes
 luminus_checker	1	416	walk::steps	dispatch::taken_up	33	1	0	0	1	yes
@@ -166,7 +166,7 @@ luminus_terms	1	43	block	share	3	1	0	1	0
 luminus_terms	1	43	read	block	3	1	0	1	0	yes
 luminus_terms	1	43	known	inferable	3	5	0	5	0	
 luminus_terms	1	43	levels	handles	3	17	0	0	17	
-luminus_terms	1	43	form	handles	3	24	0	17	7	
+luminus_terms	1	43	form	handles	3	25	0	17	8	
 luminus_terms	1	43	store	statements	3	30	0	0	30	
 luminus_terms	1	43	inferable	inferable::sealed	2	1	0	0	1	
 luminus_terms	1	43	declaration	known	2	4	0	0	4	yes
