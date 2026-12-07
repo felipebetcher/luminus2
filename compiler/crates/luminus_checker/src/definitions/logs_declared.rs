@@ -27,8 +27,8 @@ pub(super) fn declared(
     (former, type_): (Member, Value),
     first: usize,
 ) -> Stopping<()> {
-    let telescope = check.converting().telescope(type_)?;
-    let signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(type_)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
         let text = check.here.statement().text(name);
@@ -64,7 +64,10 @@ fn monoid_member(
     let signature = signature?;
     let asked = check.typing().as_expected(&signature)?;
     crate::definitions::lifted::lifted_member(check, value, |check, awaited, written| {
-        let written = check.writing().written_signature(asked.type_(), written)?;
+        let written = check
+            .rules
+            .writing()
+            .written_signature(asked.type_(), written)?;
         let depth = check.scope.entries().len();
         let function = luminus_checker_asking::function_drivers::function_driven(
             check,

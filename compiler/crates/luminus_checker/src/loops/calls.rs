@@ -120,7 +120,7 @@ fn join_called<'s>(
             ));
         }
     }
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, join)?;
     let written = entries.map(|entries| (entries, crate::calls::entries::Callee::Counted));
     let called = call_with(check, node, function, subject, operands, written)?;
@@ -162,7 +162,7 @@ pub(super) fn at_the_turn(
     let Some(entry) = check.scope.entries().get(depth + written + 1 + carried) else {
         return Ok(None);
     };
-    let type_ = check.local_type(entry.local);
+    let type_ = check.rules.local_type(entry.local);
     Ok(crate::meetings::opened::part_at(check, type_, &[argument])?.map(|(value, _)| value))
 }
 
@@ -197,8 +197,8 @@ fn waited_at<'s>(
             continue;
         }
         let local = standing(check, handed)?;
-        let type_ = check.local_type(local);
-        let type_ = check.converting().weak_head(type_)?;
+        let type_ = check.rules.local_type(local);
+        let type_ = check.rules.converting().weak_head(type_)?;
         let is_obligations = match luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,

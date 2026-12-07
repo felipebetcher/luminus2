@@ -72,7 +72,7 @@ pub(crate) fn scrutinee_walked<'s>(
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
     let path = refined_path(check, scrutinee)?;
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
         luminus_rules::Typing::part_apart(check, |check| match (path, first) {
             (Some(field), _) => Ok::<_, Stop>(check.typing().variable(Fresh::NEW, field)?),
@@ -116,13 +116,13 @@ fn refined_path<'s>(
     else {
         return Ok(None);
     };
-    if check.converting().local_value(at).is_some()
+    if check.rules.converting().local_value(at).is_some()
         || crate::places::cells::cell_of(check, at).is_some()
     {
         return Ok(None);
     }
     for step in steps {
-        let type_ = check.local_type(at);
+        let type_ = check.rules.local_type(at);
         let Some((fields, signs)) = field_signs(check, type_).refused_as_none()?.flatten() else {
             return Ok(None);
         };
@@ -259,6 +259,7 @@ pub(crate) fn case_on<'s>(
     let section = match rest {
         Some(_) => {
             let of_proof = check
+                .rules
                 .converting()
                 .is_proposition(scrutinee_type)
                 .refused_as_none()?

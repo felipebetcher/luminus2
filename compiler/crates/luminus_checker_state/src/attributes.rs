@@ -334,7 +334,7 @@ pub fn carried(check: &mut Checker<'_>, ahead: Ahead) {
     if let Some(factor) = ahead.budget {
         check.here.set_budget(factor);
         let limits = check.members.admissions().limits().times(factor.get());
-        check.within(limits);
+        check.rules.within(limits);
     }
     if ahead.only_when_closed {
         check.here.set_only_when_closed();
@@ -531,7 +531,7 @@ pub fn read(
                 };
                 check.here.set_budget(factor);
                 let limits = check.members.admissions().limits().times(factor.get());
-                check.within(limits);
+                check.rules.within(limits);
                 read.ahead.budget = Some(factor);
             }
         }
@@ -584,7 +584,7 @@ pub fn stated_of_external(
         depth: attributes.depth.map(|(_, name)| statement.text(name)),
         on_values: attributes.on_values.is_some(),
     };
-    let node = match check.external_stated(type_, &written)? {
+    let node = match check.rules.external_stated(type_, &written)? {
         Ok(stated) => return Ok(stated),
         Err(luminus_rules::WrittenRefused::Polarity) => {
             attributes.polarity.as_ref().map(|(node, _)| *node)

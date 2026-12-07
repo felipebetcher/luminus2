@@ -75,7 +75,7 @@ use luminus_structures::setting::{Bracket, Setting};
 /// `check_block` (`luminus_checker`, `definition.rs`) makes, walks the block with and takes
 /// apart to freeze the check once the walk is done. A function of the
 /// checker is given the parts it reads; a function of the rules is given
-/// the check alone (`Deref`), and reaches nothing of the checker by its
+/// the check alone (`rules`), and reaches nothing of the checker by its
 /// type. A bracket of the rules is given it whole (`Driver`), and gives
 /// it back to the checker's code inside.
 ///
@@ -231,20 +231,6 @@ impl<'s, C> Checker<'s, C> {
     }
 }
 
-impl<C> std::ops::Deref for Checker<'_, C> {
-    type Target = C;
-
-    fn deref(&self) -> &Self::Target {
-        &self.rules
-    }
-}
-
-impl<C> std::ops::DerefMut for Checker<'_, C> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.rules
-    }
-}
-
 /// The checker lends the rules its check around code of its own
 /// (`Driver`): the code is given the check and the state both.
 ///
@@ -285,10 +271,10 @@ impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
     /// What the attempt read stays read, for the answer that leaves it;
     /// an unknown it made is gone with it.
     fn after_given_up(&mut self) {
-        let members = self.writer().builder.members_made();
+        let members = self.rules.writer().builder.members_made();
         self.members.forget_places_since(members);
         let made = unknowns(self).made();
-        self.converting().keep_met_made_before(made);
+        self.rules.converting().keep_met_made_before(made);
     }
 }
 
@@ -344,8 +330,8 @@ impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
 pub fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
     check: &'c mut Checker<'s, C>,
 ) -> &'c mut Unknowns {
-    for made in check.take_made() {
-        let environment = check.writer().environment_now();
+    for made in check.rules.take_made() {
+        let environment = check.rules.writer().environment_now();
         let standing = standing_place(check);
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside { scope, .. } => {
@@ -411,13 +397,15 @@ fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
 pub fn standing_of(check: &mut Checker<'_>, unknown: Unknown) -> Standing {
     let in_statement = unknowns(check).entry(unknown).in_statement;
     let environment = check
+        .rules
         .entry_environment(unknown)
         .unwrap_or(Environment::EMPTY);
     let depth = check
+        .rules
         .scope_depth(unknown)
         .unwrap_or(luminus_rules::terms::Depth::OUTERMOST);
     let scope = depth.binders().rev().find_map(|level| {
-        let local = check.scope_local(unknown, level)?;
+        let local = check.rules.scope_local(unknown, level)?;
         check.scope.locals().get(&local).copied()
     });
     in_statement.standing(scope, environment)

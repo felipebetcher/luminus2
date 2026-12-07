@@ -51,9 +51,9 @@ pub(crate) fn former_applied<'s>(
     {
         return Ok(check.typing().as_expected(&typed)?);
     };
-    let telescope = check.converting().telescope(type_)?;
-    let signs = check.converting().signature(&telescope)?;
-    let subject = check.counting().subject();
+    let telescope = check.rules.converting().telescope(type_)?;
+    let signs = check.rules.converting().signature(&telescope)?;
+    let subject = check.rules.counting().subject();
     let count = signs.len();
     let applied = luminus_checker_tokens::checked::called(
         check,
@@ -113,8 +113,8 @@ pub(crate) fn construct<'s>(
         )?;
         return checked(check, node, head, expected);
     };
-    let telescope = check.converting().telescope(declared)?;
-    let signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(declared)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let of_fields = signs.get(count..).unwrap_or(&[]);
     let fields = read_entries(
         check,
@@ -125,7 +125,7 @@ pub(crate) fn construct<'s>(
         Entries::Values,
         One::Field,
     )?;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
     left_out.extend(entries_left_out(check, &fields));
@@ -141,6 +141,7 @@ pub(crate) fn construct<'s>(
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check
+                    .rules
                     .converting()
                     .argument_at(parameters, position as u32)?;
                 Ok(Answer::Given(luminus_checker_asking::unify::written_back(
@@ -186,9 +187,9 @@ pub(crate) fn construct_numbered(
     {
         return checked(check, node, head, expected);
     };
-    let telescope = check.converting().telescope(head.type_())?;
-    let signs = check.converting().signature(&telescope)?;
-    let subject = check.counting().subject();
+    let telescope = check.rules.converting().telescope(head.type_())?;
+    let signs = check.rules.converting().signature(&telescope)?;
+    let subject = check.rules.counting().subject();
     let mut field = Some(field);
     let count_all = signs.len();
     let built = luminus_checker_tokens::checked::called(
@@ -201,6 +202,7 @@ pub(crate) fn construct_numbered(
             match parameters.filter(|_| position < count) {
                 Some(parameters) => {
                     let value = check
+                        .rules
                         .converting()
                         .argument_at(parameters, position as u32)?;
                     Ok(luminus_checker_asking::unify::written_back(
@@ -231,9 +233,10 @@ pub(crate) fn record_of(
     type_: Value,
     parts: Vec<Operand>,
 ) -> Stopping<Typed> {
-    let written = check.writing().written_typed(type_)?;
+    let written = check.rules.writing().written_typed(type_)?;
     let expected = check.typing().as_expected(&written)?;
     if check
+        .rules
         .converting()
         .settled_head(type_)?
         .tuple_type()
@@ -266,15 +269,16 @@ pub(crate) fn record_of(
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let value = check
+            .rules
             .converting()
             .argument_at(parameters, position as u32)?;
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            Ok::<_, Stop>(check.writing().written_typed(value)?)
+            Ok::<_, Stop>(check.rules.writing().written_typed(value)?)
         })?;
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let built = call_with(check, node, head, subject, operands, None)?;
     checked(check, node, built, expected)
 }

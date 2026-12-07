@@ -107,6 +107,7 @@ impl Scrutinee {
             return Ok(value);
         }
         Ok(check
+            .rules
             .writing()
             .over_variable(value, self.value, self.variable, &self.through, &[])
             .refused_as_none()?
@@ -291,15 +292,20 @@ fn scrutinee(
     for waits in luminus_checker_search::cases::waited(check, &read)? {
         let (value, through, variable, type_) = match waits {
             luminus_checker_search::cases::Waited::Variable(variable) => {
-                let type_ = check.local_type(variable);
+                let type_ = check.rules.local_type(variable);
                 (Value::Local(variable), Vec::new(), variable, type_)
             }
             // A scrutinee that is no variable is first bound with no name
             // (`language/tokens.md`, An address that is a `match`): a new
             // variable stands for it in the cases.
             luminus_checker_search::cases::Waited::Value { value, through, .. } => {
-                match check.converting().matched_type(value)? {
-                    Some(type_) => (value, through, check.writing().proof_binder(type_), type_),
+                match check.rules.converting().matched_type(value)? {
+                    Some(type_) => (
+                        value,
+                        through,
+                        check.rules.writing().proof_binder(type_),
+                        type_,
+                    ),
                     None => continue,
                 }
             }
@@ -342,7 +348,7 @@ fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopp
     while at < values.len() {
         let value = values[at];
         at += 1;
-        let computed = check.converting().weak_head(value)?;
+        let computed = check.rules.converting().weak_head(value)?;
         let mut met = vec![scrutinee.read(check, computed)?];
         for side in sides(check, value)?.into_iter().skip(1) {
             met.push(scrutinee.read(check, side)?);
@@ -368,7 +374,7 @@ fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopp
 fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
     for (_, type_) in luminus_checker_asking::unify::equations_of_sides(check, (value, value))? {
-        let Some([_, left, right]) = check.converting().equal_sides(type_)? else {
+        let Some([_, left, right]) = check.rules.converting().equal_sides(type_)? else {
             continue;
         };
         if check.converts_where_it_stands(left, value)? {
@@ -388,7 +394,7 @@ fn under_fitting<'s, L: crate::layer::ReachesTokens<'s>, T>(
     number: luminus_rules::terms::ConstructorNumber,
     ask: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<Option<T>> {
-    let environment = check.tokens().writer().environment_now();
+    let environment = check.tokens().rules.writer().environment_now();
     let asked = (
         scrutinee.type_,
         Value::Local(scrutinee.variable),
@@ -435,7 +441,7 @@ fn one_value(
     // The `match` stands in a type: its value alone is read.
     luminus_rules::Typing::aside(check, |check| {
         let typed = luminus_rules::Typing::part(check, |check| {
-            let motive = check.writing().written_typed(of)?;
+            let motive = check.rules.writing().written_typed(of)?;
             let motive = check.typing().as_expected(&motive)?;
             matched(
                 check,
@@ -477,7 +483,7 @@ fn alike(
     }
     for (case, &number) in scrutinee.numbers.iter().enumerate() {
         let candidate = under(check, scrutinee, number, |check| {
-            Ok(check.converting().weak_head(values[case])?)
+            Ok(check.rules.converting().weak_head(values[case])?)
         })?;
         let mut every = true;
         for (other, &number) in scrutinee.numbers.iter().enumerate() {
@@ -513,9 +519,9 @@ fn written_in_front(
     };
     let count = types.len();
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let motive = if count == 1 {
-            check.writing().written_typed(types[0])?
+            check.rules.writing().written_typed(types[0])?
         } else {
             luminus_checker_asking::function_drivers::tuple_type_driven(
                 check,
@@ -525,7 +531,7 @@ fn written_in_front(
                         name: None,
                         mark: None,
                         constant: false,
-                        type_: check.writing().written_typed(types[position])?,
+                        type_: check.rules.writing().written_typed(types[position])?,
                     })
                 },
                 |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
@@ -575,7 +581,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
     motive: Expected,
     branch: &mut dyn FnMut(&mut L, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let subject = check.tokens().counting().subject();
+    let subject = check.tokens().rules.counting().subject();
     let typed = match scrutinee.value {
         Value::Local(variable) => check.tokens().typing().variable(Fresh::NEW, variable)?,
         value @ (Value::Sort(..)
@@ -590,7 +596,11 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
         | Value::Suspended(_)
         | Value::Over(_)
         | Value::Literal(_)) => {
-            let of = check.tokens().writing().written_typed(scrutinee.type_)?;
+            let of = check
+                .tokens()
+                .rules
+                .writing()
+                .written_typed(scrutinee.type_)?;
             let of = check.tokens().typing().as_expected(&of)?;
             luminus_checker_asking::unify::written_back(check.tokens(), value, of)?
         }

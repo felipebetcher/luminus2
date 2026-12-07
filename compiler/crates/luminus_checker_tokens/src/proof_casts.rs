@@ -86,7 +86,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
         Ok(check.typing().again(family)?)
     };
     let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
-        let subject = check.counting().subject();
+        let subject = check.rules.counting().subject();
         crate::checked::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
                 check,
@@ -125,7 +125,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
                 // The rule infers the proof: one written out that no name
                 // was made for is bound with its type here (`named_proofs`).
                 ApPart::Proof => {
-                    let began = check.tokens().counting().began();
+                    let began = check.tokens().rules.counting().began();
                     let proof = proved(check.tokens(), proof, [of, from_side, to_side])?;
                     Ok(with_its_type(check.tokens(), proof, began)?.into())
                 }
@@ -142,7 +142,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
 fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> Stopping<Typed> {
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let family_type = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         1,
@@ -153,7 +153,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(of)?,
+                type_: check.rules.writing().written_typed(of)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -171,6 +171,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
         |check, _, local, mark| check.scope.enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check
+                .rules
                 .writer()
                 .depth()
                 .innermost()
@@ -197,13 +198,15 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
 /// to in front (`named_proofs`), or bound with that type where the `ap`
 /// reads it (`cast_over`).
 fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stopping<Typed> {
-    match check.converting().force(proof)?.blocking() {
+    match check.rules.converting().force(proof)?.blocking() {
         luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
             if check.scope.locals().contains_key(&local) =>
         {
             Ok(check.typing().variable(Fresh::NEW, local)?)
         }
-        luminus_rules::Blocking::OnAVariable(_) => Ok(check.writing().written_typed(proof)?),
+        luminus_rules::Blocking::OnAVariable(_) => {
+            Ok(check.rules.writing().written_typed(proof)?)
+        }
         luminus_rules::Blocking::Whole
         | luminus_rules::Blocking::OnAnUnknown
         | luminus_rules::Blocking::Suspended => {
@@ -211,7 +214,7 @@ fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stoppin
                 .members
                 .offered(luminus_names::role_table::Role::Equal)
             else {
-                return Ok(check.writing().written_typed(proof)?);
+                return Ok(check.rules.writing().written_typed(proof)?);
             };
             let goal = luminus_checker_asking::library::value(check, goal)?;
             let goal = luminus_checker_asking::unify::applied(
@@ -239,7 +242,7 @@ fn equation_in_scope(
     of: Option<Value>,
 ) -> Stopping<Option<Equation>> {
     for (proof, type_) in luminus_checker_asking::unify::equations_of_sides(check, (one, other))? {
-        let Some([stated, left, right]) = check.converting().equal_sides(type_)? else {
+        let Some([stated, left, right]) = check.rules.converting().equal_sides(type_)? else {
             continue;
         };
         if let Some(of) = of
@@ -428,8 +431,8 @@ fn differing(
     // functions is asked.
     for _ in 0..u8::from(types) * 2 {
         let opened = (
-            check.converting().weak_head(one)?,
-            check.converting().weak_head(other)?,
+            check.rules.converting().weak_head(one)?,
+            check.rules.converting().weak_head(other)?,
         );
         let opens = opened != (one, other);
         if !(opens && heads_differ(check, (one, other))?)
@@ -470,18 +473,18 @@ fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stoppin
 fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
-        let settled = check.converting().settled_head(at)?;
+        let settled = check.rules.converting().settled_head(at)?;
         if settled.sort_parts().is_some() {
             return Ok(true);
         }
         if settled.function_type().is_none() {
             return Ok(false);
         }
-        let mut telescope = check.converting().telescope(at)?;
+        let mut telescope = check.rules.converting().telescope(at)?;
         for _ in 0..telescope.count() {
-            check.converting().bind(&mut telescope)?;
+            check.rules.converting().bind(&mut telescope)?;
         }
-        at = check.converting().result(&telescope)?;
+        at = check.rules.converting().result(&telescope)?;
     }
 }
 
@@ -532,28 +535,35 @@ fn arguments(
     // The type of each binder under the arguments expected, and whether
     // the type of a later binder or the result reads it.
     let mut types = Vec::with_capacity(asked.len());
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     for argument in &asked {
-        types.push(check.converting().parameter(&telescope)?);
+        types.push(check.rules.converting().parameter(&telescope)?);
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, *argument)?;
     }
-    let mut open = check.converting().telescope(type_)?;
+    let mut open = check.rules.converting().telescope(type_)?;
     let mut binders = Vec::with_capacity(asked.len());
     let mut opened_types = Vec::with_capacity(asked.len());
     for _ in &asked {
-        opened_types.push(check.converting().parameter(&open)?);
-        let local = check.converting().bind(&mut open)?;
+        opened_types.push(check.rules.converting().parameter(&open)?);
+        let local = check.rules.converting().bind(&mut open)?;
         binders.push(local);
     }
-    let result = check.converting().result(&open)?;
+    let result = check.rules.converting().result(&open)?;
     for (position, (&one, &other)) in given.iter().zip(&asked).enumerate() {
         if check.converts_where_it_stands(one, other)? {
             continue;
         }
         let binder = [binders[position]];
-        let mut read = check.converting().names_any_through(result, &binder, &[])?;
+        let mut read = check
+            .rules
+            .converting()
+            .names_any_through(result, &binder, &[])?;
         for later in &opened_types[position + 1..] {
-            read = read || check.converting().names_any_through(*later, &binder, &[])?;
+            read = read
+                || check
+                    .rules
+                    .converting()
+                    .names_any_through(*later, &binder, &[])?;
         }
         if read {
             return Ok(false);
@@ -644,13 +654,21 @@ pub(crate) fn planned_where_equal(
         // sides, and the family of the cast keeps it; one of a type of one
         // value, as the hole of a premise of the cut that made a piece,
         // changes no comparison (`Check::unknown_read`).
-        if check.converting().unknown_read(from_side, &[])?.is_some()
-            || check.converting().unknown_read(to_side, &[])?.is_some()
+        if check
+            .rules
+            .converting()
+            .unknown_read(from_side, &[])?
+            .is_some()
+            || check
+                .rules
+                .converting()
+                .unknown_read(to_side, &[])?
+                .is_some()
         {
             return Ok(None);
         }
         let next = check.typing().replaced(current, &path, to_side)?;
-        let place = Value::Local(check.writing().proof_binder(of));
+        let place = Value::Local(check.rules.writing().proof_binder(of));
         let family = (check.typing().replaced(current, &path, place)?, place);
         planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
@@ -688,7 +706,7 @@ pub(crate) fn planned_where_equal(
 pub(crate) fn named_proofs(check: &mut Tokens<'_>, node: Node, casts: &mut [Cast]) -> Stopping<()> {
     for (of, (one, other), _, proof, _) in casts.iter_mut() {
         let given = *proof;
-        match check.converting().force(given)?.blocking() {
+        match check.rules.converting().force(given)?.blocking() {
             luminus_rules::Blocking::Whole => {}
             luminus_rules::Blocking::OnAVariable(_)
             | luminus_rules::Blocking::OnAnUnknown
@@ -732,7 +750,7 @@ pub(crate) fn planned_along(
     for step in steps {
         let from_side = check.typing().at_path(current, &step.path)?;
         let next = check.typing().replaced(current, &step.path, step.to)?;
-        let place = Value::Local(check.writing().proof_binder(step.of));
+        let place = Value::Local(check.rules.writing().proof_binder(step.of));
         let family = (check.typing().replaced(current, &step.path, place)?, place);
         planned.push((step.of, (from_side, step.to), family, step.proof, current));
         current = next;
@@ -758,8 +776,12 @@ pub(crate) fn solved_beside(
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
-    if check.converting().unknown_read(found, &[])?.is_none()
-        && check.converting().unknown_read(expected, &[])?.is_none()
+    if check.rules.converting().unknown_read(found, &[])?.is_none()
+        && check
+            .rules
+            .converting()
+            .unknown_read(expected, &[])?
+            .is_none()
     {
         return Ok(true);
     }
@@ -805,15 +827,15 @@ fn beside(
         && given.count() == asked.count()
     {
         for position in 0..given.count() {
-            let one = check.converting().argument_at(given, position)?;
-            let other = check.converting().argument_at(asked, position)?;
-            if let Some(pairs) = check.converting().blocked_beside(one, other)? {
+            let one = check.rules.converting().argument_at(given, position)?;
+            let other = check.rules.converting().argument_at(asked, position)?;
+            if let Some(pairs) = check.rules.converting().blocked_beside(one, other)? {
                 blocked.push(pairs);
             }
         }
         return Ok(());
     }
-    if let Some(pairs) = check.converting().blocked_beside(found, expected)? {
+    if let Some(pairs) = check.rules.converting().blocked_beside(found, expected)? {
         blocked.push(pairs);
     }
     Ok(())

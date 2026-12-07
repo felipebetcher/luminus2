@@ -77,7 +77,7 @@ pub(crate) fn infer_form<'s>(
             tuple_type(check, &binders)
         }
         Expression::SelfType if check.statement_walk.self_closed().is_some() => {
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             crate::definitions::local::self_called(check, node, None, subject)
         }
         Expression::SelfType if check.scope.self_type().is_some() => {
@@ -94,7 +94,7 @@ pub(crate) fn infer_form<'s>(
         }
         Expression::SelfValue if check.statement_walk.self_value_closed().is_some() => {
             let (member, closed) = self_with_closed(check)?;
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             crate::definitions::local::member_at(check, node, (member, &closed), None, subject)
         }
         Expression::SelfValue if check.scope.self_value().is_some() => {
@@ -173,6 +173,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             } => {
                 let typed = written_type(check, operand)?;
                 if check
+                    .rules
                     .converting()
                     .settled_head(typed.type_())?
                     .sort_parts()
@@ -182,7 +183,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 }
                 let type_ = check.typing().value(&typed)?;
                 stand_at(check, at_node(node));
-                check.counting().mark_inside(class, type_)?;
+                check.rules.counting().mark_inside(class, type_)?;
                 Ok(typed)
             }
             Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
@@ -315,7 +316,7 @@ pub(crate) fn check_form<'s>(
         | TypeSource::EndsIn
         | TypeSource::Arithmetic(_) => false,
     };
-    if takes_its_type && let Some(on) = check.converting().waits_on(expected.type_())? {
+    if takes_its_type && let Some(on) = check.rules.converting().waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
@@ -529,7 +530,7 @@ fn computed(
     operand: Node,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let walk = |check: &mut Walking<'_>| match expected {
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
@@ -543,7 +544,7 @@ fn computed(
     stand_at(check, at_node(node));
     check.typing().computes_no_type(typed.type_())?;
     if !runs {
-        check.counting().began_unused(began)?;
+        check.rules.counting().began_unused(began)?;
         return Ok(typed);
     }
     // A part read once a later part of its statement gave its type is
@@ -567,7 +568,7 @@ fn computed(
 // tidy(waits stop_waits): a type expected not known yet expects no number: the form's own type fits
 // it, and fixes it (`checked`)
 fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
-    match check.converting().numeric(wanted).refused_as_none() {
+    match check.rules.converting().numeric(wanted).refused_as_none() {
         Ok(numeric) => Ok(matches!(
             numeric,
             Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
@@ -617,7 +618,7 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
 /// unknown or on a variable.
 // tidy(decides shape): a type that is a sort or may become one: an unknown or a call that waits
 fn may_be_sort(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    let weak = check.converting().weak_head(type_)?;
+    let weak = check.rules.converting().weak_head(type_)?;
     Ok(match check.typing().shape(weak)?.0 {
         Shape::Sort(..) | Shape::Unknown { .. } | Shape::Neutral(_) => true,
         Shape::FunctionType

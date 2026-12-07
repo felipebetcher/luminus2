@@ -140,14 +140,15 @@ pub(super) fn declaration_converts(
     ends: TypeEnds,
 ) -> Stopping<()> {
     let Some(type_) = check
+        .rules
         .writer()
         .declaration(member)
         .and_then(Declaration::declared)
     else {
         return Err(Wrong::malformed().into());
     };
-    let environment = check.writer().environment_now();
-    let declared_type = check.evaluate(type_, environment)?;
+    let environment = check.rules.writer().environment_now();
+    let declared_type = check.rules.evaluate(type_, environment)?;
     let (_, written) = declared(check, written_type, ends, None)?;
     let at = at_node(written_type);
     // Definitions asks the comparison: a mismatch names it.
@@ -166,6 +167,7 @@ pub(super) fn define_ahead(
     first: usize,
 ) -> Stopping<luminus_rules::Declared> {
     let Some(type_) = check
+        .rules
         .writer()
         .declaration(member)
         .and_then(Declaration::declared)
@@ -173,8 +175,8 @@ pub(super) fn define_ahead(
         return Err(Wrong::malformed().into());
     };
     body(check, member, value, first)?;
-    let environment = check.writer().environment_now();
-    let type_ = check.evaluate(type_, environment)?;
+    let environment = check.rules.writer().environment_now();
+    let type_ = check.rules.evaluate(type_, environment)?;
     // The class of the type is judged where the type is written: where
     // the declaration's was refused, the definition fails with it, as
     // one that writes its type does, and rests on that error.
@@ -343,7 +345,7 @@ fn definition_of<'s>(
                     body: Some(body),
                     signature: Some(signature),
                 };
-                let subject = check.counting().subject();
+                let subject = check.rules.counting().subject();
                 // Its signature gives its type inside the walk, and its body
                 // is code, since it is the whole value.
                 luminus_rules::Typing::found_definition(
@@ -391,7 +393,7 @@ fn definition_of<'s>(
     let expected = check.typing().as_expected(&found)?;
     reading.answer(&mut check.typing(), found)?;
     let found = expected;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
         let typed = luminus_rules::Typing::found_definition(
             check,
@@ -410,9 +412,14 @@ fn definition_of<'s>(
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();
-        let signature = match check.converting().settled_head(found)?.function_type() {
-            Some(_) => check.writing().written_signature(found, awaited)?,
-            None => check.writing().written_typed(found)?,
+        let signature = match check
+            .rules
+            .converting()
+            .settled_head(found)?
+            .function_type()
+        {
+            Some(_) => check.rules.writing().written_signature(found, awaited)?,
+            None => check.rules.writing().written_typed(found)?,
         };
         Ok::<_, Stop>((typed, found, signature))
     });

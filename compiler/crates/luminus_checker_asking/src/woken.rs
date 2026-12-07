@@ -49,7 +49,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
         Waits::Kind(ref question) => {
             let (question, place) = (question.clone(), waiting.place);
             luminus_checker_state::checker::unknowns(check).mark_answered(kept);
-            let asked = check.counting().kind_asked(question);
+            let asked = check.rules.counting().kind_asked(question);
             asked.map_err(|refusal| blame(check, refusal.into(), place))
         }
         Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {
@@ -66,7 +66,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
 /// end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
 fn drain_since(check: &mut Asking<'_>, mark: usize) -> Stopping<()> {
-    let woken = check.limits().tuning.woken;
+    let woken = check.rules.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
     }

@@ -656,7 +656,7 @@ fn named(
     match answer {
         Answer::Proved(proof) => {
             let value = proof.placed(steps);
-            let named = check.writing().proof_binder(type_);
+            let named = check.rules.writing().proof_binder(type_);
             steps.push(ProofStep {
                 type_: ProofPart::Value(type_),
                 value,
@@ -793,7 +793,7 @@ impl Goal<'_> {
                 type_,
             )? == luminus_checker_asking::shapes::Kind::FunctionType
             {
-                let weak = check.converting().weak_head(type_)?;
+                let weak = check.rules.converting().weak_head(type_)?;
                 return self.under_binders(check, weak, within, whole);
             }
             // A goal in work further out, in this scope, is that
@@ -820,19 +820,19 @@ impl Goal<'_> {
         mut within: Within,
         whole: Whole,
     ) -> Stopping<Answer> {
-        let mut telescope = check.converting().telescope(type_)?;
-        let kind = check.converting().telescope_kind(&telescope)?;
-        let signs = check.converting().signature(&telescope)?;
+        let mut telescope = check.rules.converting().telescope(type_)?;
+        let kind = check.rules.converting().telescope_kind(&telescope)?;
+        let signs = check.rules.converting().signature(&telescope)?;
         let mut binders = Vec::with_capacity(telescope.count() as usize);
         for position in 0..telescope.count() as usize {
-            let binder = check.converting().parameter(&telescope)?;
-            let local = check.writing().proof_binder(binder);
+            let binder = check.rules.converting().parameter(&telescope)?;
+            let local = check.rules.writing().proof_binder(binder);
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
         }
-        let result = check.converting().result(&telescope)?;
+        let result = check.rules.converting().result(&telescope)?;
         let as_type = check.typing().as_type(type_)?;
         let part = self.branch(as_type, within);
         let bounded = part.within().is_some_and(|within| within.bounded);
@@ -1223,7 +1223,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let made = (|| {
-            let (hole, typed) = check.writing().hole_of(goal)?;
+            let (hole, typed) = check.rules.writing().hole_of(goal)?;
             let at = at.unwrap_or_else(|| {
                 luminus_checker_state::checker::unknowns(check)
                     .entry(hole)
@@ -1332,7 +1332,7 @@ fn searching<'s, L: crate::layer::ReachesSearching<'s>, T>(
 ) -> T {
     let searching = check.searching();
     let budget = searching.question_budget.is_none().then(|| {
-        let limits = searching.limits();
+        let limits = searching.rules.limits();
         crate::layer::BudgetOfTheQuestion(Some(crate::layer::QuestionBudget {
             splits: limits.splits,
             operations: limits.operations,
@@ -1427,11 +1427,15 @@ pub(crate) fn proved(
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Stopping<Asked> {
-    let start = check.converting().reading_starts();
+    let start = check.rules.converting().reading_starts();
     let asked = proved_from(check, goal, decider, when, start)?;
     Ok(match asked.answer {
         Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
-            match check.converting().met_unsolved(start, Some(goal.hole())) {
+            match check
+                .rules
+                .converting()
+                .met_unsolved(start, Some(goal.hole()))
+            {
                 Some(on) => Asked {
                     answer: Answer::Waits(on),
                     of_head: None,
@@ -1479,6 +1483,7 @@ fn proved_from(
     // solved. Cases are asked of an answer.
     if when != When::Last
         && check
+            .rules
             .converting()
             .met_unsolved(start, Some(goal.hole()))
             .is_some()
@@ -1602,12 +1607,12 @@ fn opened<'g>(
     let read = check.read_goal_head(
         whole,
         &mut |check, function| {
-            let mut telescope = check.converting().telescope(function)?;
-            let signs = check.converting().signature(&telescope)?;
+            let mut telescope = check.rules.converting().telescope(function)?;
+            let signs = check.rules.converting().signature(&telescope)?;
             let mut binders = Vec::with_capacity(telescope.count() as usize);
             for position in 0..telescope.count() as usize {
-                let type_ = check.converting().parameter(&telescope)?;
-                let local = check.writing().proof_binder(type_);
+                let type_ = check.rules.converting().parameter(&telescope)?;
+                let local = check.rules.writing().proof_binder(type_);
                 luminus_checker_asking::unify::give_fitted(
                     check,
                     &mut telescope,
@@ -1619,7 +1624,7 @@ fn opened<'g>(
             // A function type to a function type is a function to a
             // function: each its own run of binders.
             parameters.push(binders);
-            result = check.converting().result(&telescope)?;
+            result = check.rules.converting().result(&telescope)?;
             Ok::<_, Stop>(Some(result))
         },
         &mut played_at,
@@ -1701,6 +1706,7 @@ fn asked(
     // of its goal first (`Goal::hypothesis_of`).
     if matches!(answer, Answer::NotMine)
         && check
+            .rules
             .converting()
             .found_in_scope(goal.type_())
             .refused_as_none()?
@@ -1825,8 +1831,8 @@ fn one_constructor_built<'s>(
         if fields.telescope.is_none() {
             return Ok(Err(Answer::NotMine));
         }
-        let mut record = check.writing().tuple_fields(type_)?;
-        while let Some(field) = check.writing().next_record_field(&record)? {
+        let mut record = check.rules.writing().tuple_fields(type_)?;
+        while let Some(field) = check.rules.writing().next_record_field(&record)? {
             match goal.named_part(check, field, &[], &mut steps)? {
                 Ok(value) => {
                     luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
@@ -1835,6 +1841,7 @@ fn one_constructor_built<'s>(
             }
         }
         let tuple = check
+            .rules
             .writing()
             .record_value(&record)?
             .ok_or(luminus_rules::Wrong::malformed())?;
@@ -1845,12 +1852,13 @@ fn one_constructor_built<'s>(
     };
     // The fields, each at the fields before it.
     let Some(mut record) = check
+        .rules
         .writing()
         .constructor_fields_of(type_, ConstructorNumber::ONLY)?
     else {
         return Ok(Err(Answer::NotMine));
     };
-    while let Some(field) = check.writing().next_record_field(&record)? {
+    while let Some(field) = check.rules.writing().next_record_field(&record)? {
         match goal.named_part(check, field, &[], &mut steps)? {
             Ok(value) => {
                 luminus_checker_asking::unify::give_record_field(check, &mut record, value)?
@@ -1864,8 +1872,13 @@ fn one_constructor_built<'s>(
     let target = check.rules.import(block, constructor);
     let (_, declared) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let binders = match check.converting().settled_head(declared)?.function_type() {
-        Some(_) => check.converting().telescope(declared)?.count() as usize,
+    let binders = match check
+        .rules
+        .converting()
+        .settled_head(declared)?
+        .function_type()
+    {
+        Some(_) => check.rules.converting().telescope(declared)?.count() as usize,
         None => 0,
     };
     let Some(parameters) = binders.checked_sub(fields.len()) else {
@@ -1876,7 +1889,12 @@ fn one_constructor_built<'s>(
         let Some(arguments) = arguments else {
             return Ok(Err(Answer::NotMine));
         };
-        given.push(check.converting().argument_at(arguments, position as u32)?);
+        given.push(
+            check
+                .rules
+                .converting()
+                .argument_at(arguments, position as u32)?,
+        );
     }
     given.extend_from_slice(fields);
     let (value, built) = luminus_checker_asking::unify::applied(
@@ -1895,7 +1913,7 @@ fn one_constructor_built<'s>(
     let mut at_goal = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            at_goal.push(check.converting().argument_at(arguments, position)?);
+            at_goal.push(check.rules.converting().argument_at(arguments, position)?);
         }
     }
     let (_, sort) = luminus_checker_asking::unify::applied(
@@ -2032,6 +2050,7 @@ fn written(
         }
     }
     match check
+        .rules
         .writing()
         .solve_proof(hole, &goal.parameters, &proof.steps, &proof.result)
     {
@@ -2278,12 +2297,15 @@ enum Danger {
 
 /// What a proof is to a hole. O(the proof).
 fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
-    let held = check.converting().unknowns_left(proof)?;
+    let held = check.rules.converting().unknowns_left(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }
     Ok(
-        match held.iter().find(|&&met| check.scope_within(hole, met)) {
+        match held
+            .iter()
+            .find(|&&met| check.rules.scope_within(hole, met))
+        {
             Some(&on) => Danger::May(on),
             None => Danger::None,
         },
@@ -2307,7 +2329,7 @@ fn does_not_fit(
     failed: Message,
 ) -> Stop {
     let literal = check.here.statement().digits(written).to_owned();
-    let closed = match check.converting().numeric(type_) {
+    let closed = match check.rules.converting().numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
             bits: Some(bits),

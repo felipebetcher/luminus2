@@ -54,8 +54,8 @@ pub(crate) fn thawed(
     else {
         return Ok(None);
     };
-    let fact = check.converting().argument_at(families, 1)?;
-    let fact = check.converting().family_head(fact)?;
+    let fact = check.rules.converting().argument_at(families, 1)?;
+    let fact = check.rules.converting().family_head(fact)?;
     let Some(Head::Former((block, member))) = token_head(check, fact)? else {
         return Ok(None);
     };
@@ -77,6 +77,7 @@ pub(crate) fn thawed(
             luminus_checker_asking::library::offered_applied(check, frozen_of, &arguments)?
         {
             let type_ = check
+                .rules
                 .converting()
                 .type_of_waiting(fact)?
                 .ok_or(luminus_rules::Wrong::malformed())?;

@@ -62,7 +62,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         Some(FunctionWritten::Function { .. }) => true,
         Some(FunctionWritten::Lambda { .. } | FunctionWritten::Type { .. }) | None => false,
     };
-    if !check.count_kept().position_here().in_code() || !in_front || !function {
+    if !check.rules.count_kept().position_here().in_code() || !in_front || !function {
         return Ok(ByName::Value);
     }
     crate::definitions::local::read(check, value).map(ByName::Function)

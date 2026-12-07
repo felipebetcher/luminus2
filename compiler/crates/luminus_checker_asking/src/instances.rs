@@ -58,7 +58,7 @@ pub fn is_former(check: &Asking<'_>, mentioned: &luminus_rules::Mentioned<'_>) -
     use luminus_rules::terms::Read as _;
     match match mentioned.block {
         Some(block) => block.declaration(mentioned.member),
-        None => check.writer().declaration(mentioned.member),
+        None => check.rules.writer().declaration(mentioned.member),
     } {
         Some(
             luminus_rules::terms::Declaration::Former { .. }
@@ -84,14 +84,14 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) =
-        check.converting().judgment_goal(type_)?
+        check.rules.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
         && let Some(played) = check.members.offered(role)
     {
         (played.key(), argument)
     } else {
         let Some((trait_, Some(arguments))) =
-            luminus_checker_report::printer::called_as_it_stands(check, type_)?
+            luminus_checker_report::printer::called_as_it_stands(&mut check.rules, type_)?
         else {
             return Ok(None);
         };
@@ -100,16 +100,16 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
         }
         (
             key_of(&trait_),
-            check.converting().argument_at(arguments, 0)?,
+            check.rules.converting().argument_at(arguments, 0)?,
         )
     };
     // A trait at a family of tokens, as `Fractional`, is at the former
     // the family's body is headed by.
-    let weak = check.converting().family_head(argument)?;
-    if let Some(unknown) = check.converting().waits_on(weak)? {
+    let weak = check.rules.converting().family_head(argument)?;
+    if let Some(unknown) = check.rules.converting().waits_on(weak)? {
         return Err(luminus_checker_state::checker::waits(unknown));
     }
-    match luminus_checker_report::printer::called_as_it_stands(check, weak)? {
+    match luminus_checker_report::printer::called_as_it_stands(&mut check.rules, weak)? {
         Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
         _ => Ok(None),
     }
@@ -121,7 +121,7 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
 /// instance.
 pub fn of_the_table(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
     Ok(matches!(
-        luminus_checker_report::printer::called_as_it_stands(check, type_).refused_as_none()?,
+        luminus_checker_report::printer::called_as_it_stands(&mut check.rules, type_).refused_as_none()?,
         Some(Some((_, Some(arguments)))) if arguments.count() > 0
     ))
 }
@@ -220,8 +220,8 @@ pub fn from_table(
         // A judgment is compared by the type it is of, before a definition
         // of one unfolds.
         let (offered_type, asked_type) = match (
-            check.converting().judgment_goal(instance_type)?,
-            check.converting().judgment_goal(type_)?,
+            check.rules.converting().judgment_goal(instance_type)?,
+            check.rules.converting().judgment_goal(type_)?,
         ) {
             (Some((_, offered)), Some((_, asked))) => (offered, asked),
             _ => (instance_type, type_),
@@ -234,6 +234,7 @@ pub fn from_table(
         }
         Ok(
             match check
+                .rules
                 .writing()
                 .solve_to(unknown, offered, None)?
                 .refused_as_none()?
@@ -280,7 +281,7 @@ fn applied(
     let read = check.read_goal_head(
         type_,
         &mut |check, function| {
-            let mut telescope = check.converting().telescope(function)?;
+            let mut telescope = check.rules.converting().telescope(function)?;
             let mut values = Vec::new();
             for _ in 0..telescope.count() {
                 let name = check.typing().binder_shape(&telescope)?.name;
@@ -300,10 +301,10 @@ fn applied(
                     crate::unify::applied(check, luminus_rules::Callee::Value(applied), &values)?.0;
             }
             Ok::<_, luminus_checker_state::checker::Stop>(Some(
-                check.converting().result(&telescope)?,
+                check.rules.converting().result(&telescope)?,
             ))
         },
-        &mut |check, head| Ok(check.converting().judgment_at(head)?),
+        &mut |check, head| Ok(check.rules.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
@@ -406,7 +407,8 @@ pub fn beyond_numbers(
 // tidy(drops_error): the words of the fix of a message: an instance whose head waits is not named
 fn instance_written(check: &mut Asking<'_>, trait_: Role, type_: Value) -> Option<String> {
     let trait_ = check.members.offered(trait_)?.key();
-    let (former, _) = luminus_checker_report::printer::called_as_it_stands(check, type_).ok()??;
+    let (former, _) =
+        luminus_checker_report::printer::called_as_it_stands(&mut check.rules, type_).ok()??;
     let run = &*check;
     match run.members.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run

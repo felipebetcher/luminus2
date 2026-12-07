@@ -350,10 +350,10 @@ pub(super) fn numeric_of(check: &mut Walking<'_>, operand: &Operand) -> Stopping
         return Ok(None);
     };
     let type_ = part.type_();
-    if check.converting().waits_on(type_)?.is_some() {
+    if check.rules.converting().waits_on(type_)?.is_some() {
         return Ok(None);
     }
-    Ok(Some(check.converting().numeric(type_)?))
+    Ok(Some(check.rules.converting().numeric(type_)?))
 }
 
 /// The operands of one level, read from the left, against the type
@@ -467,7 +467,7 @@ pub(super) fn arithmetic<'s>(
     // the operator, which then cannot take its own, as a step taken up
     // in its place does (`luminus_checker_tokens`, `waiting.rs`,
     // `place_written`).
-    let mut began = Some(check.counting().began());
+    let mut began = Some(check.rules.counting().began());
     let answer = arithmetic_begun(
         check,
         node,
@@ -478,7 +478,7 @@ pub(super) fn arithmetic<'s>(
     );
     match (answer, began) {
         (Ok(typed), Some(began)) => {
-            check.counting().began_unused(began)?;
+            check.rules.counting().began_unused(began)?;
             Ok(typed)
         }
         (answer, _) => answer,
@@ -499,14 +499,14 @@ fn arithmetic_begun<'s>(
     let mut domain = None;
     let mut tuple_expected = whole;
     if let Some(expected) = expected
-        && check.converting().waits_on(expected)?.is_none()
+        && check.rules.converting().waits_on(expected)?.is_none()
     {
         tuple_expected = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
             expected,
         )? == luminus_checker_asking::shapes::Kind::TupleType;
-        let numeric = check.converting().numeric(expected)?;
+        let numeric = check.rules.converting().numeric(expected)?;
         domain = Domain::of(numeric);
     }
     let (mut left, mut right) = (left, right);
@@ -557,7 +557,7 @@ fn arithmetic_begun<'s>(
             // hides; wherever nothing runs it is erased, and is the
             // instance's operation (`language/values.md`, Where an
             // operator stands).
-            if check.counting().code_runs_here()? {
+            if check.rules.counting().code_runs_here()? {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
                     check,
@@ -571,7 +571,7 @@ fn arithmetic_begun<'s>(
         }
     }
     if domain.is_none() && other.is_none() {
-        if check.count_kept().position_here().erased() {
+        if check.rules.count_kept().position_here().erased() {
             // Numbers that nothing gives a type are of the numbers the
             // checker reasons with, where nothing runs.
             let negative = [&left, &right]
@@ -660,7 +660,7 @@ pub(super) fn erased_in_tracked_code<'s>(
     node: Node,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<(Typed, bool)> {
-    match check.count_kept().position_here().kind() {
+    match check.rules.count_kept().position_here().kind() {
         Kind::Tracked => match luminus_checker_tokens::in_front::bound_ghost(check, node, walk)? {
             Ok(name) => Ok((name, true)),
             Err(walk) => Ok((walk(check)?, false)),
@@ -702,7 +702,7 @@ fn machine_result(
     // own there: in a type or an erased argument it is the call in
     // place, and its equation is no hypothesis (`language/values.md`,
     // Hoisting).
-    let here = check.count_kept().position_here();
+    let here = check.rules.count_kept().position_here();
     let in_place = match here.erased() {
         true => !luminus_checker_tokens::in_front::erased_statement_here(check),
         false => !here.in_code(),
@@ -710,7 +710,7 @@ fn machine_result(
         .token_frames()
         .any::<luminus_checker_tokens::in_front::Front>();
     let typed = if in_place {
-        check.counting().began_unused(began)?;
+        check.rules.counting().began_unused(began)?;
         typed
     } else {
         match luminus_checker_tokens::in_front::bound(check, node, began, typed)?.answer() {
@@ -745,15 +745,19 @@ pub(crate) fn read_as_number(
     expected: Expected,
 ) -> Stopping<Result<Typed, Typed>> {
     let found = typed.type_();
-    if check.converting().waits_on(expected.type_())?.is_some()
-        || check.converting().waits_on(found)?.is_some()
+    if check
+        .rules
+        .converting()
+        .waits_on(expected.type_())?
+        .is_some()
+        || check.rules.converting().waits_on(found)?.is_some()
     {
         return Ok(Err(typed));
     }
-    let Numeric::Fixed { signed, .. } = check.converting().numeric(found)? else {
+    let Numeric::Fixed { signed, .. } = check.rules.converting().numeric(found)? else {
         return Ok(Err(typed));
     };
-    let reading = match check.converting().numeric(expected.type_())? {
+    let reading = match check.rules.converting().numeric(expected.type_())? {
         Numeric::Natural if signed != Some(false) => {
             return Err(check.error_found_by(
                 Code::TypeMismatch,

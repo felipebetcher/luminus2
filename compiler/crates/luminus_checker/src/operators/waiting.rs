@@ -60,10 +60,12 @@ pub(super) fn an_operand_waits(
     let mut waits = None;
     for operand in operands {
         match operand {
-            Operand::Walked { part, .. } => match check.converting().waits_on(part.type_())? {
-                Some(on) => waits = Some(on),
-                None => return Ok(None),
-            },
+            Operand::Walked { part, .. } => {
+                match check.rules.converting().waits_on(part.type_())? {
+                    Some(on) => waits = Some(on),
+                    None => return Ok(None),
+                }
+            }
             Operand::Node(_)
             | Operand::LeftOut(_)
             | Operand::Value { .. }
@@ -78,8 +80,8 @@ pub(super) fn an_operand_waits(
 /// written in, where it is not known yet (`Check::code_runs_here`).
 /// O(1).
 pub(super) fn code_waits(check: &mut Walking<'_>) -> Stopping<Option<Unknown>> {
-    match check.count_kept().position_here().beside() {
-        Some(type_) => Ok(check.converting().waits_on(type_)?),
+    match check.rules.count_kept().position_here().beside() {
+        Some(type_) => Ok(check.rules.converting().waits_on(type_)?),
         None => Ok(None),
     }
 }

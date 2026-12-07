@@ -101,7 +101,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let join = joined?;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, join)?;
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
@@ -133,7 +133,7 @@ fn recursive_join<'s>(
     let mut made = None;
     let declaring = check.typing().join_begins(Fresh::NEW, interned);
     let written = match fueled {
-        false => check.writing().written_typed(type_)?,
+        false => check.rules.writing().written_typed(type_)?,
         true => {
             let (typed, fuel, _) =
                 crate::termination::fuel::fueled_type(check, node, type_, names)?;

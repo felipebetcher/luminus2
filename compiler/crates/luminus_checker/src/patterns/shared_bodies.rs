@@ -201,7 +201,7 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<luminus_rules::Local> {
-        let kind = check.count_kept().position_here().kind();
+        let kind = check.rules.count_kept().position_here().kind();
         let cells: Vec<Name> = names.iter().map(|&(name, _, _)| name).collect();
         let all: Vec<Option<&'s str>> = texts
             .iter()
@@ -325,7 +325,7 @@ impl Rows {
         for &handed in carried {
             let local = luminus_checker_asking::heads::standing(check, handed)?;
             let mark = check.scope.mark_of_local(local);
-            given.push((handed.name, check.local_type(local), mark));
+            given.push((handed.name, check.rules.local_type(local), mark));
         }
         let level = luminus_checker_asking::heads::WriterLevel::now(check);
         let naming =
@@ -350,6 +350,7 @@ impl Rows {
                     .and_then(|at| facts.get(at))
                 {
                     let Some(type_) = check
+                        .rules
                         .writing()
                         .written_typed_naming(fact, &naming(given.len()))
                         .refused_as_none()?
@@ -365,6 +366,7 @@ impl Rows {
                 }
                 let (name, type_, mark) = given[position];
                 let Some(type_) = check
+                    .rules
                     .writing()
                     .written_typed_naming(type_, &naming(position))
                     .refused_as_none()?
@@ -400,6 +402,7 @@ impl Rows {
                         luminus_checker_tokens::checked::unknown_type(check, at_node(body))?;
                     let value = check.typing().value(&typed)?;
                     let inner = check
+                        .rules
                         .converting()
                         .waits_on(value)?
                         .ok_or(Wrong::malformed())?;
@@ -419,6 +422,7 @@ impl Rows {
                     Vec::new()
                 };
                 Ok(check
+                    .rules
                     .writing()
                     .written_typed_naming(expected.type_(), &naming)?)
             },
@@ -512,7 +516,7 @@ impl Rows {
                     &constructors,
                     self.places[place].type_,
                 )?;
-                let environment = check.writer().environment_now();
+                let environment = check.rules.writer().environment_now();
                 let places = self.places.len();
                 for &number in &own {
                     let asked = (type_, value, number, environment);
@@ -521,7 +525,7 @@ impl Rows {
                             let held = Self::held(&rows, &numbers, Arm::Constructor(number));
                             let signs = match check.typing().fields_at(type_, number)? {
                                 Some(telescope) => {
-                                    let all = check.converting().signature(&telescope)?;
+                                    let all = check.rules.converting().signature(&telescope)?;
                                     all[telescope.given() as usize..].to_vec()
                                 }
                                 None => Vec::new(),
@@ -530,7 +534,7 @@ impl Rows {
                                 .split(check, &held, place, &signs, places, |_, _| Ok(true))
                                 .and_then(|split| {
                                     for &local in &probe.fields {
-                                        let type_ = check.local_type(local);
+                                        let type_ = check.rules.local_type(local);
                                         self.places.push(Place {
                                             at: Stands::Level(u32::MAX),
                                             type_,
@@ -577,7 +581,7 @@ impl Rows {
         count: usize,
     ) -> Stopping<()> {
         for field in 0..count as u32 {
-            let (_, field_type) = check.counting().field_type(type_, value, field)?;
+            let (_, field_type) = check.rules.counting().field_type(type_, value, field)?;
             let field_value = check.typing().field_of(value, field)?;
             self.places.push(Place {
                 at: Stands::Level(u32::MAX),
@@ -617,7 +621,8 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             else {
                 return Ok(None);
             };
-            let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
+            let Some(mut record) = check.rules.writing().constructor_fields_of(type_, number)?
+            else {
                 return Ok(None);
             };
             for field in fields {
@@ -625,7 +630,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                 if entry.name.is_some() {
                     return Ok(None);
                 }
-                let Some(of) = check.writing().next_record_field(&record)? else {
+                let Some(of) = check.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
@@ -639,7 +644,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.writing().record_value(&record)?)
+            Ok(check.rules.writing().record_value(&record)?)
         }
         Pattern::Apart {
             head: Head::Tuple,
@@ -661,9 +666,9 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             if entries.len() != count || entries.iter().any(|entry| entry.name.is_some()) {
                 return Ok(None);
             }
-            let mut record = check.writing().tuple_fields(type_)?;
+            let mut record = check.rules.writing().tuple_fields(type_)?;
             for entry in entries {
-                let Some(of) = check.writing().next_record_field(&record)? else {
+                let Some(of) = check.rules.writing().next_record_field(&record)? else {
                     return Ok(None);
                 };
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
@@ -677,7 +682,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     None => return Ok(None),
                 }
             }
-            Ok(check.writing().record_value(&record)?)
+            Ok(check.rules.writing().record_value(&record)?)
         }
         Pattern::Binder { .. }
         | Pattern::Apart { .. }
@@ -701,7 +706,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(equal)?,
+                type_: check.rules.writing().written_typed(equal)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

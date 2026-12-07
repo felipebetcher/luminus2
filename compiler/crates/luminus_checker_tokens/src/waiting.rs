@@ -392,7 +392,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         // A fact is copied: the value found, and no use is counted.
         Answer::Fact(value) => {
             return luminus_rules::Typing::part_apart(check, |check| {
-                Ok(check.writing().written_typed(value)?)
+                Ok(check.rules.writing().written_typed(value)?)
             });
         }
         // The contradiction answers, as where the call stood.
@@ -431,7 +431,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         // field, and the rest is what the block leaves beside it. A term
         // that is a name already, as a token its moves gave, is that
         // field as it is, apart where the tuple takes it.
-        let began = check.tokens().counting().began();
+        let began = check.tokens().rules.counting().began();
         let term = walk(check)?;
         let check = check.tokens();
         let a_name = check
@@ -441,7 +441,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
             .local()
             .is_some();
         let named = if a_name || apart {
-            check.counting().began_unused(began)?;
+            check.rules.counting().began_unused(began)?;
             First::Named(term)
         } else {
             let stands = node.map(at_node);
@@ -521,8 +521,9 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
     let mut left: Vec<Held> = live?.into_iter().map(|(_, held)| held).collect();
     for position in depth..check.scope.entries().len() {
         let local = check.scope.entries()[position].local;
-        let type_ = check.local_type(local);
-        if check.logs.rests.contains(&local) && check.converting().waits_on(type_)?.is_some() {
+        let type_ = check.rules.local_type(local);
+        if check.logs.rests.contains(&local) && check.rules.converting().waits_on(type_)?.is_some()
+        {
             left.push(held_local(check, local)?);
         }
     }
@@ -532,10 +533,11 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
 /// The first field of the tuple type of the statement reserved for
 /// moves, where it is known: the type of the binder of the request.
 fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Option<Value>> {
-    let weak = check.converting().weak_head(expected.type_())?;
+    let weak = check.rules.converting().weak_head(expected.type_())?;
     let telescope = check.typing().open(weak)?;
-    let first = check.converting().parameter(&telescope)?;
+    let first = check.rules.converting().parameter(&telescope)?;
     Ok(check
+        .rules
         .converting()
         .waits_on(first)?
         .is_none()
@@ -581,7 +583,7 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(types[position])?,
+                type_: check.rules.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
@@ -598,8 +600,8 @@ fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
     claims
         .into_iter()
         .filter(|claim| {
-            !check.entry_given_up(claim.until)
-                && check.writer().solution(claim.until).is_none()
+            !check.rules.entry_given_up(claim.until)
+                && check.rules.writer().solution(claim.until).is_none()
                 && claim
                     .at
                     .is_none_or(|at| luminus_checker_state::path_index::on_the_path(check, at))
@@ -697,7 +699,7 @@ pub(crate) fn blocking(
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
     for claim in holding(check).into_iter().rev() {
         let Some(theirs) = read(check, claim.type_)? else {
-            if check.converting().waits_on(claim.type_)?.is_some() {
+            if check.rules.converting().waits_on(claim.type_)?.is_some() {
                 return Ok(Some((claim.until, claim.token)));
             }
             continue;
@@ -767,7 +769,7 @@ pub(crate) fn claimed_by_type(
     // Only a type that waits on a default: one a part fixes, as the
     // environment of a lambda (`luminus_checker`, `environment.rs`), is fixed by that part,
     // which the requests inside it are walked in.
-    let Some(on) = check.converting().waits_on(type_)? else {
+    let Some(on) = check.rules.converting().waits_on(type_)? else {
         return Ok(());
     };
     let defaulted = luminus_checker_state::checker::unknowns(check)
@@ -856,7 +858,7 @@ impl TokensStep {
             // The subject of the field is told before the binder is
             // walked, so the use is of that field alone.
             Self::Kept { binder, field, .. } => {
-                let subject = check.counting().subject();
+                let subject = check.rules.counting().subject();
                 let whole = check.typing().variable(luminus_rules::Fresh::NEW, binder)?;
                 let whole = crate::checked::inferred_here(check, whole)?;
                 Ok(check
@@ -889,7 +891,7 @@ impl TokensStep {
 
 /// Whether an unknown is still open: not solved and not given up.
 fn open(check: &Tokens<'_>, unknown: Unknown) -> bool {
-    check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown)
+    check.rules.writer().solution(unknown).is_none() && !check.rules.entry_given_up(unknown)
 }
 
 /// A step that waits, with what taking it up reads: the unknown that
@@ -952,7 +954,7 @@ pub fn postponed<S>(
     type_: Option<Expected>,
     at: At,
 ) -> Stopping<(Typed, Postponed<S>)> {
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let later = luminus_checker_state::path_index::later(check);
     let asked = match type_ {
         Some(type_) => type_,
@@ -975,7 +977,7 @@ pub fn postponed<S>(
             (name, placeholder, Some(place))
         }
         None => {
-            check.counting().began_unused(began)?;
+            check.rules.counting().began_unused(began)?;
             let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
             (typed, placeholder, None)
         }
@@ -1003,7 +1005,7 @@ fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected
     let left = crate::checked::unknown_type(check, at)?;
     let left_type = check.typing().value(&left)?;
     check.typing().given_up(left);
-    if let Some(left) = check.converting().waits_on(left_type)? {
+    if let Some(left) = check.rules.converting().waits_on(left_type)? {
         luminus_checker_state::checker::unknowns(check)
             .entry_mut(left)
             .role = luminus_checker_state::unknowns::Purpose::Left;
@@ -1083,7 +1085,7 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// since a part where nothing runs binds nothing in front (`luminus_checker`,
 /// `bound_in_front.rs`, `named`), and a sequence stands to take it.
 fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.count_kept().position_here().erased() {
+    if check.rules.count_kept().position_here().erased() {
         return None;
     }
     crate::in_front::statement_began(check)
@@ -1094,7 +1096,7 @@ fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
 /// it as it stands (`address.rs`, `cast_in_front`), a sequence standing to
 /// take it and no type around, whose binders stand nowhere in front.
 fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if check.count_kept().position_here().in_type()
+    if check.rules.count_kept().position_here().in_type()
         && !crate::in_front::erased_statement_here(check)
     {
         return None;
@@ -1129,7 +1131,7 @@ fn keep_moves(
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.
     let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         (began, luminus_checker_state::path_index::later(check))
     });
     let mark = later.stands_at();

@@ -53,6 +53,7 @@ pub(crate) fn decided_unless_carried(
     // A join point whose class waits is read as one that carries nothing
     // used once: what a call of it gives is read where it stands.
     match check
+        .rules
         .converting()
         .takes_or_gives_used_once(join)
         .refused_as_none()
@@ -132,6 +133,7 @@ pub(crate) fn decided_if_read(
     // `match` is read (`language/syntax.md`, Refinement): what is not
     // known yet holds no occurrence of it.
     match check
+        .rules
         .writing()
         .occurs_in(value, scrutinee)
         .refused_as_none()

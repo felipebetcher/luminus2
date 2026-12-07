@@ -210,7 +210,7 @@ fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> 
             luminus_checker_asking::library::applied(check, every, &[measure])?
         }
     };
-    let typed = check.writing().written_typed(value)?;
+    let typed = check.rules.writing().written_typed(value)?;
     crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 
@@ -245,7 +245,7 @@ fn inner_call(
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
 pub fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
-    let weak = check.converting().weak_head(type_)?;
+    let weak = check.rules.converting().weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
@@ -255,11 +255,14 @@ fn member_callee(
     check: &mut Tokens<'_>,
     parameter: &Parameter,
 ) -> Stopping<Option<(usize, usize)>> {
-    let weak = check.converting().weak_head(parameter.expected.type_())?;
+    let weak = check
+        .rules
+        .converting()
+        .weak_head(parameter.expected.type_())?;
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
     };
-    let Some(of) = check.converting().unknown_left(of)? else {
+    let Some(of) = check.rules.converting().unknown_left(of)? else {
         return Ok(None);
     };
     Ok(check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
@@ -299,6 +302,9 @@ pub fn type_argument(
         return Ok(None);
     }
     Ok(Some(
-        check.converting().argument_at(arguments, position as u32)?,
+        check
+            .rules
+            .converting()
+            .argument_at(arguments, position as u32)?,
     ))
 }

@@ -90,7 +90,7 @@ pub(crate) fn operand<'s>(
     // outermost is announced first, so that each holds those inside it.
     let mut subjects: Vec<Subject> = postfixes
         .iter()
-        .map(|_| check.counting().subject())
+        .map(|_| check.rules.counting().subject())
         .collect();
     let mut postfixes = postfixes.into_iter().peekable();
     // A call of the function of an operation on its operands alone is
@@ -221,7 +221,7 @@ pub(crate) fn operand<'s>(
         {
             let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
-                Some((local, _)) if check.is_constant(local) => {
+                Some((local, _)) if check.rules.is_constant(local) => {
                     Some(check.typing().variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
@@ -281,7 +281,7 @@ pub(crate) fn operand<'s>(
                 _ if crate::definitions::local::find(check, written)
                     .is_some_and(|local| local.former) =>
                 {
-                    let subject = check.counting().subject();
+                    let subject = check.rules.counting().subject();
                     crate::definitions::local::called(check, node, written, None, subject)?
                 }
                 _ => return Err(crate::definitions::local::not_called(check, name)),
@@ -426,7 +426,7 @@ pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopp
         )? {
             Some((mentioned, _)) => match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
-                None => check.writer().declaration(mentioned.member),
+                None => check.rules.writer().declaration(mentioned.member),
             }
             .and_then(luminus_rules::terms::Declaration::former)
             .is_some(),
@@ -446,7 +446,7 @@ pub(crate) fn project<'s>(
 ) -> Stopping<Typed> {
     let written = check.here.statement().text(name);
     loop {
-        if let Some(on) = check.converting().waits_on(value.type_())? {
+        if let Some(on) = check.rules.converting().waits_on(value.type_())? {
             let type_ = None;
             let step = Step::Project {
                 value,
@@ -470,7 +470,7 @@ pub(crate) fn project<'s>(
                 value = check
                     .typing()
                     .projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
-                subject = check.counting().subject();
+                subject = check.rules.counting().subject();
                 continue;
             }
             return Err(check.error_found_by(
@@ -515,7 +515,12 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     let Some(module) = run.members.home(mentioned.block).filter(|_| hidden) else {
         return Ok(());
     };
-    match check.converting().class_of(field_type).refused_as_none()? {
+    match check
+        .rules
+        .converting()
+        .class_of(field_type)
+        .refused_as_none()?
+    {
         Some(class) if class.used_once != luminus_rules::Answer::No => {}
         _ => return Ok(()),
     }
@@ -523,6 +528,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     // parameter is declared so.
     // The words of a message: the field's type as it stands.
     let message = match check
+        .rules
         .converting()
         .weak_head(field_type)?
         .as_it_stands()

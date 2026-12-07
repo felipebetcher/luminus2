@@ -129,7 +129,7 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     let mut choices: Vec<Choice> = (0..count)
         .map(|part| {
             let unknown = check.heads()[head].parts[part].unknown;
-            match check.writer().solution(unknown).is_some() {
+            match check.rules.writer().solution(unknown).is_some() {
                 true => Choice::Fixed,
                 false => Choice::Kept,
             }

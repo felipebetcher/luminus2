@@ -23,7 +23,7 @@ use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value
 /// (`language/theory.md`, rule 6 of Rules): the field holds the name of
 /// the member, which is an action or none by its own body.
 pub(crate) fn lifts(check: &Walking<'_>) -> bool {
-    check.scope.entries().is_empty() && check.count_kept().given_whole()
+    check.scope.entries().is_empty() && check.rules.count_kept().given_whole()
 }
 
 /// Writes a function as a member of the block: `walk` answers the type of
@@ -133,6 +133,7 @@ fn lifted_lambda<'s>(
         expected,
         |check, awaited, signature| {
             let signature = check
+                .rules
                 .writing()
                 .written_signature(expected.type_(), signature)?;
             let function = lambda(check, node, (parameters, body), expected, Some(awaited))?;

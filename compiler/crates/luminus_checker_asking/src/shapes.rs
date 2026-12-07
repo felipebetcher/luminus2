@@ -86,9 +86,9 @@ fn read<'s, T>(
     reading: impl Fn(&mut Check<'s>, Value) -> Result<T, Wrong>,
 ) -> Stopping<T> {
     match stands {
-        Stands::AsItStands => Ok(reading(check, value)?),
+        Stands::AsItStands => Ok(reading(&mut check.rules, value)?),
         Stands::WhereTheStepStands => {
-            crate::heads::where_it_stands(check, |check| Ok(reading(check, value)?))
+            crate::heads::where_it_stands(check, |check| Ok(reading(&mut check.rules, value)?))
         }
     }
 }
@@ -186,7 +186,7 @@ pub fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former
 /// literal read as its constructors; none for any other value.
 // tidy(decides shape): a list written as a literal read as its constructors, as the rules read it
 pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option<ConstructorHead>> {
-    let mut weak = check.converting().weak_head(value)?;
+    let mut weak = check.rules.converting().weak_head(value)?;
     if let Some(literal) = check.typing().shape(weak)?.0.literal()
         && let Some(_) = check.typing().literal(literal).list()
     {
@@ -199,7 +199,7 @@ pub fn constructor_head(check: &mut Asking<'_>, value: Value) -> Stopping<Option
     };
     let declaration = match mentioned.block {
         Some(block) => block.declaration(mentioned.member),
-        None => check.writer().declaration(mentioned.member),
+        None => check.rules.writer().declaration(mentioned.member),
     };
     let Some((_, former, number, _)) =
         declaration.and_then(luminus_rules::terms::Declaration::constructor)

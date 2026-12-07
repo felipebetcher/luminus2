@@ -55,7 +55,7 @@ pub(crate) fn cut_through(
     let count = types.len();
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let mut token = Some(token);
         let step = check.typing().cut::<luminus_rules::Through>(Fresh::NEW);
         let cut =
@@ -172,13 +172,13 @@ pub(crate) fn mended_through(
         walked.push(Some(token_walked(check, piece)?));
     }
     let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let step = check
             .typing()
             .mend::<luminus_rules::Through>(Fresh::NEW, count);
         let mend =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                MendThroughPart::Type => Ok(check.writing().written_typed(type_)?),
+                MendThroughPart::Type => Ok(check.rules.writing().written_typed(type_)?),
                 MendThroughPart::Instance => instance_mentioned(check, &instance),
                 MendThroughPart::Piece(position) => Ok(walked
                     .get_mut(position)
@@ -260,7 +260,7 @@ fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(types[position])?,
+                type_: check.rules.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),

@@ -364,7 +364,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         let entry = luminus_checker_state::checker::unknowns(check)
             .at(index)
             .clone();
-        let writer = check.writer();
+        let writer = check.rules.writer();
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
             // None is left here: a definition that holds one failed.
@@ -383,7 +383,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         let late = check.asking().is_late(entry.unknown);
         // What a place leaves is open while its place is, said of that.
         let left = matches!(entry.role, Purpose::Left);
-        !check.entry_given_up(entry.unknown) && !found && !late && !left
+        !check.rules.entry_given_up(entry.unknown) && !found && !late && !left
     });
     let Some(index) = unsolved else {
         return Ok(());
@@ -403,7 +403,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // refused by the rules whatever fills it; that nothing does rests
     // on it.
     if matches!(entry.role, Purpose::Hole | Purpose::Binder { .. })
-        && let Some(fault) = check.counting().found_refused(entry.unknown)?
+        && let Some(fault) = check.rules.counting().found_refused(entry.unknown)?
     {
         luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place);
         return Err(luminus_checker_state::checker::Stop::Reported);
@@ -411,7 +411,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let (at, unknown) = (entry.place, entry.unknown);
     // The value of a place is the part's, of the type the part has.
     let part = match entry.role {
-        Purpose::Part => check.converting().entry_type(unknown),
+        Purpose::Part => check.rules.converting().entry_type(unknown),
         Purpose::Place { of } => Some(of),
         Purpose::Late
         | Purpose::Hole
@@ -443,7 +443,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 // A type expected that is an unknown at its head gives none.
                 let typed = match expected {
                     Some(expected) => {
-                        let weak = check.converting().weak_head(expected)?;
+                        let weak = check.rules.converting().weak_head(expected)?;
                         weak.as_it_stands().unknown().is_none().then_some(expected)
                     }
                     None => None,

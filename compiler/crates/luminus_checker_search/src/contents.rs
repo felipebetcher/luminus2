@@ -92,10 +92,10 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     if !full.is(asked.block, asked.member) || arguments.count() != 2 {
         return Ok(Answer::NotMine);
     }
-    let held = check.converting().argument_at(arguments, 0)?;
-    let content = check.converting().argument_at(arguments, 1)?;
+    let held = check.rules.converting().argument_at(arguments, 0)?;
+    let content = check.rules.converting().argument_at(arguments, 1)?;
     // A content that waits is decided when what fixes it is found.
-    if let Some(on) = check.converting().waits_on(content)? {
+    if let Some(on) = check.rules.converting().waits_on(content)? {
         return Ok(Answer::Waits(on));
     }
     // A content that is no constructor as it stands, a cell read off a
@@ -195,7 +195,7 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
         return Ok(Answer::NotMine);
     };
     for part in [held, value] {
-        if let Some(on) = check.converting().waits_on(part)? {
+        if let Some(on) = check.rules.converting().waits_on(part)? {
             return Ok(Answer::Waits(on));
         }
     }
@@ -207,10 +207,11 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
         && let Some(every) = goal.hypothesis_of(check, solid)?
     {
         return Ok(Answer::Proved(Proof::value(
-            check.converting().instance(every, &[value])?,
+            check.rules.converting().instance(every, &[value])?,
         )));
     }
     if let Some(found) = check
+        .rules
         .converting()
         .one_value(asked)
         .refused_as_none()?
@@ -306,14 +307,14 @@ fn by_fields(
     let Some(rep) = offered_applied(check, Role::Rep, &[held, value])? else {
         return Ok(Err(Answer::NotMine));
     };
-    let mut reps = check.converting().weak_head(rep)?;
+    let mut reps = check.rules.converting().weak_head(rep)?;
     // A type of several constructors, at one of them: `rep` is the record
     // of that constructor inside the sides of the choices before it, and
     // the goal computes through them to `Filled` of that record.
     while let Some(inside) = side_of_choice(check, reps)? {
-        reps = check.converting().weak_head(inside)?;
+        reps = check.rules.converting().weak_head(inside)?;
     }
-    let mut asked = check.converting().weak_head(goal.type_())?;
+    let mut asked = check.rules.converting().weak_head(goal.type_())?;
     let mut links = Vec::new();
     while luminus_checker_asking::shapes::kind(
         check,
@@ -330,7 +331,7 @@ fn by_fields(
         let (2, Some(mut telescope)) = (fields.count, fields.telescope) else {
             return Ok(Err(Answer::NotMine));
         };
-        let field_rep = check.field_of(reps, 0)?;
+        let field_rep = check.rules.field_of(reps, 0)?;
         let Some(read) = luminus_checker_asking::library::library_call(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -358,13 +359,14 @@ fn by_fields(
             ) => return Ok(Err(Answer::NotMine)),
             Err(refusal) => return Err(refusal.into()),
         }
-        let tail = check.converting().parameter(&telescope)?;
+        let tail = check.rules.converting().parameter(&telescope)?;
         links.push((asked, head));
-        asked = check.converting().weak_head(tail)?;
-        let rest = check.field_of(reps, 1)?;
-        reps = check.converting().weak_head(rest)?;
+        asked = check.rules.converting().weak_head(tail)?;
+        let rest = check.rules.field_of(reps, 1)?;
+        reps = check.rules.converting().weak_head(rest)?;
     }
     let Some(mut proof) = check
+        .rules
         .converting()
         .one_value(asked)
         .refused_as_none()?
@@ -401,7 +403,7 @@ fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Va
                     && result.in_block(written.block)
                     && fields.count() == 3 =>
             {
-                Some(check.converting().argument_at(fields, 2)?)
+                Some(check.rules.converting().argument_at(fields, 2)?)
             }
             _ => None,
         },
@@ -425,7 +427,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
         return Ok(Answer::NotMine);
     };
     for part in [held, cells] {
-        if let Some(on) = check.converting().waits_on(part)? {
+        if let Some(on) = check.rules.converting().waits_on(part)? {
             return Ok(Answer::Waits(on));
         }
     }
@@ -435,8 +437,8 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
     }
     // An array the program has in hand: `held` of it is `Filled` at the
     // array, which is `FilledCells` of its cells by `rep`.
-    let cells = check.converting().force(cells)?;
-    if let Some(type_) = check.converting().type_of_waiting(cells)?
+    let cells = check.rules.converting().force(cells)?;
+    if let Some(type_) = check.rules.converting().type_of_waiting(cells)?
         && let Some(proof) = held_value(check, type_, cells, asked)?
     {
         return Ok(Answer::Proved(Proof::value(proof)));
@@ -464,11 +466,11 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
                 break;
             }
             3 => {
-                let cell = check.converting().argument_at(fields, 1)?;
+                let cell = check.rules.converting().argument_at(fields, 1)?;
                 let Some(value) = initialized_value(check, cell)? else {
                     return Ok(not_full());
                 };
-                let after = check.converting().argument_at(fields, 2)?;
+                let after = check.rules.converting().argument_at(fields, 2)?;
                 written.push((value, after));
                 rest = after;
             }
@@ -482,6 +484,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
     let empty = goal_at(check, held, rest)?;
     let mut proof = if nil {
         match check
+            .rules
             .converting()
             .one_value(empty)
             .refused_as_none()?
@@ -568,13 +571,13 @@ fn by_lemma(
     let target = lemma.target(check);
     let (lemma, type_) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     let mut arguments = Vec::with_capacity(telescope.count() as usize);
     while telescope.given() < telescope.count() {
         let argument = match given.get(arguments.len()) {
             Some(value) => *value,
             None => {
-                let part = check.converting().parameter(&telescope)?;
+                let part = check.rules.converting().parameter(&telescope)?;
                 match goal.named_part(check, part, &[], steps)? {
                     Ok(proof) => proof,
                     Err(answer) => return Ok(Err(answer)),
@@ -602,6 +605,7 @@ fn held_value(
     asked: Value,
 ) -> Stopping<Option<Value>> {
     if check
+        .rules
         .counting()
         .in_hand_value(value, type_)
         .refused_as_none()?
@@ -644,7 +648,7 @@ pub(crate) fn initialized_value(
                     && content_role.in_block(written.block)
                     && fields.count() == 2 =>
             {
-                Some(check.converting().argument_at(fields, 1)?)
+                Some(check.rules.converting().argument_at(fields, 1)?)
             }
             _ => None,
         },
@@ -665,7 +669,7 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
             Some((mentioned, Some(arguments)))
                 if array.is(mentioned.block, mentioned.member) && arguments.count() == 2 =>
             {
-                Some(check.converting().argument_at(arguments, 0)?)
+                Some(check.rules.converting().argument_at(arguments, 0)?)
             }
             _ => None,
         },
@@ -715,7 +719,7 @@ fn length_step(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<(Value
     let [_, list] = length[..] else {
         return Ok(None);
     };
-    let list = check.converting().force(list)?;
+    let list = check.rules.converting().force(list)?;
     // Only a list that waits on a variable is read by the length its
     // array type states.
     let on_a_variable = match list.blocking() {
@@ -725,7 +729,7 @@ fn length_step(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<(Value
         | luminus_rules::Blocking::Suspended => false,
     };
     if on_a_variable
-        && let Some(type_) = check.converting().type_of_waiting(list)?
+        && let Some(type_) = check.rules.converting().type_of_waiting(list)?
         && let Some(array) = luminus_checker_asking::library::array_type(check, type_)?
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);

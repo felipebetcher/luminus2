@@ -70,7 +70,7 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     let mut values = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {
-            values.push(check.converting().argument_at(arguments, position)?);
+            values.push(check.rules.converting().argument_at(arguments, position)?);
         }
     }
     let Some((view, view_type)) =
@@ -87,9 +87,9 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     if given.count() != 2 {
         return Ok(None);
     }
-    let system = check.converting().argument_at(given, 1)?;
+    let system = check.rules.converting().argument_at(given, 1)?;
     if !matches!(
-        check.converting().numeric(system)?,
+        check.rules.converting().numeric(system)?,
         Numeric::Natural | Numeric::Integer
     ) {
         return Ok(None);
@@ -132,14 +132,14 @@ pub fn lemma(
 /// first, is `natural(x)`. None for any other atom.
 // tidy(decides type_of_waiting): the type a view reads a value of
 pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
-    let weak = check.converting().weak_head(atom)?;
+    let weak = check.rules.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
     let Some(&value) = arguments.last() else {
         return Ok(None);
     };
-    let Some(type_) = check.converting().type_of_waiting(value)? else {
+    let Some(type_) = check.rules.converting().type_of_waiting(value)? else {
         return Ok(None);
     };
     let Some(view) = view_of(check, type_)? else {

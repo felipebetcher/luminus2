@@ -112,7 +112,7 @@ pub(crate) fn progressed_at(
         return Ok(None);
     }
     // The thread owes nothing at each call of its name.
-    let type_ = check.local_type(join);
+    let type_ = check.rules.local_type(join);
     let owes_nothing = check.typing().carries_obligations(type_)?;
     for answer in answered {
         let Some(turned) = answer.turned else {
@@ -154,7 +154,7 @@ pub(crate) fn given(
     turn: &Progressed,
     token: Typed,
 ) -> Stopping<Typed> {
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let function = luminus_checker_asking::library::library(
         check,
         node,
@@ -204,21 +204,21 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
             Role::Progressed,
             "a turn of a server loop",
         )?;
-        let mut binders = check.converting().telescope(function.type_())?;
+        let mut binders = check.rules.converting().telescope(function.type_())?;
         for value in [turn.done, turn.did, turn.now] {
             luminus_checker_asking::unify::give_fitted(check, &mut binders, value)?;
         }
         // That `now` is `did` in front of `done`: by conversion, as the
         // taking off found it where it used no law of the monoid.
-        let grown = check.converting().parameter(&binders)?;
+        let grown = check.rules.converting().parameter(&binders)?;
         if !sides_convert(check, grown)? {
             return Ok(Tried::<(), Decided>::GivenUp(Decided::No));
         }
         // The proof of `grown` and the token, which the goal of
         // `progress` does not read.
-        check.converting().bind(&mut binders)?;
-        check.converting().bind(&mut binders)?;
-        let progress = check.converting().parameter(&binders)?;
+        check.rules.converting().bind(&mut binders)?;
+        check.rules.converting().bind(&mut binders)?;
+        let progress = check.rules.converting().parameter(&binders)?;
         Ok(Tried::GivenUp(decided(check, node, progress)?))
     })?;
     match tried {
@@ -241,7 +241,7 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
 // at the head, once cast along the laws the head's taking off used
 fn sides_convert(check: &mut Walking<'_>, goal: Value) -> Stopping<bool> {
     let Some((luminus_rules::terms::Known::Equal { .. }, sides)) =
-        check.converting().known_applied(goal)?
+        check.rules.converting().known_applied(goal)?
     else {
         return Ok(false);
     };

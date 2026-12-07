@@ -81,7 +81,7 @@ pub(crate) fn block<'s>(
 /// statement, or where the definition is whole. O(the sequences open),
 /// beside the replay.
 fn count_finished(check: &mut Walking<'_>) {
-    if check.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
+    if check.rules.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
         return;
     }
     let sequences = check
@@ -92,7 +92,7 @@ fn count_finished(check: &mut Walking<'_>) {
     if sequences != 1 {
         return;
     }
-    check.counting().count_finished();
+    check.rules.counting().count_finished();
 }
 
 /// A block's statements, then its value: where it is an end of a part in
@@ -152,7 +152,7 @@ fn statements_and_value<'s>(
 ) -> Stopping<Typed> {
     let mut walked = Ok(());
     if !owed.is_empty() {
-        let begun = check.counting().statement_depth();
+        let begun = check.rules.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| {
             crate::places::place::binder_cells(check, node, &owed)
@@ -164,7 +164,7 @@ fn statements_and_value<'s>(
             break;
         }
         let first = check.scope.entries().len();
-        let begun = check.counting().statement_depth();
+        let begun = check.rules.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| statement(check, item))
             // What lives for the statement, an access a fact thawed and
@@ -204,7 +204,7 @@ fn statements_and_value<'s>(
 // block is checked against the type expected, which solves it or refuses (`language/syntax.md`,
 // Blocks)
 pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<bool>> {
-    match check.is_the_unit(type_).decided() {
+    match check.rules.is_the_unit(type_).decided() {
         Ok(Ok(unit)) => Ok(Some(unit)),
         Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => Ok(None),
         Err(stop) => Err(stop),
@@ -319,7 +319,11 @@ pub(crate) fn block_value(
     match (value, expected) {
         (Some(value), Some(expected))
             if check.here.statement().expression(value).tuple().is_some()
-                && check.converting().waits_on(expected.type_())?.is_some() =>
+                && check
+                    .rules
+                    .converting()
+                    .waits_on(expected.type_())?
+                    .is_some() =>
         {
             let typed = infer(check, value)?;
             checked(check, value, typed, expected)
@@ -357,7 +361,7 @@ pub(crate) fn block_value(
                     at_node(node),
                 );
             }
-            let weak = check.converting().weak_head(expected.type_())?;
+            let weak = check.rules.converting().weak_head(expected.type_())?;
             match check.typing().shape(weak)? {
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is

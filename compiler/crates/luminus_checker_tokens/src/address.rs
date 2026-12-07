@@ -602,7 +602,7 @@ pub(crate) fn cut_down(
                     return Err(missing(check, node, None, None));
                 };
                 let values = (0..values.count())
-                    .map(|position| check.converting().argument_at(values, position))
+                    .map(|position| check.rules.converting().argument_at(values, position))
                     .collect::<Result<Vec<_>, _>>()?;
                 let view = crate::pieces::view_address(check, at, some, &values)?;
                 held = match into_view(check, node, &held, view)? {
@@ -717,11 +717,11 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
     let target = lemma.target(check);
     let (_, lemma_type) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.converting().telescope(lemma_type)?;
+    let mut telescope = check.rules.converting().telescope(lemma_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, of)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, content)?;
-    check.converting().bind(&mut telescope)?;
-    let gives = check.converting().result(&telescope)?;
+    check.rules.converting().bind(&mut telescope)?;
+    let gives = check.rules.converting().result(&telescope)?;
     // Bound in front held as its type holds it, erased, as a binding of
     // the source is: the cell type and the content as they stand, and the
     // proof that it is full a hole at the binder's type, `Full(content)`.
@@ -729,16 +729,16 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         return Err(no_room(check, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, gives, |check| {
                 let head = luminus_checker_asking::library::mentioned(check, lemma)?;
-                let subject = check.counting().subject();
+                let subject = check.rules.counting().subject();
                 crate::checked::called(check, head, &subject, 3, |check, parameter| match parameter
                     .position
                 {
-                    0 => Ok::<_, Stop>(check.writing().written_typed(of)?),
-                    1 => Ok(check.writing().written_typed(content)?),
+                    0 => Ok::<_, Stop>(check.rules.writing().written_typed(of)?),
+                    1 => Ok(check.rules.writing().written_typed(content)?),
                     _ => Ok(luminus_checker_asking::unify::unknown_at(
                         check,
                         parameter.expected,
@@ -894,7 +894,7 @@ pub(crate) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
     casts.extend(equal);
     crate::proof_casts::named_proofs(check.tokens(), node, &mut casts)?;
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.tokens().counting().began();
+        let began = check.tokens().rules.counting().began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
         let cast = luminus_rules::Typing::part_apart(check, |check| {
@@ -1092,7 +1092,7 @@ pub fn access_holding(
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.converting().argument_at(arguments, position)?);
+        values.push(check.rules.converting().argument_at(arguments, position)?);
     }
     let Some(content) = check.members.offered(Role::Content) else {
         return Ok(None);

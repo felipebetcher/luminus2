@@ -58,12 +58,12 @@ pub(crate) fn tuple<'s>(
     entries: impl Iterator<Item = Node>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let weak = check.converting().weak_head(expected.type_())?;
+    let weak = check.rules.converting().weak_head(expected.type_())?;
     let mut opened = None;
     let signs = match check.typing().shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.typing().open(weak)?;
-            let signs = check.converting().signature(&telescope)?;
+            let signs = check.rules.converting().signature(&telescope)?;
             opened = Some(telescope);
             signs
         }
@@ -74,8 +74,9 @@ pub(crate) fn tuple<'s>(
         // A proof of an equality that stands for a tuple of proofs: its
         // fields have the names of the fields compared, and each is
         // written.
-        _ => match check.converting().proof_fields(weak)? {
+        _ => match check.rules.converting().proof_fields(weak)? {
             Some(telescope) => check
+                .rules
                 .converting()
                 .signature(&telescope)?
                 .into_iter()
@@ -139,14 +140,21 @@ pub(crate) fn tuple_of_its_fields<'s>(
                 ),
             ));
         };
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;
         let typed = named(check, form.value, began, walked)?;
         let value = check.typing().value(&typed)?;
         // A bare name holds the local it is, as it stands.
-        let held = bare.and(check.converting().force(value)?.as_it_stands().local());
+        let held = bare.and(
+            check
+                .rules
+                .converting()
+                .force(value)?
+                .as_it_stands()
+                .local(),
+        );
         fields.push(TupleField {
             name: statement.text(name),
             type_: typed.type_(),
@@ -220,7 +228,7 @@ fn tuple_of<'s>(
                 &mut named,
             )
             .map_err(escaped)?;
-            let environment = check.writer().environment_now();
+            let environment = check.rules.writer().environment_now();
             let typed = check.typing().infer_written(term, environment)?;
             let type_value = check.typing().value(&typed)?;
             types.push(type_value);
@@ -236,6 +244,7 @@ fn tuple_of<'s>(
             let mark = (held_ghost
                 && !matches!(
                     check
+                        .rules
                         .converting()
                         .held(None, type_value, luminus_rules::Held::Linear)
                         .refused_as_none()?,

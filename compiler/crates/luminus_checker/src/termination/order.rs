@@ -338,7 +338,7 @@ fn goes_down(
 /// At a call that waits, where it stood: the fuel `maker` gives at the
 /// measure of the values it calls with.
 fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
-    let Some(asked) = check.converting().entry_type(call.fuel) else {
+    let Some(asked) = check.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let measure = measure_of(check, asked)?;
@@ -358,22 +358,22 @@ fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
 // tidy(waits stop_waits): a column of the measure whose decision waits is not ruled out: kept as
 // one, and `decide` presses it where the text has the measure decided (`Boundary`)
 fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result<(), NotBelow>> {
-    let Some(asked) = check.converting().entry_type(call.fuel) else {
+    let Some(asked) = check.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let smaller_measure = measure_of(check, asked)?;
     let fuel = Value::Local(binder);
-    let fuel_type = check.local_type(binder);
+    let fuel_type = check.rules.local_type(binder);
     let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, fuel_type)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(telescope) = fields.telescope else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let below_type = check.converting().parameter(&telescope)?;
-    let mut binders = check.converting().telescope(below_type)?;
+    let below_type = check.rules.converting().parameter(&telescope)?;
+    let mut binders = check.rules.converting().telescope(below_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut binders, smaller_measure)?;
-    let goal = check.converting().parameter(&binders)?;
+    let goal = check.rules.converting().parameter(&binders)?;
     // The measure is searched where its part ends, and nothing holds the
     // search until later: a column whose decision waits is kept as one
     // not ruled out, and `decide` presses what it waits on.
@@ -425,9 +425,9 @@ pub(super) fn fitted(
 /// The type of what a maker of fuels gives at a measure:
 /// `Accessible(T, less, m)`.
 fn made_at(check: &mut Walking<'_>, maker_type: Value, measure: Value) -> Stopping<Value> {
-    let mut telescope = check.converting().telescope(maker_type)?;
+    let mut telescope = check.rules.converting().telescope(maker_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, measure)?;
-    Ok(check.converting().result(&telescope)?)
+    Ok(check.rules.converting().result(&telescope)?)
 }
 
 /// What a measure does at a call: goes down, stays the same by
@@ -580,7 +580,7 @@ fn steps_at(
     // The measure at the head of the body, over the binders of the
     // caller, as the call's is over what it passes.
     let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
-    let fuel_type = check.local_type(binder);
+    let fuel_type = check.rules.local_type(binder);
     let measure = measure_of(check, fuel_type)?;
     luminus_checker_state::checker::where_entry_stands(
         check,
@@ -598,7 +598,7 @@ fn steps_at(
 // tidy(decides quietly_stopped): a measure not shown smaller in one order is asked in another; a
 // measure found is proved
 fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) -> Stopping<Step> {
-    let Some(asked) = check.converting().entry_type(call.fuel) else {
+    let Some(asked) = check.rules.converting().entry_type(call.fuel) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let smaller_measure = measure_of(check, asked)?;
@@ -621,17 +621,17 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
 fn below_goal(check: &mut Walking<'_>, binder: Local, smaller_measure: Value) -> Stopping<Value> {
-    let fuel_type = check.local_type(binder);
+    let fuel_type = check.rules.local_type(binder);
     let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, fuel_type)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(telescope) = fields.telescope else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let below_type = check.converting().parameter(&telescope)?;
-    let mut binders = check.converting().telescope(below_type)?;
+    let below_type = check.rules.converting().parameter(&telescope)?;
+    let mut binders = check.rules.converting().telescope(below_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut binders, smaller_measure)?;
-    Ok(check.converting().parameter(&binders)?)
+    Ok(check.rules.converting().parameter(&binders)?)
 }
 
 /// The fuel of an order of columns, nested pairs from the last: the last
@@ -710,7 +710,7 @@ fn nested_fuel(
     let (mut maker, mut maker_type, mut measure) = (every, every_type, last);
     for &value in before.iter().rev() {
         let made = made_at(check, maker_type, measure)?;
-        let made = check.converting().weak_head(made)?;
+        let made = check.rules.converting().weak_head(made)?;
         let (Some(rest_type), Some(rest_less)) = (
             type_argument(check, made, 0)?,
             type_argument(check, made, 1)?,
@@ -734,8 +734,8 @@ fn nested_fuel(
             Role::NaturalFirstPairsAreAccessible,
             &[rest_type, rest_less, maker, objective],
         )?;
-        let pairs_telescope = check.converting().telescope(pairs_type)?;
-        let measure_type = check.converting().parameter(&pairs_telescope)?;
+        let pairs_telescope = check.rules.converting().telescope(pairs_type)?;
+        let measure_type = check.rules.converting().parameter(&pairs_telescope)?;
         measure = luminus_checker_asking::unify::tuple_at(check, measure_type, &[value, measure])?;
         (maker, maker_type) = (pairs, pairs_type);
     }
@@ -749,7 +749,7 @@ pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
         .members
         .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
     let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
-    let written = check.writing().written_typed(natural)?;
+    let written = check.rules.writing().written_typed(natural)?;
     let expected = check.typing().as_expected(&written)?;
     let magnitude: &[u32] = if number == 0 { &[] } else { &[number] };
     let typed = check
@@ -762,7 +762,7 @@ pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
 /// it, or, where a comparison solved that unknown to another call's
 /// first, the two are compared, which solves the other's.
 pub(super) fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> Stopping<()> {
-    if check.writer().solution(call.fuel).is_none() {
+    if check.rules.writer().solution(call.fuel).is_none() {
         return solve(check, call.fuel, value);
     }
     luminus_checker_asking::unify::fits_or_waits(check, call.passed, value)?;
@@ -771,6 +771,7 @@ pub(super) fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> 
 
 fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
     check
+        .rules
         .writing()
         .solve_to(unknown, value, None)?
         .map_err(luminus_checker_state::checker::escaped)?;

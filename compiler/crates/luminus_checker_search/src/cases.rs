@@ -162,10 +162,10 @@ pub(crate) fn split(
     for &split in named {
         match split {
             deciders::Split::Inverted(variable) => {
-                if check.converting().local_value(variable).is_some() {
+                if check.rules.converting().local_value(variable).is_some() {
                     continue;
                 }
-                let type_ = check.local_type(variable);
+                let type_ = check.rules.local_type(variable);
                 let (Some(former), Some(count)) = (
                     former_of(check, type_)?,
                     check.typing().constructors_split(type_)?,
@@ -296,7 +296,7 @@ fn split_found(
         let &Waited::Variable(variable) = waits else {
             continue;
         };
-        let type_ = check.local_type(variable);
+        let type_ = check.rules.local_type(variable);
         let Some(former) = former_of(check, type_)? else {
             continue;
         };
@@ -332,7 +332,7 @@ fn split_found(
                 through,
             } => (*value, Some((*root, through.as_slice()))),
             &Waited::Variable(variable) => {
-                let own = check.local_type(variable);
+                let own = check.rules.local_type(variable);
                 if check.typing().constructors_split(own)?.is_some() {
                     continue;
                 }
@@ -349,7 +349,7 @@ fn split_found(
         if seen {
             continue;
         }
-        let Some(type_) = check.converting().matched_type(scrutinee)? else {
+        let Some(type_) = check.rules.converting().matched_type(scrutinee)? else {
             continue;
         };
         let Some(former) = former_of(check, type_)? else {
@@ -414,7 +414,7 @@ fn by_bounds(
         }
         if let Answer::Proved(proof) = goal.part_bounded(check, fact, &[], true)? {
             let value = proof.placed(&mut steps);
-            let named = check.writing().proof_binder(fact);
+            let named = check.rules.writing().proof_binder(fact);
             steps.push(ProofStep {
                 type_: ProofPart::Value(fact),
                 value,
@@ -447,14 +447,15 @@ fn bounds(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Bounds>> {
     let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
-    let environment = check.writer().environment_now();
+    let environment = check.rules.writer().environment_now();
     let mut least: Option<(Vec<u32>, Value)> = None;
     let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(words) = luminus_rules::Typing::probing(check, asked, |check, _| {
-            match check.converting().weak_head(atom) {
+            match check.rules.converting().weak_head(atom) {
                 Ok(value) => check
+                    .rules
                     .converting()
                     .closed_natural(value)
                     .map(|words| words.map(|w| (w, value))),
@@ -509,7 +510,7 @@ fn waited_variable(
     check: &mut Searching<'_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
-    let weak = check.converting().weak_head(value)?;
+    let weak = check.rules.converting().weak_head(value)?;
     let Some(neutral) = luminus_checker_asking::shapes::stuck(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -518,7 +519,7 @@ fn waited_variable(
     else {
         return Ok(None);
     };
-    let shape = check.neutral(neutral);
+    let shape = check.rules.neutral(neutral);
     let (Some(_), None, Some(variable)) = (
         shape.elimination.and_then(EliminationShape::case),
         shape.of,
@@ -526,10 +527,10 @@ fn waited_variable(
     ) else {
         return Ok(None);
     };
-    if check.converting().local_value(variable).is_some() {
+    if check.rules.converting().local_value(variable).is_some() {
         return Ok(None);
     }
-    let type_ = check.local_type(variable);
+    let type_ = check.rules.local_type(variable);
     Ok(check
         .typing()
         .constructors_split(type_)?
@@ -557,7 +558,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         if !seen.insert(value) {
             continue;
         }
-        let weak = check.converting().weak_head(value)?;
+        let weak = check.rules.converting().weak_head(value)?;
         if weak != value && !seen.insert(weak) {
             continue;
         }
@@ -583,11 +584,11 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
         let mut next = Vec::new();
         match check.typing().shape(weak)?.0 {
             Shape::Neutral(neutral) => {
-                let shape = check.neutral(neutral);
+                let shape = check.rules.neutral(neutral);
                 match shape.elimination {
                     Some(EliminationShape::Case(..)) => match (shape.of, shape.head) {
                         (None, HeadShape::Local(local)) => {
-                            if check.converting().local_value(local).is_none() {
+                            if check.rules.converting().local_value(local).is_none() {
                                 found.push(Waited::Variable(local));
                             }
                         }
@@ -613,10 +614,12 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                                 check.typing().shape(given)?.0.member_applied()
                             {
                                 for position in 0..arguments.count() {
-                                    let argument =
-                                        check.converting().argument_at(arguments, position)?;
+                                    let argument = check
+                                        .rules
+                                        .converting()
+                                        .argument_at(arguments, position)?;
                                     if let Some(local) = check.typing().shape(argument)?.0.local()
-                                        && check.converting().local_value(local).is_none()
+                                        && check.rules.converting().local_value(local).is_none()
                                     {
                                         found.push(Waited::Variable(local));
                                     }
@@ -627,7 +630,7 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
                     },
                     Some(EliminationShape::Apply(arguments)) => {
                         for position in 0..arguments.count() {
-                            next.push(check.converting().argument_at(arguments, position)?);
+                            next.push(check.rules.converting().argument_at(arguments, position)?);
                         }
                     }
                     _ => {}
@@ -638,13 +641,13 @@ pub fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited
             }
             Shape::Rigid(_, Some(arguments)) | Shape::Tuple(arguments) => {
                 for position in 0..arguments.count() {
-                    next.push(check.converting().argument_at(arguments, position)?);
+                    next.push(check.rules.converting().argument_at(arguments, position)?);
                 }
             }
             Shape::Constructed(_, node) => {
                 let arguments = node.arguments();
                 for position in 0..arguments.count() {
-                    next.push(check.converting().argument_at(arguments, position)?);
+                    next.push(check.rules.converting().argument_at(arguments, position)?);
                 }
             }
             Shape::Sort(..)
@@ -702,7 +705,7 @@ fn split_variable(
         .copied()
         .chain(std::iter::once(former))
         .collect();
-    let environment = check.writer().environment_now();
+    let environment = check.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         if !spent(check, goal)? {
@@ -716,11 +719,11 @@ fn split_variable(
             let mut hypotheses = base.hypotheses.clone();
             let mut made = base.made.clone();
             for &field in &bound.fields {
-                hypotheses.push((Value::Local(field), check.local_type(field)));
+                hypotheses.push((Value::Local(field), check.rules.local_type(field)));
                 made.push((field, below.clone()));
             }
             for &hypothesis in &bound.hypotheses {
-                hypotheses.push((Value::Local(hypothesis), check.local_type(hypothesis)));
+                hypotheses.push((Value::Local(hypothesis), check.rules.local_type(hypothesis)));
             }
             let within = Within {
                 hypotheses,
@@ -741,7 +744,7 @@ fn split_variable(
             // the branch refined it.
             let case = match &answer {
                 Ok(Answer::Fails(Failure::Refuted(_))) => {
-                    let refined = check.converting().weak_head(Value::Local(variable))?;
+                    let refined = check.rules.converting().weak_head(Value::Local(variable))?;
                     Some(luminus_checker_report::printer::printed(check, refined))
                 }
                 _ => None,
@@ -806,7 +809,7 @@ pub fn case_bound(
             &sides,
         )?
         .0;
-        hypotheses.push(check.writing().proof_binder(type_));
+        hypotheses.push(check.rules.writing().proof_binder(type_));
     }
     Ok(Some(CaseBound { fields, hypotheses }))
 }
@@ -886,8 +889,8 @@ fn split_decision(
     else {
         return Ok(None);
     };
-    let variable = check.writing().proof_binder(decision_type);
-    let environment = check.writer().environment_now();
+    let variable = check.rules.writing().proof_binder(decision_type);
+    let environment = check.rules.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for form in DecisionForm::ALL {
         let number = form.number();
@@ -902,7 +905,7 @@ fn split_decision(
             };
             let field = bound.fields[0];
             let mut hypotheses = base.hypotheses.clone();
-            hypotheses.push((Value::Local(field), check.local_type(field)));
+            hypotheses.push((Value::Local(field), check.rules.local_type(field)));
             let mut decided = base.decided.clone();
             decided.push(proposition);
             let within = Within {
@@ -1023,7 +1026,7 @@ pub(crate) fn inverse(
     let Some((variable, type_, count)) = waited_variable(check, call)? else {
         return Ok(None);
     };
-    let environment = check.writer().environment_now();
+    let environment = check.rules.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
     for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
@@ -1056,14 +1059,14 @@ fn generalized(
         return Ok(None);
     };
     let equal = equal.target(check);
-    let variable = check.writing().proof_binder(type_);
+    let variable = check.rules.writing().proof_binder(type_);
     let equation_type = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),
         &[type_, scrutinee, Value::Local(variable)],
     )?
     .0;
-    let equation = check.writing().proof_binder(equation_type);
+    let equation = check.rules.writing().proof_binder(equation_type);
     let mut binders = Vec::new();
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
@@ -1084,13 +1087,14 @@ fn generalized(
     let unnamed = goal.opened_variables();
     for &(proof, type_) in &base.hypotheses {
         match check
+            .rules
             .writing()
             .over_variable(type_, scrutinee, variable, through_of(type_), &unnamed)
             .refused_as_none()?
             .flatten()
         {
             Some(over) => {
-                let binder = check.writing().proof_binder(over);
+                let binder = check.rules.writing().proof_binder(over);
                 binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
                 inside.push((Value::Local(binder), over));
@@ -1101,6 +1105,7 @@ fn generalized(
         }
     }
     let motive = check
+        .rules
         .writing()
         .over_variable(goal.type_(), scrutinee, variable, &[], &unnamed)
         .refused_as_none()?

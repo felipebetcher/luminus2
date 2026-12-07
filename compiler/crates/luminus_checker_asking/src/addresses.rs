@@ -223,6 +223,7 @@ pub fn sum<'s>(
 /// Whether a number computes to 0.
 pub fn is_zero(check: &mut Asking<'_>, number: Value) -> Stopping<bool> {
     Ok(check
+        .rules
         .converting()
         .closed_natural(number)?
         .is_some_and(|words| words.iter().all(|&word| word == 0)))
@@ -243,9 +244,9 @@ struct SteppedOff {
 fn steps_off(check: &mut Asking<'_>, address: Value) -> Stopping<SteppedOff> {
     let mut steps = Vec::new();
     let mut written = address;
-    let mut at = check.converting().read_through(address)?;
+    let mut at = check.rules.converting().read_through(address)?;
     let mut retyped_twice = false;
-    while let Some((of, step)) = check.converting().address_step(at)? {
+    while let Some((of, step)) = check.rules.converting().address_step(at)? {
         let step = match step {
             AddressStep::Field(field) => Step::Field(field),
             AddressStep::Cell { index } => Step::Cell(index),
@@ -259,7 +260,7 @@ fn steps_off(check: &mut Asking<'_>, address: Value) -> Stopping<SteppedOff> {
         } else {
             steps.push(step);
         }
-        (written, at) = (of, check.converting().read_through(of)?);
+        (written, at) = (of, check.rules.converting().read_through(of)?);
     }
     steps.reverse();
     Ok(SteppedOff {
@@ -279,7 +280,7 @@ fn defined_below(
 ) -> Stopping<Option<Value>> {
     for (_, type_) in crate::unify::equations_of_sides(check, (written, root))? {
         if !matches!(
-            check.converting().known_head(type_)?,
+            check.rules.converting().known_head(type_)?,
             Some(luminus_rules::terms::Known::Equal { .. })
         ) {
             continue;
@@ -292,13 +293,13 @@ fn defined_below(
         if arguments.count() != 3 {
             continue;
         }
-        let first = check.converting().argument_at(arguments, 0)?;
+        let first = check.rules.converting().argument_at(arguments, 0)?;
         if !is_address_type(check, first)? {
             continue;
         }
         let (left, right) = (
-            check.converting().argument_at(arguments, 1)?,
-            check.converting().argument_at(arguments, 2)?,
+            check.rules.converting().argument_at(arguments, 1)?,
+            check.rules.converting().argument_at(arguments, 2)?,
         );
         let other = if check.converts_where_it_stands(left, root)? {
             right
@@ -339,7 +340,7 @@ pub fn key(
     let root = root(check, address)?;
     Ok(match root.as_it_stands().local() {
         Some(local) => Root::Local(local),
-        None => match check.converting().waits_on(root)? {
+        None => match check.rules.converting().waits_on(root)? {
             Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::PartOfAHead,
             _ => Root::Head(head.clone()),
         },

@@ -79,7 +79,7 @@ pub(crate) fn decided_of(
 fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
     let decision = check.needed(Role::Decision, at_node(node), "`decide`")?;
     let type_ = luminus_checker_asking::library::applied(check, decision, &[proposition])?;
-    let type_ = check.writing().written_typed(type_)?;
+    let type_ = check.rules.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&type_)?)
 }
 
@@ -91,7 +91,7 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
 /// writes it (`operation.rs`).
 fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Option<Typed>> {
     if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
-        let type_ = check.writing().written_typed(type_)?;
+        let type_ = check.rules.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
         return Ok(Some(luminus_checker_asking::unify::written_back(
             check, value, expected,

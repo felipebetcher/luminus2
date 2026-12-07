@@ -51,15 +51,15 @@ pub(super) fn transport<'s>(
     if !named_constructor || form.alias().is_some() {
         return Ok(None);
     }
-    let Some([of, left, right]) = check.converting().equal_sides(scrutinee_type)? else {
+    let Some([of, left, right]) = check.rules.converting().equal_sides(scrutinee_type)? else {
         return Ok(None);
     };
     // The side that is a variable with no value, the other not naming it.
     let mut sides = None;
     for (variable, other) in [(right, left), (left, right)] {
-        if let Some(local) = check.converting().settled_forced(variable)?.local()
-            && check.converting().local_value(local).is_none()
-            && !check.converting().names_local(other, local)?
+        if let Some(local) = check.rules.converting().settled_forced(variable)?.local()
+            && check.rules.converting().local_value(local).is_none()
+            && !check.rules.converting().names_local(other, local)?
         {
             sides = Some((local, other));
             break;
@@ -88,8 +88,8 @@ pub(super) fn transport<'s>(
     // is a cast decides its meeting before its ends.
     let ends = crate::writes::ends_at(check, node);
     crate::meetings::decided_early::decided_before(check, node, ends)?;
-    if check.converting().waits_on(expected)?.is_some()
-        || !matches!(check.converting().class_of(expected).refused_as_none()?, Some(class) if !class.proposition)
+    if check.rules.converting().waits_on(expected)?.is_some()
+        || !matches!(check.rules.converting().class_of(expected).refused_as_none()?, Some(class) if !class.proposition)
     {
         return Ok(None);
     }

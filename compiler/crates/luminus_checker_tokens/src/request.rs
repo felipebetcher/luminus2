@@ -121,7 +121,7 @@ pub(crate) fn sorted(
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
         // (`luminus_checker`, `environment.rs`).
-        if check.count_kept().made_outside_lambda(token.local)
+        if check.rules.count_kept().made_outside_lambda(token.local)
             && !crate::in_front::offers(check, token.local, &token.path)
         {
             continue;
@@ -407,7 +407,10 @@ pub(crate) fn argument_of(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    Ok(check.converting().argument_at(arguments, position as u32)?)
+    Ok(check
+        .rules
+        .converting()
+        .argument_at(arguments, position as u32)?)
 }
 
 /// Two arguments compared.

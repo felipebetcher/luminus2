@@ -23,12 +23,12 @@ use luminus_rules::{Fresh, Held, Typed, Value};
 /// head of a loop around that it rests on is kept
 /// (`language/values.md`, The carried type).
 pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let Some(address) = luminus_checker_tokens::address::access_address(check, type_)? else {
         return Ok(false);
     };
     let at = luminus_checker_asking::heads::where_it_stands(check, |check| {
-        Ok(check.converting().settled_forced(address)?.local())
+        Ok(check.rules.converting().settled_forced(address)?.local())
     })?;
     Ok(at.is_some_and(|at| crate::places::cells::cell_of(check, at).is_some()))
 }
@@ -40,10 +40,11 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
 // the loop begins (`language/syntax.md`, Unification; `values.md`, `loop`, Tokens)
 pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let mark = check.scope.mark_of_local(local);
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     luminus_checker_tokens::stages::decided_for_the_block(check, |check| {
         Ok(matches!(
             check
+                .rules
                 .converting()
                 .held(mark, type_, Held::Linear)
                 .refused_as_none()?,
@@ -83,7 +84,7 @@ pub(crate) fn handed_type<'s>(
     }
     let local = standing(check, handed)?;
     let mark = check.scope.mark_of_local(local);
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let before = index.checked_sub(1).map(|before| carried[before]);
     if let Some(cell) = before.filter(|before| before.cell)
         && let Some(cell_of) = crate::places::cells::cell_of(check, cell.origin)

@@ -125,7 +125,7 @@ use luminus_structures::Map;
 /// `owed.rs`). O(the pairs, each solved or asked once for each unknown
 /// it waited on).
 pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion, Wrong> {
-    let mut pending = check.converting().blocked_pairs(blocked);
+    let mut pending = check.rules.converting().blocked_pairs(blocked);
     let mut waiting: Vec<Undecided> = Vec::new();
     let mut invertible = Vec::new();
     loop {
@@ -133,11 +133,11 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
         let mut at = 0;
         while let Some(&pair) = pending.get(at) {
             at += 1;
-            if check.writer().solution(pair.on()).is_some() {
+            if check.rules.writer().solution(pair.on()).is_some() {
                 match check.typing().asked_again(&pair)? {
                     Conversion::Equal => {}
                     Conversion::Blocked(more) => {
-                        pending.extend(check.converting().blocked_pairs(more))
+                        pending.extend(check.rules.converting().blocked_pairs(more))
                     }
                     apart @ Conversion::Apart(_) => return Ok(apart),
                 }
@@ -159,7 +159,7 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
                 solved_pair(check, unknown, flexible, other)
             })? {
                 Solving::Solved => {}
-                Solving::Waits(on) => waiting.push(check.converting().waiting_on(pair, on)),
+                Solving::Waits(on) => waiting.push(check.rules.converting().waiting_on(pair, on)),
                 Solving::Inverts => {
                     invertible.push((unknown, flexible, other));
                     waiting.push(pair);
@@ -169,13 +169,13 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
         pending.clear();
         let (again, still): (Vec<_>, Vec<_>) = waiting
             .into_iter()
-            .partition(|pair| check.writer().solution(pair.on()).is_some());
+            .partition(|pair| check.rules.writer().solution(pair.on()).is_some());
         (pending, waiting) = (again, still);
         if pending.is_empty() && !inverted_any(check, &mut invertible)? {
             break;
         }
     }
-    Ok(check.converting().of_pairs(waiting))
+    Ok(check.rules.converting().of_pairs(waiting))
 }
 
 /// The unknown a comparison waits on once its pairs were gone on from
@@ -183,7 +183,7 @@ pub fn undecided(check: &mut Asking<'_>, blocked: Blocked) -> Result<Conversion,
 /// rules found where the search left none.
 fn waits_on(check: &Asking<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
     match answer {
-        Conversion::Blocked(blocked) => check.first_waits_on(blocked),
+        Conversion::Blocked(blocked) => check.rules.first_waits_on(blocked),
         Conversion::Equal | Conversion::Apart(_) => None,
     }
     .or(owed.waits_on())
@@ -315,7 +315,7 @@ pub fn fit(check: &mut Asking<'_>, found: Value, expected: Value) -> Result<(), 
 ///
 /// At the bound of the check, and for a value no typed term has.
 pub fn converted(check: &mut Asking<'_>, left: Value, right: Value) -> Result<Conversion, Wrong> {
-    match check.converting().conversion_asked(left, right)? {
+    match check.rules.converting().conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => undecided(check, blocked),
         answer @ (Conversion::Equal | Conversion::Apart(_)) => Ok(answer),
     }
@@ -347,7 +347,7 @@ pub fn applied(
     callee: luminus_rules::Callee,
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
-    let fitted = check.writing().applied(callee, values)?;
+    let fitted = check.rules.writing().applied(callee, values)?;
     answered_kept(check, fitted)
 }
 
@@ -362,7 +362,7 @@ pub fn called_on(
     callee: luminus_rules::Callee,
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
-    let fitted = check.writing().called_on(callee, values)?;
+    let fitted = check.rules.writing().called_on(callee, values)?;
     answered_kept(check, fitted)
 }
 
@@ -377,7 +377,7 @@ pub fn tuple_at(
     tuple_type: Value,
     fields: &[Value],
 ) -> Result<Value, Refusal> {
-    let fitted = check.writing().tuple_at(tuple_type, fields)?;
+    let fitted = check.rules.writing().tuple_at(tuple_type, fields)?;
     answered_kept(check, fitted)
 }
 
@@ -392,7 +392,7 @@ pub fn give_fitted(
     telescope: &mut luminus_rules::Telescope,
     value: Value,
 ) -> Result<(), Refusal> {
-    let fitted = check.writing().give_fitted(telescope, value)?;
+    let fitted = check.rules.writing().give_fitted(telescope, value)?;
     answered_kept(check, fitted)
 }
 
@@ -407,7 +407,7 @@ pub fn give_record_field(
     record: &mut luminus_rules::RecordFields,
     value: Value,
 ) -> Result<(), Refusal> {
-    let fitted = check.writing().give_record_field(record, value)?;
+    let fitted = check.rules.writing().give_record_field(record, value)?;
     answered_kept(check, fitted)
 }
 
@@ -423,7 +423,10 @@ pub fn constructor_fields(
     number: luminus_rules::terms::ConstructorNumber,
     fields: &[Value],
 ) -> Result<Option<luminus_rules::ConstructorAt>, Refusal> {
-    let fitted = check.writing().constructor_fields(of, number, fields)?;
+    let fitted = check
+        .rules
+        .writing()
+        .constructor_fields(of, number, fields)?;
     answered_kept(check, fitted)
 }
 
@@ -469,7 +472,7 @@ fn solved_pair(
     if !matches!(found, Solving::Waits(on) if on == unknown) {
         return Ok(found);
     }
-    let opened = check.converting().weak_head(other)?;
+    let opened = check.rules.converting().weak_head(other)?;
     if opened == other {
         return Ok(found);
     }
@@ -520,7 +523,7 @@ fn under_number(
     for (number, other) in [(left, right), (right, left)] {
         // A call of a member with no body at an unknown is a head
         // nothing opens, at those arguments.
-        let number = check.converting().weak_head(number)?;
+        let number = check.rules.converting().weak_head(number)?;
         let (head, arguments) = match check.typing().shape(number)?.0 {
             Shape::Neutral(neutral) => match check.typing().neutral(neutral) {
                 luminus_rules::NeutralShape {
@@ -548,12 +551,13 @@ fn under_number(
             continue;
         }
         let word = check
+            .rules
             .converting()
             .argument_at(arguments, arguments.count() - 1)?;
         let Some((unknown, _)) = check.typing().shape(word)?.0.unknown() else {
             continue;
         };
-        let Some(words) = check.converting().closed_natural(other)? else {
+        let Some(words) = check.rules.converting().closed_natural(other)? else {
             continue;
         };
         let Ok(Some(type_)) = check.typing().type_of_value(word) else {
@@ -599,9 +603,10 @@ fn solved_with(
         && let Some((found, read_in)) = check.typing().shape(other)?.0.unknown()
         && found == unknown
     {
-        let depth = check.writer().unknown_depth(unknown);
+        let depth = check.rules.writer().unknown_depth(unknown);
         let same = read_in == environment
             || check
+                .rules
                 .converting()
                 .differing(environment, read_in, depth)
                 .is_some_and(|differ| differ.is_empty());
@@ -623,6 +628,7 @@ fn solved_with(
             let (mark, type_) = (
                 *mark,
                 check
+                    .rules
                     .converting()
                     .entry_type(unknown)
                     .ok_or(Wrong::malformed())?,
@@ -651,10 +657,13 @@ fn solved_with(
         return Ok(Solving::Waits(unknown));
     }
     let made_under = entry.refined;
-    let home = check.entry_environment(unknown).ok_or(Wrong::malformed())?;
+    let home = check
+        .rules
+        .entry_environment(unknown)
+        .ok_or(Wrong::malformed())?;
     // A branch entered since the unknown was made does not solve it with
     // a variable the branch learned the value of.
-    if made_under != check.converting().refinement() {
+    if made_under != check.rules.converting().refinement() {
         match check.typing().holds_refined(other, made_under) {
             Ok(false) => {}
             Ok(true) => return Ok(Solving::Waits(unknown)),
@@ -670,7 +679,7 @@ fn solved_with(
         // The unknown applied to distinct variables out of its scope is
         // the function of them (Miller's pattern rule).
         if let Some(spine) = spine(check, unknown, flexible, home)?
-            && let Some(type_) = check.converting().entry_type(unknown)
+            && let Some(type_) = check.rules.converting().entry_type(unknown)
         {
             // Of two unknowns the one of the deeper scope is solved, to
             // the function applied, before the function is pruned to what
@@ -678,8 +687,8 @@ fn solved_with(
             // with a part of a loop's head (`heads.rs`).
             if let Some((found, read_in)) = check.typing().shape(other)?.0.unknown()
                 && found != unknown
-                && Some(read_in) == check.entry_environment(found)
-                && check.scope_within(unknown, found)
+                && Some(read_in) == check.rules.entry_environment(found)
+                && check.rules.scope_within(unknown, found)
                 && deeper_solved(check, found, flexible)?
             {
                 return Ok(Solving::Solved);
@@ -693,6 +702,7 @@ fn solved_with(
             };
             return Ok(
                 match check
+                    .rules
                     .writing()
                     .solve_to_spine(unknown, type_, &spine, other, restricts)?
                 {
@@ -725,7 +735,11 @@ fn solved_with(
             return Ok(Solving::Waits(unknown));
         };
         return Ok(
-            match check.writing().solve_to(unknown, other, Some(renaming))? {
+            match check
+                .rules
+                .writing()
+                .solve_to(unknown, other, Some(renaming))?
+            {
                 Ok(()) => Solving::Solved,
                 Err(Escape::Waits(on)) => Solving::Waits(on),
                 Err(Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
@@ -740,7 +754,7 @@ fn solved_with(
         Shape::Unknown {
             unknown: found,
             environment: read_in,
-        } => (Some(read_in) == check.entry_environment(found)).then_some(found),
+        } => (Some(read_in) == check.rules.entry_environment(found)).then_some(found),
         Shape::Sort(..)
         | Shape::FunctionType
         | Shape::Function
@@ -752,7 +766,7 @@ fn solved_with(
         | Shape::Neutral(_)
         | Shape::Literal(_) => None,
     };
-    match check.writing().solve_to(unknown, other, None)? {
+    match check.rules.writing().solve_to(unknown, other, None)? {
         Ok(()) => Ok(Solving::Solved),
         Err(Escape::Wrong(wrong)) => Err(wrong),
         Err(Escape::Waits(on)) => Ok(Solving::Waits(on)),
@@ -778,11 +792,15 @@ fn solved_with(
 // tidy(waits escape_waits): the first of two ways to solve a pair: where the deeper unknown cannot
 // be solved, the pair is solved the other way, which waits where it must
 fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Result<bool, Wrong> {
-    Ok(match check.writing().solve_to(found, flexible, None)? {
-        Ok(()) => true,
-        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => false,
-        Err(Escape::Wrong(wrong)) => return Err(wrong),
-    })
+    Ok(
+        match check.rules.writing().solve_to(found, flexible, None)? {
+            Ok(()) => true,
+            Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs | Escape::OtherType) => {
+                false
+            }
+            Err(Escape::Wrong(wrong)) => return Err(wrong),
+        },
+    )
 }
 
 /// The variables an unknown is applied to, where it is read in its own
@@ -825,14 +843,22 @@ fn spine(
     let mut spine = Vec::new();
     for arguments in layers.into_iter().rev() {
         for position in 0..arguments.count() {
-            let argument = check.converting().argument_at(arguments, position)?;
+            let argument = check.rules.converting().argument_at(arguments, position)?;
             // A variable as it stands: an unknown there is no pattern, and
             // the pair stays blocked.
-            let Some(local) = check.converting().force(argument)?.as_it_stands().local() else {
+            let Some(local) = check
+                .rules
+                .converting()
+                .force(argument)?
+                .as_it_stands()
+                .local()
+            else {
                 return Ok(None);
             };
             let of_scope = check.typing().local_level(local, Some(unknown)).is_some();
-            if of_scope || check.converting().local_value(local).is_some() || spine.contains(&local)
+            if of_scope
+                || check.rules.converting().local_value(local).is_some()
+                || spine.contains(&local)
             {
                 return Ok(None);
             }
@@ -857,8 +883,8 @@ fn inverse(
     home: Environment,
     read: Environment,
 ) -> Result<Option<Renaming>, Wrong> {
-    let depth = check.writer().unknown_depth(unknown);
-    let Some(differ) = check.converting().differing(home, read, depth) else {
+    let depth = check.rules.writer().unknown_depth(unknown);
+    let Some(differ) = check.rules.converting().differing(home, read, depth) else {
         return Ok(None);
     };
     let mut renaming = Renaming {
@@ -868,7 +894,13 @@ fn inverse(
     for slot in differ {
         // A variable as it stands: an unknown there is no pattern, and
         // the pair stays blocked.
-        let Some(local) = check.converting().force(slot.read)?.as_it_stands().local() else {
+        let Some(local) = check
+            .rules
+            .converting()
+            .force(slot.read)?
+            .as_it_stands()
+            .local()
+        else {
             return Ok(None);
         };
         let of_scope = check.typing().local_level(local, Some(unknown)).is_some();
@@ -876,7 +908,13 @@ fn inverse(
             return Ok(None);
         }
         renaming.naming.push((local, slot.level));
-        if let Some(hidden) = check.converting().force(slot.home)?.as_it_stands().local() {
+        if let Some(hidden) = check
+            .rules
+            .converting()
+            .force(slot.home)?
+            .as_it_stands()
+            .local()
+        {
             renaming.hidden.push(hidden);
         }
     }
@@ -1004,13 +1042,13 @@ fn inverted(
     flexible: Value,
     other: Value,
 ) -> Stopping<bool> {
-    if check.writer().solution(unknown).is_some() {
+    if check.rules.writer().solution(unknown).is_some() {
         return Ok(false);
     }
     let Some(target) = crate::shapes::constructor_head(check, other)? else {
         return Ok(false);
     };
-    let Some(type_) = check.converting().entry_type(unknown) else {
+    let Some(type_) = check.rules.converting().entry_type(unknown) else {
         return Ok(false);
     };
     let Some(count) = check.typing().constructors_split(type_)? else {
@@ -1057,21 +1095,22 @@ fn solved_as(
     type_: Value,
     number: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<bool> {
-    let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
+    let Some(mut record) = check.rules.writing().constructor_fields_of(type_, number)? else {
         return Ok(false);
     };
-    while let Some(field_type) = check.writing().next_record_field(&record)? {
-        let (_, typed) = check.writing().hole_of(field_type)?;
+    while let Some(field_type) = check.rules.writing().next_record_field(&record)? {
+        let (_, typed) = check.rules.writing().hole_of(field_type)?;
         let field = check.typing().value(&typed)?;
         // A field given goes on from what its fit left blocked, which may
         // solve another unknown as a constructor in turn: a level of the
         // stack for each.
         check.nested(|check| give_record_field(check, &mut record, field))?;
     }
-    let Some(value) = check.writing().record_value(&record)? else {
+    let Some(value) = check.rules.writing().record_value(&record)? else {
         return Ok(false);
     };
     Ok(check
+        .rules
         .writing()
         .solve_to(unknown, value, None)?
         .refused_as_none()?
@@ -1359,7 +1398,7 @@ struct Hypothesis {
 pub fn head_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
     // A judgment, by its former, before a definition of one unfolds to
     // what it states.
-    if let Some((judgment, _)) = check.converting().judgment_goal(type_)?
+    if let Some((judgment, _)) = check.rules.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
         && let Some(played) = check.members.offered(role)
     {
@@ -1367,7 +1406,7 @@ pub fn head_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
         return Ok(Some((block, member.index() as u32)));
     }
     if matches!(
-        check.converting().known_head(type_)?,
+        check.rules.converting().known_head(type_)?,
         Some(Known::Equal { .. } | Known::Unit | Known::Empty)
     ) {
         return Ok(None);
@@ -1425,7 +1464,7 @@ fn entered_scope(
     // A binder whose type was stuck where it was entered may be a
     // hypothesis under the refinement in force now, or now that the
     // unknown it waited on is solved.
-    let refined = check.converting().refinement();
+    let refined = check.rules.converting().refinement();
     let hypotheses = &mut check.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
@@ -1440,7 +1479,7 @@ fn entered_scope(
         })
         .collect();
     if let Some(&(place, _, _)) = stuck.iter().find(|&&(_, moved, waited)| {
-        moved || waited.is_some_and(|unknown| check.writer().solution(unknown).is_some())
+        moved || waited.is_some_and(|unknown| check.rules.writer().solution(unknown).is_some())
     }) {
         kept = kept.min(place as usize);
     }
@@ -1469,7 +1508,7 @@ fn entered_scope(
         if check.scope.is_own(local) {
             continue;
         }
-        let start = check.converting().reading_starts();
+        let start = check.rules.converting().reading_starts();
         let mut order = 0;
         let mut next = || {
             order += 1;
@@ -1481,15 +1520,16 @@ fn entered_scope(
         // A token is held `tracked`: a field of a value held so is read by
         // its fields (`language/theory.md`, The class), and a local held at
         // `ghost` holds no token in hand.
-        let held = check.converting().held_local(local);
+        let held = check.rules.converting().held_local(local);
         let held = stuck_on(check, place, held)?.unwrap_or(luminus_rules::Held::Ghost);
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         let neutral = check
+            .rules
             .converting()
             .settled_head(type_)
             .map(|settled| settled.neutral().is_some());
         if stuck_on(check, place, neutral)? == Some(true) {
-            let waited = check.converting().unknown_read(type_, &[])?;
+            let waited = check.rules.converting().unknown_read(type_, &[])?;
             let hypotheses = &mut check.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
             if !hypotheses.indexed[place].stuck {
@@ -1499,7 +1539,7 @@ fn entered_scope(
             hypotheses.indexed[place].waited = waited;
         }
         // Rule 5, as the count states it (`luminus_count`, `paths.rs`).
-        let ends = check.counting().binding_ends(local);
+        let ends = check.rules.counting().binding_ends(local);
         if stuck_on(check, place, ends)? == Some(true) {
             let found = Hypothesis {
                 position: position as u32,
@@ -1512,14 +1552,14 @@ fn entered_scope(
         }
         let mut work = vec![(
             value,
-            check.local_type(local),
+            check.rules.local_type(local),
             Vec::new(),
             Vec::new(),
             held,
             false,
         )];
         while let Some((value, type_, inside, path, held, hidden)) = work.pop() {
-            let sides = check.converting().equal_sides(type_);
+            let sides = check.rules.converting().equal_sides(type_);
             if let Some([_, left, right]) = stuck_on(check, place, sides)?.flatten() {
                 let found = Hypothesis {
                     position: position as u32,
@@ -1540,9 +1580,9 @@ fn entered_scope(
             // mark of a cell in the frame is taken by its end alone.
             if !hidden
                 && held == luminus_rules::Held::Tracked
-                && let read = check.converting().weak_head(type_)?.as_it_stands()
+                && let read = check.rules.converting().weak_head(type_)?.as_it_stands()
                 && !matches!(
-                    check.converting().known_head_of(read),
+                    check.rules.converting().known_head_of(read),
                     Some(luminus_rules::terms::Known::Frame)
                 )
                 && let Some(head) = crate::token_requests::token_head(check, type_)?
@@ -1622,7 +1662,7 @@ fn entered_scope(
                     .or_default()
                     .push(linked);
             }
-            let found = check.converting().found_in_scope(type_);
+            let found = check.rules.converting().found_in_scope(type_);
             if stuck_on(check, place, found)? == Some(true)
                 || crate::unify::answers(check, type_, false)?
             {
@@ -1657,7 +1697,7 @@ fn entered_scope(
                 }
                 // A record stated of values is a hypothesis, and so is
                 // each of its fields.
-                let class = check.converting().class_of(type_);
+                let class = check.rules.converting().class_of(type_);
                 if !matches!(stuck_on(check, place, class)?, Some(class) if !class.proposition) {
                     continue;
                 }
@@ -1714,12 +1754,12 @@ fn entered_scope(
             };
             for field in 0..fields.count {
                 let mark = signs.get(field).and_then(|sign| sign.mark);
-                let field_type = check.converting().parameter(&telescope)?;
+                let field_type = check.rules.converting().parameter(&telescope)?;
                 let field_value = check.typing().field_of(value, field as u32)?;
                 crate::unify::give_fitted(check, &mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
-                let field_held = check.converting().held(mark, field_type, held);
+                let field_held = check.rules.converting().held(mark, field_type, held);
                 let field_held =
                     stuck_on(check, place, field_held)?.unwrap_or(luminus_rules::Held::Ghost);
                 work.push((
@@ -1744,9 +1784,9 @@ fn entered_scope(
 // (`shapes::Stands::AsItStands`)
 fn address_link(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<crate::addresses::Link>> {
     // Read as it stands, as the call below is.
-    let read = check.converting().weak_head(type_)?.as_it_stands();
+    let read = check.rules.converting().weak_head(type_)?.as_it_stands();
     if !matches!(
-        check.converting().known_head_of(read),
+        check.rules.converting().known_head_of(read),
         Some(Known::Equal { .. })
     ) {
         return Ok(None);
@@ -1759,12 +1799,12 @@ fn address_link(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<crate::
     if arguments.count() != 3 {
         return Ok(None);
     }
-    let of = check.converting().argument_at(arguments, 0)?;
+    let of = check.rules.converting().argument_at(arguments, 0)?;
     if !crate::addresses::is_address_type(check, of)? {
         return Ok(None);
     }
-    let left = check.converting().argument_at(arguments, 1)?;
-    let right = check.converting().argument_at(arguments, 2)?;
+    let left = check.rules.converting().argument_at(arguments, 1)?;
+    let right = check.rules.converting().argument_at(arguments, 2)?;
     crate::addresses::link(check, left, right)
 }
 
@@ -1858,6 +1898,7 @@ pub fn accesses_holding(check: &mut Asking<'_>, term: Value) -> Stopping<Vec<(To
 /// an access whose part or content it is is kept under `Side::PartOfAHead`.
 fn waits_on_a_part(check: &mut Asking<'_>, term: Value) -> Stopping<bool> {
     Ok(check
+        .rules
         .converting()
         .waits_on(term)?
         .is_some_and(|unknown| crate::heads::waiting_part(check, unknown)))
@@ -1939,7 +1980,7 @@ pub fn live_tokens(check: &mut Asking<'_>) -> Stopping<Vec<(usize, luminus_rules
     let mut live: Vec<(usize, luminus_rules::Local)> = Vec::new();
     for (position, held) in live_held(check)? {
         if live.last().is_some_and(|&(_, last)| last == held.local)
-            || check.converting().local_value(held.local).is_some()
+            || check.rules.converting().local_value(held.local).is_some()
         {
             continue;
         }
@@ -2073,13 +2114,14 @@ pub fn named_field(
     if path.is_empty() {
         return Ok(None);
     }
-    let Some(mut value) = check.converting().local_value(local) else {
+    let Some(mut value) = check.rules.converting().local_value(local) else {
         return Ok(None);
     };
     for &field in path {
         value = check.typing().field_of(value, field)?;
     }
     Ok(check
+        .rules
         .converting()
         .force(value)?
         .as_it_stands()
@@ -2125,13 +2167,15 @@ fn side_of(check: &mut Asking<'_>, value: Value) -> Stopping<Side> {
             luminus_checker_state::checker::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         ),
-        Shape::Neutral(neutral) => match luminus_checker_state::roles::called(check, neutral) {
-            Some((block, member, _)) => Side::Member(
-                luminus_checker_state::checker::address(block).unwrap_or(0),
-                member.index() as u32,
-            ),
-            None => Side::Other,
-        },
+        Shape::Neutral(neutral) => {
+            match luminus_checker_state::roles::called(&check.rules, neutral) {
+                Some((block, member, _)) => Side::Member(
+                    luminus_checker_state::checker::address(block).unwrap_or(0),
+                    member.index() as u32,
+                ),
+                None => Side::Other,
+            }
+        }
         Shape::Sort(..)
         | Shape::FunctionType
         | Shape::Function
@@ -2211,6 +2255,7 @@ pub fn candidates(
 /// type. O(the binders).
 fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
     if check
+        .rules
         .converting()
         .settled_head(type_)?
         .function_type()
@@ -2218,12 +2263,13 @@ fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
     {
         return Ok(None);
     }
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     while telescope.given() < telescope.count() {
-        check.converting().bind(&mut telescope)?;
+        check.rules.converting().bind(&mut telescope)?;
     }
-    let result = check.converting().result(&telescope)?;
+    let result = check.rules.converting().result(&telescope)?;
     if check
+        .rules
         .converting()
         .found_in_scope(result)
         .refused_as_none()?
@@ -2398,7 +2444,7 @@ pub fn in_own_scope<'s, L: crate::layer::ReachesAsking<'s>, T>(
 ) -> Result<T, Wrong> {
     let own = Own { unknown };
     let standing = luminus_checker_state::checker::standing_of(check.asking(), unknown);
-    let environment = check.asking().writer().environment_now();
+    let environment = check.asking().rules.writer().environment_now();
     let run = &check.asking();
     let here = run.scope.standing(environment);
     if here.scope == standing.scope
@@ -2431,7 +2477,12 @@ pub fn answered_by_search(
 ) -> Stopping<bool> {
     // A class not known yet is the search's, which waits for it.
     Ok(
-        match check.converting().held(mark, type_, Held::Linear).decided() {
+        match check
+            .rules
+            .converting()
+            .held(mark, type_, Held::Linear)
+            .decided()
+        {
             Ok(Ok(Held::Tracked)) | Err(Stop::Waits(_)) => true,
             Ok(_) => crate::unify::is_fact(check, type_)?,
             Err(stop) => return Err(stop),
@@ -2469,7 +2520,7 @@ pub fn found_at(
 
 /// Notes what an unknown is for and where it was made.
 fn noted(check: &mut Asking<'_>, unknown: Unknown, at: impl Where, role: Purpose) {
-    let computed = check.count_kept().position_here().computed();
+    let computed = check.rules.count_kept().position_here().computed();
     let place = at.place(&check.here);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
@@ -2490,11 +2541,11 @@ pub fn answers(check: &mut Asking<'_>, type_: Value, opens: bool) -> Stopping<bo
             if !opens {
                 return Ok::<_, Stop>(None);
             }
-            let mut telescope = check.converting().telescope(function)?;
+            let mut telescope = check.rules.converting().telescope(function)?;
             while telescope.given() < telescope.count() {
-                check.converting().bind(&mut telescope)?;
+                check.rules.converting().bind(&mut telescope)?;
             }
-            Ok(Some(check.converting().result(&telescope)?))
+            Ok(Some(check.rules.converting().result(&telescope)?))
         },
         &mut |check, head| role_at(check, head, decided),
     )?;
@@ -2533,5 +2584,5 @@ pub fn role_at(
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
 /// `Objective` and `Splits` are answered (`luminus_checker_search`, `deciders.rs`).
 pub fn is_fact(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(check.converting().is_fact(type_)? && !crate::unify::answers(check, type_, false)?)
+    Ok(check.rules.converting().is_fact(type_)? && !crate::unify::answers(check, type_, false)?)
 }

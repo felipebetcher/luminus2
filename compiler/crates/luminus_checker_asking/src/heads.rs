@@ -426,7 +426,7 @@ pub fn answering(
     taken: &[crate::token_requests::Held],
 ) -> Stopping<Option<crate::token_requests::Held>> {
     let local = crate::heads::standing(check, handed)?;
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     if luminus_checker_state::path_index::spent(check, local, &[])?.is_none() {
         return Ok(Some(crate::token_requests::Held {
             local,
@@ -455,12 +455,12 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
     mut read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     loop {
-        let start = check.asking().converting().reading_starts();
+        let start = check.asking().rules.converting().reading_starts();
         let answer = read(check);
         if !any_waits(check.asking()) {
             return answer;
         }
-        let mut rested = check.asking().converting().rested_on(start);
+        let mut rested = check.asking().rules.converting().rested_on(start);
         // A reading that waits on an unknown rested on it.
         if let Err(Stop::Waits(on)) = &answer
             && !rested.contains(on)
@@ -656,8 +656,13 @@ fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknow
     for (on, comparison) in
         luminus_checker_state::checker::unknowns(check).comparisons_waiting(from)
     {
-        let mut held = check.converting().unknowns_left(comparison.found())?;
-        held.extend(check.converting().unknowns_left(comparison.expected())?);
+        let mut held = check.rules.converting().unknowns_left(comparison.found())?;
+        held.extend(
+            check
+                .rules
+                .converting()
+                .unknowns_left(comparison.expected())?,
+        );
         held.push(on);
         joins.push(held);
     }
@@ -702,7 +707,7 @@ pub fn keeps(check: &mut Asking<'_>, unknown: Unknown) -> Stopping<bool> {
         waits.then_some((head, part))
     });
     match found {
-        Some((head, part)) if check.writer().solution(unknown).is_none() => {
+        Some((head, part)) if check.rules.writer().solution(unknown).is_none() => {
             solve(check, head, part, Choice::Kept)
         }
         _ => Ok(false),
@@ -854,10 +859,10 @@ pub fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
         return Ok(());
     };
     let node = check.heads[head].node;
-    let type_ = check.local_type(binder);
+    let type_ = check.rules.local_type(binder);
     luminus_checker_state::checker::where_entry_stands(check, (gate, Parts::Kept), |check| {
-        let typed = check.writing().written_typed(type_)?;
-        let fitted = check.writing().fill_unknown(gate, typed)?;
+        let typed = check.rules.writing().written_typed(type_)?;
+        let fitted = check.rules.writing().fill_unknown(gate, typed)?;
         crate::unify::fitted_at(check, fitted, at_node(node))
     })?
 }
@@ -876,7 +881,7 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
         return Ok(false);
     };
     let (Some(type_), Some(spine)) = (
-        check.converting().entry_type(unknown),
+        check.rules.converting().entry_type(unknown),
         check.heads[head]
             .body
             .as_ref()
@@ -887,6 +892,7 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
     let restricts = luminus_rules::Restricts::Nothing;
     Ok(
         match check
+            .rules
             .writing()
             .solve_to_spine(unknown, type_, &spine, value, restricts)?
         {
@@ -945,7 +951,7 @@ fn value_of(
                 Some(view) => {
                     let binder = check.typing().value(&binder)?;
                     let number = number(check, view, binder)?;
-                    check.writing().written_typed(number)?
+                    check.rules.writing().written_typed(number)?
                 }
             }
         }
@@ -1105,7 +1111,7 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.converting().argument_at(arguments, position)?);
+        values.push(check.rules.converting().argument_at(arguments, position)?);
     }
     Ok(Some(values))
 }
@@ -1129,17 +1135,17 @@ pub fn argument_types(
     value: Value,
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
-    let forced = check.converting().force(value)?;
-    let Some(declared) = check.writing().head_type(forced)? else {
+    let forced = check.rules.converting().force(value)?;
+    let Some(declared) = check.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let mut telescope = check.converting().telescope(declared)?;
+    let mut telescope = check.rules.converting().telescope(declared)?;
     let mut types = Vec::with_capacity(values.len());
     for &value in values {
         if telescope.given() >= telescope.count() {
             break;
         }
-        types.push(check.converting().parameter(&telescope)?);
+        types.push(check.rules.converting().parameter(&telescope)?);
         crate::unify::give_fitted(check, &mut telescope, value)?;
     }
     Ok(types)
@@ -1232,7 +1238,7 @@ pub struct WriterLevel(luminus_rules::terms::Depth);
 impl WriterLevel {
     /// The level of the binder the writer opens next.
     pub fn now(check: &Asking<'_>) -> Self {
-        Self(check.writer().depth())
+        Self(check.rules.writer().depth())
     }
 
     /// The level `binders` binders further in.
@@ -1294,7 +1300,7 @@ impl Rebinding {
         open: usize,
     ) -> Stopping<Typed> {
         let naming = self.naming(level, open);
-        Ok(check.writing().written_typed_naming(type_, &naming)?)
+        Ok(check.rules.writing().written_typed_naming(type_, &naming)?)
     }
 
     /// A value of the scope outside, of type `type_` there, written as
@@ -1308,9 +1314,10 @@ impl Rebinding {
         open: usize,
     ) -> Stopping<Typed> {
         let naming = self.naming(level, open);
-        let expected = check.writing().written_typed_naming(type_, &naming)?;
+        let expected = check.rules.writing().written_typed_naming(type_, &naming)?;
         let expected = check.typing().value(&expected)?;
         Ok(check
+            .rules
             .writing()
             .written_naming_of_type(value, &naming, expected)?)
     }

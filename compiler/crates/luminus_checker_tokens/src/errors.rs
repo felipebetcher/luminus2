@@ -214,12 +214,12 @@ fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
     for position in (0..check.scope.entries().len()).rev() {
         let local = check.scope.entries()[position].local;
         if !matches!(
-            check.converting().held_local(local),
+            check.rules.converting().held_local(local),
             Ok(luminus_rules::Held::Ghost)
         ) {
             continue;
         }
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         if token_head(check, type_).ok()?.as_ref() == Some(&head) {
             return Some(format!("`{}`", check.scope.named_local(local)));
         }

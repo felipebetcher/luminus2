@@ -209,13 +209,13 @@ pub(crate) fn read_from_value(
     if !holds_address(check, value.type_())? {
         return Err(no_pointer(check, node));
     }
-    let erased = check.count_kept().position_here().erased();
+    let erased = check.rules.count_kept().position_here().erased();
     if erased {
         return Err(through_address(check, node));
     }
     let mut steps = Vec::new();
     for step in rest {
-        steps.push((step, check.counting().subject()));
+        steps.push((step, check.rules.counting().subject()));
     }
     let at = At::Cell(value);
     match walked_from(
@@ -325,7 +325,7 @@ fn reach(
     used: Use,
     named: bool,
 ) -> Stopping<Reached> {
-    let erased = check.count_kept().position_here().erased();
+    let erased = check.rules.count_kept().position_here().erased();
     let mut steps = place.steps.into_iter().peekable();
     let at = match place.root {
         Root::Value(value) => At::Value(value),
@@ -355,7 +355,7 @@ fn reach(
                                 let whole = check.typing().variable(Fresh::NEW, local)?;
                                 let whole =
                                     luminus_checker_tokens::checked::inferred_here(check, whole)?;
-                                let subject = check.counting().subject();
+                                let subject = check.rules.counting().subject();
                                 check
                                     .typing()
                                     .projection(Fresh::NEW, whole, &subject, number)?
@@ -408,7 +408,7 @@ fn walked_from(
         if dereference
             && used == Use::Read
             && let At::Value(value) = &at
-            && let Some(on) = check.converting().waits_on(value.type_())?
+            && let Some(on) = check.rules.converting().waits_on(value.type_())?
         {
             let At::Value(value) = at else {
                 return Err(luminus_rules::Wrong::malformed().into());
@@ -513,7 +513,7 @@ fn taken(
                     value,
                 )?;
                 if in_front {
-                    subject = check.counting().subject();
+                    subject = check.rules.counting().subject();
                 }
                 if holds_address(check, value.type_())? {
                     // A step at an address goes through it. Where nothing
@@ -642,7 +642,7 @@ fn element(
     data: Data,
     used: Use,
 ) -> Stopping<At> {
-    let erased = check.count_kept().position_here().erased();
+    let erased = check.rules.count_kept().position_here().erased();
     if used == Use::Read && !erased {
         let held = element_type(check, node, &array)?;
         if copied(check, held)? {
@@ -695,7 +695,7 @@ fn read_where_it_stands(check: &mut Walking<'_>, node: Node, address: &Typed) ->
 
 /// Whether a value of a type is copied: of class `free`.
 fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    let class = check.converting().class_of(type_)?;
+    let class = check.rules.converting().class_of(type_)?;
     Ok(class.in_program == luminus_rules::Answer::Yes
         && class.used_once == luminus_rules::Answer::No)
 }
@@ -710,13 +710,13 @@ pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
         Some(held) => luminus_checker_tokens::pieces::fields(check, held)?,
         None => None,
     };
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let value = check.typing().value(&at)?;
     let at = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     let mut typed = crate::places::cells::read_at(check, node, began, at)?;
     if let Some(count) = some {
         let whole = luminus_checker_tokens::checked::inferred_here(check, typed)?;
-        let through = check.counting().subject();
+        let through = check.rules.counting().subject();
         typed = check
             .typing()
             .projection(Fresh::NEW, whole, &through, count as u32 - 1)?;
@@ -734,7 +734,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
     } else {
         Role::MoveOutAt
     };
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let depth = check.scope.entries().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
@@ -798,16 +798,16 @@ fn element_address(
     index: Node,
     data: Data,
 ) -> Stopping<Typed> {
-    let erased = check.count_kept().position_here().erased();
+    let erased = check.rules.count_kept().position_here().erased();
     if !erased && data == Data::Written {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let call = element_call(check, node, Role::IndexOf, array, Operand::Node(index))?;
         return in_front(check, node, began, call, 2);
     }
     pointer(check, node, &array)?;
     let type_ = index_type(check, node, &array)?;
     let walked = luminus_rules::Typing::part_apart(check, |check| {
-        let type_ = check.writing().written_typed(type_)?;
+        let type_ = check.rules.writing().written_typed(type_)?;
         let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, index, expected)
     })?;
@@ -820,7 +820,7 @@ fn element_address(
         return at_cell(check, node, array, index);
     }
     if !closed(check, &index)? {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let call = element_call(check, node, Role::IndexOf, array, index)?;
         return in_front(check, node, began, call, 2);
     }
@@ -829,7 +829,7 @@ fn element_address(
     if !runs {
         return at_cell(check, node, array, index);
     }
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let typed = luminus_rules::Typing::computed(check, |check| at_cell(check, node, array, index))?;
     Ok(
         match crate::front::bound_in_front::constant(check, node, began, typed)? {
@@ -882,11 +882,11 @@ fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Va
         return Err(no_array(check, node));
     };
     let at = check.typing().value(array)?;
-    let mut telescope = check.converting().telescope(index.type_())?;
+    let mut telescope = check.rules.converting().telescope(index.type_())?;
     for given in [of.held, of.length, at] {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, given)?;
     }
-    Ok(check.converting().parameter(&telescope)?)
+    Ok(check.rules.converting().parameter(&telescope)?)
 }
 
 /// `write_at` of an element, its access found by the search, as a
@@ -960,7 +960,7 @@ pub(super) fn write_cell(
                         pack,
                         vec![(Some("item"), Operand::Node(value))],
                     )?;
-                    let type_ = check.writing().written_typed(held)?;
+                    let type_ = check.rules.writing().written_typed(held)?;
                     let expected = check.typing().as_expected(&type_)?;
                     luminus_checker_tokens::checked::checked(check, value, typed, expected)
                 })?;
@@ -979,7 +979,7 @@ pub(super) fn write_cell(
 /// The value written to a cell, walked at the type the cell holds.
 fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operand> {
     let part = luminus_rules::Typing::part_apart(check, |check| {
-        let type_ = check.writing().written_typed(held)?;
+        let type_ = check.rules.writing().written_typed(held)?;
         let expected = check.typing().as_expected(&type_)?;
         crate::walk::entries::check_against(check, value, expected)
     })?;
@@ -1169,11 +1169,11 @@ fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool
         }
     };
     // A binder where nothing runs, or a constant, has no cell.
-    if !check.counting().bound_where_counted(local) || check.is_constant(local) {
+    if !check.rules.counting().bound_where_counted(local) || check.rules.is_constant(local) {
         return Ok(false);
     }
-    let type_ = check.local_type(local);
-    if check.converting().class_of(type_)?.in_program != luminus_rules::Answer::Yes {
+    let type_ = check.rules.local_type(local);
+    if check.rules.converting().class_of(type_)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     for path in paths {
@@ -1193,7 +1193,7 @@ fn own_address(
     local: Local,
     path: &luminus_names::blocks::Addressing,
 ) -> Stopping<bool> {
-    let mut type_ = check.local_type(local);
+    let mut type_ = check.rules.local_type(local);
     let mut whole = Value::Local(local);
     for &field in &path.fields {
         if check.typing().pointed(type_)?.is_some() {
@@ -1217,7 +1217,7 @@ fn own_address(
             let value = check.typing().field_of(whole, before)?;
             luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
         }
-        type_ = check.converting().parameter(&telescope)?;
+        type_ = check.rules.converting().parameter(&telescope)?;
         whole = check.typing().field_of(whole, position as u32)?;
     }
     Ok(!(path.indexed && check.typing().pointed(type_)?.is_some()))

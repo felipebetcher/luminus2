@@ -484,7 +484,7 @@ fn at_parameters(
     if count == 0 {
         return Ok(head);
     }
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let applied = luminus_checker_tokens::checked::called(
         check,
         head,

@@ -220,16 +220,24 @@ pub fn signatures_agree(
     declared: Value,
 ) -> Stopping<bool> {
     let (Some(_), Some(_)) = (
-        check.converting().settled_head(expected)?.function_type(),
-        check.converting().settled_head(declared)?.function_type(),
+        check
+            .rules
+            .converting()
+            .settled_head(expected)?
+            .function_type(),
+        check
+            .rules
+            .converting()
+            .settled_head(declared)?
+            .function_type(),
     ) else {
         return Ok(true);
     };
-    let expected = check.converting().telescope(expected)?;
-    let declared = check.converting().telescope(declared)?;
+    let expected = check.rules.converting().telescope(expected)?;
+    let declared = check.rules.converting().telescope(declared)?;
     let (expected, declared) = (
-        check.converting().signature(&expected)?,
-        check.converting().signature(&declared)?,
+        check.rules.converting().signature(&expected)?,
+        check.rules.converting().signature(&declared)?,
     );
     Ok(expected.len() == declared.len()
         && expected.iter().zip(&declared).all(|(expected, declared)| {
@@ -523,7 +531,7 @@ impl<'s, C> Checker<'s, C> {
 pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
     use luminus_rules::StatedRow;
     use luminus_rules::terms::Stating;
-    let asked = check.take_rows_asked();
+    let asked = check.rules.take_rows_asked();
     for &row in &asked {
         let role = match row {
             StatedRow::Stating(Stating::Instance(judgment), Some(former)) => {
@@ -576,7 +584,7 @@ pub fn played_call(
     let (block, member, arguments) = match (value, check.typing().shape(value)?.0.member_applied())
     {
         (_, Some((mentioned, Some(arguments)))) => (mentioned.block, mentioned.member, arguments),
-        (Value::Neutral(neutral), _) => match crate::roles::called(check, neutral) {
+        (Value::Neutral(neutral), _) => match crate::roles::called(&check.rules, neutral) {
             Some(call) => call,
             None => return Ok(None),
         },
@@ -590,7 +598,7 @@ pub fn played_call(
     }
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
-        values.push(check.converting().argument_at(arguments, position)?);
+        values.push(check.rules.converting().argument_at(arguments, position)?);
     }
     Ok(Some(values))
 }

@@ -59,7 +59,7 @@ pub(super) fn in_cell(
     // away, nor where the layout is not known (`language/memory.md`, A
     // variant in a cell).
     if check.typing().shell_parts(held.type_)?.is_some() {
-        match check.converting().tag_bytes(of)? {
+        match check.rules.converting().tag_bytes(of)? {
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(check, node, of)?),
             TagBytes::Unknown => {
@@ -86,9 +86,9 @@ pub(super) fn in_cell(
     let tag = luminus_rules::Typing::part_apart(check, |check| {
         let step = check.typing().tag(Fresh::NEW);
         luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-            TagPart::Type => Ok(check.writing().written_typed(of)?),
+            TagPart::Type => Ok(check.rules.writing().written_typed(of)?),
             TagPart::Token => luminus_checker_tokens::moves::written(check, &held),
-            TagPart::Value => Ok(check.writing().written_typed(value)?),
+            TagPart::Value => Ok(check.rules.writing().written_typed(value)?),
         })
     })?;
     Ok(Some((tag, value)))
@@ -137,7 +137,7 @@ fn token_at(
 /// it is, and there is no edit. O(the names of the file) to find the
 /// statement.
 fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
-    let weak = check.converting().weak_head(of)?;
+    let weak = check.rules.converting().weak_head(of)?;
     let (block, member) = match luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,

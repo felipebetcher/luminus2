@@ -182,7 +182,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
 /// walked, and an unknown of some sort stands for its term
 /// (`steps.rs`). Any other type is the part as walked. O(1).
 fn sort_waits(check: &mut Walking<'_>, node: Node, typed: Typed) -> Stopping<Typed> {
-    let Some(on) = check.converting().waits_on(typed.type_())? else {
+    let Some(on) = check.rules.converting().waits_on(typed.type_())? else {
         return Ok(typed);
     };
     let expected = check.typing().any_type()?;

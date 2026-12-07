@@ -95,7 +95,7 @@ pub(super) fn started(
         if uninitialized {
             continue;
         }
-        let at = check.writing().written_typed(address)?;
+        let at = check.rules.writing().written_typed(address)?;
         match crate::places::cells::field_of(check, item, at, field, Some(constructor))? {
             crate::places::cells::Field::Cell(field_at) => {
                 crate::places::place::write_cell(check, item, field_at, value, false)?;
@@ -185,7 +185,7 @@ pub(crate) fn binding(
     declared_type: Node,
     value: Node,
 ) -> Stopping<bool> {
-    if check.count_kept().position_here().erased() {
+    if check.rules.count_kept().position_here().erased() {
         return Ok(false);
     }
     let (mark, constant, type_node) =
@@ -198,7 +198,7 @@ pub(crate) fn binding(
     })?;
     let held = check.typing().value(&typed)?;
     check.typing().given_up(typed);
-    if check.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
+    if check.rules.converting().class_of(held)?.in_program != luminus_rules::Answer::Yes {
         return Ok(false);
     }
     let at = crate::places::cells::bind_empty(check, item, name, held)?;

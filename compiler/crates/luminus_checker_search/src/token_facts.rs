@@ -437,7 +437,12 @@ fn fact_of(
     else {
         return Ok(Vec::new());
     };
-    let Some(mut telescope) = check.converting().telescope(type_).refused_as_none()? else {
+    let Some(mut telescope) = check
+        .rules
+        .converting()
+        .telescope(type_)
+        .refused_as_none()?
+    else {
         return Ok(Vec::new());
     };
     let mut values = Vec::with_capacity(given.len() + premises + tokens.len());
@@ -451,8 +456,9 @@ fn fact_of(
         values.push(value);
     }
     for _ in 0..premises {
-        let premise = check.converting().parameter(&telescope)?;
+        let premise = check.rules.converting().parameter(&telescope)?;
         let Some(proof) = check
+            .rules
             .converting()
             .one_value(premise)
             .refused_as_none()?
@@ -477,8 +483,8 @@ fn fact_of(
     };
     let mut made = Vec::with_capacity(facts.len());
     for &field in facts {
-        let fact = check.field_of(value, field)?;
-        let Some(type_) = check.converting().type_of_waiting(fact)? else {
+        let fact = check.rules.field_of(value, field)?;
+        let Some(type_) = check.rules.converting().type_of_waiting(fact)? else {
             continue;
         };
         made.push((fact, type_));
@@ -488,7 +494,7 @@ fn fact_of(
 
 /// The address an atom is the number of, through its view.
 fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
-    let weak = check.converting().weak_head(atom)?;
+    let weak = check.rules.converting().weak_head(atom)?;
     let Some((_, arguments)) = check.typing().application(weak)? else {
         return Ok(None);
     };
@@ -548,16 +554,22 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
         .standing_for(origin)
         .is_none_or(|(_, standing)| standing == token.local);
     if !innermost
-        || check.converting().local_value(token.local).is_some()
+        || check.rules.converting().local_value(token.local).is_some()
         || luminus_checker_asking::unify::read_through_names(check, token.local, &token.path)
     {
         return Ok(None);
     }
     let mut value = Value::Local(token.local);
     for &field in &token.path {
-        value = check.field_of(value, field)?;
+        value = check.rules.field_of(value, field)?;
     }
-    Ok((check.counting().looked_in_hand(value).refused_as_none()? == Some(true)).then_some(value))
+    Ok((check
+        .rules
+        .counting()
+        .looked_in_hand(value)
+        .refused_as_none()?
+        == Some(true))
+    .then_some(value))
 }
 
 /// Whether two tokens are in hand together, as the rules' look asks

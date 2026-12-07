@@ -195,6 +195,7 @@ impl Held {
             }
             self.hypotheses.push(hypothesis);
             check
+                .rules
                 .converting()
                 .read_held_hypothesis(&mut self.reading, hypothesis.1)?;
         }
@@ -258,8 +259,9 @@ impl Held {
         type_: Value,
         rules: Option<&mut crate::conditional::Stepping>,
     ) -> Stopping<Option<HeldGoal>> {
-        let opened = check.converting().held_goal(type_)?;
+        let opened = check.rules.converting().held_goal(type_)?;
         if !check
+            .rules
             .converting()
             .read_held_terms(&mut self.reading, &opened)?
         {
@@ -278,7 +280,7 @@ impl Held {
         opened: &HeldGoal,
     ) -> Stopping<Option<Asked>> {
         self.reading.aside(|held| {
-            if !check.converting().read_held_goal(held, opened)? {
+            if !check.rules.converting().read_held_goal(held, opened)? {
                 return Ok(None);
             }
             let reading = held.reading();
@@ -346,6 +348,7 @@ impl Held {
             return Ok(form.clone());
         }
         let form = check
+            .rules
             .converting()
             .read_held_number(&mut self.reading, of, value)?;
         self.numbers.insert((of, value), form.clone());

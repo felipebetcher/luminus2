@@ -297,7 +297,7 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // was "not whole" and every cut, mend and write of a whole cell after
     // it was LUS4019 (unit 41).
     Question { rule: "decides", name: "is_whole", texts: &[".is_whole("], scope: &[Group::Checker] },
-    Question { rule: "decides", name: "check_alone", texts: &["check.converting().alone("], scope: &[Group::Checker] },
+    Question { rule: "decides", name: "check_alone", texts: &["check.rules.converting().alone("], scope: &[Group::Checker] },
     // An entry `_` asks the checker for its binder as `= _` would: one
     // answer says which entries leave their binder out, for a call over
     // entries and over operands alike. The call of a loop read `_` as

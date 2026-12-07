@@ -28,9 +28,19 @@ use luminus_rules::{
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
 pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
-    Ok(check.converting().settled_head(value)?.local().is_none()
-        && !check.converting().one_value_type(type_)?
-        && check.converting().one_value(type_).refused_as_none()? == Some(None))
+    Ok(check
+        .rules
+        .converting()
+        .settled_head(value)?
+        .local()
+        .is_none()
+        && !check.rules.converting().one_value_type(type_)?
+        && check
+            .rules
+            .converting()
+            .one_value(type_)
+            .refused_as_none()?
+            == Some(None))
 }
 
 /// The motive of a `match` on `value` at the type expected, its rule's
@@ -54,6 +64,7 @@ pub fn motive_read_off(
         return Ok(constant);
     }
     let level = check
+        .rules
         .writer()
         .depth()
         .innermost()
@@ -160,6 +171,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 let (fields, bound) = &*state.borrow();
                 if position < count {
                     check
+                        .rules
                         .converting()
                         .parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
                 } else {
@@ -179,7 +191,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.writing().written_typed(type_)?,
+                type_: check.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -227,7 +239,7 @@ fn indexed_sides(
             let type_ = {
                 let (family, bound) = &*state.borrow();
                 if position < count {
-                    check.converting().parameter(family)?
+                    check.rules.converting().parameter(family)?
                 } else {
                     check.typing().excluded_family(exclusion, bound)?
                 }
@@ -236,7 +248,7 @@ fn indexed_sides(
                 name: None,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(type_)?,
+                type_: check.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

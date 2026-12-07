@@ -62,7 +62,7 @@ fn drain(check: &mut Tokens<'_>) -> Stopping<()> {
 /// woken is left to the walk. O(the steps taken up) beside what each
 /// costs.
 fn drain_since(check: &mut Tokens<'_>, mark: usize) -> Stopping<()> {
-    let woken = check.limits().tuning.woken;
+    let woken = check.rules.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
     }
@@ -218,6 +218,7 @@ fn staged(check: &mut Tokens<'_>, stage: Stage, open: &Open, ending: Ending) -> 
             let unknown_class = !declared
                 && matches!(
                     check
+                        .rules
                         .converting()
                         .held(mark, open.type_, luminus_rules::Held::Linear)
                         .decided(),
@@ -225,17 +226,21 @@ fn staged(check: &mut Tokens<'_>, stage: Stage, open: &Open, ending: Ending) -> 
                 )
                 && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
             let waits = luminus_checker_state::checker::waits;
-            match check.converting().waits_on(open.type_)? {
+            match check.rules.converting().waits_on(open.type_)? {
                 Some(on) => return Err(waits(on)),
-                None if unknown_class => match check.converting().unknown_read(open.type_, &[])? {
-                    Some(on) if on != open.unknown => return Err(waits(on)),
-                    _ => Staged::NotMine,
-                },
-                None => match token(check, open, ending)? {
-                    Staged::NotMine => match check.converting().unknown_read(open.type_, &[])? {
+                None if unknown_class => {
+                    match check.rules.converting().unknown_read(open.type_, &[])? {
                         Some(on) if on != open.unknown => return Err(waits(on)),
                         _ => Staged::NotMine,
-                    },
+                    }
+                }
+                None => match token(check, open, ending)? {
+                    Staged::NotMine => {
+                        match check.rules.converting().unknown_read(open.type_, &[])? {
+                            Some(on) if on != open.unknown => return Err(waits(on)),
+                            _ => Staged::NotMine,
+                        }
+                    }
                     staged @ Staged::Solved => staged,
                 },
             }
@@ -382,7 +387,7 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
             }
             let first = place.token;
             let value = Value::Local(first);
-            let held = check.local_type(first);
+            let held = check.rules.local_type(first);
             return used_at_binder(
                 check,
                 (unknown, later),
@@ -406,9 +411,10 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
                 })?;
             // A value built of constructors calls nothing.
             check
+                .rules
                 .counting()
                 .given_nowhere(gave, luminus_rules::Nowhere::Term)?;
-            let fitted = check.writing().fill_unknown(unknown, built?)?;
+            let fitted = check.rules.writing().fill_unknown(unknown, built?)?;
             luminus_checker_asking::unify::fitted_at(check, fitted, at)?;
             return Ok(Staged::Solved);
         };
@@ -426,10 +432,10 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
                     .map(Staged::from);
             }
         };
-        let held = match check.converting().type_of_waiting(value)? {
+        let held = match check.rules.converting().type_of_waiting(value)? {
             Some(held) => held,
             None => match path {
-                Some((local, _)) => check.local_type(local),
+                Some((local, _)) => check.rules.local_type(local),
                 None => return Err(luminus_rules::Wrong::malformed().into()),
             },
         };
@@ -465,12 +471,12 @@ fn fixed_by(check: &mut Tokens<'_>, settled: crate::AnswerAtEnd, type_: Value) -
             for &field in &path {
                 value = check.typing().field_of(value, field)?;
             }
-            match check.converting().type_of_waiting(value)? {
+            match check.rules.converting().type_of_waiting(value)? {
                 Some(held) => held,
-                None => check.local_type(local),
+                None => check.rules.local_type(local),
             }
         }
-        crate::AnswerAtEnd::Fact(value) => match check.converting().type_of_waiting(value)? {
+        crate::AnswerAtEnd::Fact(value) => match check.rules.converting().type_of_waiting(value)? {
             Some(held) => held,
             None => return Ok(()),
         },
@@ -509,6 +515,7 @@ fn used_at_binder(
                 .refused_as_none()?
                 .is_some()
                 && check
+                    .rules
                     .writing()
                     .solve_to(unknown, value, None)?
                     .refused_as_none()?
@@ -527,8 +534,10 @@ fn used_at_binder(
         return Ok(Staged::Solved);
     };
     let (used, gave) = luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
-        let subjects: Vec<luminus_rules::Subject> =
-            path.iter().map(|_| check.counting().subject()).collect();
+        let subjects: Vec<luminus_rules::Subject> = path
+            .iter()
+            .map(|_| check.rules.counting().subject())
+            .collect();
         let mut part = check.typing().variable(luminus_rules::Fresh::NEW, local)?;
         for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
             let whole = crate::checked::inferred_here(check, part)?;
@@ -540,6 +549,7 @@ fn used_at_binder(
     })?;
     // A token or a fact read along fields calls nothing.
     check
+        .rules
         .counting()
         .given_nowhere(gave, luminus_rules::Nowhere::Term)?;
     drop(used?);
@@ -563,12 +573,19 @@ fn hypothesis(
     if luminus_checker_asking::unify::is_fact(check, type_)? {
         return crate::fact(check, own, type_, at);
     }
-    if check.converting().found_in_scope(type_).refused_as_none()? != Some(true) {
+    if check
+        .rules
+        .converting()
+        .found_in_scope(type_)
+        .refused_as_none()?
+        != Some(true)
+    {
         return Ok(false);
     }
     for (value, held) in candidates(check, own, type_)? {
         if check.converts_where_it_stands(held, type_)?
             && check
+                .rules
                 .writing()
                 .solve_to(unknown, value, None)?
                 .refused_as_none()?
@@ -603,17 +620,18 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stoppi
         let entry = luminus_checker_state::checker::unknowns(check)
             .at(index)
             .clone();
-        if check.entry_given_up(entry.unknown)
+        if check.rules.entry_given_up(entry.unknown)
             || !matches!(
                 entry.role,
                 Purpose::Binder { default: None, .. } | Purpose::Hole
             )
-            || check.writer().solution(entry.unknown).is_some()
+            || check.rules.writer().solution(entry.unknown).is_some()
         {
             continue;
         }
         let unknown = entry.unknown;
         let type_ = check
+            .rules
             .converting()
             .entry_type(unknown)
             .ok_or(Wrong::malformed())?;
@@ -623,7 +641,12 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, over: &Over) -> Stoppi
         // is said where the definition ends.
         let asked = in_own_scope(check, unknown, |check, _| {
             Ok::<_, Stop>(
-                check.converting().found_in_scope(type_).refused_as_none()? == Some(true)
+                check
+                    .rules
+                    .converting()
+                    .found_in_scope(type_)
+                    .refused_as_none()?
+                    == Some(true)
                     && !luminus_checker_asking::unify::is_fact(check, type_)?,
             )
         })?;
@@ -667,7 +690,7 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                 return Ok(Tried::Kept(()));
             }
             let (unknown, type_) = open[at];
-            if check.writer().solution(unknown).is_some() {
+            if check.rules.writer().solution(unknown).is_some() {
                 choices.push(Choice {
                     found: Vec::new(),
                     next: 0,
@@ -721,6 +744,7 @@ fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping
                             .refused_as_none()?
                             .is_some()
                             && check
+                                .rules
                                 .writing()
                                 .solve_to(unknown, value, None)?
                                 .refused_as_none()?
@@ -960,7 +984,7 @@ pub fn decided_for_the_block<'s, L: crate::layer::ReachesTokens<'s>, T>(
 pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
-        let unknowns = check.converting().unknowns_left(type_)?;
+        let unknowns = check.rules.converting().unknowns_left(type_)?;
         comparisons_asked(check, &unknowns)
     })
 }
@@ -1004,10 +1028,16 @@ fn after_their_types(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<V
             continue;
         }
         work.push((unknown, true));
-        let Some(type_) = check.converting().entry_type(unknown) else {
+        let Some(type_) = check.rules.converting().entry_type(unknown) else {
             continue;
         };
-        for held in check.converting().unknowns_left(type_)?.into_iter().rev() {
+        for held in check
+            .rules
+            .converting()
+            .unknowns_left(type_)?
+            .into_iter()
+            .rev()
+        {
             if !seen.contains(&held) {
                 work.push((held, false));
             }
@@ -1050,7 +1080,9 @@ fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<(
 fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         for &unknown in unknowns {
-            if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
+            if check.rules.writer().solution(unknown).is_none()
+                && !check.rules.entry_given_up(unknown)
+            {
                 stages(check, &Over::one(unknown.index()), Ending::Taken)?;
             }
         }
@@ -1092,7 +1124,7 @@ pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
         };
         let open = |check: &mut L| {
             let tokens = check.tokens();
-            tokens.writer().solution(on).is_none() && !tokens.entry_given_up(on)
+            tokens.rules.writer().solution(on).is_none() && !tokens.rules.entry_given_up(on)
         };
         // A step waits only on an unknown not solved, and one pressed is
         // solved, or the press said so.
@@ -1293,6 +1325,7 @@ mod value_open {
                 | Purpose::Failed(_)
                 | Purpose::LoopValue { .. } => {
                     match check
+                        .rules
                         .converting()
                         .held(None, open.type_, Held::Linear)
                         .refused_as_none()
@@ -1328,6 +1361,7 @@ impl Open {
         Ok(Some(Self {
             unknown: entry.unknown,
             type_: check
+                .rules
                 .converting()
                 .entry_type(entry.unknown)
                 .ok_or(Wrong::malformed())?,
@@ -1347,7 +1381,9 @@ impl Open {
             entry.unknown,
             matches!(entry.role, Purpose::Kind | Purpose::Failed(_)),
         );
-        !(check.entry_given_up(unknown) || unfilled || check.writer().solution(unknown).is_some())
+        !(check.rules.entry_given_up(unknown)
+            || unfilled
+            || check.rules.writer().solution(unknown).is_some())
     }
 }
 
@@ -1478,9 +1514,10 @@ fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
 // those after it, as one of a type of several values does
 fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<bool> {
     let (only, solved) = luminus_rules::Typing::in_scope_of(check, open.unknown, |check| {
-        let only = check.converting().one_value(open.type_);
+        let only = check.rules.converting().one_value(open.type_);
         let solved = match only {
             Ok(Some(only)) => check
+                .rules
                 .writing()
                 .solve_to(open.unknown, only, None)
                 .map(|solved| solved.refused_as_none().map(|solved| solved.is_some())),
@@ -1538,7 +1575,7 @@ fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<()> {
         .place;
     // Read and compared in the unknown's scope, under its refinement.
     in_own_scope(check, unknown, |check, _| {
-        let binder = check.writing().unknown_read_here(unknown)?;
+        let binder = check.rules.writing().unknown_read_here(unknown)?;
         compare(check, default, binder, place)
     })
     .map_err(Stop::from)

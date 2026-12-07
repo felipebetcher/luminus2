@@ -76,13 +76,14 @@ pub(super) fn binder(
         return Ok(None);
     };
     let position = position - telescope.given() as usize;
-    let Some(sort) = check.converting().entry_type(unknown) else {
+    let Some(sort) = check.rules.converting().entry_type(unknown) else {
         return Ok(None);
     };
     // The sort the callee declares the type at (`Kept: tracked Type =
     // _`), as written: a sort not known is no such declaration.
     Ok(
         match check
+            .rules
             .converting()
             .weak_head(sort)?
             .as_it_stands()
@@ -102,7 +103,7 @@ pub(super) fn within<'s, T>(
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
     let first = check.environments().len();
-    let lambdas = check.count_kept().lambdas_open();
+    let lambdas = check.rules.count_kept().lambdas_open();
     let environment = EnvironmentInWork {
         node,
         binder,
@@ -124,11 +125,15 @@ pub(super) fn within<'s, T>(
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
 pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Typed>> {
-    if in_force(check).is_none() || !check.count_kept().made_outside_lambda(local) {
+    if in_force(check).is_none() || !check.rules.count_kept().made_outside_lambda(local) {
         return Ok(None);
     }
-    let type_ = check.local_type(local);
-    match check.converting().held(None, type_, Holding::Linear)? {
+    let type_ = check.rules.local_type(local);
+    match check
+        .rules
+        .converting()
+        .held(None, type_, Holding::Linear)?
+    {
         Holding::Tracked => through(check, local, &[], type_),
         Holding::Free | Holding::Linear | Holding::Ghost => Ok(None),
     }
@@ -142,7 +147,7 @@ pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<
         return Ok(None);
     };
     let kept = check.token_frames().get::<EnvironmentInWork>(at).kept;
-    let held = check.converting().unknowns_left(type_)?;
+    let held = check.rules.converting().unknowns_left(type_)?;
     Ok(held.contains(&kept).then_some(kept))
 }
 
@@ -189,7 +194,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         fields.len(),
         |check, position, _| {
             let (name, type_) = fields[position].clone();
-            let type_ = check.writing().written_typed(type_)?;
+            let type_ = check.rules.writing().written_typed(type_)?;
             let name = name.map(|name| check.rules.name(&name));
             Ok::<_, Stop>(BinderPart {
                 name,
@@ -204,17 +209,19 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     let tuple = tuple?;
     let value = check.typing().value(&tuple)?;
     check.typing().given_up(tuple);
-    match check.writer().solution(kept) {
+    match check.rules.writer().solution(kept) {
         // What the body gave solved it first: the two are one.
         Some(solution) => {
             let environment = check
+                .rules
                 .entry_environment(kept)
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            let solved = check.evaluate(solution, environment)?;
+            let solved = check.rules.evaluate(solution, environment)?;
             luminus_checker_asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
         None => {
             check
+                .rules
                 .writing()
                 .solve_to(kept, value, None)?
                 .map_err(luminus_checker_state::checker::escaped)?;

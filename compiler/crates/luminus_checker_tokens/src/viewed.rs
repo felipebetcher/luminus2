@@ -174,12 +174,12 @@ fn moved(
     };
     let token = token_walked(check, held)?;
     let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let mut token = Some(token);
         let step = check.typing().viewed(Fresh::NEW, into);
         let moved =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
-                ViewedPart::Type => Ok(check.writing().written_typed(stated)?),
+                ViewedPart::Type => Ok(check.rules.writing().written_typed(stated)?),
                 ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, moved, 1)

@@ -101,11 +101,11 @@ pub fn check_block<'s>(
     for &index in &source.statements {
         check.start_statement(statements[index as usize], index);
         // No reading is open between two top-level statements.
-        check.converting().forget_met();
+        check.rules.converting().forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
         let run = check.members.admissions().limits();
-        check.within(run);
+        check.rules.within(run);
         let diagnostics = check.said.said().len();
         let declared = check.members.places().len();
         let outcome = statement(&mut check, &mut exports);
@@ -478,7 +478,7 @@ fn block_end_said<'s>(
     walked: &mut crate::walk::layer::Walked,
     statements: &'s [Statement<'s>],
 ) {
-    let end = check.end().clone();
+    let end = check.rules.end().clone();
     let root = check.here.statement().root();
     luminus_checker_report::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {

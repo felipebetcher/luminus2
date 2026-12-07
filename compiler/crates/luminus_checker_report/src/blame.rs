@@ -393,8 +393,9 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
     // A cycle of levels is said where the site of the level that cannot
     // stand was written.
     if code == Code::UniverseCycle
-        && let Some(blamed) = check.level_blamed()
+        && let Some(blamed) = check.rules.level_blamed()
         && let Some(place) = check
+            .rules
             .sites_made()
             .iter()
             .find(|(site, _)| *site == blamed)

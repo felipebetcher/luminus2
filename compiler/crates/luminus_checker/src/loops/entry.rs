@@ -102,9 +102,9 @@ pub(super) fn entry_invariants<'s>(
         let shape = check.typing().value(&typed)?;
         let expected = check.typing().as_expected(&typed)?;
         let whole = crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
-            let weak = check.converting().weak_head(expected.type_())?;
+            let weak = check.rules.converting().weak_head(expected.type_())?;
             let telescope = check.typing().open(weak)?;
-            let signs = check.converting().signature(&telescope)?;
+            let signs = check.rules.converting().signature(&telescope)?;
             let left_out: Vec<bool> = (0..count)
                 .map(|position| position >= written.len())
                 .collect();
@@ -165,7 +165,7 @@ pub(super) fn owed_at_entry(
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
-    if check.count_kept().position_here().nothing_runs()
+    if check.rules.count_kept().position_here().nothing_runs()
         || check.members.offered(Role::Obligations).is_none()
     {
         return Ok(None);
@@ -181,9 +181,9 @@ pub(super) fn owed_at_entry(
         };
         // `Obligations(thread, owed)`: the thread is found, and the list
         // owed is the empty one at the type of its binder.
-        let mut telescope = check.converting().telescope(declared)?;
-        let thread_type = check.converting().parameter(&telescope)?;
-        let thread_type = check.writing().written_typed(thread_type)?;
+        let mut telescope = check.rules.converting().telescope(declared)?;
+        let thread_type = check.rules.converting().parameter(&telescope)?;
+        let thread_type = check.rules.writing().written_typed(thread_type)?;
         let expected = check.typing().as_expected(&thread_type)?;
         let (_, thread) = luminus_checker_asking::unify::unknown_at(
             check,
@@ -193,7 +193,7 @@ pub(super) fn owed_at_entry(
         )?;
         let thread = check.typing().value(&thread)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
-        let list = check.converting().parameter(&telescope)?;
+        let list = check.rules.converting().parameter(&telescope)?;
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
         let Some(nothing) =
             luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
@@ -246,7 +246,7 @@ pub(super) fn invariant_type(
     (written, depth): (usize, usize),
     (invariants, at): (usize, usize),
 ) -> Stopping<Value> {
-    let weak = check.converting().weak_head(shape)?;
+    let weak = check.rules.converting().weak_head(shape)?;
     let mut telescope = check.typing().open(weak)?;
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
@@ -254,7 +254,7 @@ pub(super) fn invariant_type(
         let local = check.scope.entries()[place].local;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
-    Ok(check.converting().parameter(&telescope)?)
+    Ok(check.rules.converting().parameter(&telescope)?)
 }
 
 /// An invariant runs nothing: a value that runs is a written variable
@@ -265,7 +265,7 @@ fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> S
     let type_ = check.typing().value(&part.type_)?;
     // One whose class waits is judged by the rules once it is known, as
     // every binder of the loop's function is.
-    match check.converting().held(part.mark, type_, Held::Linear).decided() {
+    match check.rules.converting().held(part.mark, type_, Held::Linear).decided() {
         Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
         Ok(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
             Code::DefaultDoesNotFit,
@@ -355,10 +355,10 @@ pub(super) fn call_loop_at_entry<'s>(
     // Every exit is walked: the class of the join point's result the rule
     // of the call reads is what they fixed, pressed where paths meet, and
     // LUS2002 where nothing fixes it (`language/syntax.md`, A loop's type).
-    let join_type = check.local_type(local);
+    let join_type = check.rules.local_type(local);
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     luminus_checker_tokens::stages::pressed(check, at, |check| {
-        match check.counting().verdict_waits(join_type)? {
+        match check.rules.counting().verdict_waits(join_type)? {
             Some(on) => Err(luminus_checker_state::checker::waits(on)),
             None => Ok(()),
         }
@@ -373,7 +373,7 @@ pub(super) fn call_loop_at_entry<'s>(
                 continue;
             }
             let local = standing(check, handed)?;
-            let type_ = check.local_type(local);
+            let type_ = check.rules.local_type(local);
             let held = luminus_checker_asking::token_requests::Held {
                 local,
                 path: Vec::new(),
@@ -397,7 +397,7 @@ pub(super) fn call_loop_at_entry<'s>(
         })?;
         operands.push(Operand::Walked { node, part });
     }
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let function = check.typing().variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands, None)
 }
@@ -427,7 +427,7 @@ pub(super) fn with_cells<'s>(
                 continue;
             }
             let local = standing(check, handed)?;
-            let type_ = check.local_type(local);
+            let type_ = check.rules.local_type(local);
             if let Some(address) = luminus_checker_tokens::address::access_address(check, type_)?
                 && check.converts_where_it_stands(address, Value::Local(at))?
             {
@@ -477,7 +477,7 @@ pub(super) fn opened_at_entry(
                 continue;
             }
             tried.push(local);
-            if check.converting().local_value(local).is_some()
+            if check.rules.converting().local_value(local).is_some()
                 || crate::places::cells::cell_of(check, local).is_some()
                 || named
                     .iter()
@@ -485,8 +485,8 @@ pub(super) fn opened_at_entry(
             {
                 continue;
             }
-            let type_ = check.local_type(local);
-            let weak = check.converting().weak_head(type_)?;
+            let type_ = check.rules.local_type(local);
+            let weak = check.rules.converting().weak_head(type_)?;
             if luminus_checker_asking::unify::private_constructor(check, weak)? {
                 continue;
             }

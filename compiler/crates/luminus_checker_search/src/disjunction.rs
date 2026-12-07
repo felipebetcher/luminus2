@@ -122,7 +122,7 @@ fn neither() -> Answer {
 /// any other goal.
 fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
-    if check.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
+    if check.rules.converting().class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
     }
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
@@ -143,17 +143,17 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
     let mut found = Vec::with_capacity(count);
     for number in ConstructorNumber::each(count) {
         let mut fields: Vec<(Local, Value)> = Vec::new();
-        let Some(mut record) = check.writing().constructor_fields_of(type_, number)? else {
+        let Some(mut record) = check.rules.writing().constructor_fields_of(type_, number)? else {
             return Ok(None);
         };
-        while let Some(field) = check.writing().next_record_field(&record)? {
+        while let Some(field) = check.rules.writing().next_record_field(&record)? {
             // A field is a goal: a proposition, or a disjunction.
-            if !check.converting().is_proposition(field)?
+            if !check.rules.converting().is_proposition(field)?
                 && check.nested(|check| cases(check, field))?.is_none()
             {
                 return Ok(None);
             }
-            let local = check.writing().proof_binder(field);
+            let local = check.rules.writing().proof_binder(field);
             luminus_checker_asking::unify::give_record_field(
                 check,
                 &mut record,
@@ -308,8 +308,8 @@ impl Chain<'_, '_> {
             return Ok(None);
         };
         let (_, decision_type) = decision;
-        let variable = check.writing().proof_binder(decision_type);
-        let environment = check.writer().environment_now();
+        let variable = check.rules.writing().proof_binder(decision_type);
+        let environment = check.rules.writer().environment_now();
         let type_ = self.type_;
         let yes = DecisionForm::Yes.number();
         let asked = (decision_type, Value::Local(variable), yes, environment);
@@ -425,7 +425,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
         };
         let field = bound.fields[0];
         self.more
-            .push((Value::Local(field), check.local_type(field)));
+            .push((Value::Local(field), check.rules.local_type(field)));
         if let Some(level) = self.levels.last_mut() {
             level.no = Some(bound);
         }

@@ -60,7 +60,7 @@ impl Rows {
             .map(|text| Some(*text))
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
-        let kind = check.count_kept().position_here().kind();
+        let kind = check.rules.count_kept().position_here().kind();
         let node = self.node;
         // The label gives the type of the block, which it reads before the
         // ends of the part the block ends are walked: their meeting is
@@ -70,7 +70,7 @@ impl Rows {
         let mut bound = Vec::with_capacity(all.len());
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
-        let at = check.counting().statement_depth();
+        let at = check.rules.counting().statement_depth();
         let made = luminus_checker_tokens::in_front::write_in_front(check, at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
             let binding =
@@ -275,7 +275,7 @@ impl Rows {
         let places = self.places.len();
         let signs = match check.typing().fields_at(type_, taken)? {
             Some(telescope) => {
-                let all = check.converting().signature(&telescope)?;
+                let all = check.rules.converting().signature(&telescope)?;
                 all[telescope.given() as usize..].to_vec()
             }
             None => Vec::new(),
@@ -342,7 +342,7 @@ impl Rows {
         );
         for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs) {
             let level = writing.entered(check, written, binding);
-            let type_ = check.local_type(binding);
+            let type_ = check.rules.local_type(binding);
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
             self.places.push(Place {

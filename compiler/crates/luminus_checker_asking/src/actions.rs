@@ -90,7 +90,7 @@ pub fn settle(check: &mut Asking<'_>) {
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
         luminus_checker_state::checker::unknowns(check).forget_waiting(unknown);
-        if let Err(refusal) = check.writing().settle_late(late, &acts) {
+        if let Err(refusal) = check.rules.writing().settle_late(late, &acts) {
             let at = luminus_checker_state::checker::unknowns(check)
                 .entry(unknown)
                 .place;
@@ -118,9 +118,10 @@ pub fn settle(check: &mut Asking<'_>) {
     }
 
     // Every definition is decided now: an action at its rank, or none.
-    let members: Vec<Member> = check.writer().members().collect();
+    let members: Vec<Member> = check.rules.writer().members().collect();
     for member in members {
         if check
+            .rules
             .writer()
             .declaration(member)
             .and_then(Declaration::definition)

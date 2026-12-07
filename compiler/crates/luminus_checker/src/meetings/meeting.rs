@@ -460,7 +460,7 @@ fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping
     if here == outside.type_() {
         return Ok(outside);
     }
-    let typed = check.writing().written_typed(here)?;
+    let typed = check.rules.writing().written_typed(here)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -490,7 +490,7 @@ fn decided_asked(
     }
     let written = check.meetings[meeting].written.clone();
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        let weak = check.converting().weak_head(expected.type_())?;
+        let weak = check.rules.converting().weak_head(expected.type_())?;
         let mut telescope = check.typing().open(weak)?;
         for name in written {
             let local = crate::writes::current_local(check, name)?;
@@ -713,7 +713,7 @@ fn met<'s>(
     if check.meetings[meeting].decided.is_some() {
         return give(check, node, given, expected);
     }
-    let Some(on) = check.converting().waits_on(expected.type_())? else {
+    let Some(on) = check.rules.converting().waits_on(expected.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let holds = match &given.value {

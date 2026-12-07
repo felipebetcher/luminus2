@@ -103,8 +103,8 @@ pub fn monoid_type(
     type_: Value,
     binder: usize,
 ) -> Stopping<Typed> {
-    let telescope = std::cell::RefCell::new(check.converting().telescope(type_)?);
-    let names = check.converting().signature(&telescope.borrow())?;
+    let telescope = std::cell::RefCell::new(check.rules.converting().telescope(type_)?);
+    let names = check.rules.converting().signature(&telescope.borrow())?;
     // The binders bound so far, which each next binder's type reads, and
     // the type of each.
     let bound = std::cell::RefCell::new(Vec::with_capacity(binder + 1));
@@ -116,7 +116,7 @@ pub fn monoid_type(
         (None, None),
         |check, position, _| {
             given(check, &mut telescope.borrow_mut(), &bound.borrow())?;
-            let type_ = check.converting().parameter(&telescope.borrow())?;
+            let type_ = check.rules.converting().parameter(&telescope.borrow())?;
             types.borrow_mut().push(type_);
             let name = names[position]
                 .name
@@ -126,7 +126,7 @@ pub fn monoid_type(
                 name,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(type_)?,
+                type_: check.rules.writing().written_typed(type_)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -144,7 +144,7 @@ pub fn monoid_type(
             let monoid = crate::library::value(check, monoid)?;
             let (applied, _) =
                 crate::unify::applied(check, luminus_rules::Callee::Value(monoid), &[index])?;
-            Ok(check.writing().written_typed(applied)?)
+            Ok(check.rules.writing().written_typed(applied)?)
         },
     )?;
     Ok(typed)
@@ -216,6 +216,7 @@ fn stated<'s>(
             .map(|stated| stated.logs.to_vec())
             .unwrap_or_default(),
         None => check
+            .rules
             .writer()
             .stated(of.member)
             .map(|stated| stated.logs.to_vec())
@@ -265,11 +266,14 @@ pub fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>> {
         })?;
         let mut before = Vec::with_capacity(position + 1);
         for at in 0..=position {
-            before.push(check.converting().argument_at(arguments, at as u32)?);
+            before.push(check.rules.converting().argument_at(arguments, at as u32)?);
         }
         let (monoid, _) =
             crate::unify::applied(check, luminus_rules::Callee::Value(function), &before)?;
-        let index = check.converting().argument_at(arguments, position as u32)?;
+        let index = check
+            .rules
+            .converting()
+            .argument_at(arguments, position as u32)?;
         let Some(of) = check.typing().type_of_value(index)? else {
             continue;
         };
@@ -542,7 +546,7 @@ fn layer(
         // the entries below, whatever is not decided in them yet, and the
         // index as the casts before leave it, `x[join(start, entry)]`, is
         // the start joined with `x[entry]`.
-        let variable = Value::Local(check.writing().proof_binder(log.of));
+        let variable = Value::Local(check.rules.writing().proof_binder(log.of));
         let over = check.typing().replaced(index, &at, variable)?;
         let whole = joined(check, log, start, over)?;
         let variable_joined = joined(check, log, start, variable)?;

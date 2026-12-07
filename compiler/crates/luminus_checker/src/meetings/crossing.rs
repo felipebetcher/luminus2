@@ -376,10 +376,11 @@ fn request(
         if !holes.is_empty() {
             let theirs = arguments(check, held.type_)?.unwrap_or_default();
             for (unknown, at) in holes {
-                if check.writer().solution(unknown).is_none()
+                if check.rules.writer().solution(unknown).is_none()
                     && let Some(&value) = theirs.get(at)
                 {
                     check
+                        .rules
                         .writing()
                         .solve_to(unknown, value, None)?
                         .refused_as_none()?;
@@ -412,7 +413,7 @@ fn open_arguments(
             let Some(&binder) = types.get(at) else {
                 return Err(luminus_rules::Wrong::malformed().into());
             };
-            let typed = check.writing().written_typed(binder)?;
+            let typed = check.rules.writing().written_typed(binder)?;
             let expected = check.typing().as_expected(&typed)?;
             let (unknown, hole) = luminus_checker_asking::unify::unknown_at(
                 check,
@@ -530,7 +531,7 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
     let mut seen: luminus_structures::Set<luminus_rules::Local> =
         luminus_structures::Set::default();
     while let Some(value) = read.pop() {
-        for local in check.counting().locals_named(value)? {
+        for local in check.rules.counting().locals_named(value)? {
             let run = &check.below;
             let level = run
                 .scope
@@ -540,7 +541,7 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
             if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
                 continue;
             }
-            match check.converting().local_value(local) {
+            match check.rules.converting().local_value(local) {
                 Some(bound_to) => read.push(bound_to),
                 None => return Ok(true),
             }

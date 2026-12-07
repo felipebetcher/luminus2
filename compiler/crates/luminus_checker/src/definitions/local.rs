@@ -254,7 +254,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
             if closed.iter().any(|(_, held)| held.local == local) {
                 continue;
             }
-            if check.converting().names_any(type_, &[local])? {
+            if check.rules.converting().names_any(type_, &[local])? {
                 closed.push((depth, closed_local(check, name, local)));
             }
         }
@@ -293,8 +293,8 @@ fn closed_local<'s>(check: &mut Walking<'s>, name: &'s str, local: Local) -> Clo
     Closed {
         name,
         local,
-        type_: check.local_type(local),
-        constant: check.is_constant(local),
+        type_: check.rules.local_type(local),
+        constant: check.rules.is_constant(local),
         level: None,
         of_former: false,
     }
@@ -448,7 +448,7 @@ pub(crate) fn unbound_type(
 ) -> Stopping<Typed> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
     let function = shaped(check, member)?;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     callee_at_locals(check, node, function, &closed, None, subject)
 }
 

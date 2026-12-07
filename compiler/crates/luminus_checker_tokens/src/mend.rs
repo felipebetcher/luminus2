@@ -304,7 +304,7 @@ pub(crate) fn mended_at(
             let record = match crate::pieces::fields(check, of)? {
                 Some(_) => record,
                 None => {
-                    let typed = check.writing().written_typed(record)?;
+                    let typed = check.rules.writing().written_typed(record)?;
                     let asked = check.typing().as_type(of)?;
                     let cast = crate::checked::checked(check, node, typed, asked)?;
                     check.typing().value(&cast)?
@@ -527,7 +527,7 @@ fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Nam
     };
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
-        let token = check.converting().read_through(token)?;
+        let token = check.rules.converting().read_through(token)?;
         tokens.push(match token.as_it_stands().local() {
             Some(local) => Some(
                 match luminus_checker_state::path_index::spent(check, local, &[])? {
@@ -609,8 +609,8 @@ fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<
         return Err(no_room(check, node));
     };
     let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.counting().began();
-        let asked = check.writing().written_typed(type_)?;
+        let began = check.rules.counting().began();
+        let asked = check.rules.writing().written_typed(type_)?;
         let asked = check.typing().as_expected(&asked)?;
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, asked.type_(), |check| {

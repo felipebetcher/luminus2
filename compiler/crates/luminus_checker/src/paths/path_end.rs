@@ -431,7 +431,7 @@ fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stoppin
     }
     let named = name(check, value, None)?;
     if let Given::Named(local) = named
-        && let type_ = check.local_type(local)
+        && let type_ = check.rules.local_type(local)
         && crate::blocks::block::unit_where_known(check, type_)? == Some(false)
     {
         return Err(check.error_found_by(

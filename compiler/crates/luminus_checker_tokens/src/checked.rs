@@ -57,8 +57,8 @@ pub(crate) fn placeholder_at(
     expected: Expected,
     at: At,
 ) -> Stopping<(Unknown, Typed)> {
-    let (unknown, typed) = check.writing().walk_waits(expected)?;
-    let computed = check.count_kept().position_here().computed();
+    let (unknown, typed) = check.rules.writing().walk_waits(expected)?;
+    let computed = check.rules.count_kept().position_here().computed();
     let place = check.here.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
@@ -78,7 +78,7 @@ pub fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
 /// Says where what is walked next stands, for the count of uses.
 pub fn stand_at(check: &mut Tokens<'_>, at: luminus_names::names::At) {
     let place = check.here.place(at);
-    check.counting().at(place.spot());
+    check.rules.counting().at(place.spot());
 }
 
 /// A part against the type expected, where the two meet (`met`).
@@ -143,13 +143,13 @@ pub fn with_its_type(
     typed: Typed,
     began: luminus_rules::Began,
 ) -> Stopping<Typed<Inferable>> {
-    Ok(check.writing().with_its_type(typed, began)?)
+    Ok(check.rules.writing().with_its_type(typed, began)?)
 }
 
 /// A part the checker made where the rules infer, as `with_its_type`
 /// gives it, its walk taken to begin here: a token or a field of one.
 pub fn inferred_here(check: &mut Tokens<'_>, typed: Typed) -> Stopping<Typed<Inferable>> {
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     with_its_type(check, typed, began)
 }
 
@@ -163,8 +163,10 @@ pub fn path_mentioned(
     local: luminus_rules::Local,
     fields: &[u32],
 ) -> Stopping<Typed<Inferable>> {
-    let mut subjects: Vec<luminus_rules::Subject> =
-        fields.iter().map(|_| check.counting().subject()).collect();
+    let mut subjects: Vec<luminus_rules::Subject> = fields
+        .iter()
+        .map(|_| check.rules.counting().subject())
+        .collect();
     let mut value = check.typing().variable(Fresh::NEW, local)?;
     for &field in fields {
         let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
@@ -179,7 +181,7 @@ pub fn path_mentioned(
 /// The field of that number of a value the checker wrote, with its
 /// type.
 pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     field_written_under(check, &subject, typed, field)
 }
 
@@ -388,8 +390,8 @@ fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> 
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
     let sorts = (
-        check.converting().settled_head(found)?,
-        check.converting().settled_head(wanted)?,
+        check.rules.converting().settled_head(found)?,
+        check.rules.converting().settled_head(wanted)?,
     );
     if !(sorts.0.sort_parts().is_some() && sorts.1.sort_parts().is_some())
         && let Some(cast) = cast_where_equal(check, node, typed, wanted)?.answer()
@@ -419,8 +421,8 @@ fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> 
 /// (`language/values.md`, Literals, Parts).
 fn conversion_named(check: &mut Tokens<'_>, found: Value, expected: Value) -> Option<&'static str> {
     let (Ok(found), Ok(expected)) = (
-        check.converting().numeric(found),
-        check.converting().numeric(expected),
+        check.rules.converting().numeric(found),
+        check.rules.converting().numeric(expected),
     ) else {
         return None;
     };
@@ -454,17 +456,18 @@ fn cells_where_array(
 ) -> Stopping<Result<Typed, Typed>> {
     let expected = asked.type_();
     let found = typed.type_();
-    let Some((Known::List, found_arguments)) = check.converting().known_applied(found)? else {
+    let Some((Known::List, found_arguments)) = check.rules.converting().known_applied(found)?
+    else {
         return Ok(Err(typed));
     };
     let array = array_type(check, expected)?;
     let of_cells = |check: &mut Tokens<'_>, list: Value| -> Stopping<bool> {
-        let Some((Known::List, arguments)) = check.converting().known_applied(list)? else {
+        let Some((Known::List, arguments)) = check.rules.converting().known_applied(list)? else {
             return Ok(false);
         };
         Ok(match arguments.last() {
             Some(&element) => matches!(
-                check.converting().known_applied(element)?,
+                check.rules.converting().known_applied(element)?,
                 Some((Known::Content, _))
             ),
             None => false,
@@ -475,7 +478,7 @@ fn cells_where_array(
         Some(&element)
             if cells_expected
                 && !matches!(
-                    check.converting().known_applied(element)?,
+                    check.rules.converting().known_applied(element)?,
                     Some((Known::Content, _))
                 ) =>
         {
@@ -501,7 +504,7 @@ fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typ
         "a list of values where a list of cells is expected",
     )?;
     let head = luminus_checker_asking::library::mentioned(check, contents)?;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let at = at_node(node);
     let mut items = Some(items);
     crate::checked::called(check, head, &subject, 2, |check, parameter| {
@@ -533,7 +536,7 @@ pub fn sized(
     let mut cells = Some(cells);
     let step = check.typing().sized(Fresh::NEW);
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
-        SizedPart::Type => Ok(check.writing().written_typed(array.type_)?),
+        SizedPart::Type => Ok(check.rules.writing().written_typed(array.type_)?),
         SizedPart::Statement => luminus_checker_asking::library::mentioned(check, array_length),
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
@@ -634,7 +637,7 @@ pub(crate) fn view_at(
     values: Vec<Value>,
 ) -> Stopping<Typed> {
     for &value in &values {
-        let value = check.converting().read_through(value)?;
+        let value = check.rules.converting().read_through(value)?;
         if let Some((unknown, _)) = check.typing().shape(value)?.0.unknown() {
             let step = crate::waiting::TokensStep::View {
                 node,
@@ -661,9 +664,9 @@ pub(crate) fn view_at(
             let value = *values
                 .get(position)
                 .ok_or(luminus_rules::Wrong::malformed())?;
-            Ok(check.writing().written_typed(value)?)
+            Ok(check.rules.writing().written_typed(value)?)
         }
-        luminus_rules::ViewPart::Type => Ok(check.writing().written_typed(pointer)?),
+        luminus_rules::ViewPart::Type => Ok(check.rules.writing().written_typed(pointer)?),
     })?;
     checked(check, node, typed, expected)
 }

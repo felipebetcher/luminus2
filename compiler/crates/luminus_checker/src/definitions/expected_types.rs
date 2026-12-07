@@ -132,6 +132,7 @@ fn part_fits(
     of: Member,
 ) -> Stopping<(bool, Option<Role>)> {
     let declared = check
+        .rules
         .writer()
         .declaration(of)
         .ok_or(Wrong::malformed())?
@@ -221,7 +222,7 @@ fn compared(
         Err(Stop::Reported | Stop::Refusal(_)) => return Ok(Fit::TextUnread),
     };
     let expected = check.typing().value(&typed)?;
-    let declared = check.evaluate(declared, Environment::EMPTY)?;
+    let declared = check.rules.evaluate(declared, Environment::EMPTY)?;
     let compare = |check: &mut Walking<'_>| -> Stopping<Conversion> {
         if constructor {
             by_binders(check, expected, declared)
@@ -252,42 +253,51 @@ fn compared(
 /// constructor has the kind its rule gives, which no `type` writes.
 fn by_binders(check: &mut Walking<'_>, expected: Value, declared: Value) -> Stopping<Conversion> {
     let (Some(_), Some(_)) = (
-        check.converting().settled_head(expected)?.function_type(),
-        check.converting().settled_head(declared)?.function_type(),
+        check
+            .rules
+            .converting()
+            .settled_head(expected)?
+            .function_type(),
+        check
+            .rules
+            .converting()
+            .settled_head(declared)?
+            .function_type(),
     ) else {
         return Ok(luminus_checker_asking::unify::converted_at_last(
             check, expected, declared,
         )?);
     };
-    let start = check.converting().reading_starts();
+    let start = check.rules.converting().reading_starts();
     let (expected_type, declared_type) = (expected, declared);
-    let mut expected = check.converting().telescope(expected)?;
-    let mut declared = check.converting().telescope(declared)?;
+    let mut expected = check.rules.converting().telescope(expected)?;
+    let mut declared = check.rules.converting().telescope(declared)?;
     if expected.count() != declared.count() {
         return Ok(check
+            .rules
             .converting()
             .different_since(start, expected_type, declared_type));
     }
     let mut answer = Conversion::Equal;
     for _ in 0..expected.count() {
         let (one, other) = (
-            check.converting().parameter(&expected)?,
-            check.converting().parameter(&declared)?,
+            check.rules.converting().parameter(&expected)?,
+            check.rules.converting().parameter(&declared)?,
         );
         match luminus_checker_asking::unify::converted_at_last(check, one, other)? {
             different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
-            waits @ Conversion::Blocked(_) => answer = check.converting().and(answer, waits),
+            waits @ Conversion::Blocked(_) => answer = check.rules.converting().and(answer, waits),
         }
-        let variable = check.converting().bind(&mut declared)?;
+        let variable = check.rules.converting().bind(&mut declared)?;
         luminus_checker_asking::unify::give_fitted(check, &mut expected, variable.into())?;
     }
     let (one, other) = (
-        check.converting().result(&expected)?,
-        check.converting().result(&declared)?,
+        check.rules.converting().result(&expected)?,
+        check.rules.converting().result(&declared)?,
     );
     let next = luminus_checker_asking::unify::converted_at_last(check, one, other)?;
-    Ok(check.converting().and(answer, next))
+    Ok(check.rules.converting().and(answer, next))
 }
 
 /// The role whose expected type the walk reads, and the member that

@@ -128,7 +128,7 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
             ..
         },
         arguments,
-    )) = check.converting().known_applied(type_)?
+    )) = check.rules.converting().known_applied(type_)?
     else {
         return Ok(None);
     };
@@ -136,7 +136,7 @@ pub fn array_type(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Array
         return Ok(None);
     };
     Ok(Some(ArrayType {
-        type_: check.converting().weak_head(type_)?,
+        type_: check.rules.converting().weak_head(type_)?,
         held,
         length,
     }))
@@ -149,7 +149,7 @@ pub fn bytes_count(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Valu
     let Some(array) = array_type(check, type_)? else {
         return Ok(None);
     };
-    Ok(match check.converting().known_applied(array.held)? {
+    Ok(match check.rules.converting().known_applied(array.held)? {
         Some((
             Known::Former {
                 table: Some(Table::Byte),
@@ -226,7 +226,7 @@ pub fn library_call(
     roles: &[Role],
 ) -> Stopping<Option<Vec<Value>>> {
     let read = |check: &mut Asking<'_>| {
-        let through = check.converting().read_through(value)?;
+        let through = check.rules.converting().read_through(value)?;
         played_call(check, through, roles)
     };
     match stands {

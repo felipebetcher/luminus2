@@ -99,8 +99,9 @@ pub(crate) fn unapplied<'s>(
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
     let wanted = expected.type_();
-    if check.converting().waits_on(wanted)?.is_some()
+    if check.rules.converting().waits_on(wanted)?.is_some()
         || check
+            .rules
             .converting()
             .settled_head(wanted)?
             .function_type()
@@ -108,8 +109,8 @@ pub(crate) fn unapplied<'s>(
     {
         return Ok(None);
     }
-    let telescope = check.converting().telescope(wanted)?;
-    let mut signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(wanted)?;
+    let mut signs = check.rules.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     // The function the name stands for at the type of the operands.
     let mut callee = (block, member);
@@ -118,8 +119,8 @@ pub(crate) fn unapplied<'s>(
         luminus_checker_state::operations::operation_of_member(&mut check.members, block, member)
         && !signs.is_empty()
     {
-        let first = check.converting().parameter(&telescope)?;
-        if let Some(on) = check.converting().waits_on(first)? {
+        let first = check.rules.converting().parameter(&telescope)?;
+        if let Some(on) = check.rules.converting().waits_on(first)? {
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
@@ -134,6 +135,7 @@ pub(crate) fn unapplied<'s>(
     let target = check.rules.import(block, member);
     let declared = check.typing().declared_type_of(target)?;
     if check
+        .rules
         .converting()
         .settled_head(declared)?
         .function_type()
@@ -152,9 +154,14 @@ pub(crate) fn unapplied<'s>(
     };
     // A function of another kind than the one expected is no function
     // of the type expected, called or not.
-    let own = check.converting().telescope(declared)?;
-    let one = check.converting().telescope_kind(&own).refused_as_none()?;
+    let own = check.rules.converting().telescope(declared)?;
+    let one = check
+        .rules
+        .converting()
+        .telescope_kind(&own)
+        .refused_as_none()?;
     let other = check
+        .rules
         .converting()
         .telescope_kind(&telescope)
         .refused_as_none()?;
@@ -187,7 +194,7 @@ pub(crate) fn unapplied<'s>(
                 .map(|entry| entry.local)
                 .collect();
             luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                let began = check.counting().began();
+                let began = check.rules.counting().began();
                 let function = luminus_checker_state::resolve::member(check, block, member)?;
                 // A binder is the entry of the callee's binder of its
                 // name; a written one whose name the callee has not
@@ -196,8 +203,8 @@ pub(crate) fn unapplied<'s>(
                 // callee has not stays in scope. The callee's binders
                 // none fills are found as at any call: a token by the
                 // search, among the binders in scope.
-                let own = check.converting().telescope(function.type_())?;
-                let own = check.converting().signature(&own)?;
+                let own = check.rules.converting().telescope(function.type_())?;
+                let own = check.rules.converting().signature(&own)?;
                 let names = luminus_checker_tokens::called::binder_names(check, &function, &own)?;
                 let mut operands = Vec::new();
                 for (local, sign) in locals.into_iter().zip(&signs) {
@@ -243,7 +250,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         crate::definitions::root_module::named_inside(check, member, at_name(name));
         if check.statement_walk.self_value_closed().is_some() {
             let (member, closed) = self_with_closed(check)?;
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             return crate::definitions::local::member_at(
                 check,
                 node,
@@ -256,7 +263,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     }
     // The label of a `type` being written names it, as `Self` does.
     if let Some(label) = crate::definitions::local::label(check, written) {
-        let subject = check.counting().subject();
+        let subject = check.rules.counting().subject();
         let closed = label.closed.unwrap_or_default();
         return crate::definitions::local::member_at(
             check,
@@ -268,7 +275,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     }
     match crate::definitions::local::find(check, written).map(|local| local.former) {
         Some(true) => {
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             return crate::definitions::local::called(check, node, written, None, subject);
         }
         Some(false) => return Err(crate::definitions::local::not_called(check, name)),

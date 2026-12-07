@@ -57,7 +57,7 @@ impl Stamp {
 
     /// What the reading that began at `start` read.
     pub fn read_since(check: &Checker<'_>, start: ReadingStart) -> Self {
-        Self(check.read_under(start))
+        Self(check.rules.read_under(start))
     }
 
     /// Whether it read what a refinement gave.
@@ -70,7 +70,7 @@ impl Stamp {
     pub fn holds(self, check: &Checker<'_>) -> bool {
         match self.0 {
             ReadUnder::Nothing => true,
-            ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),
+            ReadUnder::Refinement(refinement) => check.rules.in_force(Some(refinement)),
             ReadUnder::Ended => false,
         }
     }
@@ -80,7 +80,7 @@ impl Stamp {
 /// shortcut (`Shortcuts::kept`), which shows one read beyond what it
 /// rested on.
 pub fn reads_kept(check: &Checker<'_>) -> bool {
-    check.limits().tuning.shortcuts.kept
+    check.rules.limits().tuning.shortcuts.kept
 }
 
 /// A memo is being filled aside from the reading around it: the proof
@@ -94,8 +94,8 @@ pub fn aside<'s, L: crate::layer::CheckerLayer<'s>, T>(
     check: &mut L,
     fill: impl FnOnce(&mut L, &Aside) -> T,
 ) -> T {
-    let met = check.checker().converting().met_so_far();
+    let met = check.checker().rules.converting().met_so_far();
     let filled = fill(check, &Aside(()));
-    check.checker().converting().unmet_since(met);
+    check.checker().rules.converting().unmet_since(met);
     filled
 }

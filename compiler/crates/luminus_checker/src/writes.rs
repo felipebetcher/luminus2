@@ -240,7 +240,7 @@ pub(crate) fn read_after<'s>(
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
+    let constant = |check: &Walking<'s>, name: &str| matches!(local_of(check, name), Some((local, _)) if check.rules.is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
@@ -258,7 +258,12 @@ pub(crate) fn read_after<'s>(
         let Some(type_) = type_of(check, names[at]).refused_as_none()? else {
             continue;
         };
-        let Some(named) = check.counting().locals_named(type_).refused_as_none()? else {
+        let Some(named) = check
+            .rules
+            .counting()
+            .locals_named(type_)
+            .refused_as_none()?
+        else {
             continue;
         };
         for (other, name) in names.iter().enumerate() {
@@ -307,8 +312,8 @@ pub(crate) fn handed_out<'s>(
             Some(name) if read.contains(&name) => true,
             _ => {
                 !used_once(check, local)? && {
-                    let type_ = check.local_type(local);
-                    check.converting().names_any(type_, &locals)?
+                    let type_ = check.rules.local_type(local);
+                    check.rules.converting().names_any(type_, &locals)?
                 }
             }
         };
@@ -388,7 +393,7 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
         };
         let kept = crate::places::cells::cell_of(check, local).is_none()
             && (written.whole || {
-                let type_ = check.local_type(local);
+                let type_ = check.rules.local_type(local);
                 !luminus_checker_asking::addresses::is_address_type(check, type_)?
             });
         if kept {
@@ -459,7 +464,7 @@ pub(crate) fn type_of(check: &Walking<'_>, name: &str) -> Stopping<Value> {
     let Some((local, _)) = local_of(check, name) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    Ok(check.local_type(local))
+    Ok(check.rules.local_type(local))
 }
 
 /// The tuple type of a part's result: its written names at their types,
@@ -624,7 +629,7 @@ pub(crate) fn end_ends<'s>(check: &mut Walking<'s>, kept: PushedFrame<Ends<'s>>)
 /// (`language/syntax.md`, A loop's type). O(1).
 pub(crate) fn exit_tried(check: &mut Walking<'_>, node: Node, ends: usize) -> Stopping<()> {
     let value = check.frames.get::<Ends>(ends).value;
-    let Some(unknown) = check.converting().waits_on(value)? else {
+    let Some(unknown) = check.rules.converting().waits_on(value)? else {
         return Ok(());
     };
     let place = check.here.place(at_node(node));
@@ -692,7 +697,7 @@ pub(crate) fn exit<'s>(
             })?,
             None => {
                 let asked = check.frames.get::<Ends>(ends).value;
-                let asked = check.writing().written_typed(asked)?;
+                let asked = check.rules.writing().written_typed(asked)?;
                 let asked = check.typing().as_expected(&asked)?;
                 luminus_rules::Typing::part_apart(check, |check| {
                     crate::blocks::block::block_value(check, node, None, Some(asked))
@@ -703,16 +708,16 @@ pub(crate) fn exit<'s>(
         for handed in &carried {
             operands.push(carried_operand(check, node, *handed)?);
         }
-        let subject = check.counting().subject();
+        let subject = check.rules.counting().subject();
         let function = check.typing().variable(Fresh::NEW, label)?;
         let called = call_with(check, node, function, subject, operands, None)?;
         return luminus_checker_tokens::checked::checked(check, node, called, expected);
     }
     // A token handed on is asked of the search, as a call asks one it
     // leaves out.
-    let weak = check.converting().weak_head(expected.type_())?;
+    let weak = check.rules.converting().weak_head(expected.type_())?;
     let telescope = check.typing().open(weak)?;
-    let signs = check.converting().signature(&telescope)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let mut left_out = vec![false; signs.len()];
     for (at, &handed) in carried.iter().enumerate() {
         left_out[written.len() + 1 + at] = searched(check, handed)?;
@@ -816,7 +821,7 @@ pub(crate) fn opened<'s>(
                 statement,
                 (),
                 |check, ()| {
-                    let subject = check.counting().subject();
+                    let subject = check.rules.counting().subject();
                     let result = check.typing().variable(Fresh::NEW, local)?;
                     let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
                     bindings = check.typing().open_statement(
@@ -891,11 +896,11 @@ pub(crate) fn writing_part<'s, B>(
     let written = read_after(check, node, &written)?;
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
-    let meets = meets.filter(|_| !check.count_kept().position_here().erased());
+    let meets = meets.filter(|_| !check.rules.count_kept().position_here().erased());
     if written.is_empty() && meets.is_none() {
         return Ok(None);
     }
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let value = match expected {
         Some(expected) => expected,
         None => {
@@ -943,7 +948,7 @@ pub(crate) fn writing_part<'s, B>(
         .iter()
         .copied()
         .filter(
-            |name| matches!(local_of(check, name), Some((local, _)) if check.is_constant(local)),
+            |name| matches!(local_of(check, name), Some((local, _)) if check.rules.is_constant(local)),
         )
         .collect();
     // The part is bound in front of the statement, as the value of a
@@ -973,7 +978,7 @@ pub(crate) fn writing_part<'s, B>(
         let Some((local, _)) = local_of(check, name) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let part =
             luminus_rules::Typing::met(check, |check| check.typing().variable(Fresh::NEW, local))?;
         bound_in_front::bound_constant(check, (node, name), began, part)?;
@@ -998,7 +1003,8 @@ pub(crate) fn write<'s>(
     // counted changes nothing after it, whatever it writes of the local:
     // the local whole, a field, or a cell through it.
     if let Some((local, _)) = local_of(check, text)
-        && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.counting().may_write(local)
+        && let Err(luminus_rules::Wrong::ErasedWriteToOuter) =
+            check.rules.counting().may_write(local)
     {
         return Err(check.error(
             Code::ErasedWriteToOuterLocal,
@@ -1029,7 +1035,10 @@ pub(crate) fn write<'s>(
         // outermost is asked first, so that each holds those inside it,
         // and the first step, the innermost, takes the last asked.
         let steps: Vec<Postfix<'s>> = steps.into_iter().skip(taken).collect();
-        let mut subjects: Vec<Subject> = steps.iter().map(|_| check.counting().subject()).collect();
+        let mut subjects: Vec<Subject> = steps
+            .iter()
+            .map(|_| check.rules.counting().subject())
+            .collect();
         for step in steps {
             let step = step.step().ok_or(luminus_rules::Wrong::malformed())?;
             let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
@@ -1046,9 +1055,9 @@ pub(crate) fn write<'s>(
     }
     // A write to a constant is a constant (`language/values.md`,
     // Constants that change).
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let type_ = telescoped(check, type_)?;
-    let constant = check.is_constant(local);
+    let constant = check.rules.is_constant(local);
     let origin = check.scope.origin_of(local);
     let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
@@ -1066,7 +1075,7 @@ pub(crate) fn write<'s>(
 /// result are (`Rebinding`). O(the locals the type names).
 pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Value> {
     let mut naming = Vec::new();
-    for local in check.counting().locals_named(type_)? {
+    for local in check.rules.counting().locals_named(type_)? {
         let run = &check.below;
         let Some((name, level)) = run.scope.bound_as(local) else {
             continue;
@@ -1092,7 +1101,7 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
     if naming.is_empty() {
         return Ok(type_);
     }
-    let typed = check.writing().written_typed_naming(type_, &naming)?;
+    let typed = check.rules.writing().written_typed_naming(type_, &naming)?;
     Ok(check.typing().value(&typed)?)
 }
 

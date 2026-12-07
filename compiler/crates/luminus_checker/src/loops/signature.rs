@@ -152,7 +152,7 @@ fn parted<'s>(
             continue;
         }
         let local = standing(check, handed)?;
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         let Some(arguments) = luminus_checker_asking::heads::arguments(check, type_)? else {
             continue;
         };
@@ -169,7 +169,14 @@ fn parted<'s>(
             // What the turns add starts as the unit.
             let start = log.map_or(argument, |log| log.unit());
             follows.push(followed(check, written, start, of)?);
-            parts.push(check.converting().settled_head(of)?.sort_parts().is_none());
+            parts.push(
+                check
+                    .rules
+                    .converting()
+                    .settled_head(of)?
+                    .sort_parts()
+                    .is_none(),
+            );
             logs.push(log);
         }
         if parts.iter().any(|&part| part) {
@@ -235,7 +242,7 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.writing().written_typed(types[position])?,
+                type_: check.rules.writing().written_typed(types[position])?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
@@ -260,8 +267,8 @@ fn part_unknowns(
     (type_, opened): (Value, Value),
     parted: &Parted<'_>,
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
-    let forced = check.converting().force(type_)?;
-    let Some(declared) = check.writing().head_type(forced)? else {
+    let forced = check.rules.converting().force(type_)?;
+    let Some(declared) = check.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let rebinding = Rebinding::of(check, written, false, &[])?;
@@ -285,7 +292,7 @@ fn part_unknowns(
                         let type_ = type_of(check, name)?;
                         rebinding.written(check, type_, level, position)?
                     }
-                    None => check.writing().written_typed(opened)?,
+                    None => check.rules.writing().written_typed(opened)?,
                 };
                 Ok::<_, Stop>(BinderPart {
                     name: None,
@@ -304,7 +311,7 @@ fn part_unknowns(
                     .iter()
                     .map(|entry| Value::from(entry.local))
                     .collect();
-                let mut telescope = check.converting().telescope(declared)?;
+                let mut telescope = check.rules.converting().telescope(declared)?;
                 for (at, before) in made.iter().enumerate() {
                     let argument = match before {
                         Some((_, part)) => {
@@ -321,8 +328,8 @@ fn part_unknowns(
                     };
                     luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
                 }
-                let type_ = check.converting().parameter(&telescope)?;
-                Ok(check.writing().written_typed(type_)?)
+                let type_ = check.rules.converting().parameter(&telescope)?;
+                Ok(check.rules.writing().written_typed(type_)?)
             },
         );
         let expected = check.typing().as_expected(&typed?.0)?;
@@ -402,7 +409,7 @@ pub(super) fn signature<'s>(
         true => {
             let typed = unknown_type(check, at_node(node))?;
             let value = check.typing().value(&typed)?;
-            check.converting().waits_on(value)?
+            check.rules.converting().waits_on(value)?
         }
         false => None,
     };
@@ -413,7 +420,7 @@ pub(super) fn signature<'s>(
             break;
         };
         let local = standing(check, carried[one.index])?;
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         let unknowns = part_unknowns(check, node, written, (type_, opened_type), one)?;
         let mut values = Vec::with_capacity(unknowns.len());
         for (argument, made) in unknowns.into_iter().enumerate() {
@@ -448,8 +455,7 @@ pub(super) fn signature<'s>(
                 // point, which the rules refuse as written on a path it
                 // does not decide (LUS2034).
                 let name = written[at];
-                let constant =
-                    matches!(local_of(check, name), Some((local, _)) if check.is_constant(local));
+                let constant = matches!(local_of(check, name), Some((local, _)) if check.rules.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
                     name: Some(check.rules.name(name)),
                     mark,
@@ -463,6 +469,7 @@ pub(super) fn signature<'s>(
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check
+                    .rules
                     .writing()
                     .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
             }),
@@ -494,7 +501,7 @@ pub(super) fn signature<'s>(
                         .typing()
                         .with_arguments(value, &arguments)?
                         .ok_or(luminus_rules::Wrong::malformed())?;
-                    type_ = check.writing().written_typed(with)?;
+                    type_ = check.rules.writing().written_typed(with)?;
                 }
                 let name = carried[index].name.map(|name| check.rules.name(name));
                 Ok(BinderPart {
@@ -577,6 +584,7 @@ pub(super) fn signature<'s>(
                 let typed = luminus_checker_tokens::checked::unknown_type(check, at_node(node))?;
                 let value = check.typing().value(&typed)?;
                 let inner = check
+                    .rules
                     .converting()
                     .waits_on(value)?
                     .ok_or(luminus_rules::Wrong::malformed())?;

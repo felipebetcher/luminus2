@@ -40,7 +40,7 @@ use std::sync::Arc;
 pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Value) {
     let decided = match check.typing().acts_by_type(type_) {
         Ok(true) => Some(true),
-        Ok(false) => match check.converting().telescope(type_) {
+        Ok(false) => match check.rules.converting().telescope(type_) {
             Ok(telescope) if telescope.kind() == Some(Kind::Erased) => Some(false),
             _ => None,
         },
@@ -476,14 +476,15 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 }
                 .and_then(|()| {
                     let Some(type_) = check
+                        .rules
                         .writer()
                         .declaration(member)
                         .and_then(Declaration::declared)
                     else {
                         return Err(Wrong::malformed().into());
                     };
-                    let environment = check.writer().environment_now();
-                    Ok(check.evaluate(type_, environment)?)
+                    let environment = check.rules.writer().environment_now();
+                    Ok(check.rules.evaluate(type_, environment)?)
                 });
                 let mut constructors = Vec::new();
                 let outcome = outcome.and_then(|declared| {
@@ -750,15 +751,15 @@ fn state_instance(
     let read = check.read_goal_head(
         declared,
         &mut |check, function| {
-            let mut telescope = check.converting().telescope(function)?;
+            let mut telescope = check.rules.converting().telescope(function)?;
             for _ in 0..telescope.count() {
-                check.converting().bind(&mut telescope)?;
+                check.rules.converting().bind(&mut telescope)?;
             }
             Ok::<_, luminus_checker_state::checker::Stop>(Some(
-                check.converting().result(&telescope)?,
+                check.rules.converting().result(&telescope)?,
             ))
         },
-        &mut |check, head| Ok(check.converting().judgment_at(head)?),
+        &mut |check, head| Ok(check.rules.converting().judgment_at(head)?),
     )?;
     let type_ = match read {
         luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
@@ -802,7 +803,8 @@ fn state_instance(
     let ((trait_block, trait_member), (former_block, former_member)) = slot;
     let trait_ = trait_known(check, trait_block, trait_member);
     let judgment = trait_.and_then(luminus_rules::terms::Judgment::instanced_by);
-    if (judgment.is_some() || trait_ == Some(Known::View)) && check.writer().known(member).is_none()
+    if (judgment.is_some() || trait_ == Some(Known::View))
+        && check.rules.writer().known(member).is_none()
     {
         let mut target = |address: usize,
                           member: Member|
@@ -852,7 +854,7 @@ fn trait_known(
 ) -> Option<luminus_rules::terms::Known> {
     use luminus_rules::terms::Read as _;
     match address {
-        0 => check.writer().known(member),
+        0 => check.rules.writer().known(member),
         address => check.members.block_at(address)?.known(member),
     }
 }

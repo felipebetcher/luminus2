@@ -63,7 +63,7 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         })
         .collect();
     for (local, thawed) in thawed {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let call =
             crate::front::refreezing::frozen_again(check, node, thawed.address, thawed.former)?;
         if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {

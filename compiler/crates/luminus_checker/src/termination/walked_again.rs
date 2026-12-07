@@ -132,7 +132,7 @@ fn again_part<'s>(
     let first = sources[0].statement;
     check.start_statement(statements[first as usize], first);
     let limits = check.members.admissions().limits();
-    check.within(limits);
+    check.rules.within(limits);
     let run = &mut check.below;
     let diagnostics = run.said.said().len();
     let declared = run.members.places().len();
@@ -260,14 +260,16 @@ fn in_statement<'s>(
 /// The declared type of a definition, as a value.
 fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
     use luminus_rules::terms::Read;
-    let type_ = match check.writer().declaration(member) {
+    let type_ = match check.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
         ) => type_,
         _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
-    Ok(check.evaluate(type_, luminus_rules::Environment::EMPTY)?)
+    Ok(check
+        .rules
+        .evaluate(type_, luminus_rules::Environment::EMPTY)?)
 }
 
 /// The names of the binders of a function, by their places in its
@@ -381,7 +383,7 @@ fn rewritten<'s>(
     let index = again.source.statement;
     check.start_statement(statements[index as usize], index);
     let limits = check.members.admissions().limits();
-    check.within(limits);
+    check.rules.within(limits);
     let run = &mut check.below;
     let diagnostics = run.said.said().len();
     let declared = run.members.places().len();
@@ -421,7 +423,7 @@ fn rewritten<'s>(
                                 luminus_rules::Fresh::NEW,
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
-                            let subject = check.counting().subject();
+                            let subject = check.rules.counting().subject();
                             let called = luminus_checker_tokens::checked::called(
                                 check,
                                 callee,
@@ -447,7 +449,7 @@ fn rewritten<'s>(
                                         &[measure],
                                     )?
                                     .0;
-                                    let typed = check.writing().written_typed(value)?;
+                                    let typed = check.rules.writing().written_typed(value)?;
                                     luminus_checker_tokens::checked::checked(
                                         check,
                                         node,

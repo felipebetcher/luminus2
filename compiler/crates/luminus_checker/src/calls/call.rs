@@ -30,15 +30,17 @@ use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 // tidy(waits stop_waits): a constructor whose class waits counts its entries, as an erased one does
 // too, and the rules judge the class once it is known
 pub(crate) fn builds(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
-    Ok(match check.converting().declared_erased(type_).decided() {
-        Ok(Ok(true)) => Callee::Erased,
-        // A class that waits on an unknown counts as one used once: its
-        // entries are counted, which an erased one is too, and the rules
-        // judge the class once it is known.
-        Ok(Ok(false)) | Err(Stop::Waits(_)) => Callee::Counted,
-        Ok(Err(refused)) => return Err(refused.wrong().into()),
-        Err(stop) => return Err(stop),
-    })
+    Ok(
+        match check.rules.converting().declared_erased(type_).decided() {
+            Ok(Ok(true)) => Callee::Erased,
+            // A class that waits on an unknown counts as one used once: its
+            // entries are counted, which an erased one is too, and the rules
+            // judge the class once it is known.
+            Ok(Ok(false)) | Err(Stop::Waits(_)) => Callee::Counted,
+            Ok(Err(refused)) => return Err(refused.wrong().into()),
+            Err(stop) => return Err(stop),
+        },
+    )
 }
 
 /// The rule of a call, over the entries of the source. Where the type of
@@ -61,9 +63,9 @@ pub(crate) fn call<'s>(
     // whether the call is an action the classes of its binders and its
     // result: a call through a function type whose kind or class is not
     // found yet waits for it.
-    let waits = match check.converting().waits_on(function_type)? {
+    let waits = match check.rules.converting().waits_on(function_type)? {
         Some(on) => Some(on),
-        None => check.counting().verdict_waits(function_type)?,
+        None => check.rules.counting().verdict_waits(function_type)?,
     };
     if let Some(on) = waits {
         let step = Step::Call {
@@ -74,10 +76,10 @@ pub(crate) fn call<'s>(
         };
         return postpone(check, step, None, on, at_node(node));
     }
-    let telescope = check.converting().telescope(function_type)?;
+    let telescope = check.rules.converting().telescope(function_type)?;
     // A proof whose type is a row over the fields of a constructor has
     // the parameters of the type given already.
-    let mut signs = check.converting().signature(&telescope)?;
+    let mut signs = check.rules.converting().signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     let callee = kind_of_callee(check, &telescope)?;
     let filled = read_entries(
@@ -155,25 +157,25 @@ fn met_in_one_binder(
     left_out: &[bool],
 ) -> Stopping<luminus_structures::Map<usize, Met>> {
     let mut met = luminus_structures::Map::default();
-    if !check.count_kept().position_here().erased() {
+    if !check.rules.count_kept().position_here().erased() {
         return Ok(met);
     }
-    let mut telescope = check.converting().telescope(function_type)?;
+    let mut telescope = check.rules.converting().telescope(function_type)?;
     if telescope.given() != 0 {
         return Ok(met);
     }
     // Each binder left out, with the entries whose type is it.
     let mut binders: Vec<(usize, Value, Vec<usize>)> = Vec::new();
     for position in 0..telescope.count() as usize {
-        let type_ = check.converting().parameter(&telescope)?;
-        let weak = check.converting().weak_head(type_)?;
+        let type_ = check.rules.converting().parameter(&telescope)?;
+        let weak = check.rules.converting().weak_head(type_)?;
         if let Some(binder) = binders.iter_mut().find(|binder| binder.1 == weak)
             && filled.get(position).copied().flatten().is_some()
             && !left_out[position]
         {
             binder.2.push(position);
         }
-        let variable = check.converting().bind(&mut telescope)?;
+        let variable = check.rules.converting().bind(&mut telescope)?;
         if left_out.get(position) == Some(&true) {
             binders.push((position, Value::from(variable), Vec::new()));
         }
@@ -197,11 +199,11 @@ fn met_in_one_binder(
             let part = luminus_rules::Typing::part_apart(check, |check| infer(check, entry))?;
             let type_ = part.type_();
             walked.push((position, entry, part));
-            if check.converting().waits_on(type_)?.is_some() {
+            if check.rules.converting().waits_on(type_)?.is_some() {
                 numbers = false;
                 break;
             }
-            match check.converting().numeric(type_)? {
+            match check.rules.converting().numeric(type_)? {
                 kind @ (luminus_rules::Numeric::Natural
                 | luminus_rules::Numeric::Integer
                 | luminus_rules::Numeric::Fixed { .. }) => {
@@ -275,7 +277,7 @@ fn kind_of_callee(
     check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Callee> {
-    Ok(match check.converting().telescope_kind(telescope)? {
+    Ok(match check.rules.converting().telescope_kind(telescope)? {
         Kind::Erased => Callee::Erased,
         Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
     })
@@ -283,6 +285,6 @@ fn kind_of_callee(
 
 /// What a function of a type is as a callee.
 pub(crate) fn callee_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
-    let telescope = check.converting().telescope(type_)?;
+    let telescope = check.rules.converting().telescope(type_)?;
     kind_of_callee(check, &telescope)
 }

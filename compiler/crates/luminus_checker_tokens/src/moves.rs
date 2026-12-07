@@ -156,7 +156,7 @@ fn field_instance(
     function: Value,
     trait_: luminus_checker_state::roles::Played<'_>,
 ) -> Stopping<Option<(Value, u32)>> {
-    for instance in check.converting().instances_at_field(function)? {
+    for instance in check.rules.converting().instances_at_field(function)? {
         let Some((asked, _)) = luminus_checker_asking::shapes::called(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -422,11 +422,11 @@ fn closed_part(check: &mut Tokens<'_>, part: Value) -> Stopping<Option<(Vec<u32>
     ) else {
         return Ok(None);
     };
-    let top = check.converting().weak_head(top)?;
-    let bottom = check.converting().weak_head(bottom)?;
+    let top = check.rules.converting().weak_head(top)?;
+    let bottom = check.rules.converting().weak_head(bottom)?;
     match (
-        check.converting().closed_natural(top)?,
-        check.converting().closed_natural(bottom)?,
+        check.rules.converting().closed_natural(top)?,
+        check.rules.converting().closed_natural(bottom)?,
     ) {
         (Some(top), Some(bottom)) => Ok(Some((top, bottom))),
         _ => Ok(None),
@@ -449,7 +449,7 @@ fn closed_natural<'s>(
     words: &[u32],
 ) -> Stopping<Value> {
     let of = luminus_checker_asking::library::applied(check, natural, &[])?;
-    let typed = check.writing().written_typed(of)?;
+    let typed = check.rules.writing().written_typed(of)?;
     let expected = check.typing().as_expected(&typed)?;
     let typed = check.typing().number(Fresh::NEW, expected, false, words)?;
     Ok(check.typing().value(&typed)?)
@@ -723,7 +723,7 @@ pub(crate) fn pointed(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<
     else {
         return Ok(None);
     };
-    Ok(Some(check.converting().argument_at(arguments, 0)?))
+    Ok(Some(check.rules.converting().argument_at(arguments, 0)?))
 }
 
 /// A token as a part, walked where it is asked: the local and the fields
@@ -735,7 +735,7 @@ pub fn written(check: &mut Tokens<'_>, held: &Held) -> Stopping<Typed> {
     let subjects: Vec<luminus_rules::Subject> = held
         .path
         .iter()
-        .map(|_| check.counting().subject())
+        .map(|_| check.rules.counting().subject())
         .collect();
     let mut part = check.typing().variable(Fresh::NEW, held.local)?;
     for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
@@ -769,19 +769,19 @@ pub(crate) fn token_walked(check: &mut Tokens<'_>, held: &Held) -> Stopping<Type
 pub fn value_operand(check: &mut Tokens<'_>, node: Node, value: Value) -> Stopping<Operand> {
     // A function or a tuple is an operand as it is; any other value, an
     // unknown among them, is walked as a part.
-    let forced = check.converting().force(value)?.as_it_stands();
+    let forced = check.rules.converting().force(value)?.as_it_stands();
     if forced.function().is_some() || forced.tuple().is_some() {
         return Ok(Operand::Value { node, value });
     }
     let part = luminus_rules::Typing::part_apart(check, |check| {
-        Ok::<_, Stop>(check.writing().written_operand(value, None)?)
+        Ok::<_, Stop>(check.rules.writing().written_operand(value, None)?)
     })?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A local a move gave, as a token in hand.
 pub(crate) fn held_local(check: &mut Tokens<'_>, local: Local) -> Stopping<Held> {
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     Ok(Held {
         local,
         path: Vec::new(),
@@ -822,7 +822,7 @@ pub(crate) fn moved_through<'s>(
                 statement.clone(),
                 given,
                 |check, given| {
-                    let began = check.counting().began();
+                    let began = check.rules.counting().began();
                     let at = instance_mentioned(check, instance)?;
                     let applied = crate::called::call_written(
                         check,
@@ -845,14 +845,14 @@ pub(crate) fn moved_through<'s>(
         .map(|(name, operand)| (Some(name), operand))
         .collect();
     let made = crate::in_front::write_in_front(check, statement, operands, |check, operands| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         // The call and its field are announced before the instance is
         // written, as the walk announces a call and a field before it
         // walks the callee: the instance is used as a callee, which a
         // tracked function holds `ghost` and calls all the same.
         crate::checked::stand_at(check, at_node(node));
-        let called = check.counting().subject();
-        let projected = check.counting().subject();
+        let called = check.rules.counting().subject();
+        let projected = check.rules.counting().subject();
         let applied = match bound {
             Some(bound) => check.typing().variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,
@@ -904,7 +904,7 @@ pub(crate) fn move_binder<'s>(
                     luminus_rules::Callee::Value(callee),
                     &instance.arguments,
                 )?;
-                applied = check.writing().written_typed(value)?;
+                applied = check.rules.writing().written_typed(value)?;
             }
             let Some(index) =
                 luminus_checker_search::decisions::field_index(check, applied.type_(), field)?
@@ -921,11 +921,11 @@ pub(crate) fn move_binder<'s>(
     let Some(type_) = check.typing().type_of_value(function)? else {
         return Ok(None);
     };
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     for &value in given {
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
     }
-    Ok(Some(check.converting().parameter(&telescope)?))
+    Ok(Some(check.rules.converting().parameter(&telescope)?))
 }
 
 pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -> Stopping<Typed> {
@@ -934,7 +934,7 @@ pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -
             luminus_checker_state::resolve::member(check, block, member)
         }
         InstanceOf::Field(record, field) => {
-            let record = check.writing().written_typed(record)?;
+            let record = check.rules.writing().written_typed(record)?;
             crate::checked::field_written(check, record, field)
         }
     }

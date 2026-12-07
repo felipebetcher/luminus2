@@ -69,7 +69,7 @@ pub(crate) fn signals_of(
         .map(|entry| entry.local)
         .collect();
     for (at, local) in locals.into_iter().enumerate() {
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         if let Some(signals) = argument_of_role(check, type_, Role::WaitsOn)? {
             return Ok(Some((signals, from + at)));
         }
@@ -84,7 +84,7 @@ pub(super) fn argument_of_role(
     type_: Value,
     role: Role,
 ) -> Stopping<Option<Value>> {
-    let type_ = check.converting().weak_head(type_)?;
+    let type_ = check.rules.converting().weak_head(type_)?;
     let plays = match luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -137,7 +137,7 @@ pub(crate) fn wait(
             continue;
         }
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             let function = luminus_checker_asking::library::library(
                 check,
                 node,
@@ -193,12 +193,12 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
             Role::Waited,
             "a turn that waits",
         )?;
-        let mut binders = check.converting().telescope(function.type_())?;
+        let mut binders = check.rules.converting().telescope(function.type_())?;
         luminus_checker_asking::unify::give_fitted(check, &mut binders, signals)?;
         luminus_checker_asking::unify::give_fitted(check, &mut binders, signal)?;
         // The observation, which the goal does not read.
-        check.converting().bind(&mut binders)?;
-        let goal = check.converting().parameter(&binders)?;
+        check.rules.converting().bind(&mut binders)?;
+        let goal = check.rules.converting().parameter(&binders)?;
         let read = match luminus_checker_search::deciders::hole_quietly(
             check,
             goal,

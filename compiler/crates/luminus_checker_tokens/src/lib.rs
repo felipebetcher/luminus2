@@ -386,7 +386,7 @@ pub(crate) fn found_for_last(
     variable: Value,
     value: Value,
 ) -> Stopping<()> {
-    let variable = check.converting().force(variable)?;
+    let variable = check.rules.converting().force(variable)?;
     if check
         .innermost_given_last()
         .iter()
@@ -492,7 +492,7 @@ pub(crate) fn asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> 
 
 /// The content and the index of the cell an equation asks empty.
 fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
-    let Some([_, left, right]) = check.converting().equal_sides(type_)? else {
+    let Some([_, left, right]) = check.rules.converting().equal_sides(type_)? else {
         return Ok(None);
     };
     for (read, empty) in [(left, right), (right, left)] {
@@ -553,12 +553,13 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, Left)>> {
     // they stand now.
     let mut left_out = Vec::new();
     for value in made {
-        left_out.extend(check.converting().unknowns_left(value)?);
+        left_out.extend(check.rules.converting().unknowns_left(value)?);
     }
     let mut asked = Vec::with_capacity(noted.len());
     for (position, type_, mark) in noted {
         // One whose class waits is a request that waits for it.
         match check
+            .rules
             .converting()
             .held(mark, type_, luminus_rules::Held::Linear)
             .decided()
@@ -633,7 +634,7 @@ fn defaults_held(
     left_out: &[Unknown],
     found: &mut Vec<Unknown>,
 ) -> Stopping<()> {
-    for unknown in check.converting().unknowns_left(type_)? {
+    for unknown in check.rules.converting().unknowns_left(type_)? {
         if left_out.contains(&unknown) || found.contains(&unknown) {
             continue;
         }
@@ -1053,7 +1054,7 @@ fn fixed_by_another(check: &mut Tokens<'_>, type_: Value, others: &[Value]) -> S
     }
     for local in open {
         for &other in others {
-            if check.converting().names_local(other, local)? {
+            if check.rules.converting().names_local(other, local)? {
                 return Ok(true);
             }
         }
@@ -1499,7 +1500,7 @@ fn contradiction_in_front(
     luminus_checker_state::checker::attempt(check, |check| {
         let mut decided = false;
         let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
-            let began = check.counting().began();
+            let began = check.rules.counting().began();
             let asked = check.typing().as_type(type_)?;
             let (hole, value) = luminus_checker_asking::unify::unknown_at(
                 check,
@@ -1584,22 +1585,22 @@ pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value
         return Ok(());
     };
     for (position, &argument) in asked.arguments.iter().enumerate() {
-        let weak = check.converting().weak_head(argument)?;
+        let weak = check.rules.converting().weak_head(argument)?;
         let whole = check
             .typing()
             .shape(weak)?
             .0
             .unknown()
             .map(|(unknown, _)| unknown);
-        for unknown in check.converting().unknowns_left(argument)? {
+        for unknown in check.rules.converting().unknowns_left(argument)? {
             let goal = match whole == Some(unknown) {
                 true => asked.types[position],
-                false => match check.converting().entry_type(unknown) {
+                false => match check.rules.converting().entry_type(unknown) {
                     Some(goal) => goal,
                     None => continue,
                 },
             };
-            if check.converting().unknown_read(goal, &[])?.is_some() {
+            if check.rules.converting().unknown_read(goal, &[])?.is_some() {
                 continue;
             }
             luminus_checker_search::deciders::contradicted(check, unknown, goal, at_node(node))?;
@@ -1678,8 +1679,8 @@ pub(crate) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> S
         .into_iter()
         .rev()
     {
-        let weak = check.local_type(local);
-        let weak = check.converting().weak_head(weak)?;
+        let weak = check.rules.local_type(local);
+        let weak = check.rules.converting().weak_head(weak)?;
         if luminus_checker_report::printer::field_signs(check, weak)?.is_some()
             || luminus_checker_asking::unify::private_constructor(check, weak)?
         {
@@ -1693,9 +1694,9 @@ pub(crate) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> S
         };
         let mut holds = false;
         while !holds && telescope.given() < telescope.count() {
-            let field = check.converting().parameter(&telescope)?;
+            let field = check.rules.converting().parameter(&telescope)?;
             holds = reaches(check, field, head, &mut Vec::new())?;
-            check.converting().bind(&mut telescope)?;
+            check.rules.converting().bind(&mut telescope)?;
         }
         if holds && crate::in_front::taken_apart(check, node, local, constructor)? {
             return Ok(true);
@@ -1717,8 +1718,8 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
         .map(|entry| entry.local)
         .collect();
     for local in locals {
-        let weak = check.local_type(local);
-        let weak = check.converting().weak_head(weak)?;
+        let weak = check.rules.local_type(local);
+        let weak = check.rules.converting().weak_head(weak)?;
         if !luminus_checker_asking::unify::private_constructor(check, weak)? {
             continue;
         }
@@ -1729,11 +1730,11 @@ fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
             continue;
         };
         while telescope.given() < telescope.count() {
-            let field = check.converting().parameter(&telescope)?;
+            let field = check.rules.converting().parameter(&telescope)?;
             if reaches(check, field, head, &mut Vec::new())? {
                 return Ok(true);
             }
-            check.converting().bind(&mut telescope)?;
+            check.rules.converting().bind(&mut telescope)?;
         }
     }
     Ok(false)
@@ -1762,7 +1763,7 @@ fn reaches(
         return Ok(false);
     }
     seen.push(former);
-    let weak = check.converting().weak_head(type_)?;
+    let weak = check.rules.converting().weak_head(type_)?;
     if luminus_checker_asking::unify::private_constructor(check, weak)? {
         return Ok(false);
     }
@@ -1777,11 +1778,11 @@ fn reaches(
         return Ok(false);
     };
     while telescope.given() < telescope.count() {
-        let field = check.converting().parameter(&telescope)?;
+        let field = check.rules.converting().parameter(&telescope)?;
         if check.nested(|check| reaches(check, field, head, seen))? {
             return Ok(true);
         }
-        check.converting().bind(&mut telescope)?;
+        check.rules.converting().bind(&mut telescope)?;
     }
     Ok(false)
 }
@@ -1807,7 +1808,7 @@ pub(crate) fn buildable(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> 
     {
         return Ok(false);
     }
-    let weak = check.converting().weak_head(type_)?;
+    let weak = check.rules.converting().weak_head(type_)?;
     Ok(crate::in_front::alone(check, weak)?.is_some()
         && !luminus_checker_asking::unify::private_constructor(check, weak)?)
 }

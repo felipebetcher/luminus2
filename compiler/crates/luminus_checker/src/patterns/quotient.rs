@@ -40,17 +40,18 @@ pub(super) fn respected(
     let outside = check.scope.entries().len() - 3;
     for entry in (0..outside).rev() {
         let local = check.scope.entries()[entry].local;
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         // The rule takes a proof whose type reads as the `Equal` it owes
         // (`luminus_rules`, `matching.rs`, `states_equation`): a local of
         // another type that converts with it is no such proof, and the
         // hole below proves the goal.
-        if check.converting().equal_sides(type_)?.is_some()
+        if check.rules.converting().equal_sides(type_)?.is_some()
             && check.converts_where_it_stands(type_, goal)?
         {
             return Ok(check.typing().variable(Fresh::NEW, local)?);
         }
         if check
+            .rules
             .converting()
             .settled_head(type_)?
             .function_type()
@@ -58,15 +59,15 @@ pub(super) fn respected(
         {
             continue;
         }
-        let mut telescope = check.converting().telescope(type_)?;
+        let mut telescope = check.rules.converting().telescope(type_)?;
         if telescope.count() != 3 {
             continue;
         }
         let mut fits = true;
         for name in names {
             let (asked, has) = (
-                check.converting().parameter(&telescope)?,
-                check.local_type(name),
+                check.rules.converting().parameter(&telescope)?,
+                check.rules.local_type(name),
             );
             if !check.converts_where_it_stands(asked, has)? {
                 fits = false;
@@ -77,11 +78,11 @@ pub(super) fn respected(
         if !fits {
             continue;
         }
-        let result = check.converting().result(&telescope)?;
-        if check.converting().equal_sides(result)?.is_some()
+        let result = check.rules.converting().result(&telescope)?;
+        if check.rules.converting().equal_sides(result)?.is_some()
             && check.converts_where_it_stands(result, goal)?
         {
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             let function = check.typing().variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(
                 check,

@@ -279,7 +279,7 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 /// woken to the end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
 fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
-    let woken = check.limits().tuning.woken;
+    let woken = check.rules.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
         return Ok(false);
     }
@@ -396,6 +396,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         Some(place) => crate::front::bound_in_front::settle(check, place.reservation, gave)?,
         // What a jump gives is the loop's, held where the loop gives it.
         None if jump => check
+            .rules
             .counting()
             .given_nowhere(gave, luminus_rules::Nowhere::Jump)?,
         // The call gives a new value: the statement that binds it must
@@ -417,10 +418,11 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                 ),
             ));
         }
-        None if walk.statement.is_some() => check.counting().walk_gives(gave)?,
+        None if walk.statement.is_some() => check.rules.counting().walk_gives(gave)?,
         // No statement stood where the walk did: what it typed is a term,
         // or the rules refuse it.
         None => check
+            .rules
             .counting()
             .given_nowhere(gave, luminus_rules::Nowhere::Term)?,
     }
@@ -429,10 +431,11 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     // there (`luminus_rules`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
     let filled = luminus_rules::Typing::in_scope_of(check, walk.placeholder, |check| {
-        if check.writer().solution(walk.placeholder).is_some() {
+        if check.rules.writer().solution(walk.placeholder).is_some() {
             solved_meanwhile(check, walk.placeholder, typed, at)
         } else {
             check
+                .rules
                 .writing()
                 .fill_unknown(walk.placeholder, typed)
                 .map_err(Stop::from)
@@ -455,11 +458,11 @@ fn solved_meanwhile(
     typed: Typed,
     at: Place,
 ) -> Stopping<()> {
-    let Some(type_) = check.converting().entry_type(placeholder) else {
+    let Some(type_) = check.rules.converting().entry_type(placeholder) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
-    match check.writing().given_for_solved(placeholder, typed) {
+    match check.rules.writing().given_for_solved(placeholder, typed) {
         Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
             luminus_checker_report::blame::mismatch(check, differ.found, differ.expected, at),
@@ -496,7 +499,11 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     else {
         return Ok(None);
     };
-    let waits = check.converting().waits_on(expected.type_())?.is_some();
+    let waits = check
+        .rules
+        .converting()
+        .waits_on(expected.type_())?
+        .is_some();
     let choice = match check.here.statement().type_source(node) {
         TypeSource::Tuple if waits => Choice::OwnTuple,
         TypeSource::Lambda if !waits => Choice::Lambda,

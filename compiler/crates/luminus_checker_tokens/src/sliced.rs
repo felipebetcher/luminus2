@@ -684,7 +684,7 @@ fn cast_to_cells(
     };
     // The array the lemma's result is at, the list seen as an array, is
     // read off its type, `Equal(T, a, b)`: the cast is to it.
-    let equation = check.local_type(equal);
+    let equation = check.rules.local_type(equal);
     let Some((_, arguments)) = check.typing().application(equation)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

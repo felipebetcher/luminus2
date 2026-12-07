@@ -560,7 +560,7 @@ impl Rows {
             operands.push(Operand::Walked { node: body, part });
         }
         stand_at(check, at_node(body));
-        let subject = check.counting().subject();
+        let subject = check.rules.counting().subject();
         let function = check.typing().variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
@@ -630,13 +630,13 @@ pub(crate) fn split_waits(
     if !splits(check.here.statement(), branches, rest) {
         return Ok(None);
     }
-    if let Some(on) = check.converting().waits_on(type_)? {
+    if let Some(on) = check.rules.converting().waits_on(type_)? {
         return Ok(Some(on));
     }
     if opened_by_fields(check, type_)? {
         return Ok(None);
     }
-    if let Some(on) = check.converting().waits_on(value)? {
+    if let Some(on) = check.rules.converting().waits_on(value)? {
         return Ok(Some(on));
     }
     let patterns: Vec<Node> = rest
@@ -694,7 +694,7 @@ fn fits_wait(
             Pattern::Apart { .. } | Pattern::Alternatives { .. } | Pattern::Error => {}
         }
     }
-    let environment = check.writer().environment_now();
+    let environment = check.rules.writer().environment_now();
     for (at, number) in ConstructorNumber::each(names.len()).enumerate() {
         if !every && !named.contains(&at) {
             continue;
@@ -715,5 +715,6 @@ fn fits_wait(
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).
 fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
-    Ok(field_signs(check, type_)?.is_some() && check.converting().equal_sides(type_)?.is_none())
+    Ok(field_signs(check, type_)?.is_some()
+        && check.rules.converting().equal_sides(type_)?.is_none())
 }

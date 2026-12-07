@@ -63,7 +63,7 @@ pub(crate) fn binder<'s>(
 ) -> Stopping<(Typed, Made)> {
     let tests = tests_of(check, node);
     let accessible = check.needed(Role::Accessible, at_node(node), MEASURE)?;
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let function = luminus_checker_asking::library::mentioned(check, accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
         check,
@@ -72,17 +72,17 @@ pub(crate) fn binder<'s>(
         3,
         |check, parameter| {
             Ok::<_, luminus_checker_state::checker::Stop>(
-                check.writing().hole_of(parameter.expected.type_())?.1,
+                check.rules.writing().hole_of(parameter.expected.type_())?.1,
             )
         },
     )?;
     let fuel_type = check.typing().value(&type_)?;
-    let fuel_type = check.converting().weak_head(fuel_type)?;
+    let fuel_type = check.rules.converting().weak_head(fuel_type)?;
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
         let value =
             type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::malformed())?;
-        *part = check.converting().unknown_left(value)?;
+        *part = check.rules.converting().unknown_left(value)?;
     }
     let [Some(of), Some(less), Some(measure)] = parts else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -123,9 +123,10 @@ pub(crate) fn fueled_type<'s>(
     type_: Value,
     names: &[Option<&'s str>],
 ) -> Stopping<(Typed, Made, usize)> {
-    let telescope = check.converting().telescope(type_)?;
+    let telescope = check.rules.converting().telescope(type_)?;
     let count = telescope.count() as usize;
     let kind = check
+        .rules
         .converting()
         .telescope_kind(&telescope)
         .refused_as_none()?;
@@ -155,14 +156,14 @@ pub(crate) fn fueled_type<'s>(
             }
             let at = telescope.borrow();
             let shape = check.typing().binder_shape(&at)?;
-            let parameter = check.converting().parameter(&at)?;
+            let parameter = check.rules.converting().parameter(&at)?;
             drop(at);
             let name = shape.name.map(|name| check.rules.name(&name));
             Ok::<_, luminus_checker_state::checker::Stop>(BinderPart {
                 name,
                 mark: shape.mark,
                 constant: shape.constant,
-                type_: check.writing().written_typed(parameter)?,
+                type_: check.rules.writing().written_typed(parameter)?,
             })
         },
         |check, position, _, asked| {
@@ -176,7 +177,7 @@ pub(crate) fn fueled_type<'s>(
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
-                    let typed = check.writing().written_typed(default)?;
+                    let typed = check.rules.writing().written_typed(default)?;
                     DefaultPart::Given(luminus_checker_tokens::checked::checked(
                         check, node, typed, asked,
                     )?)
@@ -199,8 +200,8 @@ pub(crate) fn fueled_type<'s>(
             );
         },
         |check, _| {
-            let result = check.converting().result(&telescope.borrow())?;
-            Ok(check.writing().written_typed(result)?)
+            let result = check.rules.converting().result(&telescope.borrow())?;
+            Ok(check.rules.writing().written_typed(result)?)
         },
     );
     let (typed, _) = typed?;
@@ -370,28 +371,30 @@ fn gap(
     } else {
         (second, first)
     };
-    let type_ = check.converting().weak_head(type_)?;
-    Ok(match check.converting().numeric(type_).refused_as_none()? {
-        Some(luminus_rules::Numeric::Natural) => Some(Candidate {
-            text: format!("truncated_difference({b_text}, {a_text})"),
-            value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
-        }),
-        Some(luminus_rules::Numeric::Fixed {
-            signed: Some(false),
-            ..
-        }) => {
-            let Some(width) = type_argument(check, type_, 1)? else {
-                return Ok(None);
-            };
-            let a = measured(check, node, Role::NaturalOf, &[width, a])?;
-            let b = measured(check, node, Role::NaturalOf, &[width, b])?;
-            Some(Candidate {
-                text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
+    let type_ = check.rules.converting().weak_head(type_)?;
+    Ok(
+        match check.rules.converting().numeric(type_).refused_as_none()? {
+            Some(luminus_rules::Numeric::Natural) => Some(Candidate {
+                text: format!("truncated_difference({b_text}, {a_text})"),
                 value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
-            })
-        }
-        _ => None,
-    })
+            }),
+            Some(luminus_rules::Numeric::Fixed {
+                signed: Some(false),
+                ..
+            }) => {
+                let Some(width) = type_argument(check, type_, 1)? else {
+                    return Ok(None);
+                };
+                let a = measured(check, node, Role::NaturalOf, &[width, a])?;
+                let b = measured(check, node, Role::NaturalOf, &[width, b])?;
+                Some(Candidate {
+                    text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
+                    value: measured(check, node, Role::TruncatedDifference, &[b, a])?,
+                })
+            }
+            _ => None,
+        },
+    )
 }
 
 /// The value of an operand of a test where the fuel's type stands, at
@@ -414,7 +417,7 @@ fn operand(
         let read = luminus_rules::Typing::aside(check, |check| {
             let typed = match type_ {
                 Some(type_) => {
-                    let written = check.writing().written_typed(type_)?;
+                    let written = check.rules.writing().written_typed(type_)?;
                     let expected = check.typing().as_expected(&written)?;
                     crate::walk::entries::check_against(check, node, expected)
                 }
@@ -448,9 +451,9 @@ fn candidate(
 ) -> Stopping<Option<Candidate>> {
     let local = Value::from(of);
     let name = name.unwrap_or("_");
-    let type_ = check.local_type(of);
-    let type_ = check.converting().weak_head(type_)?;
-    let Some(numeric) = check.converting().numeric(type_).refused_as_none()? else {
+    let type_ = check.rules.local_type(of);
+    let type_ = check.rules.converting().weak_head(type_)?;
+    let Some(numeric) = check.rules.converting().numeric(type_).refused_as_none()? else {
         return Ok(None);
     };
     Ok(match numeric {
@@ -501,7 +504,7 @@ fn candidate(
             // Of another inductive type, the number of its constructors.
             // `nodes` is offered: where the run plays none, it is no
             // candidate.
-            if !check.converting().counts_nodes(type_)?
+            if !check.rules.converting().counts_nodes(type_)?
                 || check.members.offered(Role::Nodes).is_none()
             {
                 return Ok(None);

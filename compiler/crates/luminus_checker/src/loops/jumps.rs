@@ -100,7 +100,7 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
-    let nothing_runs = check.count_kept().position_here().nothing_runs();
+    let nothing_runs = check.rules.count_kept().position_here().nothing_runs();
     let ([only], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -110,7 +110,7 @@ pub(crate) fn comes_back<'s>(
     let Some(of) = reached(check, name) else {
         return Ok(None);
     };
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let (written, meeting) = {
         let context = &check.frames;
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
@@ -167,7 +167,7 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match !check.count_kept().position_here().nothing_runs() {
+    let message = match !check.rules.count_kept().position_here().nothing_runs() {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -262,7 +262,7 @@ pub(crate) fn jumped<'s>(
         let placeholder =
             crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.typing().value(&placeholder)?;
-        if let Some(at) = check.converting().waits_on(value)? {
+        if let Some(at) = check.rules.converting().waits_on(value)? {
             luminus_checker_asking::heads::stands(check, head, path, at);
         }
         return Ok(placeholder);
@@ -274,8 +274,8 @@ pub(crate) fn jumped<'s>(
         let in_work = check.frames.get::<InWork>(jump.of);
         (in_work.join, in_work.head)
     };
-    let join_type = check.local_type(join);
-    if let Some(on) = check.counting().verdict_waits(join_type)? {
+    let join_type = check.rules.local_type(join);
+    if let Some(on) = check.rules.counting().verdict_waits(join_type)? {
         let step = match head {
             Some(head) => crate::walk::steps::Step::Turn {
                 node,

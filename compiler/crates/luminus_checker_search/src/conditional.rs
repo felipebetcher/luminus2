@@ -240,7 +240,7 @@ pub(crate) fn steps(
     }
     let mut consistent = true;
     loop {
-        match reader.closure.close(check.limits().merges) {
+        match reader.closure.close(check.rules.limits().merges) {
             Closed::Consistent => {}
             Closed::Contradiction(_) => {
                 consistent = false;
@@ -349,6 +349,7 @@ pub(crate) fn instances(
     for call in reader.calls() {
         let value = reader.value_of(call);
         let matches = check
+            .rules
             .converting()
             .conditional_matches(value, Some(&classes))?;
         if matches.is_empty() {
@@ -391,7 +392,7 @@ pub(crate) fn instances(
             }
             matching.tried.push((rule, bound));
             // An instance is a step of the closure: it counts as a merge.
-            if matching.asked >= check.limits().merges {
+            if matching.asked >= check.rules.limits().merges {
                 matching.steps.stopped = Some(Budget::Merges);
                 return Ok(given);
             }
@@ -408,7 +409,7 @@ pub(crate) fn instances(
                     // reads it (`holds_equal`); a contradiction or the
                     // budget is the caller's to read.
                     if !matches!(
-                        reader.closure.close(check.limits().merges),
+                        reader.closure.close(check.rules.limits().merges),
                         Closed::Consistent
                     ) {
                         return Ok(given);
@@ -447,13 +448,13 @@ fn applied<'s>(
     let target = check.rules.import(block, member);
     let (lemma, type_) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     let mut arguments = Vec::with_capacity(matched.values.len());
     for value in &matched.values {
         let argument = match value {
             Some(value) => *value,
             None => {
-                let condition = check.converting().parameter(&telescope)?;
+                let condition = check.rules.converting().parameter(&telescope)?;
                 match decided(check, goal, condition, proof)? {
                     Some(Some(proved)) => proved,
                     Some(None) => return Ok(Applied::Undecided(condition)),
@@ -475,7 +476,7 @@ fn applied<'s>(
         }
         arguments.push(argument);
     }
-    let stated = check.converting().result(&telescope)?;
+    let stated = check.rules.converting().result(&telescope)?;
     // A lemma of no binders is a function all the same: the rule is its
     // call (`language/theory.md`, Rules of a goal), where a lemma whose
     // type is the rule's own is the lemma itself.
@@ -508,14 +509,14 @@ fn right_side<'s>(
     let target = check.rules.import(block, member);
     let (_, type_) =
         luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut telescope = check.converting().telescope(type_)?;
+    let mut telescope = check.rules.converting().telescope(type_)?;
     let mut conditions = Vec::new();
     for value in &matched.values {
         let argument = match value {
             Some(value) => *value,
             None => {
-                let condition = check.converting().parameter(&telescope)?;
-                let variable = check.writing().proof_binder(condition);
+                let condition = check.rules.converting().parameter(&telescope)?;
+                let variable = check.rules.writing().proof_binder(condition);
                 conditions.push(variable);
                 Value::Local(variable)
             }
@@ -531,12 +532,12 @@ fn right_side<'s>(
             Err(refusal) => return Err(refusal.into()),
         }
     }
-    let stated = check.converting().result(&telescope)?;
-    let Some([_, _, right]) = check.converting().equal_sides(stated)? else {
+    let stated = check.rules.converting().result(&telescope)?;
+    let Some([_, _, right]) = check.rules.converting().equal_sides(stated)? else {
         return Ok(None);
     };
     for condition in conditions {
-        if check.converting().names_local(right, condition)? {
+        if check.rules.converting().names_local(right, condition)? {
             return Ok(None);
         }
     }
@@ -554,7 +555,7 @@ pub(crate) fn by_rules(
     goal: &Goal<'_>,
 ) -> Stopping<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
-    let matches = check.converting().conditional_matches(value, None)?;
+    let matches = check.rules.converting().conditional_matches(value, None)?;
     let mut undecided = Vec::new();
     if matches.iter().all(|matched| !matched.rule.of_a_goal()) || asked_under(check, value)? {
         return Ok(Err(undecided));
@@ -659,7 +660,7 @@ impl Scope {
     pub(crate) fn of(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Rc<Scope>> {
         Ok(Rc::new(Scope {
             hypotheses: goal.hypotheses(check)?,
-            refinement: check.converting().refinement(),
+            refinement: check.rules.converting().refinement(),
         }))
     }
 }
@@ -679,7 +680,7 @@ pub(crate) fn asked_further_out(
     part: Value,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<bool> {
-    let refinement = check.converting().refinement();
+    let refinement = check.rules.converting().refinement();
     let asked = check.in_work.clone();
     for (before, in_work) in asked {
         let (InWork::Rules(scope) | InWork::Fields(scope)) = in_work else {

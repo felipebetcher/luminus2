@@ -80,7 +80,7 @@ pub(super) fn field_number(
     local: Local,
     name: Name,
 ) -> Stopping<Option<u32>> {
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
@@ -99,7 +99,7 @@ pub(super) fn any_written(check: &Walking<'_>, local: Local) -> bool {
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
 fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Option<(u32, Value)>> {
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
@@ -122,7 +122,7 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
     }
     Ok(Some((
         number as u32,
-        check.converting().parameter(&telescope)?,
+        check.rules.converting().parameter(&telescope)?,
     )))
 }
 
@@ -134,7 +134,7 @@ fn field_written(
     field: Name,
     value: Node,
 ) -> Stopping<()> {
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     if luminus_checker_asking::unify::private_constructor(check, type_)? {
         return Err(check.error_found_by(
             Code::TokensOpenedOutsideModule,
@@ -180,7 +180,7 @@ pub(super) fn path_written(
     if rest.is_empty() {
         return field_written(check, item, local, first, value);
     }
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     if luminus_checker_asking::unify::private_constructor(check, type_)? {
         return Err(private(check, first));
     }
@@ -250,12 +250,12 @@ fn rebuilt(
     })?;
     let mut parts = Vec::with_capacity(record.count);
     for field in 0..record.count as u32 {
-        let field_type = check.converting().parameter(&telescope)?;
+        let field_type = check.rules.converting().parameter(&telescope)?;
         let part = if field as usize != position {
             luminus_rules::Typing::part_apart(check, |check| along(check, field))?
         } else if rest.is_empty() {
             luminus_rules::Typing::part_apart(check, |check| {
-                let type_ = check.writing().written_typed(field_type)?;
+                let type_ = check.rules.writing().written_typed(field_type)?;
                 let expected = check.typing().as_expected(&type_)?;
                 crate::walk::entries::check_against(check, value, expected)
             })?
@@ -305,7 +305,7 @@ pub(crate) fn whole<'s>(
     if written.is_empty() {
         return Ok(None);
     }
-    let type_ = check.local_type(local);
+    let type_ = check.rules.local_type(local);
     let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -321,8 +321,8 @@ pub(crate) fn whole<'s>(
         let (Some(now), Some(was)) = (&mut now, &mut was) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
-        let type_now = check.converting().parameter(now)?;
-        let type_was = check.converting().parameter(was)?;
+        let type_now = check.rules.converting().parameter(now)?;
+        let type_was = check.rules.converting().parameter(was)?;
         let as_it_was = check.typing().field_of(Value::Local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (
@@ -350,7 +350,7 @@ pub(crate) fn whole<'s>(
                     // source writes, blamed at the whole use.
                     luminus_checker_tokens::pieces::Unwritten::Decided => {
                         let part = luminus_rules::Typing::part_apart(check, |check| {
-                            let typed = check.writing().written_typed(type_now)?;
+                            let typed = check.rules.writing().written_typed(type_now)?;
                             let expected = check.typing().as_expected(&typed)?;
                             let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(
@@ -371,7 +371,7 @@ pub(crate) fn whole<'s>(
         luminus_checker_asking::unify::give_fitted(check, was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
-    let began = check.counting().began();
+    let began = check.rules.counting().began();
     let built = crate::construction::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_in_front::bound_named(check, node, began, built, name)?
     else {

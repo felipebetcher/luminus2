@@ -88,11 +88,11 @@ pub(crate) fn formed<'s>(
             return Ok(None);
         }
     }
-    let subject = check.counting().subject();
+    let subject = check.rules.counting().subject();
     let head = infer(check, primary)?;
     let head_type = head.type_();
     let value = check.typing().value(&head)?;
-    let weak = check.converting().weak_head(value)?;
+    let weak = check.rules.converting().weak_head(value)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
             check,
@@ -112,8 +112,8 @@ pub(crate) fn formed<'s>(
     {
         return Ok(given_up(check, head));
     }
-    let telescope = check.converting().telescope(head_type)?;
-    let signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(head_type)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let filled = match entries {
         Some(entries) => read_entries(
             check,
@@ -131,7 +131,7 @@ pub(crate) fn formed<'s>(
     let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.converting().parameter(&probe)?;
+        let binder = check.rules.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::AsItStands,
@@ -147,7 +147,7 @@ pub(crate) fn formed<'s>(
             // call finds it.
             None => return Ok(given_up(check, head)),
         }
-        check.converting().bind(&mut probe)?;
+        check.rules.converting().bind(&mut probe)?;
     }
     if left.is_empty() {
         // A bare former whose parameters each have a default is the type
@@ -224,14 +224,14 @@ pub(crate) fn formed<'s>(
                 forming.next += 1;
             }
             if position < left.len() {
-                let type_ = check.converting().parameter(&forming.telescope)?;
+                let type_ = check.rules.converting().parameter(&forming.telescope)?;
                 let name = signs[upto].name.clone();
                 let name = name.map(|name| check.rules.name(&name));
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.writing().written_typed(type_)?,
+                    type_: check.rules.writing().written_typed(type_)?,
                 });
             }
             // The value: the former at what was written and at the
@@ -324,7 +324,7 @@ pub(crate) fn of_cell(
     check: &mut Walking<'_>,
     held: Value,
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
-    let weak = check.converting().weak_head(held)?;
+    let weak = check.rules.converting().weak_head(held)?;
     if !matches!(
         luminus_checker_asking::shapes::called(
             check,
@@ -342,15 +342,15 @@ pub(crate) fn of_cell(
     let Some(former_type) = check.typing().type_of_value(former)? else {
         return Ok(None);
     };
-    let telescope = check.converting().telescope(former_type)?;
-    let signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(former_type)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     if signs.len() != arguments.len() {
         return Ok(None);
     }
     let mut probe = check.typing().telescope_anew(&telescope)?;
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
-        let binder = check.converting().parameter(&probe)?;
+        let binder = check.rules.converting().parameter(&probe)?;
         let of_a_sort = luminus_checker_asking::shapes::kind(
             check,
             luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -372,7 +372,7 @@ pub(crate) fn of_cell(
         else {
             return Ok(None);
         };
-        if check.converting().lays_out(call)? == Some(true) {
+        if check.rules.converting().lays_out(call)? == Some(true) {
             left.push(position);
         }
     }
@@ -423,12 +423,15 @@ fn left_out(
         |check, position, _| {
             if position < left.len() {
                 given_upto(check, left[position])?;
-                let type_ = check.converting().parameter(&walk.borrow().telescope)?;
+                let type_ = check
+                    .rules
+                    .converting()
+                    .parameter(&walk.borrow().telescope)?;
                 return Ok::<_, Stop>(BinderPart {
                     name: None,
                     mark: Some(Class::Ghost),
                     constant: false,
-                    type_: check.writing().written_typed(type_)?,
+                    type_: check.rules.writing().written_typed(type_)?,
                 });
             }
             given_upto(check, arguments.len())?;
@@ -443,7 +446,7 @@ fn left_out(
                 name,
                 mark: None,
                 constant: false,
-                type_: check.writing().written_typed(value)?,
+                type_: check.rules.writing().written_typed(value)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

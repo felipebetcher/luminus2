@@ -33,7 +33,7 @@ pub fn declared(
     // library the prelude reaches, whose `external`s are no C symbols
     // (library.md): there the symbol has no prototype.
     let crossing = match crate::library::offered_applied(check, Role::LayoutOf, &[])? {
-        Some(layout) => check.crossing(layout, type_, variadic, None)?,
+        Some(layout) => check.rules.crossing(layout, type_, variadic, None)?,
         None => None,
     };
     let statement = check.here.statement();

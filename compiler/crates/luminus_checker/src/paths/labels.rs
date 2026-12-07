@@ -169,7 +169,7 @@ pub(crate) fn label<'s>(
             let own = unknown_type(check, at_node(node))?;
             let own = check.typing().as_expected(&own)?;
             let statement = writing.statement.clone();
-            let kind = check.count_kept().position_here().kind();
+            let kind = check.rules.count_kept().position_here().kind();
             let names: Vec<Option<&'s str>> = written
                 .iter()
                 .map(|name| Some(*name))
@@ -270,7 +270,7 @@ fn label_signature<'s>(
     given.push((None, value));
     for &handed in carried {
         let local = standing(check, handed)?;
-        given.push((handed.name, check.local_type(local)));
+        given.push((handed.name, check.rules.local_type(local)));
     }
     let rebinding = Rebinding::of(check, written, true, carried)?;
     let level = WriterLevel::now(check);
@@ -292,7 +292,7 @@ fn label_signature<'s>(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| check.scope.enter(given[position].0, local),
-        |check, _| Ok(check.writing().written_typed(result)?),
+        |check, _| Ok(check.rules.writing().written_typed(result)?),
     );
     Ok(typed?.0)
 }

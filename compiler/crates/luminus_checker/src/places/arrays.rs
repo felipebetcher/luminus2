@@ -43,7 +43,7 @@ use luminus_structures::natural;
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Walking<'_>) -> bool {
-    check.count_kept().position_here().erased()
+    check.rules.count_kept().position_here().erased()
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
@@ -91,7 +91,7 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
 
 /// A type a rule may ask a part at, from its value.
 fn expected_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Expected> {
-    let typed = check.writing().written_typed(type_)?;
+    let typed = check.rules.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&typed)?)
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn list(
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
     let walk = move |check: &mut Walking<'_>, position: usize, asked: Expected| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::bound_in_front::named(check, items[position], began, typed)
     };
@@ -136,7 +136,7 @@ pub(crate) fn repeated(
         let length = check_against(check, count, natural)?;
         Ok::<_, Stop>(check.typing().value(&length)?)
     })?;
-    let Some(words) = check.converting().closed_natural(length)? else {
+    let Some(words) = check.rules.converting().closed_natural(length)? else {
         // A count not closed is the array at that count, which the rules
         // hold as a value nothing opens (`luminus_values`, `machine.rs`):
         // a key gives one closed in each copy, and where code runs any
@@ -146,7 +146,7 @@ pub(crate) fn repeated(
         let asked = expected_of(check, at_count)?;
         let cells = cells_type(check, node, array.held)?;
         let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-            let began = check.counting().began();
+            let began = check.rules.counting().began();
             let typed = check_against(check, item, asked)?;
             crate::front::bound_in_front::named(check, item, began, typed)
         };
@@ -162,7 +162,7 @@ pub(crate) fn repeated(
         return luminus_checker_tokens::checked::checked(check, node, typed, expected).map(Some);
     };
     let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-        let began = check.counting().began();
+        let began = check.rules.counting().began();
         let typed = check_against(check, item, asked)?;
         crate::front::bound_in_front::named(check, item, began, typed)
     };
@@ -201,7 +201,7 @@ fn literal<'s>(
     repeated: bool,
     mut walk: impl FnMut(&mut Walking<'s>, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let at_count = match check.converting().closed_natural(array.length)? {
+    let at_count = match check.rules.converting().closed_natural(array.length)? {
         Some(length) if length == count => None,
         _ => Some(array_at(check, node, array, count)?),
     };

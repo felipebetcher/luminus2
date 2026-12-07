@@ -171,14 +171,14 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             (one.unknown, luminus_checker_state::checker::Parts::Kept),
             |check| {
                 let typed = one.rebinding.written(check, decided, one.level, one.open)?;
-                let fitted = check.writing().fill_unknown(one.unknown, typed)?;
+                let fitted = check.rules.writing().fill_unknown(one.unknown, typed)?;
                 luminus_checker_asking::unify::fitted_at(check, fitted, at_node(node))
             },
         )??;
     }
     // The result is that type, not one it fits: it is solved to it.
-    match check.converting().waits_on(result.type_())? {
-        Some(unknown) => match check.writing().solve_to(unknown, decided, None)? {
+    match check.rules.converting().waits_on(result.type_())? {
+        Some(unknown) => match check.rules.writing().solve_to(unknown, decided, None)? {
             Ok(()) => {}
             // Where the solution cannot be written, the two are compared,
             // which waits where it must.
@@ -227,7 +227,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     for &one in &handed {
         let local = luminus_checker_asking::heads::standing(check, one)?;
         let mark = check.scope.mark_of_local(local);
-        fields.push((one.name, check.local_type(local), mark));
+        fields.push((one.name, check.rules.local_type(local), mark));
     }
     for members in &shared {
         let (at, part) = &members[0];

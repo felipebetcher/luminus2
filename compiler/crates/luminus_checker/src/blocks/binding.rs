@@ -60,7 +60,7 @@ pub(crate) fn bind_unnamed(
     value: Node,
     type_: Option<Value>,
 ) -> Stopping<luminus_rules::Local> {
-    let begun = check.counting().statement_depth();
+    let begun = check.rules.counting().statement_depth();
     statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
@@ -160,7 +160,7 @@ pub(crate) fn opened_statement<'s>(
         writing.reserve(check, count);
         let mut bindings = Vec::with_capacity(count);
         let opened = (|| {
-            let subject = check.counting().subject();
+            let subject = check.rules.counting().subject();
             let part = check.typing().variable(Fresh::NEW, whole)?;
             let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
             bindings =
@@ -218,14 +218,14 @@ pub(crate) fn bind_with<'s>(
         | Marking::Holding { .. } => (constant, None, value),
     };
     // Where nothing runs, `constant` changes nothing.
-    let constant = constant && check.count_kept().position_here().in_code();
+    let constant = constant && check.rules.count_kept().position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let binding = ended(check, |check| {
         let declaring = check.typing().bind_type(Fresh::NEW, mark, constant);
         let written = match declared {
             Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
-            Some(Declared::Of(type_, _)) => Some(check.writing().written_typed(type_)?),
+            Some(Declared::Of(type_, _)) => Some(check.rules.writing().written_typed(type_)?),
             Some(Declared::Held(_)) | None => None,
         };
         Ok(declaring.answer(&mut check.typing(), written)?)

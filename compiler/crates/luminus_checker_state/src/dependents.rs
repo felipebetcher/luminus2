@@ -115,8 +115,8 @@ fn index<'c>(check: &'c mut Checker<'_>, read: Read) -> &'c mut ByLocalNamed {
 /// one.
 fn of(check: &mut Checker<'_>, read: Read, local: luminus_rules::Local) -> Option<Value> {
     match read {
-        Read::Type => Some(check.local_type(local)),
-        Read::Value => check.converting().local_value(local),
+        Read::Type => Some(check.rules.local_type(local)),
+        Read::Value => check.rules.converting().local_value(local),
     }
 }
 
@@ -138,10 +138,10 @@ fn asked(
         let Some(value) = of(check, read, dependent.local) else {
             continue;
         };
-        if check.converting().unknown_left(value)?.is_some() {
+        if check.rules.converting().unknown_left(value)?.is_some() {
             let names = match named {
-                Named::OrMayCome => check.converting().names_local(value, local)?,
-                Named::AsItStands => check.counting().locals_named(value)?.contains(&local),
+                Named::OrMayCome => check.rules.converting().names_local(value, local)?,
+                Named::AsItStands => check.rules.counting().locals_named(value)?.contains(&local),
             };
             if names {
                 found.push((dependent.position as usize, dependent.local));
@@ -186,7 +186,7 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
         let Some(value) = of(check, read, local) else {
             continue;
         };
-        if check.converting().unknown_left(value)?.is_some() {
+        if check.rules.converting().unknown_left(value)?.is_some() {
             index(check, read).open.push(dependent);
         } else {
             entered(check, read, dependent, value)?;
@@ -203,7 +203,7 @@ fn entered(
     dependent: Dependent,
     value: Value,
 ) -> Stopping<()> {
-    for named in check.counting().locals_named(value)? {
+    for named in check.rules.counting().locals_named(value)? {
         index(check, read)
             .of
             .entry(named)

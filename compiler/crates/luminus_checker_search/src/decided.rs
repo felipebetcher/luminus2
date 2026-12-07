@@ -135,7 +135,7 @@ fn from_hypotheses(
     let Some(opened) = held.terms(check, goal, type_, Some(&mut stepping))? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
-        return Ok(match check.converting().unknown_read(type_, &[])? {
+        return Ok(match check.rules.converting().unknown_read(type_, &[])? {
             Some(on) if on != hole => Answer::Waits(on),
             _ => Answer::NotMine,
         });
@@ -144,7 +144,7 @@ fn from_hypotheses(
         return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
     let Some(mut answer) = held.ask(check, goal, &opened)? else {
-        return Ok(match check.converting().unknown_read(type_, &[])? {
+        return Ok(match check.rules.converting().unknown_read(type_, &[])? {
             Some(on) if on != hole => Answer::Waits(on),
             _ => Answer::NotMine,
         });
@@ -334,7 +334,7 @@ pub(crate) fn typed_atoms(
             StandsFor::Fraction(atom) => (*atom, None),
             StandsFor::Made | StandsFor::Product(_) => continue,
         };
-        let type_ = match (check.converting().type_of_waiting(atom)?, role) {
+        let type_ = match (check.rules.converting().type_of_waiting(atom)?, role) {
             (Some(type_), _) => Some(type_),
             (None, Some(role)) => {
                 luminus_checker_asking::library::offered_applied(check, role, &[])?
@@ -410,7 +410,7 @@ pub(crate) fn in_hand_bounds(
             continue;
         };
         // The atom is the number of the address through its view.
-        let weak = check.converting().weak_head(*atom)?;
+        let weak = check.rules.converting().weak_head(*atom)?;
         let Some((_, arguments)) = check.typing().application(weak)? else {
             continue;
         };
@@ -429,16 +429,16 @@ pub(crate) fn in_hand_bounds(
         let [_, at] = call[..] else {
             continue;
         };
-        let Some(local) = check.converting().settled_forced(at)?.local() else {
+        let Some(local) = check.rules.converting().settled_forced(at)?.local() else {
             continue;
         };
         if bounded.contains(&local)
-            || check.counting().in_hand(local).refused_as_none()? != Some(true)
+            || check.rules.counting().in_hand(local).refused_as_none()? != Some(true)
         {
             continue;
         }
         bounded.push(local);
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         if let Some(fact) = crate::contents::lemma(check, Role::HeldBounded, &[type_, at])? {
             made.push(fact);
         }
@@ -460,7 +460,7 @@ pub(crate) fn through_views(
     use luminus_rules::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {
-        let Some(found) = check.converting().relation(*type_)? else {
+        let Some(found) = check.rules.converting().relation(*type_)? else {
             continue;
         };
         let Some(view) = luminus_checker_asking::views::view_of(check, found.of)? else {
@@ -530,9 +530,14 @@ fn read_locals(
     // value, and what its value names is not read.
     let mut proofs = Vec::new();
     for &local in &scope {
-        let type_ = check.local_type(local);
-        if check.converting().local_value(local).is_some()
-            && check.converting().is_proposition(type_).refused_as_none()? == Some(true)
+        let type_ = check.rules.local_type(local);
+        if check.rules.converting().local_value(local).is_some()
+            && check
+                .rules
+                .converting()
+                .is_proposition(type_)
+                .refused_as_none()?
+                == Some(true)
         {
             proofs.push(local);
         }
@@ -545,22 +550,28 @@ fn read_locals(
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position]
-                || !check
-                    .converting()
-                    .names_any_through(value, &[scope[position]], &proofs)?
+                || !check.rules.converting().names_any_through(
+                    value,
+                    &[scope[position]],
+                    &proofs,
+                )?
             {
                 continue;
             }
             taken[position] = true;
             let local = scope[position];
-            work.push(check.local_type(local));
+            work.push(check.rules.local_type(local));
             // A value that holds an unknown not solved yet that a reading
             // reads (`Check::unknown_read`), as the name of a statement
             // reserved in front, is no value yet: the local stands for
             // itself, a binder, as one with no value does.
-            if let Some(defined) = check.converting().local_value(local)
+            if let Some(defined) = check.rules.converting().local_value(local)
                 && !proofs.contains(&local)
-                && check.converting().unknown_read(defined, &[])?.is_none()
+                && check
+                    .rules
+                    .converting()
+                    .unknown_read(defined, &[])?
+                    .is_none()
             {
                 written[position] = Some(defined);
                 work.push(defined);
@@ -575,16 +586,17 @@ fn read_locals(
     for &binder in &binders {
         let mut reads = Vec::new();
         let mut seen = vec![false; scope.len()];
-        let mut work = vec![check.local_type(scope[binder])];
+        let mut work = vec![check.rules.local_type(scope[binder])];
         while let Some(value) = work.pop() {
             for position in 0..scope.len() {
                 if seen[position] || !taken[position] || position == binder {
                     continue;
                 }
-                if !check
-                    .converting()
-                    .names_any_through(value, &[scope[position]], &proofs)?
-                {
+                if !check.rules.converting().names_any_through(
+                    value,
+                    &[scope[position]],
+                    &proofs,
+                )? {
                     continue;
                 }
                 seen[position] = true;
@@ -629,7 +641,11 @@ pub(crate) fn closed_goal(
 ) -> Stopping<Result<luminus_rules::ClosedGoal, Answer>> {
     let locals = read_locals(check, goal, types, before)?;
     Ok(
-        match check.writing().closed_goal(goal.type_(), types, &locals)? {
+        match check
+            .rules
+            .writing()
+            .closed_goal(goal.type_(), types, &locals)?
+        {
             Ok(closed) => Ok(closed),
             Err(luminus_rules::Escape::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
             Err(_) => Err(Answer::NotMine),
@@ -871,7 +887,7 @@ fn through_goal(
     check: &mut Searching<'_>,
     goal: &crate::deciders::Goal<'_>,
 ) -> Stopping<Option<crate::deciders::Answer>> {
-    let Some(found) = check.converting().relation(goal.type_())? else {
+    let Some(found) = check.rules.converting().relation(goal.type_())? else {
         return Ok(None);
     };
     if found.relation != luminus_rules::Relation::Equal {

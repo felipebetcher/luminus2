@@ -111,6 +111,7 @@ impl<'a> SourceBinders<'a> {
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
                 let type_ = check
+                    .rules
                     .writing()
                     .written_typed_naming(closed.type_, &naming)?;
                 let (mark, constant) = closed.binder();
@@ -127,7 +128,7 @@ impl<'a> SourceBinders<'a> {
                     name: None,
                     mark: None,
                     constant: false,
-                    type_: check.writing().written_typed(type_)?,
+                    type_: check.rules.writing().written_typed(type_)?,
                 });
             }
         };
@@ -169,8 +170,8 @@ impl<'a> SourceBinders<'a> {
                             .with("name", text(written)),
                     ));
                 };
-                let type_value = check.local_type(local);
-                let type_ = check.writing().written_typed(type_value)?;
+                let type_value = check.rules.local_type(local);
+                let type_ = check.rules.writing().written_typed(type_value)?;
                 stand_at(check, at_name(given));
                 Ok(BinderPart {
                     name,

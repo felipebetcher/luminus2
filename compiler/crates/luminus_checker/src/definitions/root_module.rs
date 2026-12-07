@@ -71,7 +71,7 @@ pub(crate) fn defined(check: &mut Walking<'_>) {
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
 fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
-    let type_ = match check.writer().declaration(member) {
+    let type_ = match check.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ }
@@ -79,8 +79,8 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
         ) => type_,
         _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
-    let environment = check.writer().environment_now();
-    let type_ = check.evaluate(type_, environment)?;
+    let environment = check.rules.writer().environment_now();
+    let type_ = check.rules.evaluate(type_, environment)?;
     // The rule of `main` is the rules' (`Check::main_fits`).
     match check.typing().main_fits(type_) {
         Ok(()) => {}
@@ -104,7 +104,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
     let run = &check.below;
     let written = run.here.statement().text(name);
-    if !run.members.is_main_of_build(written) || check.count_kept().position_here().erased() {
+    if !run.members.is_main_of_build(written) || check.rules.count_kept().position_here().erased() {
         return;
     }
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
@@ -136,7 +136,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
         .is_some_and(|main| main.value().is_some());
     if !defines_main
         || check.statement_walk.defining != Some(member)
-        || check.count_kept().position_here().erased()
+        || check.rules.count_kept().position_here().erased()
     {
         return;
     }
@@ -169,15 +169,15 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     let Some(member) = check.statement_walk.defining else {
         return Ok(false);
     };
-    let type_ = match check.writer().declaration(member) {
+    let type_ = match check.rules.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
         ) => type_,
         _ => return Ok(false),
     };
-    let environment = check.writer().environment_now();
-    let type_ = check.evaluate(type_, environment)?;
+    let environment = check.rules.writer().environment_now();
+    let type_ = check.rules.evaluate(type_, environment)?;
     Ok(check.typing().main_fits(type_).refused_as_none()?.is_some())
 }
 
@@ -280,7 +280,7 @@ fn cell_access(
     cell: Value,
     open: Open,
 ) -> Stopping<Option<Value>> {
-    let Some((held, starts)) = check.converting().cell_of_static_memory(cell)? else {
+    let Some((held, starts)) = check.rules.converting().cell_of_static_memory(cell)? else {
         return Ok(None);
     };
     let Some(former) = luminus_checker_asking::library::offered_value(check, Role::Access)? else {
@@ -303,7 +303,7 @@ fn cell_access(
                 return Ok(None);
             };
             for (name, type_) in [("content", content), ("part", part)] {
-                let type_ = check.writing().written_typed(type_)?;
+                let type_ = check.rules.writing().written_typed(type_)?;
                 let expected = check.typing().as_expected(&type_)?;
                 let (_, value) = luminus_checker_asking::unify::unknown_at(
                     check,
@@ -316,10 +316,10 @@ fn cell_access(
         }
     }
     let access = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.writing().written_typed(former)?;
+        let former = check.rules.writing().written_typed(former)?;
         let mut operands = Vec::with_capacity(given.len());
         for (name, value) in &given {
-            let part = check.writing().written_typed(*value)?;
+            let part = check.rules.writing().written_typed(*value)?;
             operands.push((*name, Operand::Walked { node, part }));
         }
         call_written(check, node, former, operands)
@@ -357,9 +357,9 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
     let Some(declared) = check.typing().type_of_value(former)? else {
         return Ok(None);
     };
-    let mut telescope = check.converting().telescope(declared)?;
+    let mut telescope = check.rules.converting().telescope(declared)?;
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
-    let list = check.converting().parameter(&telescope)?;
+    let list = check.rules.converting().parameter(&telescope)?;
     let owed = if nothing {
         let empty = luminus_rules::enumerations::ListForm::Nil.number();
         match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
@@ -369,7 +369,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
             None => return Ok(None),
         }
     } else {
-        let list = check.writing().written_typed(list)?;
+        let list = check.rules.writing().written_typed(list)?;
         let expected = check.typing().as_expected(&list)?;
         let (_, owed) = luminus_checker_asking::unify::unknown_at(
             check,
@@ -431,7 +431,7 @@ fn pointee(check: &mut Walking<'_>, value: Value) -> Stopping<Option<Value>> {
     let Some(type_) = check.typing().type_of_value(value)? else {
         return Ok(None);
     };
-    Ok(match check.converting().known_applied(type_)? {
+    Ok(match check.rules.converting().known_applied(type_)? {
         Some((
             luminus_rules::terms::Known::Former {
                 memory: Some(luminus_rules::terms::Memory::Pointer),
@@ -458,9 +458,9 @@ fn whole_device(
         return Ok(None);
     };
     let device = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.writing().written_typed(former)?;
-        let held = check.writing().written_typed(held)?;
-        let at = check.writing().written_typed(address)?;
+        let former = check.rules.writing().written_typed(former)?;
+        let held = check.rules.writing().written_typed(held)?;
+        let at = check.rules.writing().written_typed(address)?;
         call_written(
             check,
             node,

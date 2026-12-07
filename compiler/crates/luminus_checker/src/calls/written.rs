@@ -53,8 +53,8 @@ pub(crate) fn call_with<'s>(
     given: Vec<Operand>,
     written: Option<(Children<'s>, Callee)>,
 ) -> Stopping<Typed> {
-    let telescope = check.converting().telescope(function.type_())?;
-    let signs = check.converting().signature(&telescope)?;
+    let telescope = check.rules.converting().telescope(function.type_())?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let count = given.len();
     if count > signs.len() {
         return Err(Stop::from(luminus_rules::Wrong::ArgumentCount));
@@ -89,9 +89,9 @@ fn tuple_written(
     operands: Vec<(&str, Operand)>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let weak = check.converting().weak_head(expected.type_())?;
+    let weak = check.rules.converting().weak_head(expected.type_())?;
     let telescope = check.typing().open(weak)?;
-    let signs = check.converting().signature(&telescope)?;
+    let signs = check.rules.converting().signature(&telescope)?;
     let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
     for (name, operand) in operands {
         let position = signs
@@ -132,8 +132,8 @@ pub(crate) fn given_back(
     (began, called): (luminus_rules::Began, Typed),
     result: Expected,
 ) -> Stopping<Typed> {
-    let asked = check.converting().weak_head(result.type_())?;
-    let has = check.converting().weak_head(called.type_())?;
+    let asked = check.rules.converting().weak_head(result.type_())?;
+    let has = check.rules.converting().weak_head(called.type_())?;
     if luminus_checker_asking::shapes::kind(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -145,12 +145,13 @@ pub(crate) fn given_back(
             has,
         )? != luminus_checker_asking::shapes::Kind::TupleType
     {
-        check.counting().began_unused(began)?;
+        check.rules.counting().began_unused(began)?;
         return checked(check, node, called, result);
     }
     let asked_names: Vec<Option<String>> = {
         let telescope = check.typing().open(asked)?;
         check
+            .rules
             .converting()
             .signature(&telescope)?
             .into_iter()
@@ -160,6 +161,7 @@ pub(crate) fn given_back(
     let has_names: Vec<Option<String>> = {
         let telescope = check.typing().open(has)?;
         check
+            .rules
             .converting()
             .signature(&telescope)?
             .into_iter()
@@ -200,6 +202,7 @@ pub(crate) fn given_back(
         };
         if matches!(
             check
+                .rules
                 .converting()
                 .held(None, type_, luminus_rules::Held::Linear)
                 .refused_as_none()?,

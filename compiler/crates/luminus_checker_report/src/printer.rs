@@ -1224,12 +1224,12 @@ impl<'r, 's> Spelling<'r, 's> {
     /// O(the scope).
     fn of_unknown<C: Reads<'s>>(check: &'r Checker<'s, C>, unknown: Unknown) -> Self {
         let run = check;
-        let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
+        let depth = check.rules.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
             let binder = *run
                 .scope
                 .locals()
-                .get(&check.scope_local(unknown, level)?)?;
+                .get(&check.rules.scope_local(unknown, level)?)?;
             run.scope.binders()[binder as usize].name.map(str::to_owned)
         });
         Self::named(check, names.collect())
@@ -1248,7 +1248,7 @@ impl<'r, 's> Spelling<'r, 's> {
         }
         Self {
             members: &check.members,
-            writer: check.writer(),
+            writer: check.rules.writer(),
             levels,
             read: NamesRead::default(),
         }
@@ -1428,12 +1428,12 @@ fn named_by_number(
 /// of each such binder).
 // tidy(ends): a term, a tree, and the members it names, each read once
 fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
-    let depth = check.writer().depth();
+    let depth = check.rules.writer().depth();
     let mut levels = Vec::new();
     let mut targets = Vec::new();
     let mut work = vec![(term, Inside::ROOT)];
     while let Some((term, around)) = work.pop() {
-        let writer = &check.writer();
+        let writer = &check.rules.writer();
         let form = writer.form(term);
         let read: Vec<(Term, u32)> = match form {
             Form::Projection { value, .. } => vec![(value.term(), 0)],
@@ -1501,7 +1501,7 @@ fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
         else {
             continue;
         };
-        let type_ = check.local_type(local);
+        let type_ = check.rules.local_type(local);
         let fields = crate::printer::field_signs(check, type_)
             .worded()
             .flatten()
@@ -1541,11 +1541,11 @@ fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
 /// The names of the constructors of the `type` at the head of a type,
 /// by their numbers, as it computes; none where its head is no `type`.
 fn constructors_of(check: &mut Checker<'_>, type_: Value) -> Option<Vec<Option<String>>> {
-    let (mentioned, _) = crate::printer::called_as_it_stands(check, type_)
+    let (mentioned, _) = crate::printer::called_as_it_stands(&mut check.rules, type_)
         .worded()
         .flatten()?;
     let reader = match mentioned.block {
-        None => Reader::Work(check.writer()),
+        None => Reader::Work(check.rules.writer()),
         Some(block) => Reader::Done(block),
     };
     check
@@ -1585,7 +1585,7 @@ pub fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value) -> Str
         return "_".to_owned();
     };
     let read = C::names_read(check, term);
-    let writer = check.writer();
+    let writer = check.rules.writer();
     let mut spelling = Spelling::new(check);
     spelling.read = read;
     print(
@@ -1610,7 +1610,7 @@ pub fn printed_in<'s, C: Says<'s>>(
         return "_".to_owned();
     };
     let spelling = Spelling::of_unknown(check, unknown);
-    let writer = &check.writer();
+    let writer = &check.rules.writer();
     print(
         writer,
         &spelling,
@@ -1627,9 +1627,9 @@ pub(crate) fn printed_solution<'s, C: Says<'s>>(
     check: &mut Checker<'s, C>,
     unknown: Unknown,
 ) -> Option<String> {
-    let term = check.writer().solution(unknown)?;
+    let term = check.rules.writer().solution(unknown)?;
     let spelling = Spelling::of_unknown(check, unknown);
-    let writer = &check.writer();
+    let writer = &check.rules.writer();
     Some(print(
         writer,
         &spelling,
@@ -1663,7 +1663,7 @@ pub fn mismatch<'s, C: Says<'s>>(
     for term in [found_term, expected_term].into_iter().flatten() {
         read.extend(C::names_read(check, term));
     }
-    let writer = check.writer();
+    let writer = check.rules.writer();
     let mut spelling = Spelling::new(check);
     spelling.read = read;
     let written = |term: Option<Term>, mode| {
@@ -1964,7 +1964,7 @@ pub fn field_signs(
     check: &mut Checker<'_>,
     type_: Value,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields(type_)?;
+    let fields = check.rules.fields(type_)?;
     signs_of(check, type_, fields)
 }
 
@@ -1999,7 +1999,7 @@ fn signs_of(
     fields: Option<luminus_rules::Fields>,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
-        let weak = check.converting().weak_head(type_)?;
+        let weak = check.rules.converting().weak_head(type_)?;
         if let Some((unknown, _)) = check.typing().shape(weak)?.0.unknown() {
             return Err(luminus_checker_state::checker::waits(unknown));
         }
@@ -2007,7 +2007,7 @@ fn signs_of(
     };
     let signs = match &fields.telescope {
         Some(telescope) => {
-            let all = check.converting().signature(telescope)?;
+            let all = check.rules.converting().signature(telescope)?;
             all[telescope.given() as usize..].to_vec()
         }
         None => Vec::new(),

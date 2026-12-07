@@ -378,14 +378,15 @@ fn named<'s, C: Says<'s>>(check: &mut Checker<'s, C>, fault: &Fault) -> String {
         return String::new();
     };
     let mut text = check.scope.named_local(local).to_owned();
-    let mut type_ = check.local_type(local);
+    let mut type_ = check.rules.local_type(local);
     let mut value = luminus_rules::Value::Local(local);
     for &field in &fault.path {
-        let Some(fields) = check.fields(type_).worded().flatten() else {
+        let Some(fields) = check.rules.fields(type_).worded().flatten() else {
             break;
         };
         let names = match &fields.telescope {
             Some(telescope) => check
+                .rules
                 .telescope_names(telescope)
                 .worded()
                 .unwrap_or_default(),
@@ -395,10 +396,10 @@ fn named<'s, C: Says<'s>>(check: &mut Checker<'s, C>, fault: &Fault) -> String {
         let name = names.get((given + field) as usize).cloned().flatten();
         text.push('.');
         text.push_str(name.as_deref().unwrap_or("_"));
-        let Some((_, field_type)) = check.field_type(type_, value, field).worded() else {
+        let Some((_, field_type)) = check.rules.field_type(type_, value, field).worded() else {
             break;
         };
-        let Some(field_value) = check.field_of(value, field).worded() else {
+        let Some(field_value) = check.rules.field_of(value, field).worded() else {
             break;
         };
         (type_, value) = (field_type, field_value);
@@ -476,8 +477,8 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         let mut message = Message::new(said).with("name", Named::Text(name));
         // A local of a type with no mark: its class is why it has no bytes.
         if let (FaultKind::ErasedUsed, Some(local)) = (fault.kind, fault.local) {
-            let type_ = check.local_type(local);
-            if check.class_of(type_).worded() == Some(luminus_rules::TypeClass::GHOST) {
+            let type_ = check.rules.local_type(local);
+            if check.rules.class_of(type_).worded() == Some(luminus_rules::TypeClass::GHOST) {
                 let type_ = crate::printer::printed(check, type_);
                 message = message
                     .with("type", Named::Text(type_))
@@ -490,7 +491,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
             (fault.kind, fault.type_)
         {
             // The type and its class, which the mark does not fit.
-            let class = check.class_of(type_).worded().and_then(class_word);
+            let class = check.rules.class_of(type_).worded().and_then(class_word);
             let type_ = crate::printer::printed(check, type_);
             message = message.with("type", Named::Text(type_));
             if let Some(class) = class {
