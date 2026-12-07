@@ -331,8 +331,8 @@ fn goal_at_the_lists(
         Err(Stop::Refusal(refused))
             if matches!(
                 refused.refusal(),
-                luminus_rules::Refusal::Wrong(Wrong::Unfitted | Wrong::Level)
-                    | luminus_rules::Refusal::Differs(Wrong::Unfitted, _)
+                luminus_checker_state::checker::Rejection::Wrong(Wrong::Unfitted | Wrong::Level)
+                    | luminus_checker_state::checker::Rejection::Differs(Wrong::Unfitted, _)
             ) =>
         {
             Ok(None)

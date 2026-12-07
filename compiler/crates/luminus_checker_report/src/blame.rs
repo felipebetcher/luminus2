@@ -6,11 +6,11 @@
 //! Time: O(the message), which prints the values it names.
 
 use luminus_checker_state::checker::{
-    Checker, Refused, Reported, Stop, Stopping, Where, passed, unknowns,
+    Checker, Refused, Rejection, Reported, Stop, Stopping, Where, passed, unknowns,
 };
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_rules::{Refusal, Wrong};
+use luminus_rules::Wrong;
 
 /// `blame` where a statement ends: a wait that reaches it was kept by no
 /// place, which is a fault of the compiler, whatever step it was: a step
@@ -114,7 +114,6 @@ pub fn mismatch<'s, C: crate::printer::Says<'s>>(
 /// (`luminus_checker_state`, `Stop`), but where the definition ends,
 /// where nothing more will be solved: there it is what cannot be
 /// inferred, at the place blamed.
-// tidy(waits refusal_stuck): the refusal of a `Refused`, which is never a wait
 // tidy(waits stop_waits): a wait is no refusal, and passes up; where the definition ends nothing
 // more is solved, and it is LUS2002 at the place blamed
 pub fn blame<'s, C: crate::printer::Says<'s>>(
@@ -151,12 +150,10 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
         }
     };
     let (code, section, message) = match refusal {
-        // `Refused` is never a wait (`Stop`).
-        Refusal::Stuck(_) => return luminus_rules::Wrong::malformed().into(),
-        Refusal::Differs(Wrong::Mismatch, differ) => {
+        Rejection::Differs(Wrong::Mismatch, differ) => {
             return mismatch(check, differ.found, differ.expected, at);
         }
-        Refusal::Differs(Wrong::ConstructorResult, differ) => {
+        Rejection::Differs(Wrong::ConstructorResult, differ) => {
             return crate::printer::mismatch(
                 check,
                 differ.found,
@@ -165,7 +162,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 at,
             );
         }
-        Refusal::Differs(Wrong::Unfitted, differ) => {
+        Rejection::Differs(Wrong::Unfitted, differ) => {
             let found = crate::printer::printed(check, differ.found);
             let expected = crate::printer::printed(check, differ.expected);
             let message = Message::new(
@@ -175,7 +172,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             .with("found", luminus_diagnostics::Value::Text(found));
             return check.error(Code::CompilerFault, at, message);
         }
-        Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
+        Rejection::Wrong(wrong) | Rejection::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
                 return check.error_found_by(
                     Code::BudgetPassed,

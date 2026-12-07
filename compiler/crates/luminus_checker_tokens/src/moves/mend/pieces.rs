@@ -473,7 +473,7 @@ fn cut_of<'s>(
             if !whole
                 && matches!(
                     refused.refusal(),
-                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)
+                    luminus_checker_state::checker::Rejection::Wrong(luminus_rules::Wrong::Cut)
                 ) =>
         {
             return Err(check.checker.error_found_by(

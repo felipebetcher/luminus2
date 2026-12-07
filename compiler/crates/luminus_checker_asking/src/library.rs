@@ -25,7 +25,7 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
-use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
+use luminus_rules::{Expected, Fresh, Typed, Value, Wrong};
 
 /// The member that plays a role applied to values, as a value, with its
 /// type.
@@ -211,8 +211,8 @@ pub fn equation_goal(
         Err(Stop::Refusal(refused))
             if matches!(
                 refused.refusal(),
-                Refusal::Wrong(Wrong::Unfitted | Wrong::Level)
-                    | Refusal::Differs(Wrong::Unfitted, _)
+                luminus_checker_state::checker::Rejection::Wrong(Wrong::Unfitted | Wrong::Level)
+                    | luminus_checker_state::checker::Rejection::Differs(Wrong::Unfitted, _)
             ) =>
         {
             Ok(None)

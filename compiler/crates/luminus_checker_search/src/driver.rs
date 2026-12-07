@@ -289,7 +289,9 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             Err(Stop::Refusal(refused))
                 if matches!(
                     refused.refusal(),
-                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))
+                    luminus_checker_state::checker::Rejection::Wrong(luminus_rules::Wrong::Bound(
+                        _
+                    ))
                 ) =>
             {
                 return Err(Stop::Refusal(refused));

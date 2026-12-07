@@ -106,7 +106,7 @@ use luminus_rules::{
 
 use crate::view::Asking;
 use luminus_checker_report::blame::{blame, open_message, open_section};
-use luminus_checker_state::checker::{Stop, Stopping, Where};
+use luminus_checker_state::checker::{Rejection, Stop, Stopping, Where};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::{Purpose, Waiting, Waits};
 use luminus_names::names::Place;
@@ -593,8 +593,6 @@ fn under_number(
 // tidy(decides answered_by_search): no comparison solves a request the search answers
 // tidy(waits escape_waits): a pair whose solution waits stays owed, the rules' row its keeper
 // tidy(waits stop_waits): a pair whose solution waits stays owed, the rules' row its keeper
-// tidy(waits refusal_stuck): the refusal of a `Refused`, which is never a wait: what is not `Wrong`
-// is malformed there
 // tidy(decides shape): unification: the unknown and the environment it is read in
 fn solved_with(
     check: &mut Asking<'_, '_>,
@@ -645,8 +643,8 @@ fn solved_with(
                 // Whether the search answers it waits: so does the pair.
                 Err(Stop::Waits(on)) => return Ok(Solving::Waits(on)),
                 Err(Stop::Refusal(refused)) => match refused.refusal() {
-                    Refusal::Wrong(wrong) => return Err(wrong),
-                    Refusal::Stuck(_) | Refusal::Differs(..) => return Err(Wrong::malformed()),
+                    Rejection::Wrong(wrong) => return Err(wrong),
+                    Rejection::Differs(..) => return Err(Wrong::malformed()),
                 },
                 Err(Stop::Reported) => return Err(Wrong::malformed()),
             }

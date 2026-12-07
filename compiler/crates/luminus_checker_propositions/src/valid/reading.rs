@@ -771,7 +771,7 @@ fn number_of(check: &mut Searching<'_, '_>, of: Value, number: u64) -> Stopping<
         Err(luminus_checker_state::checker::Stop::Refusal(refused))
             if matches!(
                 refused.refusal(),
-                luminus_rules::Refusal::Wrong(
+                luminus_checker_state::checker::Rejection::Wrong(
                     luminus_rules::Wrong::DoesNotFit | luminus_rules::Wrong::NoNumber
                 )
             ) =>

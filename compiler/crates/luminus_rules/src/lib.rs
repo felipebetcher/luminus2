@@ -58,7 +58,8 @@ pub use luminus_rules_block_in_work::run::CopyStopped;
 pub use luminus_rules_block_in_work::run::FaultKind;
 pub use luminus_rules_block_in_work::run::Spot;
 pub use luminus_rules_block_in_work::run::{
-    Budget, Collection, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning, Woken, Wrong,
+    Budget, Collection, Differ, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning, Woken,
+    Wrong,
 };
 pub use luminus_rules_block_in_work::stated::{
     RowsByBlock, RowsInForce, StatedRow, StatedRows, Unanswered,

@@ -505,7 +505,9 @@ fn join_in<'s>(
             if waits
                 && matches!(
                     refused.refusal(),
-                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Recursion)
+                    luminus_checker_state::checker::Rejection::Wrong(
+                        luminus_rules::Wrong::Recursion
+                    )
                 ) =>
         {
             return Err(check.checker.error_found_by(

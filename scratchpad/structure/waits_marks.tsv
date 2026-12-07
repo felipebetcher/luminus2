@@ -25,25 +25,22 @@ waits stop_waits	luminus_checker_asking/src/heads.rs:456	where_it_stands	22	1	th
 waits escape_waits	luminus_checker_asking/src/heads.rs:906	solve	39	1	the decision of a head is made where its paths meet (`language/values.md`, The carried type): a candidate whose solution cannot be written there is none, and the part follows the next
 waits stop_waits	luminus_checker_asking/src/instances.rs:149	from_table	119	1	the table answers a slot as it stands: one whose slot waits gives way to the stages after it, a hypothesis that unifies among them (`language/syntax.md`, A proposition left out)
 waits stop_waits	luminus_checker_asking/src/unify.rs:516	inverted_any	15	1	a pair whose inversion waits is not inverted: it stays owed, and is asked again once what it waits on is solved
-waits escape_waits	luminus_checker_asking/src/unify.rs:599	solved_with	192	6	a pair whose solution waits stays owed, the rules' row its keeper
-waits stop_waits	luminus_checker_asking/src/unify.rs:599	solved_with	192	6	a pair whose solution waits stays owed, the rules' row its keeper
-waits refusal_stuck	luminus_checker_asking/src/unify.rs:599	solved_with	192	6	the refusal of a `Refused`, which is never a wait: what is not `Wrong` is malformed there
-waits escape_waits	luminus_checker_asking/src/unify.rs:798	deeper_solved	11	1	the first of two ways to solve a pair: where the deeper unknown cannot be solved, the pair is solved the other way, which waits where it must
-waits stop_waits	luminus_checker_asking/src/unify.rs:1290	stuck_on	20	1	a binder of the scope whose reading waits is stuck on what it waits on, and entered again once that is solved (`entered_scope`)
-waits stop_waits	luminus_checker_asking/src/unify.rs:2438	owed_at_last	27	2	a comparison asked at last that still waits stays owed, the rules' row its keeper
-waits stop_waits	luminus_checker_asking/src/unify.rs:2553	answered_by_search	20	1	a binder whose class waits is the search's, which waits for it (`language/tokens.md`, Where the search runs)
+waits escape_waits	luminus_checker_asking/src/unify.rs:597	solved_with	192	5	a pair whose solution waits stays owed, the rules' row its keeper
+waits stop_waits	luminus_checker_asking/src/unify.rs:597	solved_with	192	5	a pair whose solution waits stays owed, the rules' row its keeper
+waits escape_waits	luminus_checker_asking/src/unify.rs:796	deeper_solved	11	1	the first of two ways to solve a pair: where the deeper unknown cannot be solved, the pair is solved the other way, which waits where it must
+waits stop_waits	luminus_checker_asking/src/unify.rs:1288	stuck_on	20	1	a binder of the scope whose reading waits is stuck on what it waits on, and entered again once that is solved (`entered_scope`)
+waits stop_waits	luminus_checker_asking/src/unify.rs:2436	owed_at_last	27	2	a comparison asked at last that still waits stays owed, the rules' row its keeper
+waits stop_waits	luminus_checker_asking/src/unify.rs:2551	answered_by_search	20	1	a binder whose class waits is the search's, which waits for it (`language/tokens.md`, Where the search runs)
 waits stop_waits	luminus_checker_propositions/src/judgment.rs:153	refused	7	2	the walk of a judgment that waits answers the driver of deciders, which weighs it among the deciders (`answer.rs`, `Answer`)
 waits stop_waits	luminus_checker_report/src/blame.rs:22	blame_ended	29	2	the one place a wait no place kept is said: a fault of the compiler where a statement ends
-waits refusal_stuck	luminus_checker_report/src/blame.rs:120	blame	291	4	the refusal of a `Refused`, which is never a wait
-waits stop_waits	luminus_checker_report/src/blame.rs:120	blame	291	4	a wait is no refusal, and passes up; where the definition ends nothing more is solved, and it is LUS2002 at the place blamed
-waits stop_waits	luminus_checker_search/src/driver.rs:241	quietly	71	2	an attempt of a goal asked quietly: a wait on an unknown it made waits on nothing that outlives it, and any other passes up once it is given up
-waits escape_waits	luminus_checker_search/src/driver.rs:788	written	43	2	a proof whose solution waits on another unknown is written once that is solved; one that waits on its own hole is refused
-waits stop_waits	luminus_checker_search/src/driver.rs:788	written	43	2	a proof the rules refuse for what it waits on is not written where the hole stands: the driver asks the decider of the head
-waits refusal_stuck	luminus_checker_state/src/checker.rs:563	wrong	6	1	a `Refused` is never a wait
-waits stop_waits	luminus_checker_state/src/checker.rs:701	waits	3	1	the one maker of a wait of the checker
-waits refusal_stuck	luminus_checker_state/src/checker.rs:707	from	6	1	the one place the checker reads the rules' wait, as `Stop::Waits`
-waits stop_waits	luminus_checker_state/src/checker.rs:1053	failing	36	2	a wait out of a part that may fail is no failure: it passes up as it came, with what the walk did kept, since what waits is kept where it stopped and taken up from there (`language/errors.md`, What a run reports)
-waits stop_waits	luminus_checker_state/src/checker.rs:1139	stop_ends	6	1	an attempt a wait ended is given up, and the wait handed on
+waits stop_waits	luminus_checker_report/src/blame.rs:119	blame	289	3	a wait is no refusal, and passes up; where the definition ends nothing more is solved, and it is LUS2002 at the place blamed
+waits stop_waits	luminus_checker_search/src/driver.rs:241	quietly	73	2	an attempt of a goal asked quietly: a wait on an unknown it made waits on nothing that outlives it, and any other passes up once it is given up
+waits escape_waits	luminus_checker_search/src/driver.rs:790	written	43	2	a proof whose solution waits on another unknown is written once that is solved; one that waits on its own hole is refused
+waits stop_waits	luminus_checker_search/src/driver.rs:790	written	43	2	a proof the rules refuse for what it waits on is not written where the hole stands: the driver asks the decider of the head
+waits stop_waits	luminus_checker_state/src/checker.rs:721	waits	3	1	the one maker of a wait of the checker
+waits refusal_stuck	luminus_checker_state/src/checker.rs:727	from	9	1	the one place the checker reads the rules' wait, as `Stop::Waits`
+waits stop_waits	luminus_checker_state/src/checker.rs:1076	failing	36	2	a wait out of a part that may fail is no failure: it passes up as it came, with what the walk did kept, since what waits is kept where it stopped and taken up from there (`language/errors.md`, What a run reports)
+waits stop_waits	luminus_checker_state/src/checker.rs:1162	stop_ends	6	1	an attempt a wait ended is given up, and the wait handed on
 waits escape_waits	luminus_checker_theories/src/decided.rs:644	closed_goal	19	1	the goal of a decided term is written before it is searched: where writing it waits on another unknown, the hole waits on it, as a proof that waits does in `written`
 waits stop_waits	luminus_checker_tokens/src/call/called.rs:394	left_out	110	3	a binder whose class waits is asked of the search, or left out as a binder the search answers once its type is a token's (`language/tokens.md`, Where the search runs)
 waits stop_waits	luminus_checker_tokens/src/call/called.rs:510	one_token	16	1	a binder whose class waits is no token given last: it is asked of the search where its statement ends

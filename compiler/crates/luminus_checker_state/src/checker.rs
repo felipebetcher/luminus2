@@ -64,7 +64,7 @@ use luminus_abstract_syntax::{Name, Node, Statement};
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Block, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, End, Environment, Escape, Kind, Levels, MadeAs, Refusal, Stack, Wrong,
+    Budget, Check, Differ, End, Environment, Escape, Kind, Levels, MadeAs, Refusal, Stack, Wrong,
 };
 use luminus_structures::Part;
 
@@ -540,13 +540,35 @@ pub enum Stop {
 }
 
 /// A refusal of a rule that is no wait: `Refusal::Stuck` is `Stop::Waits`
-/// (`Stop`). Made only here, by `From<Refusal>` and `From<Wrong>`.
+/// (`Stop`), and what a `Refused` holds has no wait to hold. Made only
+/// here, by `From<Refusal>` and `From<Wrong>`.
 #[derive(Clone, Copy, Debug)]
-pub struct Refused(Refusal);
+pub struct Refused(Rejection);
+
+/// What a rule refused, as the rules' `Refusal` says it, its wait apart:
+/// what is wrong, and the two types of a mismatch where the rule gave
+/// them.
+#[derive(Clone, Copy, Debug)]
+pub enum Rejection {
+    Wrong(Wrong),
+    Differs(Wrong, Differ),
+}
+
+impl Rejection {
+    /// The same refusal with the two types of a mismatch dropped: what
+    /// leaves an attempt given up, whose values are released
+    /// (`Refusal::bare`).
+    fn bare(self) -> Self {
+        match self {
+            Self::Differs(wrong, _) => Self::Wrong(wrong),
+            rejection @ Self::Wrong(_) => rejection,
+        }
+    }
+}
 
 impl Refused {
-    /// The rules' refusal, which says what is wrong.
-    pub fn refusal(self) -> Refusal {
+    /// What the rule refused, which says what is wrong.
+    pub fn refusal(self) -> Rejection {
         self.0
     }
 
@@ -554,16 +576,14 @@ impl Refused {
     pub fn is_bound(&self) -> bool {
         matches!(
             self.0,
-            Refusal::Wrong(Wrong::Bound(_)) | Refusal::Differs(Wrong::Bound(_), _)
+            Rejection::Wrong(Wrong::Bound(_)) | Rejection::Differs(Wrong::Bound(_), _)
         )
     }
 
     /// What is wrong, the two types of a mismatch dropped.
-    // tidy(waits refusal_stuck): a `Refused` is never a wait
     pub fn wrong(self) -> Wrong {
         match self.0 {
-            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
-            Refusal::Stuck(_) => Wrong::malformed(),
+            Rejection::Wrong(wrong) | Rejection::Differs(wrong, _) => wrong,
         }
     }
 }
@@ -707,7 +727,10 @@ impl From<Refusal> for Stop {
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Stuck(on) => Self::Waits(on),
-            refusal @ (Refusal::Wrong(_) | Refusal::Differs(..)) => Self::Refusal(Refused(refusal)),
+            Refusal::Wrong(wrong) => Self::Refusal(Refused(Rejection::Wrong(wrong))),
+            Refusal::Differs(wrong, differ) => {
+                Self::Refusal(Refused(Rejection::Differs(wrong, differ)))
+            }
         }
     }
 }
@@ -747,7 +770,7 @@ impl NeverWaits for Reported {}
 
 impl From<Wrong> for Refused {
     fn from(wrong: Wrong) -> Self {
-        Self(Refusal::Wrong(wrong))
+        Self(Rejection::Wrong(wrong))
     }
 }
 

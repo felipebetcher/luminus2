@@ -166,11 +166,11 @@ pub(crate) fn mended_through(
         Err(refused)
             if matches!(
                 refused.refusal(),
-                luminus_rules::Refusal::Wrong(
+                luminus_checker_state::checker::Rejection::Wrong(
                     luminus_rules::Wrong::Cut
                         | luminus_rules::Wrong::CellType
                         | luminus_rules::Wrong::NotARecord
-                ) | luminus_rules::Refusal::Differs(
+                ) | luminus_checker_state::checker::Rejection::Differs(
                     luminus_rules::Wrong::Cut
                         | luminus_rules::Wrong::CellType
                         | luminus_rules::Wrong::NotARecord,
