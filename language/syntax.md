@@ -1392,10 +1392,10 @@ entry of a loop, each call of its name and each exit are one
   step, is opened. A step that cannot wait, one that takes a value apart
   where it stands, does not wait on a part of a loop's head: it keeps it
   ([`loop`](values.md#loop), The carried type).
-- **What waits.** A decision that waits where paths meet is pressed there, as
-  a request is ([A request that waits](tokens.md#the-search-for-tokens)).
-  Where its unknown stays open, it cannot be inferred, as where the
-  definition ends ([Unification](#unification)).
+- **What waits.** A decision read where paths meet that waits on an unknown
+  is not proved there: a part whose sameness waits is opened, and a path
+  whose hypotheses wait to contradict is reached, and asked what every path
+  is asked.
 - **What only a path has.** A token whose type names what only one path has,
   where no part opens it, a type that is no former called on arguments, does
   not leave: "give it in the value" (LUS4023).

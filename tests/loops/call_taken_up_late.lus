@@ -1,4 +1,5 @@
 //~ RULE values.md#loop
+//~ RULE syntax.md#where-paths-meet/what-waits
 // A call of a loop whose head waits is taken up once the body is walked,
 // after the statement it stands in has ended (`language/values.md`,
 // `loop`). The token it carries is found where the call stands, and the
