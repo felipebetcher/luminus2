@@ -6,6 +6,7 @@
 //! Time: O(1) for each step beside what the step computes. Space: none.
 
 use crate::layer::Converting;
+use crate::layer::HoldsConverting;
 use crate::types::telescope::Telescope;
 use crate::value::Arguments;
 use crate::value::Environment;
@@ -40,7 +41,7 @@ impl<'s> Converting<'_, 's> {
     /// reads of a proposition. This is how Lean reads the head constant
     /// of a goal under reducible unfolding. O(1).
     #[must_use]
-    pub fn goal_reading(&self, goal: Value) -> GoalReading {
+    pub(crate) fn goal_reading(&self, goal: Value) -> GoalReading {
         GoalReading {
             value: goal,
             result: goal,
@@ -55,7 +56,7 @@ impl<'s> Converting<'_, 's> {
     ///
     /// The bound of the check.
     // tidy(decides opened_value): the one reader of a goal's head, a step at a time
-    pub fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
+    pub(crate) fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
         loop {
             let Some(forced) = reading.met.take() else {
                 let forced = self.force(reading.value)?;
@@ -88,30 +89,15 @@ impl<'s> Converting<'_, 's> {
         }
     }
 
-    /// The head of a goal read to its end by the rules' own readers,
-    /// with `stop` and `open` as `goal_reading` says.
+    /// The head of a goal read to its end by the rules' own readers
+    /// (`goal_head`).
     pub(crate) fn goal_head<T, E: From<Wrong>>(
         &mut self,
         goal: Value,
         open: &mut Opens<'_, Self, E>,
         stop: &mut Stops<'_, Self, T, E>,
     ) -> Result<GoalHead<T>, E> {
-        let mut reading = self.goal_reading(goal);
-        loop {
-            match self.goal_read(&mut reading)? {
-                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
-                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
-                GoalRead::Meets(forced) => {
-                    if let Some(said) = stop(self, forced)? {
-                        return Ok(GoalHead::Stopped(said, forced));
-                    }
-                }
-                GoalRead::FunctionType(function) => match open(self, function)? {
-                    Some(opened) => reading.goes_on(opened),
-                    None => return Ok(GoalHead::Result(reading.result())),
-                },
-            }
-        }
+        goal_head(self, |converting| converting.converting(), goal, open, stop)
     }
 
     /// A value as a reader that steps what is written reads it: forced, a
@@ -244,7 +230,7 @@ impl<'s> Converting<'_, 's> {
 /// value to read next, the result so far, and the value met that its
 /// reader has not said it stops at.
 #[derive(Clone, Copy, Debug)]
-pub struct GoalReading {
+pub(crate) struct GoalReading {
     value: Value,
     result: Value,
     met: Option<Value>,
@@ -253,7 +239,7 @@ pub struct GoalReading {
 impl GoalReading {
     /// Goes on from the result of the function type met, which its
     /// reader opened.
-    pub fn goes_on(&mut self, opened: Value) {
+    pub(crate) fn goes_on(&mut self, opened: Value) {
         self.value = opened;
         self.result = opened;
     }
@@ -261,7 +247,7 @@ impl GoalReading {
     /// The result of the last function type opened, or the goal itself
     /// where none was.
     #[must_use]
-    pub fn result(&self) -> Value {
+    pub(crate) fn result(&self) -> Value {
         self.result
     }
 }
@@ -279,9 +265,50 @@ pub enum GoalHead<T> {
     Result(Value),
 }
 
+/// The head of a goal, read a step at a time (`Converting::goal_reading`)
+/// by whoever holds the parts conversion reads, which `converting` lends
+/// as the view at each step: each value met on the way is shown to
+/// `stop`, which says what it is where the reading stops there, and a
+/// function type it does not stop at is given to `open`, which gives its
+/// result or leaves it as the result. The one reader of a goal's head:
+/// the rules read a goal with it, and the checker with its holder, so
+/// `stop` and `open` are given what they read with. O(the steps to the
+/// head and the binders opened).
+///
+/// # Errors
+///
+/// What `open` and `stop` refuse, and the bound of the check.
+// tidy(handed_code): the one reader of a goal's head, for the rules and the checker alike: `stop`
+// and `open` are given the holder alone, and no view of the rules is held across them, since each
+// step is lent the view again (`converting`)
+pub fn goal_head<'s, H, T, E: From<Wrong>>(
+    holder: &mut H,
+    converting: for<'c> fn(&'c mut H) -> Converting<'c, 's>,
+    goal: Value,
+    open: &mut Opens<'_, H, E>,
+    stop: &mut Stops<'_, H, T, E>,
+) -> Result<GoalHead<T>, E> {
+    let mut reading = converting(holder).goal_reading(goal);
+    loop {
+        match converting(holder).goal_read(&mut reading)? {
+            GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
+            GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
+            GoalRead::Meets(forced) => {
+                if let Some(said) = stop(holder, forced)? {
+                    return Ok(GoalHead::Stopped(said, forced));
+                }
+            }
+            GoalRead::FunctionType(function) => match open(holder, function)? {
+                Some(opened) => reading.goes_on(opened),
+                None => return Ok(GoalHead::Result(reading.result())),
+            },
+        }
+    }
+}
+
 /// A step of the reading of a goal's head (`Check::goal_read`).
 #[derive(Clone, Copy, Debug)]
-pub enum GoalRead {
+pub(crate) enum GoalRead {
     /// A value met on the way, forced: its reader stops at it, or reads
     /// on.
     Meets(Value),

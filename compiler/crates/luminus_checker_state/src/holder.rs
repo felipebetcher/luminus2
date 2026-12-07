@@ -62,11 +62,9 @@ pub trait HoldsChecker<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
         Ok(value?)
     }
 
-    /// The head of a goal, read a step at a time (`Check::goal_reading`):
-    /// each value met on the way is shown to `stop`, which says what it is
-    /// where the reading stops there, and a function type it does not
-    /// stop at is given to `open`, which gives its result or leaves it as
-    /// the result. O(the steps to the head and the binders opened).
+    /// The head of a goal, read by the rules' one reader
+    /// (`luminus_rules::goal_head`) with this holder lent to `stop` and
+    /// `open`. O(the steps to the head and the binders opened).
     ///
     /// # Errors
     ///
@@ -77,22 +75,12 @@ pub trait HoldsChecker<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
         open: &mut luminus_rules::Opens<'_, Self, E>,
         stop: &mut luminus_rules::Stops<'_, Self, T, E>,
     ) -> Result<luminus_rules::GoalHead<T>, E> {
-        use luminus_rules::{GoalHead, GoalRead};
-        let mut reading = self.checker().rules.converting().goal_reading(goal);
-        loop {
-            match self.checker().rules.converting().goal_read(&mut reading)? {
-                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
-                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
-                GoalRead::Meets(forced) => {
-                    if let Some(said) = stop(self, forced)? {
-                        return Ok(GoalHead::Stopped(said, forced));
-                    }
-                }
-                GoalRead::FunctionType(function) => match open(self, function)? {
-                    Some(opened) => reading.goes_on(opened),
-                    None => return Ok(GoalHead::Result(reading.result())),
-                },
-            }
-        }
+        luminus_rules::goal_head(
+            self,
+            |holder| holder.checker().rules.converting(),
+            goal,
+            open,
+            stop,
+        )
     }
 }
