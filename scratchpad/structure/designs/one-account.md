@@ -310,7 +310,9 @@ necessary. It makes a second driver of the one function necessary.
 
 ### Whether one reading is possible
 
-Yes, as one engine with two drivers. The engine is the replay's `Paths`
+Yes, as one engine with two drivers, once `Paths` and `Uses` ask a class
+where a use reads it and not where a position is entered (Account 4,
+sized). The engine is the replay's `Paths`
 and `Uses`, with the fold of `skeleton.rs`. The final driver reads each
 finished statement once, as now. The search's driver reads on from
 there, in placement order, to where the search stands, onto a trail of
@@ -406,29 +408,203 @@ each new shape of the walk stays a possible fix of the index, as the 8
 fixes and B and C were. Move 2 makes each such shape a fault the closing
 run finds, not a wrong answer nobody sees.
 
+## Account 2: every question checked
+
+Branch `feat/every-question-certified` (`3b8a67f03`), not landed. Each
+answer of `path_spent`, `path_spent_before`, `path_spent_through_field`,
+`path_opened_into_names` and `path_bound_at` is left at its point, and
+the replay reads it again there (`certify`): the slot through
+`Uses::spent_by`, through a field or whole and of the uses before a
+binding's tick; the part opened on the path (`Uses::opened_into`, with
+the openings of a branch put aside where it ends); the binder.
+`path_spent_before` takes the local whose binding bounds it, in place
+of an `Order`, so the replay reads that local's tick.
+`path_spent_for_choice` is `path_spent`.
+
+On the quick run 43 programs part, in 532 answers. `path_spent` and
+`path_opened_into_names` part nowhere.
+
+| Question | Answers that part | Smallest program | What parts | Which reading is right |
+|---|---|---|---|---|
+| `path_spent_through_field`, the index says spent | 273 | `memory/cells_of_two_types_in_the_frame.lus`, 21 lines: LUS9003 at `(wide = 0, narrow = narrow)` | The access of a cell of the frame is a name bound inside a record opened into names (`Bind { inside: Some(_) }`), used in both rows. The index holds the name by its own class (`held_local`, `held_bound`), so each use spends it. The replay holds it as the subject it is bound in holds it (`subject_held`), and its uses fill no slot | The count's: how a name bound in a subject is held is its rule, and the index's is the copy of section 2, "How a local is held". Not proved by a fix |
+| `path_spent_through_field`, the replay says spent | 241 | `concurrency/waits.lus`, 13 lines: LUS9003 at `loop forever unbounded { forever() }` | The loop's entry takes the record opened into names. The index, asked through a field, leaves out a use of the record itself. The replay fills the slots the entry takes | The count's, by its reading of the entry. Not traced further |
+| `path_spent_before` | 10 | `library/stream.lus`, 477 lines; no smaller | The index orders a use and a binding by `Order`, numbers of the log moved to a mark; the replay by the ticks of its clock, in placement order. The index says a use stands before the binding where the replay reads it after | The count's: cause C, the order of placement |
+| `path_bound_at` | 8 | `library/stream.lus` | The index says a local is bound once its binding is in the log. At the answer's point the replay has not read it: it is placed after the point | The count's: cause C |
+
+One parting was the move's own: a local that bounds `path_spent_before`
+and is bound after the point read as "came in before the log". Fixed on
+the branch: every use on the path then stands before it.
+
+All four are copies in the index of a rule of the count. One engine
+removes them with B and C. Unchecked questions stay 6 on `main`; 2 on
+the branch (`on_the_path`, `claim_on_the_path`). The move lands after
+Account 4.
+
+## Account 4, sized
+
+### The four readings
+
+**`Paths`, and every kind of change of it and of `Uses`.** The table
+below. Of the changes, a stack (positions, entered, statements in
+front, functions, closures, matches, the branches of `Uses`) is undone
+by putting back what was popped. A table that only grows (binders,
+`of_local`, `begun`, `never_ending`, the slots, `taken`, `opened`) is
+undone by cutting it back. A value overwritten (`constant`, a subject's
+holding, a slot filled or emptied, a slot's stamp) is undone by putting
+back the old value. Only `Skeleton` has an undo today (`Undone`). `Uses`
+keeps a trail per `match`, but to join the rows, not to take a reading
+back.
+
+**How the walk opens and places a record** (`log/writes.rs`,
+`log/rules.rs`, `log/kept.rs`; `luminus_rules_typing`
+`kernel/steps/brackets.rs`; `luminus_checker_tokens` `waits/waiting.rs`):
+
+- A part walked later (`Check::later`, made by `postponed` before the
+  place is reserved): `count_stood` opens a record and places it at once,
+  a `Part` at the mark in the record being written. Its events come when
+  the walk is taken up (`resumed`, `count_resumes`), into that record.
+  It is placed before its events exist.
+- A part walked where its rule asks (`Check::part`, `apart_begins`): a
+  record of its own, placed by the rule that takes it (`place`), early
+  (`place_early`), or nowhere (`placed_nowhere`). It exists before it is
+  placed.
+- A question the search walks aside (`Check::aside`): a record placed
+  nowhere.
+- A statement in front (`Check::in_front`, `front_begins`): no record.
+  `Front { began }` and `EndFront` in the record being written. The
+  replay sets aside the positions entered since the statement began.
+
+The engine reads only placed records, and stops at the end of one still
+open (`run_engine`). So it never reads a part before its rule takes it,
+and it reads a part walked later only once the walk has ended.
+
+**The other analyses.** None changes `Paths`: each hook is given
+`&Paths` (`each!`, `each_checked!`). `Paths` reads none of them: the
+only reads of an analysis in `replay.rs` are `closed.visits` and
+`uses.spent_by` in `certify`. `Paths` and `Uses` can run alone.
+
+But `Paths` and `Uses` ask the class of each position they enter
+(`enter_held_at`, `enter_constant_at`, `held_at`, `subject_at`,
+`subject_held`) and each binder they hold (`held_through` in `used`).
+Where a class waits, the step stops (`Refusal::Stuck`), and that is why
+the engine runs only once every entry is found. The index asks a class
+only for the local a question names, when it is asked (`held_local`).
+155,083 of the quick run's 214,823 questions (72%) come where an entry
+is still open (move 3).
+
+**The empty `match` of B.** It is written by the search's contradiction
+(`luminus_checker_tokens`, `search/contradiction.rs`,
+`refuted_in_front`): a statement of `Empty` bound in front of
+`(got = 0)`, then a `match` on it with no row. Its proof is a tuple of
+three whose last field reads `held`. The two calls of `meeting_where`
+relate nothing, so the rows do not contradict each other. Whether
+`Access(at, value, part = _)` with `part` left open contradicts by
+itself I did not settle, so it is not in `failing.md`. B's fold is wrong
+either way.
+
+### Every change of `Paths` and `Uses`, and its undo
+
+| Field | Change | Undo | Undo today |
+|---|---|---|---|
+| `Paths::positions` (`here.rs`) | `enter`, `enter_erased`, `enter_type`, `leave`, `set_aside`, `enter_again`, `function_begins`/`ends`, `lambda_opens`/`ends`, `stood`, `resume`, `restart` | the inverse, with what `leave` and `function_ends` popped | none; `Positions` is `Clone`, the depth of the walk |
+| `Paths::entered` | push, pop | pop, push back | none |
+| `Paths::fronts` | push, pop | pop, push back | none |
+| `Paths::begun` | insert | remove | none |
+| `Paths::binders`, `of_local` | push and insert, never removed | truncate, remove | none |
+| `Paths::functions`, `closures` | push, pop | pop, push back | none |
+| `Paths::matches`, `match_number` | push, pop; the number up | pop, push back; the number down | none |
+| `Paths::taken_apart` | push, pop | pop, push back | none |
+| `Paths::reach` (`Skeleton`) | `step` | `undo(Undone)` | yes |
+| `Paths::ending` | push, pop | pop, push back | none |
+| `Paths::never_ending` | insert | remove | none |
+| `Paths::constant` | set, cleared, given back | the old value | none |
+| `Paths::subjects` | insert, then overwritten (`subject_held`) | the old value | none |
+| `Paths::event` | set | the old value | none |
+| `Uses::nodes` | a node made (`node`, `part`): a child linked to its parent | unlink, truncate | none |
+| `Uses::nodes`, a slot | `fill` (`used`, `used_event`, `used_at`); emptied at a row's end; `stamp`, `agree`, `joined` at a row's end, given back at the `match`'s end | the old values | the rows' join only (`touched`) |
+| `Uses::slots` | push | truncate | none |
+| `Uses::trail` | push, `split_off` | the reverse | none |
+| `Uses::bound` | push, truncated at a scope's end (`close`) | truncate, push back | none |
+| `Uses::taken`, `opened` | insert | remove | none |
+| `Uses::branches`, `functions` | push, pop | pop, push back | none |
+| `Uses::clock` | up | down | none |
+
+That is 22 kinds, one undo each. All are O(1) but a pop that carries a
+vector (`fronts`, `branches.touched`), which costs what it carries.
+
+### The driver
+
+From move 3: each mark is taken up once. When it is, a median of 7 to
+13 events follow its mark, and 83,182 in all on the quick run.
+
+- **Going back on the trail.** At a take-up, the driver undoes the
+  changes of the events after the mark, reads the walk's events into the
+  record placed there, and reads the events after the mark again. Cost:
+  twice the events after the mark, 166,364 on the quick run (2.4M, 11.2M
+  and 8.9M on `matching/`, `memory/`, `tokens/` under `pairs=all`).
+  Bytes: one trail entry for each change past the last finished
+  statement, of some 16 to 40 bytes, as the index's `(u32, Undo)` now.
+- **Keeping the state at each mark.** A copy of `Paths` and `Uses` at
+  each mark. Their size follows what came before the mark: 594,642
+  events before the 1,818 marks of the quick run, against 83,182 after.
+  The events after the mark must still be read again, since the walk's
+  uses stand before them. So it saves the undo and copies some seven
+  times as much.
+
+The driver goes back on the trail.
+
+**Against the index.** The index reads 232,397 events on the quick run,
+each once and 14,479 again. One engine reads them and 166,364 more:
+about 1.7 times. Its question walks the slot tree under the path in
+place of a scan of the local's uses (not counted). So one engine costs
+more than the index in events read.
+
+**One engine is not possible as section 4 wrote it.** The search asks
+72% of its questions where an entry is open, and `Paths` and `Uses` stop
+at a class that waits. One engine needs, first, that they ask a class
+where a use or an end judges it, not where a position is entered. That
+changes the final run too. Without it the search's driver stops at the
+first class that waits, and something past it answers the questions:
+two readings again.
+
+### The commits, in order
+
+Each leaves `main` passing (the quick run, `pairs.sh` on the folders
+the commit reaches):
+
+1. `refactor(count): a position asks its class where a use reads it`.
+   `Paths` and `Uses` keep the type and the mark of what they enter, and
+   ask the class where a use, a leave or an end reads it. The final
+   driver's answers do not change. Its instructions stay within 1% on the
+   quick run. About 200 lines, `replay.rs`, `replay/uses.rs`. The risk:
+   where and in which order a class's refusal is said.
+2. `refactor(count): an undo for each change of the paths and the uses`.
+   The table above. The final driver drops each undo, as it drops
+   `Skeleton`'s. About 250 lines. No behaviour changes.
+3. `feat(count): the search reads the engine`. The search's driver reads
+   on from the engine, in placement order, onto the trail. It goes back
+   at a take-up, and reads a record not placed yet at the end of the
+   record it was opened in. A cut undoes. A class that waits reads as
+   `unsure` does. The questions read the engine, and `paths/index.rs`
+   keeps the asking, the stamps and the answers. B and C, 90 to 0. About
+   400 lines.
+4. `refactor(count): the index's own reading goes`: the uses list,
+   `inside`, `fields_of`, the per-record fold, the dead ranges, `settle`,
+   `stands_for_later`, `open_at_later`. About 1,000 lines fewer.
+5. Account 2 lands, rebased: unchecked questions 6 to 2. Its 532
+   partings are copies 3 and 4 remove.
+
 ## 5. What I did not read, and what could make this wrong
 
-- The empty `match` in the `.There { (got = 0) }` row of B's program: a
-  `match` on a value of a type of no constructor, in a row that should
-  return. Both readings take it as written. If the walk should not write
-  it, B's trigger is a defect of its own, and the per-record fold is
-  still wrong for a `match` in front across records. I did not find
-  what writes it.
 - B and C were found in 18 of the 90 by reading traces, and given to the
   other 72 by their mark in the trace. No fix of B or C was run, so the
-  84 and 6 are not proved by a fix as the 145 are.
-- `log.rs` and `log/` (writes, rules, counting, kept), read only where
-  the index reads them. How the walk opens and places a record of a part
-  walked later, and of a statement in front, I took from the traces, not
-  from `luminus_checker_tokens` (`waits/waiting.rs`, `search/stage.rs`).
-- The other analyses of the replay (`closed.rs`, `runs.rs`, `region.rs`,
-  `compiled.rs`, `captured.rs`): move 4 runs `Paths` and `Uses` alone in
-  the search's driver, and assumes the others need not run there. Where
-  `Paths` reads what another analysis computed, that is wrong.
-- Whether `Paths` and `Uses` can be undone change by change. `Uses`
-  already keeps a trail per `match`, and `Skeleton` gives back an undo
-  for each step. The rest of `Paths` (the positions of `here.rs`, the
-  statements in front, the subjects held) I did not read for it.
+  84 and 6 are not proved by a fix as the 145 are. Account 2's
+  partings are judged the same way.
+- Whether `Access(at, value, part = _)` with `part` open is a type of no
+  value, which would make the contradiction of B's empty `match` right.
+- How many of the questions asked where an entry is open meet a class
+  that waits in `Paths` or `Uses`: move 3 counts the open entries, not
+  the classes the engine would ask.
 - `unsure`: move 4 keeps the index's way, reading a binding whose class
   waits as one that does not end its path. Making the search wait there
   in its place may change what programs say. I did not try it.
