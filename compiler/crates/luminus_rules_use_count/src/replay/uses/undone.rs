@@ -59,12 +59,12 @@ fn each_change_of_the_uses_is_undone() {
     });
     uses_undone(&mut uses, |uses| uses.branches_begin(&paths, &[], 0));
     uses.branches_begin(&paths, &[], 0);
-    uses_undone(&mut uses, |uses| uses.touched(whole, (1, 1, None, 0)));
+    uses_undone(&mut uses, |uses| uses.touched(whole, (1, 1, None, 0, 0)));
     uses_undone(&mut uses, |uses| uses.first_end(Spot(7)));
     uses_undone(&mut uses, |uses| {
         uses.give_back(Some((whole, Spot(8)))).unwrap();
     });
-    uses.touched(whole, (1, 1, None, 0));
+    uses.touched(whole, (1, 1, None, 0, 0));
     uses_undone(&mut uses, |uses| uses.branches_end(&paths, 1));
     uses_undone(&mut uses, |uses| uses.branches_end(&paths, 0));
     // Every change at once, under one mark.
@@ -77,7 +77,7 @@ fn each_change_of_the_uses_is_undone() {
         uses.opens(11, whole);
         uses.function_begins(&paths);
         uses.branches_begin(&paths, &[], 0);
-        uses.touched(field, (2, 1, None, 0));
+        uses.touched(field, (2, 1, None, 0, 0));
         uses.first_end(Spot(12));
         uses.give_back(Some((field, Spot(13)))).unwrap();
         uses.give_back(None).unwrap();

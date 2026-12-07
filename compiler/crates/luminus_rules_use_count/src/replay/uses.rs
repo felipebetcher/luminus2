@@ -75,7 +75,7 @@ mod undone;
 
 /// What a `match` counted at a slot: its number, how many of its branches
 /// used the slot, and where one did, with the event of that use.
-type Counted = (u32, u32, Option<Spot>, u32);
+type Counted = (u32, u32, Option<Spot>, u32, u32);
 
 /// A slot of the count, by its place among them: a type of its own, so
 /// it is not taken for a binder or a field, each a bare number here.
@@ -104,6 +104,10 @@ struct Node {
     agree: u32,
     joined: Option<Spot>,
     joined_event: u32,
+    /// The time of the use in the last branch that used it: what is
+    /// bound after the `match` comes in after it, and what a branch
+    /// bound, of the last branch, stands where the path goes on.
+    joined_at: u32,
 }
 
 /// What the count keeps of a `match` whose branches run.
@@ -435,6 +439,7 @@ impl Uses {
             agree: 0,
             joined: None,
             joined_event: u32::MAX,
+            joined_at: 0,
         })
     }
 
@@ -963,10 +968,19 @@ impl<'s> Analysis<'s> for Uses {
         };
         // Each slot is kept whole before its first change (`fill`).
         for &(node, around) in touched {
-            let (joined, event) = (self.nodes[node].joined, self.nodes[node].joined_event);
-            self.fill(node, joined, event);
+            let entry = self.nodes[node];
+            self.fill(node, entry.joined, entry.joined_event);
             let entry = &mut self.nodes[node];
-            (entry.stamp, entry.agree, entry.joined, entry.joined_event) = around;
+            // The use stands where it was made, not where the `match`
+            // ends: a binding of the branch after it comes in after it.
+            entry.used_at = entry.joined_at;
+            (
+                entry.stamp,
+                entry.agree,
+                entry.joined,
+                entry.joined_event,
+                entry.joined_at,
+            ) = around;
             if !paths.matches.is_empty() {
                 self.filled(node);
             }
@@ -1087,16 +1101,25 @@ impl Uses {
             agreed += 1;
             if entry.stamp == number {
                 self.nodes[node].agree += 1;
+                self.nodes[node].joined_at = entry.used_at;
             } else {
                 self.touched(
                     node,
-                    (entry.stamp, entry.agree, entry.joined, entry.joined_event),
+                    (
+                        entry.stamp,
+                        entry.agree,
+                        entry.joined,
+                        entry.joined_event,
+                        entry.joined_at,
+                    ),
                 );
+                let entry_at = entry.used_at;
                 let entry = &mut self.nodes[node];
                 entry.stamp = number;
                 entry.agree = returning;
                 entry.joined = used;
                 entry.joined_event = event;
+                entry.joined_at = entry_at;
                 if returning > 1 {
                     lacking.push((node, first_end));
                 }

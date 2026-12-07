@@ -318,30 +318,6 @@ impl<'s> Counting<'_, 's> {
                 }
                 record = self.count.record_within(inside);
             }
-            if std::env::var_os("ONE_ACCOUNT_44_TRACE").is_some() {
-                let mut chain = Vec::new();
-                let mut record = match target {
-                    Target::Before(at) => Some(self.count.logged_in(at)),
-                    Target::EndOf(record) => Some(record),
-                };
-                while let Some(inside) = record {
-                    chain.push((
-                        inside,
-                        self.count.record_placed(inside),
-                        self.count.records()[inside as usize].first,
-                    ));
-                    record = self.count.record_within(inside);
-                }
-                eprintln!(
-                    "ACCOUNT44T chain {chain:?} unplaced {:?} early {:?} ends {:?} at {} {} returns {:?}",
-                    driver.unplaced,
-                    driver.early,
-                    driver.ends,
-                    driver.engine.record,
-                    driver.engine.last,
-                    driver.engine.returns
-                );
-            }
             eprintln!(
                 "ACCOUNT44 U {shape} {}",
                 if driver.stopped.is_some() {
