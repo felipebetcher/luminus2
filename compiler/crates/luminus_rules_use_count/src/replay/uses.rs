@@ -68,7 +68,10 @@ use luminus_rules_block_in_work::run::Wrong;
 use luminus_rules_conversion::class::Held;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
-use luminus_structures::Map;
+use luminus_structures::{Map, Trail, TrailMark};
+
+#[cfg(test)]
+mod undone;
 
 /// What a `match` counted at a slot: its number, how many of its branches
 /// used the slot, and where one did, with the event of that use.
@@ -79,6 +82,7 @@ type Counted = (u32, u32, Option<Spot>, u32);
 type Slot = luminus_structures::Id<Node>;
 
 /// The slot of a local, or of a field of one.
+#[derive(Clone, Copy, Debug)]
 struct Node {
     used: Option<Spot>,
     /// The event of the use that filled it, `u32::MAX` where no event
@@ -103,6 +107,7 @@ struct Node {
 }
 
 /// What the count keeps of a `match` whose branches run.
+#[derive(Clone, Debug)]
 struct Branches {
     trail: usize,
     /// The binders bound before it: one bound inside is of one branch.
@@ -140,6 +145,34 @@ pub(super) struct Uses {
     /// The count of bindings and uses so far: a look asks whether a token
     /// was used before another came in (`looked`).
     clock: u32,
+    /// What undoes each change made since a mark, where a driver marked
+    /// one; nothing is kept where none did (`UsesUndo`).
+    changes: Trail<UsesUndo>,
+}
+
+/// What undoes one change of `Uses`, the last first, to the state it
+/// found (as `PathsUndo` of the paths). The final run marks nothing, and
+/// keeps nothing.
+#[derive(Debug)]
+enum UsesUndo {
+    Made,
+    Node(Slot, Node),
+    Slot,
+    Filled,
+    Unfilled(usize, Slot),
+    Split(Vec<Slot>),
+    Bound,
+    Closed(Vec<u32>),
+    Taken(u32, Option<Slot>),
+    Opened(u32, Option<Slot>),
+    BranchesBegan,
+    Touched,
+    FirstEnd(Option<Spot>),
+    GivenBack(Option<(Slot, Spot)>),
+    BranchesEnded(Branches),
+    FunctionBegan,
+    FunctionEnded(usize),
+    Clock(u32),
 }
 
 impl Uses {
@@ -154,7 +187,204 @@ impl Uses {
             branches: Vec::new(),
             functions: Vec::new(),
             clock: 0,
+            changes: Trail::new(),
         }
+    }
+
+    /// From here, each change is kept, to go back to (`back`). O(1).
+    pub(super) fn mark(&mut self) -> TrailMark {
+        self.changes.mark()
+    }
+
+    /// Undoes each change made since `mark`, the last first. O(the
+    /// changes since).
+    pub(super) fn back(&mut self, mark: TrailMark) {
+        let mut changes = std::mem::take(&mut self.changes);
+        changes.back(mark, |undo| self.undo(undo));
+        self.changes = changes;
+    }
+
+    fn undo(&mut self, undo: UsesUndo) {
+        match undo {
+            UsesUndo::Made => self.nodes.truncate(self.nodes.len().saturating_sub(1)),
+            UsesUndo::Node(slot, node) => self.nodes[slot] = node,
+            UsesUndo::Slot => {
+                self.slots.pop();
+            }
+            UsesUndo::Filled => {
+                self.trail.pop();
+            }
+            UsesUndo::Unfilled(at, slot) => self.trail.insert(at, slot),
+            UsesUndo::Split(filled) => self.trail.extend(filled),
+            UsesUndo::Bound => {
+                self.bound.pop();
+            }
+            UsesUndo::Closed(bound) => self.bound.extend(bound),
+            UsesUndo::Taken(event, before) => {
+                match before {
+                    Some(slot) => self.taken.insert(event, slot),
+                    None => self.taken.remove(&event),
+                };
+            }
+            UsesUndo::Opened(event, before) => {
+                match before {
+                    Some(slot) => self.opened.insert(event, slot),
+                    None => self.opened.remove(&event),
+                };
+            }
+            UsesUndo::BranchesBegan => {
+                self.branches.pop();
+            }
+            UsesUndo::Touched => {
+                if let Some(innermost) = self.branches.last_mut() {
+                    innermost.touched.pop();
+                }
+            }
+            UsesUndo::FirstEnd(before) => {
+                if let Some(innermost) = self.branches.last_mut() {
+                    innermost.first_end = before;
+                }
+            }
+            UsesUndo::GivenBack(before) => {
+                if let Some(innermost) = self.branches.last_mut() {
+                    innermost.given_back = before;
+                }
+            }
+            UsesUndo::BranchesEnded(ended) => self.branches.push(ended),
+            UsesUndo::FunctionBegan => {
+                self.functions.pop();
+            }
+            UsesUndo::FunctionEnded(bound) => self.functions.push(bound),
+            UsesUndo::Clock(clock) => self.clock = clock,
+        }
+    }
+
+    /// Keeps the slot `node` as it stands, before a change of it.
+    fn touch(&mut self, node: Slot) {
+        let nodes = &self.nodes;
+        self.changes.record(|| UsesUndo::Node(node, nodes[node]));
+    }
+
+    /// The next tick of the clock.
+    fn tick(&mut self) -> u32 {
+        let clock = self.clock;
+        self.changes.record(|| UsesUndo::Clock(clock));
+        self.clock += 1;
+        self.clock
+    }
+
+    /// A slot filled since the innermost `match` began.
+    fn filled(&mut self, node: Slot) {
+        self.trail.push(node);
+        self.changes.record(|| UsesUndo::Filled);
+    }
+
+    /// The state, but the changes kept, to compare.
+    #[cfg(test)]
+    fn state(&self) -> String {
+        let nodes: Vec<&Node> = (0..self.nodes.len())
+            .map(|index| &self.nodes[Slot::from_index(index)])
+            .collect();
+        format!(
+            "{nodes:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            self.slots,
+            self.trail,
+            self.bound,
+            self.taken,
+            self.opened,
+            self.branches,
+            self.functions,
+            self.clock
+        )
+    }
+
+    /// The slot of the binder `binder`.
+    #[cfg(test)]
+    fn slot(&self, binder: u32) -> Slot {
+        self.slots[binder as usize]
+    }
+
+    /// The function begun last ends: where `bound` stood where it began.
+    fn function_closes(&mut self) -> Rule<usize> {
+        let bound = self.functions.pop().ok_or(Wrong::malformed())?;
+        self.changes.record(|| UsesUndo::FunctionEnded(bound));
+        Ok(bound)
+    }
+
+    /// The binder `binder` comes in: a slot of its own, or the field of
+    /// the slot of a record a pattern opened. A field of a record that
+    /// has a slot is that part of the slot: the record keeps the fields
+    /// no name takes, and its scope answers for them all.
+    fn bind(&mut self, binder: u32, opened: Option<(Slot, u32)>) {
+        self.tick();
+        let node = match opened {
+            Some((whole, field)) => self.part(whole, field),
+            None => {
+                self.bound.push(binder);
+                self.changes.record(|| UsesUndo::Bound);
+                self.node(binder, None)
+            }
+        };
+        self.slots.push(node);
+        self.changes.record(|| UsesUndo::Slot);
+    }
+
+    /// The binders bound since `from`, out of scope.
+    fn close_bound(&mut self, from: usize) -> Vec<u32> {
+        let closed = self.bound.split_off(from);
+        self.changes.record(|| UsesUndo::Closed(closed.clone()));
+        closed
+    }
+
+    /// The slots filled since `from`, taken off the trail.
+    fn split_filled(&mut self, from: usize) -> Vec<Slot> {
+        let filled = self.trail.split_off(from);
+        self.changes.record(|| UsesUndo::Split(filled.clone()));
+        filled
+    }
+
+    /// The slot filled `at` on the trail is none the branch filled.
+    fn unfill(&mut self, at: usize) {
+        let removed = self.trail.remove(at);
+        self.changes.record(|| UsesUndo::Unfilled(at, removed));
+    }
+
+    /// The subject of the event `event` taken apart fills `node`.
+    fn takes(&mut self, event: u32, node: Slot) {
+        let before = self.taken.insert(event, node);
+        self.changes.record(|| UsesUndo::Taken(event, before));
+    }
+
+    /// The record a pattern opened at the event `event` is `node`.
+    fn opens(&mut self, event: u32, node: Slot) {
+        let before = self.opened.insert(event, node);
+        self.changes.record(|| UsesUndo::Opened(event, before));
+    }
+
+    /// The innermost `match` counts `node`, where the `match` around had
+    /// counted `around`.
+    fn touched(&mut self, node: Slot, around: Counted) {
+        if let Some(innermost) = self.branches.last_mut() {
+            innermost.touched.push((node, around));
+            self.changes.record(|| UsesUndo::Touched);
+        }
+    }
+
+    /// The first branch of the innermost `match` that returns ends at
+    /// `place`.
+    fn first_end(&mut self, place: Spot) {
+        if let Some(innermost) = self.branches.last_mut() {
+            let before = innermost.first_end.replace(place);
+            self.changes.record(|| UsesUndo::FirstEnd(before));
+        }
+    }
+
+    /// The innermost `match`'s default branch is given back `given_back`.
+    fn give_back(&mut self, given_back: Option<(Slot, Spot)>) -> Rule<Option<(Slot, Spot)>> {
+        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
+        let before = std::mem::replace(&mut branches.given_back, given_back);
+        self.changes.record(|| UsesUndo::GivenBack(before));
+        Ok(before)
     }
 
     /// A new slot of a binder: of the local itself, or of a field of the
@@ -165,6 +395,7 @@ impl Uses {
             under.map_or(0, |(_, field)| field),
         );
         let born = parent.map_or(self.clock, |parent| self.nodes[parent].born);
+        self.changes.record(|| UsesUndo::Made);
         self.nodes.push(Node {
             used: None,
             used_event: u32::MAX,
@@ -268,7 +499,9 @@ impl Uses {
         }
         let binder = self.nodes[node].binder;
         let child = self.node(binder, Some((node, field)));
+        // The child is new: undoing its making takes back what it holds.
         self.nodes[child].next = self.nodes[node].first_child;
+        self.touch(node);
         self.nodes[node].first_child = Some(child);
         child
     }
@@ -301,18 +534,25 @@ impl Uses {
         let part = self.used_below(node);
         self.fill(node, Some(place), paths.event);
         if !paths.matches.is_empty() {
-            self.trail.push(node);
+            self.filled(node);
         }
         part
     }
 
     /// Fills a slot, or empties it, now.
     fn fill(&mut self, node: Slot, used: Option<Spot>, event: u32) {
-        self.clock += 1;
+        let clock = self.tick();
+        self.touch(node);
         let entry = &mut self.nodes[node];
         entry.used = used;
         entry.used_event = event;
-        entry.used_at = self.clock;
+        entry.used_at = clock;
+    }
+
+    /// Empties a slot, with no tick: what it was used at.
+    fn empty(&mut self, node: Slot) -> Option<Spot> {
+        self.touch(node);
+        self.nodes[node].used.take()
     }
 
     /// The earliest use on the path of a node, of a whole it is a part of
@@ -412,18 +652,7 @@ impl<'s> Analysis<'s> for Uses {
         };
         let opened = inside.and_then(|event| self.opened.get(&event).copied());
         let binder = paths.binders.len() as u32 - 1;
-        self.clock += 1;
-        // A field of a record that has a slot is that part of the slot:
-        // the record keeps the fields no name takes, and its scope
-        // answers for them all.
-        let node = match opened {
-            Some(whole) => self.part(whole, field),
-            None => {
-                self.bound.push(binder);
-                self.node(binder, None)
-            }
-        };
-        self.slots.push(node);
+        self.bind(binder, opened.map(|whole| (whole, field)));
         Ok(())
     }
 
@@ -498,7 +727,7 @@ impl<'s> Analysis<'s> for Uses {
                     return Err(Wrong::malformed().into());
                 };
                 let node = self.locate(binder, &path);
-                self.opened.insert(event, node);
+                self.opens(event, node);
                 if !check.opening_uses(type_)? {
                     return Ok(());
                 }
@@ -507,7 +736,7 @@ impl<'s> Analysis<'s> for Uses {
             (At::Taken { event }, _) => {
                 if fills(held) {
                     let node = self.locate(binder, &path);
-                    self.taken.insert(event, node);
+                    self.takes(event, node);
                 }
                 None
             }
@@ -616,6 +845,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn function_begins(&mut self, _paths: &Paths) {
         self.functions.push(self.bound.len());
+        self.changes.record(|| UsesUndo::FunctionBegan);
     }
 
     fn function_ends(
@@ -625,7 +855,7 @@ impl<'s> Analysis<'s> for Uses {
         _blamed: &mut Spot,
         place: Spot,
     ) -> Rule<()> {
-        let bound = self.functions.pop().ok_or(Wrong::malformed())?;
+        let bound = self.function_closes()?;
         self.close(check, paths, bound, place)
     }
 
@@ -638,6 +868,7 @@ impl<'s> Analysis<'s> for Uses {
             first_end: None,
             given_back: None,
         });
+        self.changes.record(|| UsesUndo::BranchesBegan);
     }
 
     fn branch_ends(
@@ -655,18 +886,22 @@ impl<'s> Analysis<'s> for Uses {
         let Some(branches) = self.branches.pop() else {
             return;
         };
-        if returning == 0 {
-            return;
-        }
-        for (node, around) in branches.touched {
+        let touched: &[(Slot, Counted)] = if returning == 0 {
+            &[]
+        } else {
+            &branches.touched
+        };
+        // Each slot is kept whole before its first change (`fill`).
+        for &(node, around) in touched {
             let (joined, event) = (self.nodes[node].joined, self.nodes[node].joined_event);
             self.fill(node, joined, event);
             let entry = &mut self.nodes[node];
             (entry.stamp, entry.agree, entry.joined, entry.joined_event) = around;
             if !paths.matches.is_empty() {
-                self.trail.push(node);
+                self.filled(node);
             }
         }
+        self.changes.record(|| UsesUndo::BranchesEnded(branches));
     }
 
     fn event(
@@ -679,10 +914,12 @@ impl<'s> Analysis<'s> for Uses {
     ) -> Rule<()> {
         if let Event::GivenBack { subject } = events[index]
             && let Some(&node) = self.taken.get(&subject)
-            && let Some(used) = self.nodes[node].used.take()
+            && self.nodes[node].used.is_some()
         {
-            let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
-            branches.given_back = Some((node, used));
+            self.branches.last().ok_or(Wrong::malformed())?;
+            if let Some(used) = self.empty(node) {
+                self.give_back(Some((node, used)))?;
+            }
         }
         Ok(())
     }
@@ -700,18 +937,16 @@ impl Uses {
         paths: &Paths,
         place: Spot,
     ) -> Rule<()> {
-        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
-        let Some((node, first)) = branches.given_back.take() else {
+        let Some((node, first)) = self.give_back(None)? else {
             return Ok(());
         };
-        let trail = branches.trail;
-        let entry = &mut self.nodes[node];
-        if entry.used.is_some() {
+        let trail = self.branches.last().ok_or(Wrong::malformed())?.trail;
+        if self.nodes[node].used.is_some() {
             if let Some(at) = self.trail[trail..]
                 .iter()
                 .rposition(|filled| *filled == node)
             {
-                self.trail.remove(trail + at);
+                self.unfill(trail + at);
             }
             return Ok(());
         }
@@ -752,51 +987,57 @@ impl Uses {
         if trail > self.trail.len() {
             return Err(Wrong::malformed().into());
         }
-        let filled = self.trail.split_off(trail);
+        let filled = self.split_filled(trail);
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
         let returns = !paths.never_returns();
-        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
+        let first_end = self.branches.last().ok_or(Wrong::malformed())?.first_end;
         let mut agreed = 0;
         let mut lacking = Vec::new();
         for node in filled {
-            let entry = &mut self.nodes[node];
-            if entry.binder as usize >= binders {
+            if self.nodes[node].binder as usize >= binders {
                 continue;
             }
-            let used = entry.used.take();
-            let event = entry.used_event;
+            let entry = self.nodes[node];
+            let (used, event) = (self.empty(node), entry.used_event);
             if !returns {
                 continue;
             }
+            agreed += 1;
             if entry.stamp == number {
-                entry.agree += 1;
-                agreed += 1;
+                self.nodes[node].agree += 1;
             } else {
-                branches.touched.push((
+                self.touched(
                     node,
                     (entry.stamp, entry.agree, entry.joined, entry.joined_event),
-                ));
+                );
+                let entry = &mut self.nodes[node];
                 entry.stamp = number;
                 entry.agree = returning;
                 entry.joined = used;
                 entry.joined_event = event;
-                agreed += 1;
                 if returning > 1 {
-                    lacking.push((node, branches.first_end));
+                    lacking.push((node, first_end));
                 }
             }
         }
         if returns {
-            if agreed != branches.touched.len() {
-                for &(node, _) in &branches.touched {
-                    let entry = &mut self.nodes[node];
-                    if entry.agree != returning {
-                        entry.agree = returning;
+            let touched = self
+                .branches
+                .last()
+                .map_or(0, |branches| branches.touched.len());
+            if agreed != touched {
+                for at in 0..touched {
+                    let node = self.branches.last().ok_or(Wrong::malformed())?.touched[at].0;
+                    if self.nodes[node].agree != returning {
+                        self.touch(node);
+                        self.nodes[node].agree = returning;
                         lacking.push((node, Some(place)));
                     }
                 }
             }
-            branches.first_end.get_or_insert(place);
+            if first_end.is_none() {
+                self.first_end(place);
+            }
         }
         for (node, other) in lacking {
             let entry = &self.nodes[node];
@@ -886,7 +1127,7 @@ impl Uses {
         for node in filled {
             match whole.iter().find(|&&root| below(self, node, root)) {
                 Some(&root) => {
-                    let used = self.nodes[node].used.take();
+                    let used = self.empty(node);
                     let event = self.nodes[node].used_event;
                     if self.nodes[root].used.is_none() {
                         self.fill(root, used, event);
@@ -913,7 +1154,7 @@ impl Uses {
         if bound > self.bound.len() {
             return Err(Wrong::malformed().into());
         }
-        for binder in self.bound.split_off(bound) {
+        for binder in self.close_bound(bound) {
             let (local, held, place, ends) = {
                 let binder = &paths.binders[binder as usize];
                 (binder.local, binder.held, binder.place, binder.ends)

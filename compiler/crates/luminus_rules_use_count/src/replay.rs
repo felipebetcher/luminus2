@@ -78,10 +78,16 @@
 //! point whose binders the rules state, so the log is a tree of paths,
 //! and a `match` joins its branches once, where they end.
 //!
+//! **Going back.** Each change of the paths and of the uses keeps what
+//! undoes it on a trail while a mark is open (`Engine::mark`, `back`),
+//! as a backtracking solver keeps its trail: exact for a reading that is
+//! only taken further and taken back to where it stood. The final run
+//! marks nothing, and keeps nothing.
+//!
 //! Time: O(1) for each event in the engine, beside the class of a type
 //! (`class.rs`), the fields read at a use and the analyses' own. Space:
 //! the positions open, one binder for each local bound, and the
-//! analyses' own.
+//! analyses' own; under a mark, one undo for each change since.
 
 use crate::entries::EntriesForRules;
 use crate::log::LogForRules;
@@ -92,11 +98,13 @@ mod closed;
 pub mod compiled;
 mod region;
 mod runs;
+#[cfg(test)]
+mod undone;
 mod uses;
 
 use luminus_terms::{Class, Kind, Kinded};
 
-use crate::here::{Here, Positions, SetAside, Standing};
+use crate::here::{Here, Positions, PositionsBefore, SetAside, Standing};
 use crate::layer::Counting;
 use crate::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Refinement, Value};
@@ -111,7 +119,7 @@ use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
 use compiled::Compiled;
 use luminus_rules_block_in_work::run::Rule;
-use luminus_structures::{Map, Set};
+use luminus_structures::{Map, Set, Trail, TrailMark};
 use region::Region;
 use runs::Runs;
 use uses::Uses;
@@ -178,6 +186,7 @@ struct Entered {
 }
 
 /// A local bound on the path, by the order it was bound in.
+#[derive(Debug)]
 struct Binder {
     local: Local,
     held: Held,
@@ -193,6 +202,7 @@ struct Binder {
 
 /// A function around the point of the replay, as the paths read it;
 /// what code it is, `Here` says.
+#[derive(Clone, Copy, Debug)]
 struct Frame {
     framed: Framed,
     /// The constant standing around it, given back where it ends.
@@ -205,6 +215,7 @@ struct Frame {
 }
 
 /// A `match` whose branches the replay walks.
+#[derive(Clone, Copy, Debug)]
 struct Match {
     number: u32,
     /// The refinement in force where the branch in work began.
@@ -216,7 +227,7 @@ struct Match {
 /// entered it, whether as a constant or as a subject the checker computes
 /// (`enter_constant_at`): its type and what it computes. An analysis
 /// reads the standing here, not from the event.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Computing {
     event: u32,
     first: u32,
@@ -273,6 +284,41 @@ struct Paths {
     // the check once in one replay of a finished statement's log, which solves nothing the class of
     // a type reads
     subjects: Map<u32, (Held, Held)>,
+    /// What undoes each change made since a mark, where a driver marked
+    /// one; nothing is kept where none did (`PathsUndo`).
+    trail: Trail<PathsUndo>,
+}
+
+/// What undoes one change of `Paths`: each change is made by a method of
+/// `Paths` that keeps it on the trail, and is undone to the state it
+/// found, the last first. A driver that reads past what is finished
+/// goes back so (`Paths::mark`, `back`); the final run marks nothing,
+/// and keeps nothing.
+#[derive(Debug)]
+enum PathsUndo {
+    Positions(PositionsBefore),
+    Entered,
+    Left(Entered),
+    Named(usize, Entered),
+    FrontBegan,
+    FrontEnded(usize, Vec<SetAside>),
+    Begun(u32, Option<u32>),
+    Bound(Local, Option<u32>),
+    Excused(u32),
+    FunctionBegan { closure: bool },
+    FunctionEnded(Frame, Option<u32>),
+    MatchBegan,
+    MatchRefined(Option<Refinement>),
+    MatchEnded(Match),
+    TakenApart,
+    TakenApartEnded((Local, u32)),
+    Reach(Undone),
+    Ending,
+    EndingEnded(u32),
+    NeverEnding(Local),
+    Constant(Option<Computing>),
+    Subject(u32, Option<(Held, Held)>),
+    Event(u32),
 }
 
 impl Paths {
@@ -295,6 +341,283 @@ impl Paths {
             never_ending: Set::default(),
             constant: None,
             subjects: Map::default(),
+            trail: Trail::new(),
+        }
+    }
+
+    /// From here, each change is kept, to go back to (`back`). O(1).
+    fn mark(&mut self) -> TrailMark {
+        self.trail.mark()
+    }
+
+    /// The state, but the changes kept, to compare.
+    #[cfg(test)]
+    fn state(&self) -> String {
+        format!(
+            "{:?} {} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {} {:?} {:?} {:?} {:?} {:?} {:?}",
+            self.positions,
+            self.event,
+            self.entered,
+            self.fronts,
+            self.begun,
+            self.binders,
+            self.of_local,
+            self.functions,
+            self.closures,
+            self.matches,
+            self.match_number,
+            self.taken_apart,
+            self.reach,
+            self.ending,
+            self.never_ending,
+            self.constant,
+            self.subjects
+        )
+    }
+
+    /// Undoes each change made since `mark`, the last first. O(the
+    /// changes since).
+    fn back(&mut self, mark: TrailMark) {
+        let mut trail = std::mem::take(&mut self.trail);
+        trail.back(mark, |undo| self.undo(undo));
+        self.trail = trail;
+    }
+
+    fn undo(&mut self, undo: PathsUndo) {
+        match undo {
+            PathsUndo::Positions(before) => self.positions.restore(before),
+            PathsUndo::Entered => {
+                self.entered.pop();
+            }
+            PathsUndo::Left(entered) => self.entered.push(entered),
+            PathsUndo::Named(at, entered) => self.entered[at] = entered,
+            PathsUndo::FrontBegan => {
+                if let Some((inside, _)) = self.fronts.pop() {
+                    self.entered.extend(inside);
+                }
+            }
+            PathsUndo::FrontEnded(length, aside) => {
+                let inside = self.entered.split_off(length);
+                self.fronts.push((inside, aside));
+            }
+            PathsUndo::Begun(event, before) => {
+                match before {
+                    Some(depth) => self.begun.insert(event, depth),
+                    None => self.begun.remove(&event),
+                };
+            }
+            PathsUndo::Bound(local, before) => {
+                self.binders.pop();
+                match before {
+                    Some(binder) => self.of_local.insert(local, binder),
+                    None => self.of_local.remove(&local),
+                };
+            }
+            PathsUndo::Excused(binder) => self.binders[binder as usize].ends = true,
+            PathsUndo::FunctionBegan { closure } => {
+                self.functions.pop();
+                if closure {
+                    self.closures.pop();
+                }
+            }
+            PathsUndo::FunctionEnded(frame, closure) => {
+                self.closures.extend(closure);
+                self.functions.push(frame);
+            }
+            PathsUndo::MatchBegan => {
+                self.matches.pop();
+                self.match_number -= 1;
+            }
+            PathsUndo::MatchRefined(refined) => {
+                if let Some(innermost) = self.matches.last_mut() {
+                    innermost.refined = refined;
+                }
+            }
+            PathsUndo::MatchEnded(ended) => self.matches.push(ended),
+            PathsUndo::TakenApart => {
+                self.taken_apart.pop();
+            }
+            PathsUndo::TakenApartEnded(taken) => self.taken_apart.push(taken),
+            PathsUndo::Reach(undone) => self.reach.undo(undone),
+            PathsUndo::Ending => {
+                self.ending.pop();
+            }
+            PathsUndo::EndingEnded(binder) => self.ending.push(binder),
+            PathsUndo::NeverEnding(local) => {
+                self.never_ending.remove(&local);
+            }
+            PathsUndo::Constant(constant) => self.constant = constant,
+            PathsUndo::Subject(event, before) => {
+                match before {
+                    Some(held) => self.subjects.insert(event, held),
+                    None => self.subjects.remove(&event),
+                };
+            }
+            PathsUndo::Event(event) => self.event = event,
+        }
+    }
+
+    /// Changes the positions, kept as they stood (`Positions::before`).
+    fn change_positions<T>(&mut self, change: impl FnOnce(&mut Positions) -> T) -> T {
+        let positions = &self.positions;
+        self.trail
+            .record(|| PathsUndo::Positions(positions.before()));
+        change(&mut self.positions)
+    }
+
+    /// The replay reads the event `event`.
+    fn stand_at(&mut self, event: u32) {
+        let before = self.event;
+        self.trail.record(|| PathsUndo::Event(before));
+        self.event = event;
+    }
+
+    /// A statement begins at the event `event`: how many positions stood.
+    fn begins(&mut self, event: u32) {
+        let before = self.begun.insert(event, self.entered.len() as u32);
+        self.trail.record(|| PathsUndo::Begun(event, before));
+    }
+
+    /// A statement in front of the one that began at `began` begins: the
+    /// positions entered since stand aside until it ends.
+    fn front_begins(&mut self, began: u32) -> Rule<()> {
+        let depth = self.begun.get(&began).copied().ok_or(Wrong::malformed())?;
+        let depth = (depth as usize).min(self.entered.len());
+        let inside = self.entered.split_off(depth);
+        let mut aside = Vec::new();
+        for entered in inside.iter().rev() {
+            if entered.position {
+                aside.push(self.change_positions(Positions::set_aside));
+            }
+        }
+        self.fronts.push((inside, aside));
+        self.trail.record(|| PathsUndo::FrontBegan);
+        Ok(())
+    }
+
+    /// The statement in front ends: the positions it stood aside of stand
+    /// again.
+    fn front_ends(&mut self) -> Rule<()> {
+        let (inside, aside) = self.fronts.pop().ok_or(Wrong::malformed())?;
+        let length = self.entered.len();
+        self.trail
+            .record(|| PathsUndo::FrontEnded(length, aside.clone()));
+        self.entered.extend(inside);
+        for set_aside in aside.into_iter().rev() {
+            self.change_positions(|positions| positions.enter_again(set_aside));
+        }
+        Ok(())
+    }
+
+    /// A local is bound, and ends its path where `ends`.
+    fn bind(&mut self, binder: Binder, ends: bool) {
+        let number = self.binders.len() as u32;
+        if ends {
+            self.ending.push(number);
+            self.trail.record(|| PathsUndo::Ending);
+        }
+        let local = binder.local;
+        self.binders.push(binder);
+        let before = self.of_local.insert(local, number);
+        self.trail.record(|| PathsUndo::Bound(local, before));
+    }
+
+    /// A function begins, a lambda where `closure`.
+    fn function_begins(&mut self, frame: Frame, closure: bool) {
+        if closure {
+            self.closures.push(self.functions.len() as u32);
+        }
+        self.functions.push(frame);
+        self.trail.record(|| PathsUndo::FunctionBegan { closure });
+    }
+
+    /// The function begun last ends.
+    fn function_ends(&mut self) -> Rule<Frame> {
+        let frame = self.functions.pop().ok_or(Wrong::malformed())?;
+        let closure = if frame.framed == Framed::Function {
+            self.closures.pop()
+        } else {
+            None
+        };
+        self.trail
+            .record(|| PathsUndo::FunctionEnded(frame, closure));
+        Ok(frame)
+    }
+
+    /// A `match` whose branches are walked begins.
+    fn match_begins(&mut self) {
+        self.match_number += 1;
+        self.matches.push(Match {
+            number: self.match_number,
+            refined: None,
+        });
+        self.trail.record(|| PathsUndo::MatchBegan);
+    }
+
+    /// A branch of the innermost `match` begins, under `refined`.
+    fn branch_begins(&mut self, refined: Option<Refinement>) -> Rule<()> {
+        let innermost = self.matches.last_mut().ok_or(Wrong::malformed())?;
+        let before = std::mem::replace(&mut innermost.refined, refined);
+        self.trail.record(|| PathsUndo::MatchRefined(before));
+        Ok(())
+    }
+
+    /// The innermost `match` ends, and what it took apart with it.
+    fn match_ends(&mut self) -> Rule<Match> {
+        let ended = self.matches.pop().ok_or(Wrong::malformed())?;
+        self.trail.record(|| PathsUndo::MatchEnded(ended));
+        while let Some(&taken) = self.taken_apart.last()
+            && taken.1 >= ended.number
+        {
+            self.taken_apart.pop();
+            self.trail.record(|| PathsUndo::TakenApartEnded(taken));
+        }
+        Ok(ended)
+    }
+
+    /// A local the `match` that comes takes apart.
+    fn takes_apart(&mut self, local: Local) {
+        self.taken_apart.push((local, self.match_number + 1));
+        self.trail.record(|| PathsUndo::TakenApart);
+    }
+
+    /// A step of where control gets (`Skeleton::step`).
+    fn reach_step(&mut self, step: Step) -> Option<Undone> {
+        let undone = self.reach.step(step);
+        if let Some(undone) = undone {
+            self.trail.record(|| PathsUndo::Reach(undone));
+        }
+        undone
+    }
+
+    /// The join point no path of whose function gets to its end.
+    fn never_ends(&mut self, local: Local) {
+        if self.never_ending.insert(local) {
+            self.trail.record(|| PathsUndo::NeverEnding(local));
+        }
+    }
+
+    /// The constant standing in work is `constant`: the one before.
+    fn set_constant(&mut self, constant: Option<Computing>) -> Option<Computing> {
+        let before = std::mem::replace(&mut self.constant, constant);
+        self.trail.record(|| PathsUndo::Constant(before));
+        before
+    }
+
+    /// How the subject of the event `event` is held.
+    fn hold_subject(&mut self, event: u32, held: (Held, Held)) {
+        let before = self.subjects.insert(event, held);
+        self.trail.record(|| PathsUndo::Subject(event, before));
+    }
+
+    /// The field read at the entry `at` is read of a name.
+    fn name_projected(&mut self, at: usize) {
+        let entered = self.entered[at];
+        if let Some(At::Project { named: false, .. }) = entered.at {
+            self.trail.record(|| PathsUndo::Named(at, entered));
+            if let Some(At::Project { named, .. }) = &mut self.entered[at].at {
+                *named = true;
+            }
         }
     }
 
@@ -343,13 +666,15 @@ impl Paths {
     /// till then. Each binder is excused once: O(1) amortized.
     fn excused(&mut self) {
         let depth = self.functions.len() as u32;
-        while let Some(&binder) = self.ending.last() {
-            let binder = &mut self.binders[binder as usize];
+        while let Some(&binder_number) = self.ending.last() {
+            let binder = &mut self.binders[binder_number as usize];
             if binder.depth < depth {
                 break;
             }
             binder.ends = false;
             self.ending.pop();
+            self.trail.record(|| PathsUndo::Excused(binder_number));
+            self.trail.record(|| PathsUndo::EndingEnded(binder_number));
         }
     }
 
@@ -361,13 +686,15 @@ impl Paths {
             event: event as u32,
             position,
         });
+        self.trail.record(|| PathsUndo::Entered);
     }
 
     /// Leaves the position or the subject entered last.
     fn leave(&mut self) -> Option<Entered> {
         let entered = self.entered.pop()?;
+        self.trail.record(|| PathsUndo::Left(entered));
         if entered.position {
-            self.positions.leave();
+            self.change_positions(Positions::leave);
         }
         Some(entered)
     }
@@ -712,6 +1039,31 @@ impl Engine {
             walked_apart: Map::default(),
         }
     }
+
+    /// From here, each change of the paths and of the uses is kept, to
+    /// go back to (`back`). A driver that reads past what is finished
+    /// marks; the final run never does, and keeps nothing. O(1).
+    #[expect(dead_code, reason = "no driver reads past what is finished yet")]
+    fn mark(&mut self) -> EngineMark {
+        EngineMark {
+            paths: self.replay.paths.mark(),
+            uses: self.replay.uses.mark(),
+        }
+    }
+
+    /// Undoes each change of the paths and of the uses since `mark`.
+    /// O(the changes since).
+    #[expect(dead_code, reason = "no driver reads past what is finished yet")]
+    fn back(&mut self, mark: EngineMark) {
+        self.replay.uses.back(mark.uses);
+        self.replay.paths.back(mark.paths);
+    }
+}
+
+/// Where the paths and the uses stood at a mark (`Engine::mark`).
+struct EngineMark {
+    paths: TrailMark,
+    uses: TrailMark,
 }
 
 /// Calls a hook of each analysis that refuses nothing, in their order.
@@ -913,7 +1265,7 @@ impl<'s> Counting<'_, 's> {
 
     /// One event of the log, where the engine stands.
     fn replay(&mut self, replay: &mut Replay, events: &[Event], index: usize) -> Rule<()> {
-        replay.paths.event = index as u32;
+        replay.paths.stand_at(index as u32);
         match events[index] {
             Event::Nothing | Event::Holding | Event::HoldsNothing => {}
             Event::EnterHeld { type_, mark, to } => {
@@ -933,7 +1285,7 @@ impl<'s> Counting<'_, 's> {
             Event::EnterResult { type_, place } => {
                 let paths = &mut replay.paths;
                 let at = if paths.here().erased() {
-                    paths.positions.enter_erased();
+                    paths.change_positions(Positions::enter_erased);
                     None
                 } else {
                     // The result of a tracked function is held as the
@@ -942,7 +1294,7 @@ impl<'s> Counting<'_, 's> {
                     // of the program, as into a binder of a token.
                     let standing = CountKept::result_standing(paths.positions.in_tracked(), type_);
                     let held = self.held_at(standing)?;
-                    paths.positions.enter(standing);
+                    paths.change_positions(|positions| positions.enter(standing));
                     match held {
                         Held::Ghost => Some(At::Unheld),
                         Held::Tracked => Some(At::Once { tracked: true }),
@@ -992,7 +1344,7 @@ impl<'s> Counting<'_, 's> {
                     }
                     each_checked!(replay, self, left(events, entered))?;
                     if replay.paths.standing_of(entered).is_some() {
-                        replay.paths.constant = None;
+                        replay.paths.set_constant(None);
                     }
                 }
             }
@@ -1028,20 +1380,16 @@ impl<'s> Counting<'_, 's> {
                 let paths = &mut replay.paths;
                 let ends = never && !paths.never_returns();
                 if never {
-                    paths.reach.step(Step::Ended);
+                    paths.reach_step(Step::Ended);
                 }
-                let binder = paths.binders.len() as u32;
-                if ends {
-                    paths.ending.push(binder);
-                }
-                paths.binders.push(Binder {
+                let binder = Binder {
                     local,
                     held,
                     ends,
                     depth: paths.functions.len() as u32,
                     place,
-                });
-                paths.of_local.insert(local, binder);
+                };
+                paths.bind(binder, ends);
                 each_checked!(replay, self, bound(events, index))?;
             }
             Event::Use { local, place } => {
@@ -1051,8 +1399,7 @@ impl<'s> Counting<'_, 's> {
                     if let Some(At::Taken { .. }) = using.base
                         && using.parts.is_empty()
                     {
-                        let number = replay.paths.match_number + 1;
-                        replay.paths.taken_apart.push((using.local, number));
+                        replay.paths.takes_apart(using.local);
                     }
                     // How the local taken apart or opened is held is how
                     // the subject is.
@@ -1061,7 +1408,7 @@ impl<'s> Counting<'_, 's> {
                     {
                         let whole = replay.paths.binders[using.binder as usize].held;
                         let held = self.held_through(whole, &using.parts)?;
-                        replay.paths.subjects.insert(event, (held, held));
+                        replay.paths.hold_subject(event, (held, held));
                     }
                     each_checked!(replay, self, used(events, &using))?;
                 }
@@ -1074,10 +1421,7 @@ impl<'s> Counting<'_, 's> {
                 if erased
                     && let Some(At::Taken { event } | At::Opened { event }) = replay.paths.flow()
                 {
-                    replay
-                        .paths
-                        .subjects
-                        .insert(event, (Held::Ghost, Held::Ghost));
+                    replay.paths.hold_subject(event, (Held::Ghost, Held::Ghost));
                 }
                 each_checked!(replay, self, called(events, index))?;
             }
@@ -1095,33 +1439,11 @@ impl<'s> Counting<'_, 's> {
                 }
                 each_checked!(replay, self, looked(&tokens, runs, place))?;
             }
-            Event::Begins => {
-                let paths = &mut replay.paths;
-                paths.begun.insert(index as u32, paths.entered.len() as u32);
-            }
-            Event::Front { began } => {
-                // The positions entered since the statement began are set
-                // aside, and given back where the statement in front ends.
-                let paths = &mut replay.paths;
-                let depth = paths.begun.get(&began).copied().ok_or(Wrong::malformed())?;
-                let depth = (depth as usize).min(paths.entered.len());
-                let inside = paths.entered.split_off(depth);
-                let mut aside = Vec::new();
-                for entered in inside.iter().rev() {
-                    if entered.position {
-                        aside.push(paths.positions.set_aside());
-                    }
-                }
-                paths.fronts.push((inside, aside));
-            }
-            Event::EndFront => {
-                let paths = &mut replay.paths;
-                let (inside, aside) = paths.fronts.pop().ok_or(Wrong::malformed())?;
-                paths.entered.extend(inside);
-                for set_aside in aside.into_iter().rev() {
-                    paths.positions.enter_again(set_aside);
-                }
-            }
+            Event::Begins => replay.paths.begins(index as u32),
+            // The positions entered since the statement began are set
+            // aside, and given back where the statement in front ends.
+            Event::Front { began } => replay.paths.front_begins(began)?,
+            Event::EndFront => replay.paths.front_ends()?,
             Event::Function {
                 kind,
                 framed,
@@ -1132,13 +1454,10 @@ impl<'s> Counting<'_, 's> {
                 // A tracked function counts its tokens wherever it stands;
                 // one that stood where the walk set aside erased positions
                 // is erased where it is not tracked (`Check::function_begins`).
-                paths.positions.function_begins(Kinded::Is(kind));
+                paths.change_positions(|positions| positions.function_begins(Kinded::Is(kind)));
                 let body_erased = kind == Kind::Erased || (erased && kind != Kind::Tracked);
                 if body_erased {
-                    paths.positions.enter_erased();
-                }
-                if framed == Framed::Function {
-                    paths.closures.push(paths.functions.len() as u32);
+                    paths.change_positions(Positions::enter_erased);
                 }
                 // A function written inside a constant standing that is not
                 // its whole value is run by the checker; it is code only
@@ -1155,12 +1474,14 @@ impl<'s> Counting<'_, 's> {
                 // A function written where control never gets is never
                 // made, so its body is a path control never gets on either:
                 // a join point of a `match` or a loop as much as a lambda.
-                paths.reach.step(Step::Function);
-                paths.functions.push(Frame {
+                paths.reach_step(Step::Function);
+                let constant = paths.set_constant(None);
+                let frame = Frame {
                     framed,
-                    constant: paths.constant.take(),
+                    constant,
                     beside,
-                });
+                };
+                paths.function_begins(frame, framed == Framed::Function);
                 let at = (!paths.here().erased()).then_some(At::Result);
                 paths.enter(at, index, body_erased);
                 each!(replay, function_begins());
@@ -1168,50 +1489,42 @@ impl<'s> Counting<'_, 's> {
             Event::EndFunction { place } => {
                 each_checked!(replay, self, function_ends(place))?;
                 let paths = &mut replay.paths;
-                let frame = paths.functions.pop().ok_or(Wrong::malformed())?;
-                if frame.framed == Framed::Function {
-                    paths.closures.pop();
-                }
-                paths.reach.step(Step::FunctionEnd);
-                paths.constant = frame.constant;
+                let frame = paths.function_ends()?;
+                paths.reach_step(Step::FunctionEnd);
+                paths.set_constant(frame.constant);
                 let left = paths.leave();
-                paths.positions.function_ends();
+                paths.change_positions(Positions::function_ends);
                 if let Some(entered) = left {
                     each_checked!(replay, self, left(events, entered))?;
                 }
             }
             Event::Branches => {
                 let paths = &mut replay.paths;
-                paths.match_number += 1;
-                paths.reach.step(Step::Branches);
-                paths.matches.push(Match {
-                    number: paths.match_number,
-                    refined: None,
-                });
+                paths.reach_step(Step::Branches);
+                paths.match_begins();
                 let events: &[Event] = events;
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
                 let refined = self.machine.region().refined();
                 let paths = &mut replay.paths;
-                let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
-                paths.reach.step(Step::Branch);
-                branches.refined = refined;
+                paths.branch_begins(refined)?;
+                paths.reach_step(Step::Branch);
                 each!(replay, branch_begins());
             }
             Event::Unreached => {
-                replay.paths.reach.step(Step::Ended);
+                replay.paths.reach_step(Step::Ended);
             }
             Event::JoinEnds { local } => {
                 let paths = &mut replay.paths;
                 if paths.reach.join_never_ends() {
-                    paths.never_ending.insert(local);
+                    paths.never_ends(local);
                 }
             }
             Event::JoinCalled { local } => {
                 let paths = &mut replay.paths;
                 if paths.never_ending.contains(&local) {
-                    paths.reach.step(Step::Ended);
+                    paths.reach_step(Step::Ended);
                 }
             }
             Event::Refine { local, value } => {
@@ -1221,22 +1534,15 @@ impl<'s> Counting<'_, 's> {
                 let paths = &mut replay.paths;
                 let branches = paths.matches.last().ok_or(Wrong::malformed())?;
                 let refined = branches.refined;
-                paths.reach.step(Step::BranchEnd);
+                paths.reach_step(Step::BranchEnd);
                 let ended = each_checked!(replay, self, branch_ends(place));
                 self.converting().refine_to(refined);
                 ended?;
             }
             Event::EndBranches => {
                 let paths = &mut replay.paths;
-                let ended = paths.matches.pop().ok_or(Wrong::malformed())?;
-                while paths
-                    .taken_apart
-                    .last()
-                    .is_some_and(|&(_, number)| number >= ended.number)
-                {
-                    paths.taken_apart.pop();
-                }
-                let Some(Undone::Ended { ended: reach, .. }) = paths.reach.step(Step::BranchesEnd)
+                paths.match_ends()?;
+                let Some(Undone::Ended { ended: reach, .. }) = paths.reach_step(Step::BranchesEnd)
                 else {
                     return Err(Wrong::malformed().into());
                 };
@@ -1309,7 +1615,7 @@ impl<'s> Counting<'_, 's> {
         } else {
             own
         };
-        paths.subjects.insert(event, (own, held));
+        paths.hold_subject(event, (own, held));
         Ok(())
     }
 
@@ -1325,7 +1631,7 @@ impl<'s> Counting<'_, 's> {
         let here = paths.here();
         let in_tracked = paths.positions.in_tracked();
         if here.erased() {
-            paths.positions.enter_erased();
+            paths.change_positions(Positions::enter_erased);
             paths.enter(None, index, true);
             return Ok(());
         }
@@ -1340,21 +1646,23 @@ impl<'s> Counting<'_, 's> {
         // What the checker computes counts nothing, whatever its class.
         if here.computed() {
             let inside = to.held_inside(in_tracked, enclosing);
-            paths.positions.enter(Standing::Held {
-                type_,
-                mark,
-                inside,
+            paths.change_positions(|positions| {
+                positions.enter(Standing::Held {
+                    type_,
+                    mark,
+                    inside,
+                });
             });
             paths.enter(None, index, true);
             return Ok(());
         }
         let at = match self.held_standing(in_tracked, enclosing, type_, mark, to)? {
             None => {
-                paths.positions.enter_erased();
+                paths.change_positions(Positions::enter_erased);
                 None
             }
             Some((standing, held)) => {
-                paths.positions.enter(standing);
+                paths.change_positions(|positions| positions.enter(standing));
                 Some(match held {
                     Held::Ghost => At::Unheld,
                     Held::Free if to.is_tuple_field() && matches!(flow, Some(At::Result)) => {
@@ -1382,14 +1690,16 @@ impl<'s> Counting<'_, 's> {
         index: usize,
     ) -> Rule<()> {
         if paths.here().erased() {
-            paths.positions.enter_erased();
+            paths.change_positions(Positions::enter_erased);
             paths.enter(None, index, true);
             return Ok(());
         }
         let computes = self.computes_of(type_, computes)?;
-        paths.positions.enter(Standing::Constant {
-            computes,
-            type_: Some(type_),
+        paths.change_positions(|positions| {
+            positions.enter(Standing::Constant {
+                computes,
+                type_: Some(type_),
+            });
         });
         let at = match computes {
             Computes::Never => Some(At::Unheld),
@@ -1462,19 +1772,13 @@ impl<'s> Counting<'_, 's> {
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
         let mut below = paths.entered.len();
-        while let Some(Some(At::Project {
-            field,
-            type_,
-            mark,
-            named,
-            ..
-        })) = below
-            .checked_sub(1)
-            .and_then(|top| paths.entered.get_mut(top))
-            .map(|entered| &mut entered.at)
+        while let Some(top) = below.checked_sub(1)
+            && let Some(At::Project {
+                field, type_, mark, ..
+            }) = paths.entered[top].at
         {
-            *named = true;
-            parts.push((*field, *type_, *mark));
+            paths.name_projected(top);
+            parts.push((field, type_, mark));
             below -= 1;
         }
         let base = match below.checked_sub(1) {
@@ -1706,12 +2010,12 @@ impl CountKept {
     /// none is in work.
     fn computing(&self, paths: &mut Paths, index: usize, type_: Value, computes: Computes) {
         if paths.constant.is_none() {
-            paths.constant = Some(Computing {
+            paths.set_constant(Some(Computing {
                 event: index as u32,
                 first: paths.binders.len() as u32,
                 type_,
                 computes,
-            });
+            }));
         }
     }
 }

@@ -22,7 +22,7 @@
 //! function and two words for each `match` around the point.
 
 /// Where control gets, as the steps so far read it.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Skeleton {
     never: bool,
     /// For each function around, whether control never got to it.

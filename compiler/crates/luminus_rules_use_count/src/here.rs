@@ -331,6 +331,22 @@ pub(crate) struct Stood {
     flow: Option<(Standing, u32)>,
 }
 
+/// How the positions stood before a change, to stand so again
+/// (`Positions::before`, `restore`): each change pushes or pops at most
+/// one flow and one function, at the top, so the lengths and the tops
+/// say what it changed.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PositionsBefore {
+    erased: u32,
+    types: Option<u32>,
+    read_back: u32,
+    serials: u32,
+    flows: usize,
+    flow: Option<(Standing, u32)>,
+    functions: usize,
+    function: Option<Around>,
+}
+
 /// A position set aside (`Positions::set_aside`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SetAside {
@@ -435,6 +451,37 @@ impl Positions {
     /// type opened since the erased depth `depth`.
     pub(crate) fn in_no_type_since(&self, depth: u32) -> bool {
         depth > 0 && self.types.is_none_or(|types| types <= depth)
+    }
+
+    /// How the positions stand, to stand so again after a change
+    /// (`restore`). O(1).
+    pub(crate) fn before(&self) -> PositionsBefore {
+        PositionsBefore {
+            erased: self.erased,
+            types: self.types,
+            read_back: self.read_back,
+            serials: self.serials,
+            flows: self.flows.len(),
+            flow: self.flows.last().copied(),
+            functions: self.functions.len(),
+            function: self.functions.last().copied(),
+        }
+    }
+
+    /// Stands as `before` says, after one change since. O(1).
+    pub(crate) fn restore(&mut self, before: PositionsBefore) {
+        self.erased = before.erased;
+        self.types = before.types;
+        self.read_back = before.read_back;
+        self.serials = before.serials;
+        self.flows.truncate(before.flows);
+        if self.flows.len() < before.flows {
+            self.flows.extend(before.flow);
+        }
+        self.functions.truncate(before.functions);
+        if self.functions.len() < before.functions {
+            self.functions.extend(before.function);
+        }
     }
 
     /// Enters a position where nothing is counted.
