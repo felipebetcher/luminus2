@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
 luminus_checker	dump_core	luminus_checker_report::printer::dump_core	function	luminus_checker_report	1	luminus_cli	
@@ -16,6 +16,7 @@ luminus_rules	terms::Target	luminus_terms::handles::Target	enum	luminus_terms	7	
 luminus_rules	HoldsConverting	luminus_conversion::layer::HoldsConverting	trait	luminus_conversion	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	HoldsTyping	luminus_typing::kernel::layer::HoldsTyping	trait	luminus_typing	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Refusal	luminus_work::run::Refusal	enum	luminus_work	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
+luminus_rules	TypingReads	luminus_typing::kernel::reads::TypingReads	trait	luminus_typing	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Wrong	luminus_work::run::Wrong	enum	luminus_work	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	terms::Class	luminus_terms::declaration::Class	enum	luminus_terms	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_state,luminus_checker_tokens,luminus_names	
 luminus_rules	terms::Declaration	luminus_terms::declaration::Declaration	enum	luminus_terms	6	luminus_checker,luminus_checker_asking,luminus_checker_report,luminus_checker_search,luminus_checker_state,luminus_names	luminus_checker
@@ -31,7 +32,6 @@ luminus_rules	Numeric	luminus_conversion::arithmetic::numbers::Numeric	enum	lumi
 luminus_rules	Steps	luminus_work::layer::Steps	struct	luminus_work	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Typed	luminus_typing::kernel::typed::Typed	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	Typing	luminus_typing::kernel::layer::Typing	struct	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
-luminus_rules	TypingReads	luminus_typing::kernel::reads::TypingReads	trait	luminus_typing	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens	
 luminus_rules	enumerations	luminus_values::enumerations	module	luminus_values	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
 luminus_rules	terms::Known	luminus_terms::known::Known	enum	luminus_terms	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens,luminus_names	
 luminus_rules	Callee	luminus_writer::applied::Callee	enum	luminus_writer	4	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_tokens	
@@ -74,6 +74,7 @@ luminus_rules	Began	luminus_count::log::Began	struct	luminus_count	2	luminus_che
 luminus_rules	Blocked	luminus_conversion::comparison::undecided::Blocked	struct	luminus_conversion	2	luminus_checker_asking,luminus_checker_tokens	
 luminus_rules	Blocking	luminus_values::value::Blocking	enum	luminus_values	2	luminus_checker_search,luminus_checker_tokens	
 luminus_rules	BranchPart	luminus_typing::forms::matching::BranchPart	struct	luminus_typing	2	luminus_checker,luminus_checker_tokens	
+luminus_rules	ConversionReads	luminus_conversion::layer::ConversionReads	trait	luminus_conversion	2	luminus_checker_asking,luminus_checker_state	
 luminus_rules	Declared	luminus_typing::forms::declarations::Declared	enum	luminus_typing	2	luminus_checker,luminus_checker_state	
 luminus_rules	DefaultShape	luminus_typing::kernel::readback::shape::DefaultShape	enum	luminus_typing	2	luminus_checker,luminus_checker_tokens	
 luminus_rules	DividedPieces	luminus_typing::cells::divided::DividedPieces	struct	luminus_typing	2	luminus_checker_asking,luminus_checker_tokens	
@@ -139,6 +140,7 @@ luminus_rules	Closing	luminus_typing::forms::binders::Closing	trait	luminus_typi
 luminus_rules	Comparison	luminus_conversion::comparison::undecided::Comparison	struct	luminus_conversion	1	luminus_checker_state	
 luminus_rules	ConstructorAt	luminus_writer::applied::ConstructorAt	struct	luminus_writer	1	luminus_checker_asking	
 luminus_rules	CopyStopped	luminus_work::run::CopyStopped	enum	luminus_work	1	luminus_checker_report	
+luminus_rules	CountReads	luminus_count::constant::CountReads	trait	luminus_count	1	luminus_checker	
 luminus_rules	CutPart	luminus_typing::cells::cut_and_mend::CutPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	CutThroughPart	luminus_typing::cells::cut_and_mend::CutThroughPart	enum	luminus_typing	1	luminus_checker_tokens	
 luminus_rules	CycleMention	luminus_typing::kernel::termination::recursion::CycleMention	struct	luminus_typing	1	luminus_checker_state	

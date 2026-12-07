@@ -505,7 +505,7 @@ impl crate::kept::ConversionKept<'_> {
     /// The unknown the first pair of a blocked answer waits on. O(the
     /// nodes above that pair).
     #[must_use]
-    pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
+    pub(crate) fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
             match self.memos.blocked.get(at)? {

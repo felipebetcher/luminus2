@@ -1,9 +1,13 @@
-# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
+# Each `pub` method of a layer that more than one crate reaches by `Deref`: its module, whether another crate can name it by a path, and the crates that reach it by `Deref` and call it. Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. `callable` counts the `pub` methods of the type's inherent impls, which a value reached by `Deref` lends whether or not its path can be named; `called` counts those the crate's code names or its MIR calls.
 package	layer	method	module	exported	calling_crates	calling
 luminus_rules	admission::check::Check	errors_said	admission::check	yes	1	luminus_checker
+luminus_rules	admission::check::Check	evaluate	admission::check	yes	1	luminus_checker
+luminus_rules	admission::check::Check	limits	admission::check	yes	5	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens
 luminus_rules	admission::check::Check	new	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	over	admission::check	yes	0	
+luminus_rules	admission::check::Check	sites_made	admission::check	yes	1	luminus_checker
 luminus_rules	admission::check::Check	take_rows_asked	admission::check	yes	1	luminus_checker_state
+luminus_rules	admission::check::Check	within	admission::check	yes	2	luminus_checker,luminus_checker_state
 luminus_rules	admission::check::Check	block_ends	admission::ends	yes	1	luminus_checker
 luminus_rules	admission::check::Check	member_ends	admission::ends	yes	1	luminus_checker
 luminus_rules	admission::check::Check	member_ends_owed	admission::ends	yes	1	luminus_checker
@@ -44,7 +48,3 @@ luminus_checker_asking	layer::Asking	push_head	layer	yes	1	luminus_checker
 luminus_checker_asking	layer::Asking	stands_for	layer	yes	1	luminus_checker_tokens
 luminus_checker_search	layer::Searching	fails_saying	layer	yes	2	luminus_checker,luminus_checker_tokens
 luminus_checker_search	layer::Searching	new	layer	yes	1	luminus_checker
-luminus_work	layer::Work	evaluate	layer	yes	2	luminus_checker,luminus_rules
-luminus_work	layer::Work	limits	layer	yes	6	luminus_checker,luminus_checker_asking,luminus_checker_search,luminus_checker_state,luminus_checker_tokens,luminus_rules
-luminus_work	layer::Work	sites_made	layer	yes	1	luminus_rules
-luminus_work	layer::Work	within	layer	yes	2	luminus_checker,luminus_checker_state

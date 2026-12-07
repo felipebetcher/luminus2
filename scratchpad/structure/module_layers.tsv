@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_cache	store	2	0	0
 luminus_cache	worth	1	0	0
@@ -188,7 +188,7 @@ luminus_conversion	types::class	22	1	6
 luminus_conversion	reduction::floats	15	0	0
 luminus_conversion	reduction::cast	22	1	1
 luminus_conversion	arithmetic::numbers	14	0	0
-luminus_conversion	types::constructors	21	0	12
+luminus_conversion	types::constructors	21	0	11
 luminus_conversion	comparison::unify	19	0	0
 luminus_conversion	types::built	20	1	1
 luminus_conversion	types::walk	19	9	6
@@ -214,8 +214,8 @@ luminus_conversion	reduction::weak_head	6	1	0
 luminus_conversion	reduction::rules_of_computation	5	7	0
 luminus_conversion	comparison::readings	4	5	7
 luminus_conversion	reduction::spine	3	7	0
-luminus_conversion	comparison::undecided	3	7	1
-luminus_conversion	layer	2	13	3
+luminus_conversion	comparison::undecided	3	6	3
+luminus_conversion	layer	2	15	3
 luminus_conversion	kept	1	8	1
 luminus_conversion	memos	0	7	0
 luminus_count	replay::uses	7	0	4
@@ -231,17 +231,18 @@ luminus_count	matching	1	0	0
 luminus_count	looks	2	0	0
 luminus_count	records	1	0	0
 luminus_count	logged	4	0	0
-luminus_count	constant	4	0	1
-luminus_count	log	3	6	32
+luminus_count	constant	4	0	2
+luminus_count	log	3	6	26
 luminus_count	entries	1	0	0
 luminus_count	frames	1	0	0
 luminus_count	memos	2	0	3
 luminus_count	here	0	15	0
 luminus_count	action	1	8	0
-luminus_count	layer	0	12	0
+luminus_count	layer	0	7	0
 luminus_count	paths::skeleton	0	0	0
 luminus_decide	search	2	0	0
 luminus_decide	products	0	0	0
+luminus_decide	cuts	1	0	0
 luminus_decide	closure	0	0	0
 luminus_decide	bounded	1	0	0
 luminus_decide	simplex	0	0	0
@@ -418,7 +419,7 @@ luminus_work	entries	1	0	0
 luminus_work	run	0	0	0
 luminus_work	certificate	0	0	0
 luminus_work	builder	0	0	0
-luminus_writer	rule_stands	1	0	0
+luminus_writer	rule_stands	0	0	0
 luminus_writer	proof	2	0	4
 luminus_writer	writes	1	4	0
 luminus_writer	applied	1	0	0

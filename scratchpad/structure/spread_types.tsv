@@ -1,21 +1,22 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on a2e70c99e+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on c46765b01+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
-luminus_conversion	layer::Converting	layer	588	55	1367	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
-luminus_typing	kernel::layer::Typing	kernel::layer	484	42	675	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
+luminus_conversion	layer::Converting	layer	590	55	1365	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
+luminus_typing	kernel::layer::Typing	kernel::layer	470	43	661	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
 luminus_values	evaluate::state::State	evaluate::state	191	11	300	evaluate::eliminate,evaluate::machine,evaluate::opening,evaluate::program,evaluate::sequences,floats,holds,numbers,reads,shape
+luminus_rules	admission::check::Check	admission::check	187	10	189	admission::ends,copies,crossing,declaring,known,path_index,positive,printer,termination
 luminus_values	region::Region	region	110	4	177	collect,levels,readings
-luminus_count	layer::Counting	layer	153	18	171	action,constant,entries,frames,log,logged,looks,matching,paths,paths::index,records,replay,…
+luminus_count	layer::Counting	layer	152	18	168	action,constant,entries,frames,log,logged,looks,matching,paths,paths::index,records,replay,…
 luminus_checker	patterns::rows::Rows	patterns::rows	46	4	82	patterns::shared_bodies,patterns::sides,patterns::tree
-luminus_writer	layer::Writing	layer	95	5	76	applied,proof,rule_stands,writes
 luminus_typing	kernel::steps::in_attempt::InAttempt	kernel::steps::in_attempt	50	9	75	forms::binders,forms::call,forms::declarations,forms::join,forms::matching,forms::sequence,kernel::scope,kernel::steps::parts
+luminus_writer	layer::Writing	layer	84	4	64	applied,proof,writes
 luminus_checker	walk::steps::Step	walk::steps	2	1	64	dispatch::taken_up
 luminus_reduced	statement::Statement	statement	37	2	36	form
 luminus_syntax	tree::Statement	tree	31	2	28	form
 luminus_count	log::CountKept	log	148	5	24	logged,paths,paths::index,replay
 luminus_checker_state	checker::CheckerState	checker	111	4	21	main_of_build,resolve,roles
 luminus_values	nodes::LiteralNode	nodes	5	2	18	collect
-luminus_typing	kernel::layer::TypingKept	kernel::layer	32	4	16	kernel::steps::owed,kernel::termination::bodies,kernel::termination::holds
-luminus_rules	admission::check::Check	admission::check	179	10	15	admission::ends,copies,crossing,declaring,known,path_index,positive,printer,termination
+luminus_typing	kernel::layer::TypingKept	kernel::layer	34	4	16	kernel::steps::owed,kernel::termination::bodies,kernel::termination::holds
+luminus_conversion	kept::ConversionKept	kept	20	3	13	comparison::undecided,layer
 luminus_terms	builder::TermBuilder	builder	108	2	11	block
 luminus_terms	block::Block	block	33	2	9	bytes
 luminus_count	log::Computes	log	1	1	7	here
@@ -44,6 +45,7 @@ luminus_terms	handles::Unknown	handles	2	2	0	entries
 luminus_terms	inferable::Inferable	inferable	3	2	0	inferable::sealed
 luminus_typing	kernel::readback::quote::Escape	kernel::readback::quote	4	2	0	checker
 luminus_values	value::AsItStands	value	18	2	0	reduction::weak_head
+luminus_work	layer::Working	layer	12	2	0	kernel::entries
 luminus_checker_tokens	in_front::Front	in_front	4	1	0	layer
 luminus_names	names::At	names	1	1	0	checker
 luminus_terms	handles::Never	handles	1	1	0	entries

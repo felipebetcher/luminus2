@@ -184,9 +184,8 @@ PINS = [
     ("pub_items_only_own_crate", "luminus_conversion", 10,
      "what rustc asks to be public, a type or a trait in the interface of a public item, and "
      "two fields the field_setting! macro writes"),
-    ("pub_items_only_own_crate", "luminus_count", 2,
-     "the field the field_setting! macro of luminus_structures writes for `CountPlace`, and "
-     "what rustc asks to be public: the mark of the public part `CountKept` (`Part::Mark`)"),
+    ("pub_items_only_own_crate", "luminus_count", 1,
+     "the field the field_setting! macro of luminus_structures writes for `CountPlace`"),
     ("pub_items_only_own_crate", "luminus_levels", 3, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_structures", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),
     ("pub_items_only_own_crate", "luminus_syntax", 1, "what rustc asks to be public: a type or a trait in the interface of a public item"),

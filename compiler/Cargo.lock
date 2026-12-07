@@ -368,7 +368,6 @@ version = "0.0.0"
 dependencies = [
  "luminus_conversion",
  "luminus_count",
- "luminus_levels",
  "luminus_structures",
  "luminus_terms",
  "luminus_typing",
