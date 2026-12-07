@@ -63,10 +63,12 @@ A filter is a part of a path. What to run when:
 - Once, when the task is whole: the whole run, the fourth line, both
   nets and the tunings of a commit, about two minutes.
 - Once, when a phase closes: the closing run, the last line.
-- A change that reaches the search for tokens, the count or a check
-  that compares the two: `pairs=all` on the folders it reaches
-  (`memory/`, `matching/`, `tokens/`), about two minutes a folder. A
-  whole run makes one meeting in seventy.
+- Once, when a task that reaches the search for tokens, the count or
+  a check that compares the two is whole: every meeting of the folders
+  it reaches, `scratchpad/structure/pairs.sh matching` (45 s), `tokens`
+  (3 min), `memory` (10 min). It compares with the failures of `main`
+  held in `scratchpad/structure/pairs/`, so no run of `main` is made
+  beside it. A whole run makes one meeting in seventy.
 - A commit that changes no behaviour (a move, a visibility, a comment)
   needs the build and the tidy, and no run of the programs.
 

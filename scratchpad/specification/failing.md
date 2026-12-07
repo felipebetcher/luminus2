@@ -1627,7 +1627,10 @@ with `stuck` alone off: a neutral found to open no further is opened
 again at each comparison that meets it, so the plain path that shortcut
 stands for repeats the same opening. `an_address_moved_back`, 33 lines,
 costs 54G as written, where decided equality fits the moves of its law
-to their binders for five holes. Not read further.
+to their binders for five holes. Each of its meetings under
+`pairs=all` costs 50 to 100 s where another program's costs under
+0.2 s, and the twelve costliest pieces of `memory/` are all its: the
+folder takes ten minutes where `tokens/` takes three. Not read further.
 
 ## Kept out of every run
 
