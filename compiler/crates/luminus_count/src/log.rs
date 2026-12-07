@@ -849,6 +849,9 @@ pub enum Event {
         /// its binding ended the path is read under it (`paths.rs`,
         /// `binding_ends`).
         refined: Option<crate::value::Refinement>,
+        /// Whether the checker computes what stands where the local was
+        /// bound, which then counts nothing (`paths.rs`, `held_bound`).
+        computed: bool,
     },
     Use {
         local: Local,
@@ -3175,6 +3178,8 @@ impl<'s> Counting<'s> {
     /// constant of a sequence (`language/values.md`, Constants and
     /// keys). It is closed, and has the class of its type.
     // tidy(decides origin_constant): the maker: a binder the checker computes
+    // tidy(decides positions_here): the binding logs whether it stands where the checker computes,
+    // which the replay reads of it and not of where it stands
     pub(crate) fn bound_constant(&mut self, local: Local) {
         let place = self.count.place;
         let origin = if !self.count.positions.counted() {
@@ -3184,6 +3189,7 @@ impl<'s> Counting<'s> {
         };
         self.state_mut().values().set_origin(local, origin);
         let refined = self.state().region().refined();
+        let computed = self.count.positions.here().computed();
         self.log(Event::Bind {
             local,
             mark: None,
@@ -3192,6 +3198,7 @@ impl<'s> Counting<'s> {
             value: None,
             place,
             refined,
+            computed,
         });
     }
 
@@ -3365,6 +3372,8 @@ impl<'s> Counting<'s> {
         self.bound_from(local, mark, (inside, field), Some(from), None);
     }
 
+    // tidy(decides positions_here): the binding logs whether it stands where the checker computes,
+    // which the replay reads of it and not of where it stands
     fn bound_from(
         &mut self,
         local: Local,
@@ -3390,6 +3399,7 @@ impl<'s> Counting<'s> {
             },
         );
         let refined = self.state().region().refined();
+        let computed = self.count.positions.here().computed();
         self.log(Event::Bind {
             local,
             mark,
@@ -3398,6 +3408,7 @@ impl<'s> Counting<'s> {
             value,
             place,
             refined,
+            computed,
         });
     }
 

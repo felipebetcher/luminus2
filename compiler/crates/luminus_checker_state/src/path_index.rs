@@ -71,11 +71,12 @@ pub fn spent_through_field(
     Ok(check.path_spent_through_field(local, path, standing)?)
 }
 
-/// Whether a statement on the path to where the search stands opened
-/// `local` into names (`Counting::path_opened_into_names`).
-pub fn opened_into_names(check: &mut Checker<'_>, local: Local) -> bool {
+/// Where a statement on the path to where the search stands opened
+/// `local`, or a part of it that holds `path`, into names: the length of
+/// the path of the part opened (`Counting::path_opened_into_names`).
+pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<usize> {
     let standing = check.state.standing_at;
-    check.path_opened_into_names(local, standing)
+    check.path_opened_into_names(local, path, standing)
 }
 
 /// Whether a claim on a token logged at `at` stands on the path to where

@@ -209,8 +209,14 @@ impl Uses {
         };
         let binder = *paths.of_local.get(&local)?;
         let mut node = *self.slots.get(binder as usize)?;
-        if let Some(place) = filled(node) {
-            return Some(place);
+        // The local is itself a part, as a field a pattern bound out of
+        // what it opened: a whole above it filled spends it too.
+        let mut above = Some(node);
+        while let Some(at) = above {
+            if let Some(place) = filled(at) {
+                return Some(place);
+            }
+            above = self.nodes[at].parent;
         }
         for &field in path {
             node = self.child(node, field)?;

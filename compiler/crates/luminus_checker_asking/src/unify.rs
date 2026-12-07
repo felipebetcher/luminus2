@@ -1977,8 +1977,8 @@ pub fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::token_re
 /// it, or of a part below it held once, as the count reads a use
 /// (`luminus_checker_state`, `path_index.rs`, `spent_for_choice`): the
 /// search's split of its candidates into live and spent rests on it, so
-/// the count keeps the answer for its replay to check; or, of a local
-/// whole, a statement that opened it into names, which hold its fields.
+/// the count keeps the answer for its replay to check; or a statement that
+/// opened the local at that path into names, which hold its fields.
 /// No field of the type is walked: where no use spends the path, none
 /// spends a field under it, since a use under the field is under the
 /// path, so the answer reads the uses alone, and a record that holds
@@ -1992,14 +1992,15 @@ pub fn spent_whole(
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
-    if path.is_empty() && luminus_checker_state::path_index::opened_into_names(check, local) {
+    if luminus_checker_state::path_index::opened_into_names(check, local, path) == Some(path.len())
+    {
         return Ok(Some(None));
     }
     Ok(None)
 }
 
-/// Whether the token at `path` of `local` is a field of a record a
-/// statement opened into names that its value does not name: it is read
+/// Whether the token at `path` of `local` is under a record a statement
+/// opened into names, the local or a part of it: it is read
 /// through those names, so the field is no token of its own, and the
 /// field and its name are not two tokens. O(the uses of the local).
 pub fn read_through_names(
@@ -2007,7 +2008,8 @@ pub fn read_through_names(
     local: luminus_rules::Local,
     path: &[u32],
 ) -> bool {
-    !path.is_empty() && luminus_checker_state::path_index::opened_into_names(check, local)
+    luminus_checker_state::path_index::opened_into_names(check, local, path)
+        .is_some_and(|opened| opened < path.len())
 }
 
 /// The name a statement gave the field at `path` of a record it opened:

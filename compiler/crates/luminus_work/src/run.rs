@@ -504,14 +504,14 @@ pub struct Tuning {
 /// Whether the replay of the count checks each answer the search's
 /// index of the log left for the search's choice of a token, where it
 /// reads the point it was asked at (`luminus_count`, `paths/index.rs`):
-/// where the two readings agree, no answer depends on it. The runner
-/// takes it with `tunings=certified` alone: programs still part.
+/// where the two readings agree, no answer depends on it. Every run of
+/// the programs takes it as one of its tunings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Certified {
     /// The answers are neither kept nor checked.
     #[default]
     Unchecked,
-    /// Each answer is kept beside its point and checked there.
+    /// Each answer is kept at its point and checked there.
     Checked,
 }
 

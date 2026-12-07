@@ -38,7 +38,7 @@ pub(crate) mod skeleton;
 
 use crate::layer::Counting;
 use crate::log::Event;
-use crate::value::{Local, Value};
+use crate::value::{Local, Origin, Value};
 use luminus_conversion::built::Built;
 use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::for_rules::ConvertingForRules;
@@ -108,6 +108,30 @@ impl<'s> Counting<'s> {
             held = self.held(mark, type_, held)?;
         }
         Ok(held)
+    }
+
+    /// How a local is held where it is bound, held `held` by its class
+    /// there: a constant is made again at each mention
+    /// (`language/values.md`, In code that runs), and what the checker
+    /// computes counts nothing, so either is held free, but where it is
+    /// a ghost. `computed` is logged with its binding (`Event::Bind`).
+    // tidy(decides origin_constant): a mention of a key is made again, and counts no use
+    pub(crate) fn held_bound(&self, local: Local, held: Held, computed: bool) -> Held {
+        match (self.state().region()[local].origin(), held) {
+            (_, Held::Ghost) => Held::Ghost,
+            (Origin::Constant, _) => Held::Free,
+            _ if computed => Held::Free,
+            (_, held) => held,
+        }
+    }
+
+    /// Whether the binding logged at `at` stands where the checker
+    /// computes, false for an event that binds nothing.
+    pub(crate) fn bound_where_computed(&self, at: u32) -> bool {
+        matches!(
+            self.count.events.get(at as usize),
+            Some(Event::Bind { computed: true, .. })
+        )
     }
 
     /// Whether opening a record of type `type_` into names uses it whole:

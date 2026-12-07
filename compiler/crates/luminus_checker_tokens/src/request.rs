@@ -150,9 +150,7 @@ pub(crate) fn sorted(
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !token.path.is_empty()
-            && luminus_checker_state::path_index::opened_into_names(check, token.local)
-        {
+        if luminus_checker_asking::unify::read_through_names(check, token.local, &token.path) {
             continue;
         }
         let held = Held {

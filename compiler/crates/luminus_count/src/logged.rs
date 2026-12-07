@@ -78,6 +78,10 @@ pub(crate) enum LoggedEvent {
     Opened {
         type_: Value,
     },
+    /// Any other subject or position entered, and the end of the last
+    /// one entered: what stands between is inside it.
+    Entered,
+    Left,
     /// The record `record` placed here, as the replay reads it: where
     /// nothing is counted where `erased`.
     Placed {
@@ -108,6 +112,16 @@ impl<'s> Counting<'s> {
     #[must_use]
     pub(crate) fn log_kept_through(&self, stamp: u32) -> u32 {
         self.count.stamps.partition_point(|&kept| kept <= stamp) as u32
+    }
+
+    /// Whether the event of stamp `stamp` is still on the log: a
+    /// checkpoint taken back cuts the log, and no stamp is given twice.
+    /// O(log of the events).
+    #[must_use]
+    pub(crate) fn log_stands(&self, stamp: u32) -> bool {
+        self.log_kept_through(stamp)
+            .checked_sub(1)
+            .is_some_and(|at| self.log_stamp(at) == stamp)
     }
 
     /// The event at `at`.
@@ -154,14 +168,14 @@ impl<'s> Counting<'s> {
                 kind: SubjectKind::Opened { type_ },
                 ..
             } => LoggedEvent::Opened { type_ },
+            Event::EnterHeld { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterSubject { .. } => LoggedEvent::Entered,
+            Event::Leave => LoggedEvent::Left,
             Event::Nothing
             | Event::Holding
             | Event::HoldsNothing
-            | Event::EnterHeld { .. }
-            | Event::EnterResult { .. }
-            | Event::EnterConstant { .. }
-            | Event::EnterSubject { .. }
-            | Event::Leave
             | Event::Begins
             | Event::MayNotEnd { .. }
             | Event::ErasedMention { .. }
@@ -177,13 +191,6 @@ impl<'s> Counting<'s> {
             | Event::Oblige(..) => LoggedEvent::Other,
             Event::Part { record, erased } => LoggedEvent::Placed { record, erased },
         }
-    }
-
-    /// The event before `at` in its record, none for its first.
-    #[must_use]
-    pub(crate) fn logged_before(&self, at: u32) -> Option<u32> {
-        let before = self.count.before[at as usize];
-        (before != NONE).then_some(before)
     }
 
     /// The event after `at` in its record, none for its last.
