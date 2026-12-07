@@ -1031,7 +1031,7 @@ pub enum When {
     /// At the end of the definition: nothing more will be solved.
     Last,
     /// By a search that looks elsewhere where the goal does not hold: no
-    /// error and no wait.
+    /// error, and a wait passes up to whoever asked (`quietly`).
     Quietly,
 }
 
@@ -1984,8 +1984,10 @@ enum Written {
 
 /// Writes a proof as the solution of the hole, under the binders opened.
 /// A proof that names a value which holds the hole would hold itself, and
-/// one that names a value which may come to hold it waits on what it
-/// holds, where `when` waits. O(the proof).
+/// one that names a value which may come to hold it reads an unknown not
+/// fixed yet, so it waits on it (`language/syntax.md`, Unification), but
+/// at the end of the definition, where nothing more is solved. O(the
+/// proof).
 // tidy(waits escape_waits): a proof whose solution waits on another unknown is written once that is
 // solved; one that waits on its own hole is refused
 // tidy(waits stop_waits): a proof the rules refuse for what it waits on is not written where the
@@ -2006,7 +2008,7 @@ fn written(
     for value in values {
         match danger(check, value, hole)? {
             Danger::Holds => return Ok(Written::Occurs),
-            Danger::May(on) if when == When::Statement => return Ok(Written::Waits(on)),
+            Danger::May(on) if when != When::Last => return Ok(Written::Waits(on)),
             Danger::May(_) => return Ok(Written::Occurs),
             Danger::None => {}
         }
