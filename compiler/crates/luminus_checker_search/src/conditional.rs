@@ -420,7 +420,7 @@ pub(crate) fn instances(
 
 /// The lemma of a rule at the values matched and at the proofs of its
 /// conditions, each a part of the goal.
-pub(crate) enum Applied {
+enum Applied {
     /// The lemma applied, and the type it states there.
     Lemma(Value, Value),
     /// A condition neither proved nor refuted.
@@ -433,7 +433,7 @@ pub(crate) enum Applied {
 /// left side names given its value, each condition asked as a part of
 /// the goal, its proof a step of `proof`. One mention of the lemma, so
 /// the goals of its conditions are read at its levels.
-pub(crate) fn applied<'s>(
+fn applied<'s>(
     check: &mut Searching<'s>,
     goal: &Goal<'_>,
     matched: &luminus_rules::Matched<'s>,

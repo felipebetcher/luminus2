@@ -579,16 +579,16 @@ pub(crate) fn shared_of_atoms(
 
 /// The equations stated to the arithmetic, each a proof and its type,
 /// and the steps that name those whose proofs are steps.
-pub(crate) type Stated = (Vec<(Value, Value)>, Vec<ProofStep>);
+type Stated = (Vec<(Value, Value)>, Vec<ProofStep>);
 
 /// What the closure makes of the atoms of a reading: the hypotheses, and
 /// the splits it names for cases.
-pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
+type Of = (Vec<(Value, Value)>, Vec<Split>);
 
 /// The atoms of a reading, each with whether it is of the `Integer`, its
 /// atoms of a fraction type, and the products, quotients and remainders
 /// it read.
-pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
+type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
 pub(crate) fn new_reader() -> Reader {
@@ -1475,18 +1475,18 @@ impl Exchange {
     }
 
     /// The equations stated to the arithmetic, from the place given on.
-    pub(crate) fn shared_from(&self, place: usize) -> &[(Value, Value)] {
+    fn shared_from(&self, place: usize) -> &[(Value, Value)] {
         &self.shared[place..]
     }
 
     /// The steps that prove the equations stated since they were last
     /// taken: they stand in the proof of the goal before what reads them.
-    pub(crate) fn take_steps(&mut self) -> Vec<ProofStep> {
+    fn take_steps(&mut self) -> Vec<ProofStep> {
         std::mem::take(&mut self.steps)
     }
 
     /// How many equations were stated to the arithmetic.
-    pub(crate) fn shared_count(&self) -> usize {
+    fn shared_count(&self) -> usize {
         self.shared.len()
     }
 
@@ -2556,7 +2556,7 @@ fn without_body<'s>(
 // tidy(decides unfold): a value computed a call at a time, to the last call it is stuck at: no goal
 // tidy(decides shape): decided equality: a value computed as far as it goes, a literal or a
 // variable
-pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
+fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;

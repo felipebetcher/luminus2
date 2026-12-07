@@ -228,7 +228,7 @@ pub fn is_zero(check: &mut Asking<'_>, number: Value) -> Stopping<bool> {
 
 /// An address with its steps taken off: what is left, as written and as
 /// it reads, and the steps, outermost first.
-pub(crate) struct SteppedOff {
+struct SteppedOff {
     written: Value,
     root: Value,
     steps: Vec<Step>,
@@ -238,7 +238,7 @@ pub(crate) struct SteppedOff {
 /// The steps of an address taken off, through what it is bound to: the
 /// equations of the scope are kept by their sides as written, a local
 /// bound to the root. O(the steps).
-pub(crate) fn steps_off(check: &mut Asking<'_>, address: Value) -> Stopping<SteppedOff> {
+fn steps_off(check: &mut Asking<'_>, address: Value) -> Stopping<SteppedOff> {
     let mut steps = Vec::new();
     let mut written = address;
     let mut at = check.read_through(address)?;

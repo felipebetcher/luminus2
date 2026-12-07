@@ -158,11 +158,7 @@ pub(crate) fn view_address(
 /// The family of an access, the default `Shell` gives its last binder,
 /// read where it is given the arguments of a shell of the access
 /// `access`, none taken and none kept. O(the binders of `Shell`).
-pub(crate) fn access_family(
-    check: &mut Tokens<'_>,
-    node: Node,
-    access: [Value; 4],
-) -> Stopping<Value> {
+fn access_family(check: &mut Tokens<'_>, node: Node, access: [Value; 4]) -> Stopping<Value> {
     let shell = cut_needs(check, node, Role::Shell)?;
     let piece = cut_needs(check, node, Role::NamedPiece)?;
     let piece = luminus_checker_asking::library::applied(check, piece, &[])?;
@@ -387,7 +383,7 @@ pub fn cut_at(
 }
 
 /// The instance a cut is through, written where the rule asks it.
-pub(crate) type Through<'a, 's> = &'a dyn Fn(&mut Tokens<'s>) -> Stopping<Typed>;
+type Through<'a, 's> = &'a dyn Fn(&mut Tokens<'s>) -> Stopping<Typed>;
 
 /// A cut of a token of a former that holds the content of its cell,
 /// through its instance of `Shelled`, whose family is `family` and which
@@ -617,7 +613,7 @@ pub fn unwritten(
 
 /// A record mended of its fields as they are, and the token found for
 /// each field whose named token was gone, by field.
-pub(crate) type Mended = (Value, Vec<(u32, Held)>);
+type Mended = (Value, Vec<(u32, Held)>);
 
 /// The value of a record of the cell type `of` whose fields are the
 /// values given, what the second mend gives where no content is asked

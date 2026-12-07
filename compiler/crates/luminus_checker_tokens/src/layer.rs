@@ -26,7 +26,7 @@ use luminus_checker_state::logs::Appended;
 pub struct Tokens<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
-    pub(crate) below: Searching<'s>,
+    below: Searching<'s>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`): a statement reserved in front of a statement
     /// of one that ended is settled with it (`luminus_checker`, `bound_in_front.rs`, `settle`).

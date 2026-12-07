@@ -492,7 +492,7 @@ pub(crate) fn through_views(
 ///
 /// O(what is read times the scope), and for the order O(the binders
 /// times what their types read through values).
-pub(crate) fn read_locals(
+fn read_locals(
     check: &mut Searching<'_>,
     of: &Goal<'_>,
     types: &[Value],
@@ -849,7 +849,7 @@ pub(crate) fn fault(check: &mut Searching<'_>, at: impl Where) -> Stop {
 /// `number(a) == number(b)`, asked as a part of the goal under the same
 /// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
 /// None where the goal is no such `Equal`, or the part is not proved.
-pub(crate) fn through_goal(
+fn through_goal(
     check: &mut Searching<'_>,
     goal: &crate::deciders::Goal<'_>,
 ) -> Stopping<Option<crate::deciders::Answer>> {

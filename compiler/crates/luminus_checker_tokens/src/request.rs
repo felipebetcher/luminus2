@@ -26,7 +26,7 @@ use luminus_checker_asking::token_requests::{computed, headed, is_open, matching
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
-pub(super) fn candidates(
+pub(crate) fn candidates(
     check: &mut Tokens<'_>,
     (head, function): (&Head, Option<Value>),
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
@@ -38,7 +38,7 @@ pub(super) fn candidates(
 /// The tokens of a head in scope at the roots of the class of an
 /// address (`luminus_checker_asking`, `addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
-pub(super) fn at_class(
+pub(crate) fn at_class(
     check: &mut Tokens<'_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
@@ -60,7 +60,7 @@ pub(super) fn at_class(
 /// its roots).
 // tidy(decides unify_tokens_at): the one reader of the tokens kept by root: those of every root of
 // the class
-pub(super) fn of_class(
+pub(crate) fn of_class(
     check: &mut Tokens<'_>,
     key: luminus_checker_asking::addresses::Root,
 ) -> Stopping<Vec<luminus_checker_asking::unify::Token>> {
@@ -104,7 +104,7 @@ fn same_head(
 
 /// Tokens of the scope sorted into those no use on the path to here
 /// spent, and those spent with where.
-pub(super) fn sorted(
+pub(crate) fn sorted(
     check: &mut Tokens<'_>,
     tokens: Vec<luminus_checker_asking::unify::Token>,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
@@ -185,7 +185,7 @@ pub(super) fn sorted(
 /// token of the former went. O(the candidates times the arguments fixed)
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
-pub(super) fn by_arguments(
+pub(crate) fn by_arguments(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -268,10 +268,10 @@ pub(super) fn by_arguments(
 /// proved the same that do not convert, and of those at a log, each with
 /// the index it is cast to there, what the request left open there in
 /// the place of the entries, and what was taken off.
-pub(super) struct Fit {
-    pub(super) held: Held,
-    pub(super) proved: Vec<usize>,
-    pub(super) logged: Vec<(
+pub(crate) struct Fit {
+    pub(crate) held: Held,
+    pub(crate) proved: Vec<usize>,
+    pub(crate) logged: Vec<(
         usize,
         Value,
         Value,
@@ -281,7 +281,7 @@ pub(super) struct Fit {
 
 /// A candidate's index at a log, and the start the request asks it to
 /// grow from, which it does not hold.
-pub(super) type NotHeld = (Value, Value);
+type NotHeld = (Value, Value);
 
 /// The candidates that answer a request, innermost first: those each
 /// argument of whose type the request fixes is proved the same, and each
@@ -296,7 +296,7 @@ pub(super) type NotHeld = (Value, Value);
 /// there a decision can change the answer, and elsewhere it would only
 /// keep the parts of a loop's head it read (`heads::where_it_stands`),
 /// for a candidate that answers nothing.
-pub(super) fn answering(
+pub(crate) fn answering(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -395,7 +395,7 @@ pub(super) fn answering(
 }
 
 /// An argument of a token type, by its position.
-pub(super) fn argument_of(
+pub(crate) fn argument_of(
     check: &mut Tokens<'_>,
     type_: Value,
     position: usize,
@@ -411,7 +411,7 @@ pub(super) fn argument_of(
 }
 
 /// Two arguments compared.
-pub(super) enum Same {
+pub(crate) enum Same {
     /// One converts with the other.
     Converts,
     /// Decided equality proves them the same: the proof.
@@ -432,7 +432,7 @@ pub(super) enum Same {
 /// address is; otherwise it is in doubt. What the decision logs stands
 /// nowhere: only its answer is read. The search chooses where it stands,
 /// so the two are read there (`heads::where_it_stands`).
-pub(super) fn same_argument(
+pub(crate) fn same_argument(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,

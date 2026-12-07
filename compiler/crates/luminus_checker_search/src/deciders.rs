@@ -487,7 +487,7 @@ impl From<Unproved> for Answer {
 impl Failure {
     /// What the failure says, out of an attempt given up (`GivenUp`),
     /// its message made before the attempt is.
-    pub(crate) fn given_up(self, check: &mut Searching<'_>) -> GivenUp {
+    fn given_up(self, check: &mut Searching<'_>) -> GivenUp {
         match self {
             Self::Refuted(Refutation {
                 code,
@@ -584,7 +584,7 @@ pub(crate) enum Split {
 type Given = Rc<[(Value, Value)]>;
 
 /// A decider: a goal to its answer.
-pub(crate) type Decider = fn(&mut Searching<'_>, &Goal<'_>) -> Stopping<Answer>;
+type Decider = fn(&mut Searching<'_>, &Goal<'_>) -> Stopping<Answer>;
 
 /// The deciders by the role of the head of their goal.
 const TABLE: &[(Role, Decider)] = &[
@@ -665,10 +665,10 @@ fn named(
 
 /// The formers of the splits a variable a split made comes from, each as
 /// the hypotheses are kept by head (`luminus_checker_asking`, `unify.rs`, `head_of`).
-pub(crate) type Ancestry = Rc<[(usize, u32)]>;
+type Ancestry = Rc<[(usize, u32)]>;
 
 /// The decider of a head, with the role it plays.
-pub(crate) type Played = (Role, Decider);
+type Played = (Role, Decider);
 
 /// What a branch of a proof by cases holds: every hypothesis there, the
 /// variables the splits made, each with the formers of the splits it
@@ -1110,7 +1110,7 @@ pub enum Quietly<P = Value, R = ()> {
 /// What a goal asked quietly and not proved gives back out of its
 /// attempt (`quietly`): of a refutation, what its asker keeps. A wait on
 /// an unknown older than the attempt leaves it as `Stop::Waits`.
-pub(crate) enum Unanswered<R> {
+enum Unanswered<R> {
     Refuted(R),
     Stopped(Budget),
     NoAnswer,
@@ -1407,7 +1407,7 @@ fn asked_and_written(
 
 /// What the driver found of a goal: the answer, and where the proof is
 /// not the decider's of the head, what that decider answered.
-pub struct Asked {
+pub(crate) struct Asked {
     pub(crate) answer: Answer,
     of_head: Option<Answer>,
 }
@@ -1653,10 +1653,7 @@ pub const DECIDED: [Role; TABLE.len()] = {
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-pub(crate) fn played_at(
-    check: &mut Searching<'_>,
-    head: Value,
-) -> Stopping<Option<(Role, Decider)>> {
+fn played_at(check: &mut Searching<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
     Ok(
         luminus_checker_asking::unify::role_at(check, head, &DECIDED)?
             .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()),
@@ -2278,7 +2275,7 @@ pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
 /// At a type of a closed sign and width the message names the type and
 /// its range; at another it is what the hole read, `failed`.
 // tidy(drops_error): the words of LUS2015: a type whose numbers wait is not named with its range
-pub(crate) fn does_not_fit(
+fn does_not_fit(
     check: &mut Searching<'_>,
     node: Node,
     written: Literal,

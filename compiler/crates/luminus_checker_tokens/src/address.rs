@@ -45,7 +45,7 @@ fn went(
 }
 
 /// The answer of a former with an address.
-pub(super) fn by_address(
+pub(crate) fn by_address(
     check: &mut Tokens<'_>,
     node: Node,
     (type_, asked): (Value, &Asked),
@@ -333,7 +333,7 @@ fn compared(
 /// The access to an array at the address a request asks mended from the
 /// pieces below it, at the content the mend gives where none is asked
 /// (`sliced.rs`, `mended`); none where no pieces tile it.
-pub(super) fn mended_below(
+pub(crate) fn mended_below(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -374,9 +374,9 @@ pub(super) fn mended_below(
 /// undecided: what the arithmetic found where one is neither the same nor
 /// apart, and the unknown a decision waited on, where one did.
 #[derive(Default)]
-pub(super) struct Undecided {
-    pub(super) why: Option<String>,
-    pub(super) waits: Option<luminus_rules::terms::Unknown>,
+pub(crate) struct Undecided {
+    pub(crate) why: Option<String>,
+    pub(crate) waits: Option<luminus_rules::terms::Unknown>,
 }
 
 impl Undecided {
@@ -389,7 +389,7 @@ impl Undecided {
 
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
-pub(super) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop {
+pub(crate) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop {
     if crate::errors::rests_on_a_failure(check) {
         return Stop::Reported;
     }
@@ -419,7 +419,7 @@ pub(super) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop 
 /// are several answers, and pieces none of which holds the part fixed
 /// answer only by a join. A former with no part has one piece. O(the
 /// pieces) comparisons of parts and joins.
-pub(super) fn taken(
+pub(crate) fn taken(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -488,10 +488,10 @@ fn is_access(check: &mut Tokens<'_>, held: &Held) -> Stopping<bool> {
 
 /// A token proved at the address asked: the proof where its address does
 /// not convert, and whether it answers where some address converts.
-pub(super) type AtAddress = (Held, Option<Value>, bool);
+type AtAddress = (Held, Option<Value>, bool);
 
 /// A token above the address asked, with the steps down to it.
-pub(super) type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
+type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
 
 /// A token compared with the address asked: kept among those proved the
 /// same, with the proof where its address does not convert and whether it
@@ -502,7 +502,7 @@ pub(super) type Above = (Held, Vec<luminus_checker_asking::addresses::Step>);
 #[allow(clippy::too_many_arguments)]
 // tidy(waits stop_waits): a token whose address waits answers nothing where another is the same, as
 // one in doubt; where none answers the request waits on it (`by_address`)
-pub(super) fn compare(
+pub(crate) fn compare(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -582,7 +582,7 @@ pub(super) fn compare(
 /// A token cut down to the address a request asks, one step at a time,
 /// each by the cut of its kind (`luminus_checker_asking`, `addresses.rs`, The steps): a field step
 /// by the cut of the record, the piece at the cell of the field.
-pub(super) fn cut_down(
+pub(crate) fn cut_down(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -793,7 +793,7 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
 /// A token cast to the arguments a request fixes at `positions`, along
 /// the proofs that each is the same as its own, bound in front with no
 /// name.
-pub(super) fn cast_to(
+pub(crate) fn cast_to(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -813,7 +813,7 @@ pub(super) fn cast_to(
 /// request's index with the entries it holds in the place of what the
 /// request left open (`log_entries::answers`), then as
 /// `cast_to` at the positions proved the same.
-pub(super) fn cast_fit(
+pub(crate) fn cast_fit(
     check: &mut Tokens<'_>,
     node: Node,
     fit: super::request::Fit,
@@ -875,7 +875,7 @@ pub(super) fn cast_fit(
 /// position the statement in work stands in.
 // tidy(decides write_in_front): a token or a fact cast to the arguments a request fixes, a
 // statement in front that uses the token as a move does
-pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
+pub(crate) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
@@ -1129,10 +1129,7 @@ pub fn access_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<V
 
 /// The address and the content of an `Access`; none for any other type,
 /// as the rules know it (`Check::access_parts`).
-pub(super) fn access_parts(
-    check: &mut Tokens<'_>,
-    type_: Value,
-) -> Stopping<Option<(Value, Value)>> {
+fn access_parts(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
     Ok(check
         .access_parts(type_)?
         .map(|[_, at, content, _]| (at, content)))

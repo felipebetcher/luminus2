@@ -38,7 +38,7 @@ use crate::layer::Tokens;
 /// the address.
 // tidy(bounded): one level for each field of a record held in place in a cell, mended from the
 // pieces of its cut: the nesting of the cell type as written
-pub(super) fn mended_at(
+pub(crate) fn mended_at(
     check: &mut Tokens<'_>,
     node: Node,
     (asked, former): (Option<Value>, &Head),
@@ -387,7 +387,7 @@ pub(super) fn mended_at(
 /// spent (`rebuilt`), for the record of the fields as they are
 /// (`pieces.rs`, `record_of`) and for a content asked. None where none
 /// answers. O(one search and a build).
-pub(super) fn token_in_field(
+pub(crate) fn token_in_field(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
@@ -418,7 +418,7 @@ fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
 }
 
 /// The value of a token in hand: its local, read through its fields.
-pub(super) fn held_value(check: &mut Tokens<'_>, held: &Held) -> Stopping<Value> {
+pub(crate) fn held_value(check: &mut Tokens<'_>, held: &Held) -> Stopping<Value> {
     let mut value = Value::Local(held.local);
     for &step in &held.path {
         value = check.field_of(value, step)?;
@@ -443,12 +443,7 @@ fn holds_no_value(check: &mut Tokens<'_>, held: &Held, family: Value) -> Stoppin
 
 /// A token of `family` emptied where it holds a value: forgotten
 /// (`moves.rs`, `forgotten`).
-pub(super) fn emptied(
-    check: &mut Tokens<'_>,
-    node: Node,
-    held: Held,
-    family: Value,
-) -> Stopping<Held> {
+fn emptied(check: &mut Tokens<'_>, node: Node, held: Held, family: Value) -> Stopping<Held> {
     let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -471,7 +466,7 @@ pub(super) fn emptied(
 /// none where the token is an access whose family is not at hand.
 // tidy(bounded): one level for each field of a record held in place in a cell, mended from the
 // pieces of its cut: the nesting of the cell type as written
-pub(super) fn piece_at(
+pub(crate) fn piece_at(
     check: &mut Tokens<'_>,
     node: Node,
     target: &luminus_checker_asking::addresses::Address,
@@ -497,7 +492,7 @@ pub(super) fn piece_at(
 }
 
 /// The content a request fixes, where it fixes one.
-pub(super) fn asked_content(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<Value>> {
+pub(crate) fn asked_content(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<Value>> {
     match asked.roles.content {
         Some(position) if !is_open(check, asked.arguments[position])? => {
             Ok(Some(asked.arguments[position]))
@@ -507,7 +502,7 @@ pub(super) fn asked_content(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<O
 }
 
 /// A token a shell names, as the path to here leaves it.
-pub(super) enum Named {
+enum Named {
     /// In hand: a local no use spent, or a field of a local
     /// (`field_named`).
     InHand(Held),
@@ -518,7 +513,7 @@ pub(super) enum Named {
 /// The tokens a shell names in `taken`, in order, where each is one.
 // tidy(as_it_stands): the tokens a shell names, each the local written there: a piece that is no
 // local, an unknown among them, names no token held
-pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
+fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -626,7 +621,7 @@ fn built_in_front(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<
 }
 
 /// A token in scope of a type all of whose values are one.
-pub(super) fn token_of_type(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<Held>> {
+fn token_of_type(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };

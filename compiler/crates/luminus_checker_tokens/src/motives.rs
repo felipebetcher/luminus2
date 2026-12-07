@@ -74,7 +74,7 @@ pub fn motive_read_off(
 /// The motive of a `match` read off the type expected, the scrutinee
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
-pub(crate) fn family_motive(
+fn family_motive(
     check: &mut Tokens<'_>,
     family: luminus_rules::terms::Term,
     inside: luminus_rules::Environment,
@@ -129,11 +129,7 @@ pub fn stated(
 /// hypotheses of a branch). O(the fields).
 // tidy(drops_error): a field given its value where the driver enters it, which has no way to stop:
 // the rule reads it again, and refuses or waits where it does not fit
-pub(crate) fn excluded(
-    check: &mut Tokens<'_>,
-    node: Node,
-    exclusion: &Exclusion,
-) -> Stopping<Value> {
+fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stopping<Value> {
     let fields = check.excluded_fields(exclusion)?;
     let count = fields
         .as_ref()
@@ -200,7 +196,7 @@ pub(crate) fn excluded(
 /// indices).
 // tidy(drops_error): a binder given its value where the driver enters it, which has no way to stop:
 // the rule reads it again, and refuses or waits where it does not fit
-pub(crate) fn indexed_sides(
+fn indexed_sides(
     check: &mut Tokens<'_>,
     exclusion: &Exclusion,
     family: luminus_rules::Telescope,

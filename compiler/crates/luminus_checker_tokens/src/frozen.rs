@@ -12,12 +12,11 @@ use super::*;
 use crate::layer::Tokens;
 
 /// An access a `Frozen` gave by `thaw`, to be frozen again: the address
-/// of the `Frozen`, where it was asked, and the former of the token,
-/// whose instance of `Freezable` freezes it.
+/// of the `Frozen` and the former of the token, whose instance of
+/// `Freezable` freezes it.
 #[derive(Clone, Copy)]
 pub struct Thawed {
     pub address: Value,
-    pub node: Node,
     pub former: luminus_names::names::Key,
 }
 
@@ -127,7 +126,6 @@ pub(crate) fn thawed(
             made[1],
             Thawed {
                 address: theirs,
-                node,
                 former,
             },
         );

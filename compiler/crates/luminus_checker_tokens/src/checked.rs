@@ -179,7 +179,7 @@ pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stoppi
 /// `field_written`, of a value written after its subject was announced:
 /// a use of a local in it is then read through the field, as the walk
 /// reads one it announced the subject of before it walked the value.
-pub fn field_written_under(
+pub(crate) fn field_written_under(
     check: &mut Tokens<'_>,
     subject: &luminus_rules::Subject,
     typed: Typed,
@@ -273,7 +273,7 @@ pub fn tupled<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
 }
 
 /// The steps of `driven`, each answered until the call is typed.
-pub(crate) fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
+fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     mut step: CallStep,
     mut meets: Option<(Vec<bool>, Value)>,
@@ -357,12 +357,7 @@ fn result_met(
 
 /// The part as the rule, the array or the cast gives it at the type
 /// expected (`checked`).
-pub(crate) fn met(
-    check: &mut Tokens<'_>,
-    node: Node,
-    typed: Typed,
-    expected: Expected,
-) -> Stopping<Typed> {
+fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> Stopping<Typed> {
     let found = typed.type_();
     let wanted = expected.type_();
     let typed = match by_rule(check, typed, expected)? {
@@ -407,11 +402,7 @@ pub(crate) fn met(
 /// What is said where a number of the integers stands where a part or a
 /// rational is expected: no number becomes one but by its conversion
 /// (`language/values.md`, Literals, Parts).
-pub(crate) fn conversion_named(
-    check: &mut Tokens<'_>,
-    found: Value,
-    expected: Value,
-) -> Option<&'static str> {
+fn conversion_named(check: &mut Tokens<'_>, found: Value, expected: Value) -> Option<&'static str> {
     let (Ok(found), Ok(expected)) = (check.numeric(found), check.numeric(expected)) else {
         return None;
     };
@@ -437,7 +428,7 @@ pub(crate) fn conversion_named(
 /// or an array, is `contents(items)`, the list of its full cells
 /// (`language/memory.md`, Arrays), which decided equality and
 /// unification invert.
-pub(crate) fn cells_where_array(
+fn cells_where_array(
     check: &mut Tokens<'_>,
     node: Node,
     typed: Typed,
@@ -479,7 +470,7 @@ pub(crate) fn cells_where_array(
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.
-pub(crate) fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typed> {
+fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typed> {
     let contents = check.state.needed(
         Role::Contents,
         at_node(node),
@@ -542,7 +533,7 @@ pub fn sized(
 // it, a fit whose refusal gives the part back to the mismatch it was; then from the values a full
 // content of the access at the address packs, a fit whose refusal leaves the view at the values the
 // type fixed
-pub(crate) fn viewed(
+fn viewed(
     check: &mut Tokens<'_>,
     node: Node,
     walked: Typed,
@@ -654,7 +645,7 @@ pub(crate) fn view_at(
 }
 
 /// Whether two types are of one former at their weak heads.
-pub(crate) fn same_former(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopping<bool> {
+fn same_former(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopping<bool> {
     Ok(
         match (
             luminus_checker_asking::shapes::called(

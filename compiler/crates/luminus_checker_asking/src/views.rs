@@ -36,7 +36,7 @@ use luminus_names::role_table::Role;
 #[derive(Clone, Copy)]
 pub struct ViewOf {
     pub view: Value,
-    pub of: Value,
+    of: Value,
     pub system: Value,
 }
 

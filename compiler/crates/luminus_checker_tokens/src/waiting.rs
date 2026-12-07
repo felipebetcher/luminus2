@@ -169,7 +169,7 @@ pub struct Moves {
 /// nothing runs, one that chose its token is kept where its binder is
 /// asked again (`deferred_here`), and one a claim keeps waiting waits for
 /// the end of its statement (`Answer::AtItsStatementEnd`).
-pub(super) fn deferred(
+pub(crate) fn deferred(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
@@ -182,7 +182,7 @@ pub(super) fn deferred(
 /// As `deferred`, the first field of the place of its moves, the token,
 /// of the type `first` where it is given: the request as asked, where no
 /// binder of a call is asked again to give its type.
-pub(super) fn deferred_typed(
+pub(crate) fn deferred_typed(
     check: &mut Tokens<'_>,
     node: Node,
     (type_, first): (Value, Option<Value>),
@@ -265,7 +265,7 @@ fn kept_and_claimed(
 /// whatever fixed the binder. Where no statement stands to hold moves it
 /// is left as any other, answered as it stands. O(1) beside the types
 /// written.
-pub(super) fn left_to_a_default(
+pub(crate) fn left_to_a_default(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
@@ -645,7 +645,7 @@ fn request_left_to_defaults(
 /// first of the unknowns it waits on not solved yet, which pressing it
 /// can fix; none where each is, and its moves wait for the walk to take
 /// them up.
-pub(super) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unknown> {
+pub(crate) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unknown> {
     check
         .claims()
         .iter()
@@ -656,7 +656,7 @@ pub(super) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unkno
 
 /// The unknown whose solution ends the claim on a token in hand, where a
 /// claim holds it here.
-pub(super) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
+pub(crate) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
     holding(check)
         .into_iter()
         .rev()
@@ -675,7 +675,7 @@ pub(super) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Opt
 /// head yet may come to any former.
 // tidy(waits stop_waits): a claim blocks at an address not proved apart (`language/tokens.md`, A
 // request that waits): one whose decision waits is not
-pub(super) fn blocking(
+pub(crate) fn blocking(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -862,7 +862,7 @@ impl TokensStep {
     /// before, its answer would read that binder open and wait again
     /// inside its place; so it is kept on it instead (`luminus_checker`,
     /// `steps.rs`, `drain_since`). O(those binders).
-    pub fn waits_still(&self, check: &Tokens<'_>) -> Option<Unknown> {
+    pub(crate) fn waits_still(&self, check: &Tokens<'_>) -> Option<Unknown> {
         match self {
             Self::Moves(moves) => moves.then.iter().copied().find(|&on| open(check, on)),
             Self::Kept { .. } | Self::View { .. } => None,
@@ -1165,24 +1165,24 @@ struct MovesKept {
 /// fill, open while the claim holds.
 #[derive(Clone)]
 pub(crate) struct Claim {
-    pub(crate) token: Option<Held>,
-    pub(crate) type_: Value,
-    pub(crate) at: Option<u32>,
-    pub(crate) until: Unknown,
+    token: Option<Held>,
+    type_: Value,
+    at: Option<u32>,
+    until: Unknown,
     /// What the request waits on, whose solution takes it up.
-    pub(crate) on: Unknown,
+    on: Unknown,
     /// The binders of defaults it waits on after `on`, where it was left
     /// to them (`left_to_a_default`).
-    pub(crate) then: Vec<Unknown>,
+    then: Vec<Unknown>,
     /// Whether its moves are reserved in front, so that what its path
     /// leaves holds a name whose type is known only once they are written.
-    pub(crate) reserved: bool,
+    reserved: bool,
     /// Where it was left to the defaults of its statement
     /// (`left_to_a_default`), how many unknowns were made when it
     /// claimed: its request, made once its call has asked every request,
     /// is the first unknown from there whose moves stand where its moves
     /// do (`request_left_to_defaults`).
-    pub(crate) left_from: Option<usize>,
+    left_from: Option<usize>,
 }
 
 impl Claim {

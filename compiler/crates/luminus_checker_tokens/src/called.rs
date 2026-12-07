@@ -62,8 +62,7 @@ use luminus_rules::{Parameter, Sign};
 /// source against its binder: given the call, the entry, the binder and
 /// its sign (`luminus_checker`, `entries.rs`, `argument`). A call the search for tokens
 /// writes has no such operand (`no_entry`).
-pub(crate) type WalkEntry<'e, L> =
-    &'e mut dyn FnMut(&mut L, Node, Node, Parameter, &Sign) -> Stopping<Answer>;
+type WalkEntry<'e, L> = &'e mut dyn FnMut(&mut L, Node, Node, Parameter, &Sign) -> Stopping<Answer>;
 
 /// The walk of an entry of a call that has none: a call the search for
 /// tokens writes gives values and parts it walked, never a part of the
@@ -129,7 +128,7 @@ fn filled_by_name<'s, L: crate::layer::ReachesTokens<'s>>(
 /// as the walk reads one it announced the call of before it walked the
 /// callee. A tracked function held `ghost` is called so, and a value
 /// held so read as a value is erased where a value must exist.
-pub fn call_written_under<'s, L: crate::layer::ReachesTokens<'s>>(
+pub(crate) fn call_written_under<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     (subject, function): (luminus_rules::Subject, Typed),
@@ -336,7 +335,7 @@ pub fn entries_left_out(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool
 /// is read in its turn, so what runs keeps the order written
 /// (`language/syntax.md`, Application). O(1): the reduced form
 /// answers both of each node (`luminus_reduced`, `Statement::runs_nothing`).
-pub fn waits_for_its_type(check: &Tokens<'_>, entry: Option<Node>) -> bool {
+fn waits_for_its_type(check: &Tokens<'_>, entry: Option<Node>) -> bool {
     let statement = check.state.statement();
     entry.is_some_and(|entry| {
         statement.type_source(entry).needs_the_type_expected() && statement.runs_nothing(entry)
@@ -495,7 +494,7 @@ pub(crate) fn contradiction_answers(
 /// The token for a binder of the call in work given last, asked again:
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
-pub(crate) fn answered_last(
+fn answered_last(
     check: &mut Tokens<'_>,
     node: Node,
     parameter: Parameter,

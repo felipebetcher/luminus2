@@ -45,7 +45,7 @@ impl<'s> Instance<'s> {
     /// The type of the instance where it is a member of the table: the
     /// trait at its arguments past its binders. None of a field of a
     /// record.
-    pub(super) fn trait_at(&self, check: &mut Tokens<'s>) -> Stopping<Option<Value>> {
+    pub(crate) fn trait_at(&self, check: &mut Tokens<'s>) -> Stopping<Option<Value>> {
         let InstanceOf::Member(block, member) = self.of else {
             return Ok(None);
         };
@@ -57,7 +57,7 @@ impl<'s> Instance<'s> {
     /// mention of it at a site of its own types it: what is read of it
     /// goes into a term, as the family of a shell does, at the levels of
     /// the block. None of a field of a record.
-    pub(super) fn trait_mentioned(&self, check: &mut Tokens<'s>) -> Stopping<Option<Value>> {
+    pub(crate) fn trait_mentioned(&self, check: &mut Tokens<'s>) -> Stopping<Option<Value>> {
         let InstanceOf::Member(block, member) = self.of else {
             return Ok(None);
         };
@@ -94,10 +94,7 @@ pub enum Applied {
 }
 
 /// The instance of `Fractional` at the head of a token.
-pub(super) fn fractional<'s>(
-    check: &mut Tokens<'s>,
-    held: &Held,
-) -> Stopping<Option<Instance<'s>>> {
+fn fractional<'s>(check: &mut Tokens<'s>, held: &Held) -> Stopping<Option<Instance<'s>>> {
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };
@@ -198,7 +195,7 @@ fn fractional_or_refused<'s>(
 /// A token split into two at parts `p` and `q`, whose sum is its part as
 /// conversion reads it: `instance.split(p, q, whole)` of its former's
 /// instance of `Fractional`, bound in front of the statement.
-pub(super) fn split(
+pub(crate) fn split(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
@@ -222,7 +219,7 @@ pub(super) fn split(
 /// Two pieces at one address joined into one:
 /// `instance.join(p, q, left, right)` of their former's instance of
 /// `Fractional`, `p` and `q` the parts of the two.
-pub(super) fn joined(
+pub(crate) fn joined(
     check: &mut Tokens<'_>,
     node: Node,
     left: Held,
@@ -265,7 +262,7 @@ pub(super) fn joined(
 /// (`waiting.rs`). Two decided goals at most.
 // tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, which the
 // request is deferred with (`Found::Deferred`)
-pub(super) fn part_taken(
+pub(crate) fn part_taken(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -309,14 +306,14 @@ pub(super) fn part_taken(
 /// (`Found::Deferred`).
 // tidy(keeps_wait): a wait that carries the token chosen, which the request is deferred with
 // (`Found::Deferred`)
-pub(super) enum Taken {
+pub(crate) enum Taken {
     Held(Held),
     Waits { held: Held, on: Unknown },
 }
 
 /// The part a request asks compared with the part a token holds, by the
 /// two decided goals of `part_taken`, which writes nothing.
-pub(super) enum Parts {
+enum Parts {
     /// The token holds the part asked as it stands, or the part asked is
     /// open.
     Holds,
@@ -335,7 +332,7 @@ pub(super) enum Parts {
 /// it do. A budget passed is LUS9002.
 // tidy(waits stop_waits): not proved the same where that waits, the part may still be proved below:
 // the comparison waits only where it is not
-pub(super) fn part_compared(
+fn part_compared(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -420,10 +417,7 @@ pub fn whole_part(check: &mut Tokens<'_>, node: Node) -> Stopping<Value> {
 }
 
 /// The top and the bottom of a closed part, in lowest terms.
-pub(super) fn closed_part(
-    check: &mut Tokens<'_>,
-    part: Value,
-) -> Stopping<Option<(Vec<u32>, Vec<u32>)>> {
+fn closed_part(check: &mut Tokens<'_>, part: Value) -> Stopping<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
         luminus_checker_asking::library::offered_applied(check, Role::PartTop, &[part])?,
         luminus_checker_asking::library::offered_applied(check, Role::PartBottom, &[part])?,
@@ -439,11 +433,7 @@ pub(super) fn closed_part(
 }
 
 /// A closed `Natural` as a value.
-pub(super) fn natural(
-    check: &mut Tokens<'_>,
-    node: Node,
-    words: &[u32],
-) -> Stopping<Option<Value>> {
+fn natural(check: &mut Tokens<'_>, node: Node, words: &[u32]) -> Stopping<Option<Value>> {
     let _ = node;
     let Some(natural) = check.state.offered(Role::Natural) else {
         return Ok(None);
@@ -471,7 +461,7 @@ fn closed_natural<'s>(
 /// cast to it along the proof that the two are the same, which is
 /// LUS3002 where decided equality does not prove it
 /// (`language/tokens.md`, The address).
-pub(super) fn content_taken(
+pub(crate) fn content_taken(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -582,7 +572,7 @@ pub(super) fn content_taken(
 /// both ask, the class of the content decided by the rules
 /// (`Typing::forgettable`). A token whose former has no instance is not
 /// forgotten: LUS4006 too.
-pub(super) fn forgotten(
+pub(crate) fn forgotten(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -708,7 +698,7 @@ fn cells_asked_empty(check: &mut Tokens<'_>, token: Value, content: Value) -> St
     check.converts_where_it_stands(asked, empty)
 }
 
-pub(super) fn is_empty(check: &mut Tokens<'_>, content: Value) -> Stopping<bool> {
+fn is_empty(check: &mut Tokens<'_>, content: Value) -> Stopping<bool> {
     Ok(matches!(
         luminus_checker_asking::heads::content_value(
             check,
@@ -720,7 +710,7 @@ pub(super) fn is_empty(check: &mut Tokens<'_>, content: Value) -> Stopping<bool>
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.
-pub(super) fn pointed(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<Value>> {
+pub(crate) fn pointed(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<Value>> {
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
@@ -751,7 +741,7 @@ pub fn written(check: &mut Tokens<'_>, held: &Held) -> Stopping<Typed> {
 }
 
 /// A token as the operand of a move.
-pub(super) fn token_operand(check: &mut Tokens<'_>, node: Node, held: &Held) -> Stopping<Operand> {
+pub(crate) fn token_operand(check: &mut Tokens<'_>, node: Node, held: &Held) -> Stopping<Operand> {
     let part = token_walked(check, held)?;
     Ok(Operand::Walked { node, part })
 }
@@ -798,7 +788,7 @@ pub(crate) fn held_local(check: &mut Tokens<'_>, local: Local) -> Stopping<Held>
 /// statement and opened into `count` names with none written.
 // tidy(decides write_in_front): a move of the search through an instance: the instance, then the
 // call of its field, each a statement in front walked where the statement in work began
-pub(super) fn moved_through<'s>(
+pub(crate) fn moved_through<'s>(
     check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
@@ -888,7 +878,7 @@ pub(super) fn moved_through<'s>(
 /// values of the binders before it, read off the type of its field and
 /// written nowhere: what a move states of a token, as its type writes it.
 /// None where the instance has no such field.
-pub(super) fn move_binder<'s>(
+pub(crate) fn move_binder<'s>(
     check: &mut Tokens<'s>,
     instance: &Instance<'s>,
     field: &str,
@@ -952,7 +942,7 @@ pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -
     reason = "the words of a message: what waits is not named"
 )]
 // tidy(drops_error): the words of a message: a part not worded where it waits is `_`
-pub(crate) fn part_short(
+fn part_short(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,

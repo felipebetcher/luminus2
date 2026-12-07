@@ -137,12 +137,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
 /// The family a cast is along: a function of a value of `of` to the
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
-pub(crate) fn family_of(
-    check: &mut Tokens<'_>,
-    of: Value,
-    whole: Value,
-    leaf: Value,
-) -> Stopping<Typed> {
+fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> Stopping<Typed> {
     let began = check.began();
     let family_type = luminus_checker_asking::function_drivers::function_type_driven(
         check,
@@ -196,11 +191,7 @@ pub(crate) fn family_of(
 /// the decider that found it was asked: the value of the name it is bound
 /// to in front (`named_proofs`), or bound with that type where the `ap`
 /// reads it (`cast_over`).
-pub(crate) fn proved(
-    check: &mut Tokens<'_>,
-    proof: Value,
-    equation: [Value; 3],
-) -> Stopping<Typed> {
+fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stopping<Typed> {
     match check.force(proof)?.blocking() {
         luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
             if check.state.locals().contains_key(&local) =>
@@ -234,7 +225,7 @@ pub(crate) fn proved(
 /// `Equal` of the two at a type that converts with it, so that an
 /// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
 /// O(the scope) comparisons.
-pub(crate) fn equation_in_scope(
+fn equation_in_scope(
     check: &mut Tokens<'_>,
     (one, other): (Value, Value),
     of: Option<Value>,
@@ -268,7 +259,7 @@ pub(crate) fn equation_in_scope(
 /// written and decided apart: what that logs stands nowhere, and the
 /// proof is written again where the cast reads it, where nothing is
 /// counted.
-pub(crate) fn decided_equation(
+fn decided_equation(
     check: &mut Tokens<'_>,
     node: Node,
     (one, other): (Value, Value),
@@ -401,7 +392,7 @@ fn decided_goal(
 /// congruence itself. An application is read by its arguments only where
 /// no argument that differs is read by the type of a later one or of the
 /// result: the family over it would be no type.
-pub(crate) fn differing(
+fn differing(
     check: &mut Tokens<'_>,
     node: Node,
     (found, expected): (Value, Value),
@@ -452,7 +443,7 @@ pub(crate) fn differing(
 
 /// Whether two values are applications of functions that do not
 /// convert, or not both applications.
-pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stopping<bool> {
+fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stopping<bool> {
     let (Some((function, _)), Some((asked, _))) =
         (check.application(one)?, check.application(other)?)
     else {
@@ -464,7 +455,7 @@ pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value))
 /// Whether a type is a sort, or a function type to one at any depth:
 /// whether its values are types or families of types. A type whose head
 /// is not known yet waits: it may be either. O(the binders).
-pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
+fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
         let settled = check.settled_head(at)?;
@@ -486,7 +477,7 @@ pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<boo
 /// and their arguments (`differing`). False where either is no
 /// application, or where an argument that differs is read by the type of
 /// a later one or of the result.
-pub(crate) fn arguments(
+fn arguments(
     check: &mut Tokens<'_>,
     node: Node,
     (found, expected): (Value, Value),
@@ -813,7 +804,7 @@ fn beside(
 /// the cast stands, which the stages decide once what it read is solved
 /// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`deciders::Failing`).
-pub(crate) fn waiting_proof(
+fn waiting_proof(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,
@@ -875,7 +866,7 @@ pub(crate) fn casts_over(
 
 /// A proof that two values are equal and the type it says they are
 /// equal at.
-pub(crate) type Equation = [Value; 2];
+type Equation = [Value; 2];
 
 /// The proof of a pair: found, or to be decided by the stages, as a hole
 /// where the cast stands, since the deciders read an unknown not solved
@@ -888,9 +879,9 @@ pub(crate) enum Proof {
 
 /// A pair of two values that differ, at its path, with the proof that
 /// they are equal and the type they are equal at.
-pub(crate) type Pair = (Vec<Step>, Proof, Value);
+type Pair = (Vec<Step>, Proof, Value);
 
 /// A cast planned by `cast_where_equal`: the type of its sides, the
 /// sides, its family as a type with a variable at the place cast and
 /// that variable, its proof and the type its value has.
-pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);
+type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

@@ -21,7 +21,7 @@ use luminus_checker_state::layer::Reaches;
 pub struct Searching<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
-    pub(crate) below: Asking<'s>,
+    below: Asking<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the
     /// closure again. Set by `Closing` alone.

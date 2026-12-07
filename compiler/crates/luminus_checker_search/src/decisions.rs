@@ -45,7 +45,7 @@ use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 /// The member at the head of a field of an instance, at its binders as
 /// variables.
 // tidy(decides unfold): the value of an instance opened to its record: no goal
-pub(crate) fn field_member<'s>(
+fn field_member<'s>(
     check: &mut Searching<'s>,
     target: luminus_rules::terms::Target,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
@@ -132,7 +132,7 @@ pub fn field_index(
 /// the instance has: what decides where the field calls no member of its
 /// own, as a default the trait writes. None where the table gives none
 /// there. O(the binders of the instance and the fields of its trait).
-pub(crate) fn instance_field<'s>(
+fn instance_field<'s>(
     check: &mut Searching<'s>,
     former: Key,
     held: Held,
@@ -214,7 +214,7 @@ pub enum Written {
 /// What a field of the instance at a former decides, by the member it
 /// holds or as the field, as `written` says. None where the table gives
 /// no instance there.
-pub(crate) fn decides<'s>(
+fn decides<'s>(
     check: &mut Searching<'s>,
     former: Key,
     held_: Held,
@@ -237,7 +237,7 @@ pub(crate) fn decides<'s>(
 /// the instance holds is the first outside it. A loop over the steps.
 // tidy(decides shape): the member a value is read to through the unfoldings of its own block
 // tidy(decides unfold): the member a value calls: no goal
-pub(crate) fn head_member<'s>(
+fn head_member<'s>(
     check: &mut Searching<'s>,
     value: Value,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
@@ -421,7 +421,7 @@ pub fn gives_tuple<'s>(
 /// former, of the instance at the head of the type of its last binder
 /// that `HELD` reads. For the printer, which writes an operator in its
 /// place. O(the fields `HELD` names).
-pub(crate) fn held_by<'s>(
+fn held_by<'s>(
     check: &mut Searching<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -485,7 +485,7 @@ pub fn decision_at<'s>(
 /// decided by the decision of that order, and `Equal` at a type by the
 /// decision of its equality. None for any other head, and where the
 /// decision is the negation of another.
-pub(crate) fn decision_by_head<'s>(
+fn decision_by_head<'s>(
     check: &mut Searching<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -532,10 +532,7 @@ pub(crate) fn decision_by_head<'s>(
 /// of its `DecidableEquality`: `decide_not` of a decision that runs reads
 /// its proposition as a key, which an operand of the program is not.
 /// None elsewhere.
-pub(crate) fn negated_equality<'s>(
-    check: &mut Searching<'s>,
-    equal: Value,
-) -> Stopping<Option<Decides<'s>>> {
+fn negated_equality<'s>(check: &mut Searching<'s>, equal: Value) -> Stopping<Option<Decides<'s>>> {
     let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -591,7 +588,7 @@ pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
-pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
+fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
     let (head, arguments) = match shape.member_applied() {
         Some((mentioned, arguments)) => (
@@ -708,7 +705,7 @@ pub fn decision_value(
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
 // tidy(decides shape): the stop of `goal_head`, which waited on an unknown before
-pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
+fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
     let (mentioned, arguments) = match shape.member_applied() {
         Some((mentioned, Some(arguments))) => (mentioned, arguments),
@@ -770,13 +767,13 @@ pub enum Head<'s> {
 }
 
 /// A member of a block admitted.
-pub(crate) type Admitted<'s> = (
+type Admitted<'s> = (
     &'s std::sync::Arc<luminus_rules::terms::Block>,
     luminus_rules::terms::Member,
 );
 
 /// A member of a block, admitted or the block in work (none).
-pub(crate) type MemberOf<'s> = (
+type MemberOf<'s> = (
     Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     luminus_rules::terms::Member,
 );

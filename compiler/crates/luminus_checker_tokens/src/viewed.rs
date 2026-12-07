@@ -27,7 +27,7 @@ use luminus_rules::ViewedPart;
 /// An access to a cell of a some-type taken at the view `view` of its
 /// address: an empty cell at any values, a full one only at the values
 /// its content packs. None where the access is neither.
-pub(super) fn into_view(
+pub(crate) fn into_view(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
@@ -68,7 +68,7 @@ pub(super) fn into_view(
 /// The access at the cell of a some-type `target` taken back from a
 /// token at a view of it, where one is in scope: its content the values
 /// of the view packed with the value, or empty. None where none is.
-pub(super) fn viewed_back(
+pub(crate) fn viewed_back(
     check: &mut Tokens<'_>,
     node: Node,
     target: &Address,

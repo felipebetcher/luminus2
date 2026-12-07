@@ -93,7 +93,7 @@ fn array(check: &mut Tokens<'_>, held: &Held) -> Stopping<Option<Array>> {
 /// A token of an array cut down by one step of a range or a cell: the
 /// piece at the step. None where the token is no array or its former has
 /// no instance of `Sliceable`.
-pub(super) fn cut_by(
+pub(crate) fn cut_by(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -238,7 +238,7 @@ fn as_cell<'s>(
 /// one state spelled as a move asks it (`as_uninitialized` of
 /// `reinterpreted.rs` takes bytes as cells). None where the former has
 /// no instance.
-pub(super) fn spread_whole(
+pub(crate) fn spread_whole(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
@@ -360,7 +360,7 @@ fn windows_mended(
 /// Time: O(the pieces squared) comparisons of two starts, each a
 /// conversion and at most one decided goal, then a move for each piece,
 /// each one call bound in front. Space: the pieces.
-pub(super) fn mended(
+pub(crate) fn mended(
     check: &mut Tokens<'_>,
     node: Node,
     (asked, content): (&Asked, Option<Value>),
@@ -738,7 +738,7 @@ fn as_array<'s>(
 /// empties it (`moves.rs`, `forgotten`).
 // tidy(waits stop_waits): a comparison that waits keeps the token chosen with the wait, as a part's
 // does (`moves.rs`, `part_taken`)
-pub(super) fn gathered_whole(
+pub(crate) fn gathered_whole(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
@@ -1092,7 +1092,7 @@ fn range_end(check: &mut Tokens<'_>, node: Node, from: Value, count: Value) -> S
 /// the token is no array of a former with an instance of `Sliceable`.
 // tidy(waits stop_waits): forgetting a cell that turns out empty loses nothing: a decision that
 // waits answers as one that did not prove it
-pub(super) fn forgotten_at(
+pub(crate) fn forgotten_at(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -1149,7 +1149,7 @@ pub(super) fn forgotten_at(
 /// no range below the steps of the address asked. Silicon takes a request
 /// from every chunk that meets it
 /// (`QuantifiedChunkSupport.removePermissions`).
-pub(super) fn inside(
+pub(crate) fn inside(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,

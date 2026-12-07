@@ -29,7 +29,7 @@ use luminus_rules::{CutThroughPart, MendThroughPart};
 /// the token at it. None where the former has no instance.
 // tidy(decides write_in_front): the cut of a token through its former's instance of `Divisible`, a
 // move of the search written in front as any move is
-pub(super) fn cut_through(
+pub(crate) fn cut_through(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
@@ -79,7 +79,7 @@ pub(super) fn cut_through(
 /// front of the statement in work as an access is, its pieces and its
 /// shell of the instance's family (`pieces.rs`). None where the former
 /// has no instance.
-pub(super) fn cut_shelled<'s>(
+pub(crate) fn cut_shelled<'s>(
     check: &mut Tokens<'s>,
     node: Node,
     held: &Held,
@@ -109,7 +109,7 @@ pub(super) fn cut_shelled<'s>(
 // instance of `Divisible` from the token at each field: the nesting of the cell type as written
 // tidy(decides write_in_front): the mend of a token through its former's instance of `Divisible`, a
 // move of the search written in front as any move is
-pub(super) fn mended_through(
+pub(crate) fn mended_through(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,

@@ -184,7 +184,7 @@ impl<'s> Asking<'s> {
 
     /// The variables that stand for binders the calls in work give last,
     /// innermost first. O(the calls and what they give last).
-    pub fn given_last_standing(&self) -> impl Iterator<Item = luminus_rules::Local> + '_ {
+    pub(crate) fn given_last_standing(&self) -> impl Iterator<Item = luminus_rules::Local> + '_ {
         self.frames
             .iter::<GivenLast>()
             .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))

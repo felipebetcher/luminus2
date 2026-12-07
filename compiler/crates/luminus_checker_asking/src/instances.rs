@@ -247,7 +247,7 @@ pub fn from_table(
 
 /// The binders of a member applied, each an unknown with its value and
 /// its type, the result type, and the member applied to them.
-pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
+type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 
 /// A member applied with each binder left out, an unknown the end of the
 /// statement fills, made at `at`: each unknown with its value and its
@@ -255,7 +255,7 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 /// what it can by unifying that result with the type it asks. The types
 /// are read under the one mention the application writes, so what fills
 /// a binder is typed at the levels the rules read it at.
-pub(crate) fn applied(
+fn applied(
     check: &mut Asking<'_>,
     target: luminus_rules::terms::Target,
     at: impl luminus_checker_state::checker::Where,
@@ -391,11 +391,7 @@ pub fn beyond_numbers(
     reason = "the words of a message: what waits is not named"
 )]
 // tidy(drops_error): the words of the fix of a message: an instance whose head waits is not named
-pub(crate) fn instance_written(
-    check: &mut Asking<'_>,
-    trait_: Role,
-    type_: Value,
-) -> Option<String> {
+fn instance_written(check: &mut Asking<'_>, trait_: Role, type_: Value) -> Option<String> {
     let trait_ = check.state.offered(trait_)?.key();
     let (former, _) = luminus_checker_report::printer::called_as_it_stands(check, type_).ok()??;
     let run = &check.state;

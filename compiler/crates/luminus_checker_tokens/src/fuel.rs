@@ -180,12 +180,7 @@ pub fn at_call(
 /// The fuel a call from outside the body passes: the first, at the
 /// measure of the values it calls with, of one measure or of the order
 /// its body was found to go down by (`fuel_makers`).
-pub(crate) fn entry(
-    check: &mut Tokens<'_>,
-    join: Local,
-    parameter: &Parameter,
-    at: At,
-) -> Stopping<Typed> {
+fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> Stopping<Typed> {
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
         .logs
@@ -216,7 +211,7 @@ pub(crate) fn entry(
     crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 
-pub(crate) fn inner_call(
+fn inner_call(
     check: &mut Tokens<'_>,
     (inside, callee): (usize, usize),
     parameter: &Parameter,
@@ -253,7 +248,7 @@ pub fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
 /// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
-pub(crate) fn member_callee(
+fn member_callee(
     check: &mut Tokens<'_>,
     parameter: &Parameter,
 ) -> Stopping<Option<(usize, usize)>> {
@@ -276,7 +271,7 @@ pub(crate) fn member_callee(
     }))
 }
 
-pub(crate) fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
+fn node_of(at: At) -> Stopping<luminus_reduced::Node> {
     match at {
         At::Node(node) => Ok(node),
         At::Text(_) | At::First(_) | At::Before(_) => Err(luminus_rules::Wrong::malformed().into()),

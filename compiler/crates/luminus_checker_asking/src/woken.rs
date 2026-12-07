@@ -63,7 +63,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
 /// that only stood beside it. Where the run holds what is woken to the
 /// end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Asking<'_>, mark: usize) -> Stopping<()> {
+fn drain_since(check: &mut Asking<'_>, mark: usize) -> Stopping<()> {
     let woken = check.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());

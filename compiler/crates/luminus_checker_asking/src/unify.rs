@@ -885,11 +885,7 @@ pub fn fits_or_waits(check: &mut Asking<'_>, found: Value, expected: Value) -> R
 /// (`answered_question`, `settled_question`).
 // tidy(decides fits): the one asker of the rules' fit, whose answer the askers here go on from, the
 // rules owing what it leaves blocked
-pub(crate) fn fitted(
-    check: &mut Asking<'_>,
-    found: Value,
-    expected: Value,
-) -> Result<Fitted<()>, Refusal> {
+fn fitted(check: &mut Asking<'_>, found: Value, expected: Value) -> Result<Fitted<()>, Refusal> {
     check.fits(found, expected)
 }
 
@@ -1315,7 +1311,7 @@ impl Token {
 /// hypotheses gathered from the index stand in one order in every run:
 /// the index is keyed by heads, which name blocks by their address.
 #[derive(Clone, Copy)]
-pub(crate) struct Hypothesis {
+struct Hypothesis {
     position: u32,
     order: u32,
     entered: u32,

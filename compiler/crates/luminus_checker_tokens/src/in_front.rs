@@ -582,7 +582,7 @@ pub(crate) fn offers(check: &Tokens<'_>, local: Local, path: &[u32]) -> bool {
 
 /// The name reserved for a token of the scope around that stands where
 /// the walk is.
-pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
+fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
     let first = check.frames.get::<EnvironmentInWork>(at).first;
     let scope = &check.state.scope();
@@ -670,7 +670,7 @@ pub fn through(
 
 /// How a message names a token read through the environment: its name and
 /// the fields read of it.
-pub(crate) fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> String {
+fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> String {
     let mut text = check.state.named_local(local).to_owned();
     for field in path {
         text.push('.');
@@ -710,7 +710,7 @@ pub struct Writing<'s> {
     pub statement: luminus_rules::StatementDepth,
     /// Which sequence of the definition it is: a statement reserved in
     /// front in it is settled once its part is walked (`front::settle`).
-    pub(crate) serial: u32,
+    serial: u32,
     /// How deep the scope was where it began.
     pub depth: usize,
     /// The part in work the block of the sequence ends, where it ends
@@ -925,7 +925,7 @@ pub struct Reached {
     pub local: Local,
     pub path: Vec<u32>,
     pub type_: Value,
-    pub(crate) reserved: Option<(Local, usize)>,
+    reserved: Option<(Local, usize)>,
 }
 
 /// Where a part that gives a new value is bound.

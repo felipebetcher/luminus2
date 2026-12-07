@@ -20,11 +20,11 @@ use crate::layer::Tokens;
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
-pub(super) type FactFit = (Value, Value, Value);
+type FactFit = (Value, Value, Value);
 
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
-pub(super) fn facts_answering(
+pub(crate) fn facts_answering(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
@@ -103,7 +103,7 @@ fn answering_fact(check: &mut Tokens<'_>, node: Node, asked: &Asked) -> Stopping
 
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
-pub(super) fn fact_found(
+pub(crate) fn fact_found(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,

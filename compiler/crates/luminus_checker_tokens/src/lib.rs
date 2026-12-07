@@ -197,7 +197,7 @@ mod cases;
 pub mod checked;
 mod divided;
 pub(crate) mod errors;
-pub mod facts;
+mod facts;
 pub(crate) mod frozen;
 pub use frozen::Thawed;
 pub mod fuel;
@@ -234,7 +234,7 @@ pub(crate) use request::{Proved, prove};
 
 /// The head of the former that plays a role of the library.
 /// A role offered: none where the run plays none, and no token is of it.
-pub fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
+fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
     let played = check.state.offered(role)?;
     Some(Head::former(played.block(), played.member()))
 }

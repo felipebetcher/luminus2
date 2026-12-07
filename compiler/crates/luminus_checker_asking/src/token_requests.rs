@@ -293,7 +293,7 @@ pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
 
 /// Whether a value holds an unknown that is no proof: an argument open
 /// otherwise than by a binder its call gives last. O(the unknowns held).
-pub fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
+fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
     holds_unknown_besides(check, value, &[])
 }
 
@@ -356,7 +356,7 @@ pub fn matching(
 
 /// `matching`, read as it stands.
 // tidy(decides shape): the search compares a candidate with a request by every head
-pub(crate) fn matched(
+fn matched(
     check: &mut Asking<'_>,
     asked: Value,
     theirs: Value,
@@ -490,7 +490,7 @@ fn matched_tuple_types(
 
 /// The arguments of two calls of one member, or the fields of two tuples,
 /// matched in order: no where one is no, else in doubt where one is.
-pub(crate) fn matched_all(
+fn matched_all(
     check: &mut Asking<'_>,
     ones: luminus_rules::Arguments,
     others: luminus_rules::Arguments,
@@ -511,7 +511,7 @@ pub(crate) fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-pub(crate) fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
+fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
     Ok(if check.converts_where_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -523,7 +523,7 @@ pub(crate) fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stop
 
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
-pub(crate) fn data_member(
+fn data_member(
     check: &mut Asking<'_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
@@ -587,7 +587,7 @@ pub enum Rooted {
 
 /// The key of a member of a block: the address of the block, zero for the
 /// block in work, and the member.
-pub(crate) fn member_key(
+fn member_key(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> luminus_names::names::Key {
@@ -609,7 +609,7 @@ impl Head {
 
 impl Rooted {
     /// A spine that starts from a member of a block.
-    pub(crate) fn member(
+    fn member(
         block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
         member: luminus_rules::terms::Member,
     ) -> Self {
@@ -620,7 +620,7 @@ impl Rooted {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
+fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
     check
         .given_last_standing()
         .any(|standing| Value::from(standing) == value)
@@ -760,10 +760,10 @@ pub struct Held {
 /// A token type read at its weak head: its head, the value of the head
 /// where it is no former, and the arguments of its last call.
 pub struct Headed {
-    pub(crate) head: Head,
+    head: Head,
     pub function: Option<Value>,
     pub arguments: Option<luminus_rules::Arguments>,
-    pub(crate) forced: Value,
+    forced: Value,
 }
 
 /// How an argument a request leaves open matches a candidate's.

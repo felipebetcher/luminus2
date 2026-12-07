@@ -284,7 +284,11 @@ pub struct Taken {
 
 /// The proof of the law of associativity of a log's monoid at `a`, `b`
 /// and `c`: `join(join(a, b), c) == join(a, join(b, c))`.
-pub fn associated(check: &mut Asking<'_>, log: &Log, [a, b, c]: [Value; 3]) -> Stopping<Value> {
+pub(crate) fn associated(
+    check: &mut Asking<'_>,
+    log: &Log,
+    [a, b, c]: [Value; 3],
+) -> Stopping<Value> {
     Ok(crate::unify::applied(
         check,
         luminus_rules::Callee::Value(log.associative),
@@ -299,12 +303,12 @@ pub fn joined(check: &mut Asking<'_>, log: &Log, a: Value, b: Value) -> Stopping
 }
 
 /// An argument of an application, by its position and its value.
-pub(crate) type Placed = (usize, Value);
+type Placed = (usize, Value);
 
 /// `value` read as `join(a, b)`, as it stands: two of its arguments of
 /// the index's type, in their order, whose `join` converts with it, by
 /// their positions and values.
-pub(crate) fn as_join(
+fn as_join(
     check: &mut Asking<'_>,
     stands: Stands,
     log: &Log,

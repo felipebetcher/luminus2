@@ -65,7 +65,7 @@ use super::*;
 use crate::layer::Tokens;
 
 /// What the cases give a request.
-pub(super) enum Cased {
+pub(crate) enum Cased {
     /// Nothing waits on a `match`, or no case answers: the search goes on
     /// as it was.
     Not,
@@ -113,7 +113,7 @@ impl Scrutinee {
 /// of the variable the address or a token's waits on, among the
 /// candidates of the request (`HowAsked::candidate`).
 // tidy(waits stop_waits): the wait of the scrutinee passed around the door of a loop's head, and up
-pub(super) fn under_each_case(
+pub(crate) fn under_each_case(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,

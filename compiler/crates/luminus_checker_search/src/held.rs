@@ -447,7 +447,7 @@ fn value_of(form: &Form, values: &[Rational]) -> Option<Rational> {
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-pub(crate) fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
+fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
     reading
         .unknowns
         .iter()

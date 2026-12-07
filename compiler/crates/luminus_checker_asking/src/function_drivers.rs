@@ -146,7 +146,7 @@ pub fn tuple_type_driven<'s, L: crate::layer::ReachesAsking<'s>>(
 
 /// The steps of a telescope of binders, each answered until every binder
 /// is bound: the step after the last.
-pub(crate) fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
+fn binders_driven<'s, L: crate::layer::ReachesAsking<'s>, E: Closing>(
     check: &mut L,
     mut step: BindersStep<E>,
     binder: &mut impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,

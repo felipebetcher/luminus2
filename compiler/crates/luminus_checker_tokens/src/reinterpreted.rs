@@ -77,7 +77,7 @@ fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
 /// at the address the moves give, which the search casts to the one
 /// asked. None where the token's former has no instance of
 /// `Reinterpretable`.
-pub(super) fn cut_by(
+pub(crate) fn cut_by(
     check: &mut Tokens<'_>,
     node: Node,
     held: Held,
@@ -156,7 +156,7 @@ pub(super) fn cut_by(
 /// or its former has no instance of `Reinterpretable`. A token at a
 /// narrower cell is taken back by the mend of the range of its bytes
 /// with the rest (`narrower_mended`).
-pub(super) fn mended(
+pub(crate) fn mended(
     check: &mut Tokens<'_>,
     node: Node,
     (asked, at): (&Asked, usize),

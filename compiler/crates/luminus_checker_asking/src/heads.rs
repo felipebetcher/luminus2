@@ -587,7 +587,7 @@ impl Asking<'_> {
 
 /// Whether a head of a loop around waits: its parts are unknowns not
 /// decided yet, which a reading meets where it stands.
-pub fn any_waits(check: &Asking<'_>) -> bool {
+fn any_waits(check: &Asking<'_>) -> bool {
     check
         .heads
         .iter()
@@ -967,11 +967,7 @@ pub fn opened_values(check: &Asking<'_>, head: usize, path: Option<usize>) -> Ve
 /// The token of the former of `type_` that keeps the most of it where the
 /// walk stands, none where none does or two keep as much: a loop's head
 /// reads it at a call, and the call says what is wrong when it is made.
-pub(crate) fn keeping_most(
-    check: &mut Asking<'_>,
-    type_: Value,
-    answered: &[Held],
-) -> Stopping<Option<Held>> {
+fn keeping_most(check: &mut Asking<'_>, type_: Value, answered: &[Held]) -> Stopping<Option<Held>> {
     Ok(match most(check, (type_, &[]), (answered, None))? {
         Most::One(held) => Some(held),
         Most::None | Most::Several => None,
@@ -1052,7 +1048,7 @@ pub fn differing(
 }
 
 // tidy(decides converts_with_parts_open): the parts that differ where paths meet open
-pub(crate) fn differ(
+fn differ(
     check: &mut Asking<'_>,
     (mine, theirs): (Value, Value),
     path: Vec<u32>,
@@ -1096,7 +1092,7 @@ pub fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Va
 
 /// Whether two values are one former, constructor or declared member.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
-pub(crate) fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
+fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
     let Some((left, _)) = check.shape(one)?.0.member_applied() else {
         return Ok(false);
     };
@@ -1284,7 +1280,7 @@ impl Rebinding {
     /// A value of the scope outside, of type `type_` there, written as
     /// `written` writes a type: a function or a tuple is checked against
     /// `type_` written so, since the rules find the type of neither.
-    pub fn written_of_type(
+    fn written_of_type(
         &self,
         check: &mut luminus_checker_state::checker::Checker<'_>,
         (value, type_): (Value, Value),
