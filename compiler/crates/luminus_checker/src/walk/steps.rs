@@ -296,7 +296,9 @@ pub(crate) enum Choice {
 /// Takes up a walk that chose for itself at an end, and then what that
 /// wakes (`drain`).
 pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
-    take_up_alone(check, chosen.kept, Some(chosen.choice))?;
+    let at = luminus_checker_state::checker::step(&check.checker, chosen.kept).place;
+    take_up_alone(check, chosen.kept, Some(chosen.choice))
+        .map_err(|stop| wait_said(&mut check.checker, stop, at))?;
     Ok(drain(check)?)
 }
 
@@ -342,7 +344,10 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Ending<bool> {
                 // A walk taken up may solve what wakes the next, which is
                 // taken up after it, before anything woken earlier.
                 Waits::Walk(_) | Waits::Tokens(_) => {
-                    check.nested(|check| take_up_alone(check, kept, None))?;
+                    let at = luminus_checker_state::checker::step(&check.checker, kept).place;
+                    check
+                        .nested(|check| take_up_alone(check, kept, None))
+                        .map_err(|stop| wait_said(&mut check.checker, stop, at))?;
                     Ok(TakenUp::Walk)
                 }
                 Waits::Owed(..) | Waits::Kind(_) | Waits::Stages { .. } | Waits::Done => {
@@ -365,22 +370,12 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Ending<()> {
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
-/// A wait it meets is said at its place (`wait_said`), where the
-/// walk stood, not at the part that drained.
-fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Ending<()> {
-    let at = luminus_checker_state::checker::step(&check.checker, kept).place;
-    walk_taken_up(check, kept, chosen, at).map_err(|stop| wait_said(&mut check.checker, stop, at))
-}
-
-/// A walk taken up where it stood, at `at` (`take_up_alone`).
+/// Whoever takes it up says a wait it meets at its place (`wait_said`),
+/// where the walk stood, not at the part that drained.
 // tidy(decides typing_resumed): a step kept with the place it stood in, taken up there
-fn walk_taken_up<'s>(
-    check: &mut Walking<'s>,
-    kept: u32,
-    chosen: Option<Choice>,
-    at: Place,
-) -> Stopping<()> {
+fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::unknowns(&mut check.checker).step_mut(kept);
+    let at = waiting.place;
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
         Waits::Tokens(index) => Waits::Tokens(index),

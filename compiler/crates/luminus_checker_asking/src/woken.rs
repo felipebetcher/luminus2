@@ -31,16 +31,10 @@ pub fn fits(
 }
 
 /// Takes up a step of this crate that woke: a comparison owed asked
-/// again, a kind asked again. A wait it meets is said at its place
-/// (`wait_said`). A step of a crate above is malformed here: no
+/// again, a kind asked again. Whoever drains says a wait it meets at its
+/// place (`wait_said`). A step of a crate above is malformed here: no
 /// queue of this crate holds one (`Unknowns::next_ready`).
-pub fn taken_up(check: &mut Asking<'_, '_>, kept: u32) -> Ending<()> {
-    let at = luminus_checker_state::checker::step(check.checker, kept).place;
-    asked_again(check, kept).map_err(|stop| wait_said(check.checker, stop, at))
-}
-
-/// A step of this crate asked again (`taken_up`).
-fn asked_again(check: &mut Asking<'_, '_>, kept: u32) -> Stopping<()> {
+pub fn taken_up(check: &mut Asking<'_, '_>, kept: u32) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::step(check.checker, kept);
     match waiting.what {
         Waits::Done => Ok(()),
@@ -71,7 +65,10 @@ fn asked_again(check: &mut Asking<'_, '_>, kept: u32) -> Stopping<()> {
 /// beside what each costs.
 fn drain_since(check: &mut Asking<'_, '_>, mark: usize) -> Ending<()> {
     unknowns::drain_since(check, mark, TakenUpBy::Asking, |check, kept| {
-        taken_up(check, kept).map(|()| TakenUp::Step)
+        let at = luminus_checker_state::checker::step(check.checker, kept).place;
+        taken_up(check, kept)
+            .map(|()| TakenUp::Step)
+            .map_err(|stop| wait_said(check.checker, stop, at))
     })
     .map(|_| ())
 }

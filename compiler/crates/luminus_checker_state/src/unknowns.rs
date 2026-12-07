@@ -851,19 +851,20 @@ pub enum TakenUp {
 /// one loop, and no level of the stack for each walk taken up. The one
 /// policy of a drain, for each crate that takes up steps (`TakenUpBy`).
 /// A step taken up answers a wait it meets at its own place, so none
-/// leaves a drain (`Ending`): out of it, the wait would be named at
+/// leaves a drain: `take_up` ends in an error with no wait
+/// (`waited.rs`, `Ended`). Out of it, the wait would be named at
 /// whatever part drained, not where the step stands. Answers whether a
 /// step was taken up. O(the steps taken up) beside what each costs.
 ///
 /// # Errors
 ///
 /// What taking up a step stops at.
-pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>>(
+pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     holder: &mut H,
     mark: usize,
     by: TakenUpBy,
-    mut take_up: impl FnMut(&mut H, u32) -> crate::waited::Ending<TakenUp>,
-) -> crate::waited::Ending<bool> {
+    mut take_up: impl FnMut(&mut H, u32) -> Result<TakenUp, E>,
+) -> Result<bool, E> {
     let woken = holder.checker().rules.limits().tuning.woken;
     if crate::checker::unknowns(holder.checker()).holds_woken(woken) {
         return Ok(false);

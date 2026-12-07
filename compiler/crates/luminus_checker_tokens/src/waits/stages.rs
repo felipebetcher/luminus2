@@ -52,7 +52,8 @@ pub fn taken_up(check: &mut Tokens<'_, '_>, kept: u32) -> waited::Ending<()> {
     let step = luminus_checker_state::checker::step(check.checker, kept);
     let at = step.place;
     let Waits::Stages { unknown, ended } = step.what else {
-        return luminus_checker_asking::woken::taken_up(&mut check.asking(), kept);
+        return luminus_checker_asking::woken::taken_up(&mut check.asking(), kept)
+            .map_err(|stop| wait_said(check.checker, stop, at));
     };
     luminus_checker_state::checker::unknowns(check.checker).mark_answered(kept);
     check
@@ -569,7 +570,10 @@ fn answer_all<'s>(check: &mut Tokens<'_, 's>, open: &[(Unknown, Value)]) -> Stop
                 .map_err(Stop::from)
                 .and_then(|fits| fits)
                 .and_then(|fits| match fits {
-                    true => Ok(drain(check).refused_as_none()?.is_some()),
+                    true => Ok(drain(check)
+                        .map_err(Stop::from)
+                        .refused_as_none()?
+                        .is_some()),
                     false => Ok(false),
                 });
                 match fits.answered_at(Juncture::StatementEnds) {
